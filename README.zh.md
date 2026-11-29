@@ -101,6 +101,19 @@ sudo ./scripts/uninstall.sh [--purge]            # 停服务 + 删单元 + 回�
 
 如果目标网卡正好承载当前 ssh 会话，takeover/restore 会自动把自己放进临时 systemd 单元里执行，清地址不会中断操作本身；期间会有一次短暂断连，等 Landscape 重新拿到 WAN 地址即可。
 
+#### 管理入口：走 LAN 口，不要走 WAN 口
+
+Landscape 是路由器。WAN 侧一旦启用 WAN 路由服务（`PUT /api/v1/services/wan`），eBPF 的 WAN 链会接管该网卡的收发路径，**WAN 口上的管理地址随之不可达**（ICMP、SSH、6443 全部不通，宿主自己的 IP 也一样）——这是预期行为，不是故障。
+
+所以手动安装时请务必：
+
+- 先确认能从 **LAN 侧** 打开 `https://192.168.5.1:6443`（或你给 LAN 配的地址）；
+- 准备好 PVE/云平台 console 或物理串口，作为带外兜底；
+- 不要在 WAN 侧的 SSH 会话里直接启用 WAN 路由服务——会话会立刻断开；
+- 万一被锁在外面：console 里 `systemctl stop landscape`，必要时 `bash /root/lh/hostnet.sh restore` 把接管前的宿主网络恢复回来。
+
+> 实测（Debian 13 + ifupdown + dhcpcd）：接管后 WAN 地址由 Landscape 自带的 DHCP 客户端重新获取（本例 `10.0.0.193 → 10.0.0.194`），宿主原地址被清掉，不再出现双租约；WAN 链启用后只有 LAN 侧管理面保持可达。回滚后 `networking` 重新 active、地址回到 `.193`。
+
 ## 快速开始
 
 ### 前提条件

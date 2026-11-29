@@ -101,6 +101,19 @@ sudo ./scripts/uninstall.sh [--purge]            # stop service, remove unit, ro
 
 If the target NIC also carries your SSH session, takeover/restore automatically re-execs itself inside a transient systemd unit, so clearing addresses does not abort the operation. Expect a short connectivity drop while Landscape re-acquires the WAN address.
 
+#### Management access: the LAN side, never the WAN side
+
+Landscape is a router. Once the WAN route service (`PUT /api/v1/services/wan`) is enabled, the eBPF WAN chain takes over send/receive on that NIC, and **the management address on the WAN port becomes unreachable** — ICMP, SSH and 6443 all stop answering, including the host's own IP. This is by design, not a failure.
+
+When installing by hand:
+
+- Verify first that you can open `https://192.168.5.1:6443` (or your own LAN address) from the LAN side;
+- Keep a PVE/cloud console or a serial console ready as an out-of-band path;
+- Never enable the WAN route service from an SSH session that runs over the WAN port — that session dies immediately;
+- Locked out? On the console run `systemctl stop landscape`, and if needed `bash /root/lh/hostnet.sh restore` to bring the pre-takeover networking back.
+
+> Measured on Debian 13 + ifupdown + dhcpcd: after takeover the WAN address is re-acquired by Landscape's own DHCP client (`.193 -> .194` here), the host's original address is cleared and the duplicate lease is gone; with the WAN chain enabled only the LAN side remains reachable. After a rollback `networking` is active again and the address is back.
+
 ## Quick Start
 
 ### Prerequisites

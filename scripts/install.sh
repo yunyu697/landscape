@@ -105,5 +105,7 @@ systemctl enable --now landscape.service
 
 sleep 3
 log "服务状态: $(systemctl is-active landscape)"
-log "管理入口: https://<本机IP>:6443 （默认 root/root，首次登录请改密码）"
+log "管理入口: 请从 LAN 侧访问 https://<LAN 侧 IP>:6443 （默认 root/root，首次登录请改密码）"
+log "注意: 启用 WAN 路由服务后，WAN 口上的管理地址将不可达（eBPF WAN 链接管），这是预期行为；"
+log "      不要在 WAN 侧 SSH 里操作，务必保留 console / LAN 侧访问。"
 log "如需卸载并回滚宿主网络: sudo $SCRIPT_DIR/uninstall.sh"
