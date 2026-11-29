@@ -162,15 +162,34 @@ takeover_ifupdown() {
         }
         { if (inblk) print "# [landscape-hostnet] " $0; else print }
     ' "${BACKUP_DIR}/interfaces" >"$IFUPDOWN_CONF"
+    # 关键：仅改文件不够，正在跑的 ifup / dhcp 客户端会把地址再加回来，必须显式 down 掉
+    if systemctl is-active --quiet networking 2>/dev/null; then
+        state_put NETWORKING_WAS_ACTIVE 1
+    fi
+    for iface in $TARGET_IFACES; do
+        command -v ifdown >/dev/null 2>&1 && ifdown --force "$iface" >/dev/null 2>&1 || true
+    done
+    systemctl stop networking >/dev/null 2>&1 || true
+
     state_put IFUPDOWN_TOUCHED 1
-    log "ifupdown: 已注释 ${IFUPDOWN_CONF} 中目标网卡的配置"
+    log "ifupdown: 已注释 ${IFUPDOWN_CONF} 中目标网卡配置，并 ifdown / 停止 networking"
 }
 
 takeover_dhcpcd() {
-    systemctl is-active --quiet dhcpcd 2>/dev/null || return 0
-    systemctl disable --now dhcpcd >/dev/null 2>&1 || true
+    local touched=0
+    if systemctl is-active --quiet dhcpcd 2>/dev/null; then
+        systemctl disable --now dhcpcd >/dev/null 2>&1 || true
+        state_put DHCPCD_WAS_SYSTEMD 1
+        touched=1
+    fi
+    # 非 systemd 管理的 dhcpcd（ifupdown 钩子拉起的）也要停掉，否则会抢回地址
+    if pgrep -x dhcpcd >/dev/null 2>&1; then
+        pkill -x dhcpcd >/dev/null 2>&1 || true
+        touched=1
+    fi
+    [ "$touched" = "1" ] || return 0
     state_put DHCPCD_TOUCHED 1
-    log "dhcpcd: 已停止并禁用"
+    log "dhcpcd: 已停止"
 }
 
 takeover_resolved() {
@@ -250,13 +269,22 @@ restore_ifupdown() {
     state_has IFUPDOWN_TOUCHED || return 0
     [ -f "${BACKUP_DIR}/interfaces" ] || return 0
     cp -a "${BACKUP_DIR}/interfaces" "$IFUPDOWN_CONF"
-    log "ifupdown: ${IFUPDOWN_CONF} 已还原"
+    if state_has NETWORKING_WAS_ACTIVE; then
+        systemctl start networking >/dev/null 2>&1 || true
+        local iface
+        for iface in $TARGET_IFACES; do
+            command -v ifup >/dev/null 2>&1 && ifup "$iface" >/dev/null 2>&1 || true
+        done
+    fi
+    log "ifupdown: ${IFUPDOWN_CONF} 已还原，networking 已重新拉起"
 }
 
 restore_dhcpcd() {
     state_has DHCPCD_TOUCHED || return 0
-    systemctl enable --now dhcpcd >/dev/null 2>&1 || true
-    log "dhcpcd: 已重新启用"
+    if state_has DHCPCD_WAS_SYSTEMD; then
+        systemctl enable --now dhcpcd >/dev/null 2>&1 || true
+    fi
+    log "dhcpcd: 已恢复（由 ifupdown/networking 重新拉起）"
 }
 
 restore_resolved() {
