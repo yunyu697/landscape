@@ -6,6 +6,7 @@
 #   sudo ./scripts/hostnet.sh status                     # 查看宿主侧网络管理现状
 #   sudo ./scripts/hostnet.sh takeover [--ifaces en..]    # 接管（摘掉宿主网络管理器 + 清地址）
 #   sudo ./scripts/hostnet.sh restore                     # 回滚到接管前
+#   sudo ./scripts/hostnet.sh guard                       # 只看验收：接管后是否真的被 Landscape 接住
 #
 # 说明:
 #   - 只修改本机文件与 systemd 单元状态，不依赖网络下载。
@@ -18,6 +19,7 @@ set -euo pipefail
 STATE_DIR="/var/lib/landscape-hostnet"
 STATE_FILE="${STATE_DIR}/state"
 BACKUP_DIR="${STATE_DIR}/backup"
+GUARD_DELAY="${GUARD_DELAY:-180}"
 
 NM_CONF="/etc/NetworkManager/conf.d/99-landscape-hostnet.conf"
 RESOLVED_DROPIN_DIR="/etc/systemd/resolved.conf.d"
@@ -352,6 +354,16 @@ cmd_takeover() {
 
     state_put DONE 1
     log "接管完成。接下来启动 Landscape：systemctl enable --now landscape"
+
+    # 安全网：接管会清掉宿主地址，若 Landscape 在 GUARD_DELAY 秒内没接住网络（无 IPv4 / 6443 未监听），
+    # 自动回滚到接管前，避免把机器锁在网络外只能进 console。
+    if [ "${NO_GUARD:-0}" != "1" ]; then
+        systemctl stop landscape-hostnet-guard.timer >/dev/null 2>&1 || true
+        systemd-run --on-active="${GUARD_DELAY}" --unit=landscape-hostnet-guard --collect \
+            --property=Type=oneshot /usr/bin/env bash "$(readlink -f "$0")" guard --no-guard >/dev/null 2>&1 \
+            && log "已排入验收守护：${GUARD_DELAY} 秒后若仍未接住网络将自动回滚" \
+            || warn "未能排入验收守护（继续手动执行 $0 guard 检查）"
+    fi
 }
 
 cmd_restore() {
@@ -376,6 +388,39 @@ cmd_restore() {
     log "提示：如需宿主重新获取地址，可执行 systemctl restart NetworkManager"
 }
 
+
+# ---------- 验收守护 ----------
+has_ipv4() {
+    local iface="$1"
+    ip -4 -br addr show "$iface" 2>/dev/null | grep -qE '([0-9]{1,3}\.){3}[0-9]{1,3}' || return 1
+}
+
+has_listener() {
+    ss -lnt 2>/dev/null | grep -q ':6443' || return 1
+}
+
+cmd_guard() {
+    need_root
+    if [ ! -f "$STATE_FILE" ] || ! state_has DONE; then
+        log "未接管或接管未完成，无需验收"
+        return 0
+    fi
+    local iface ok=0
+    for iface in $(state_get IFACES); do
+        if has_ipv4 "$iface"; then ok=1; fi
+    done
+    if [ "$ok" = "1" ] && systemctl is-active --quiet landscape && has_listener; then
+        log "验收通过：目标网卡已有 IPv4，6443 正在监听"
+        return 0
+    fi
+    warn "验收失败：Landscape 没有接住网络（IPv4=${ok}, service=$(svc_state landscape), listener=$(has_listener && echo yes || echo no)）"
+    warn "正在自动回滚到接管前的宿主网络……"
+    systemctl stop landscape >/dev/null 2>&1 || true
+    DETACHED=1 cmd_restore
+    warn "已回滚：宿主网络管理器恢复、地址重新下发。请排查 Landscape 的 WAN/LAN 配置后再重试。"
+    return 1
+}
+
 # ---------- 参数解析 ----------
 CMD="${1:-status}"; shift || true
 
@@ -384,6 +429,7 @@ while [ $# -gt 0 ]; do
         --ifaces) IFACES="${2:-}"; shift 2 ;;
         --ifaces=*) IFACES="${1#*=}"; shift ;;
         --no-detach) DETACHED=1; shift ;;
+        --no-guard) NO_GUARD=1; shift ;;
         *) die "未知参数: $1" ;;
     esac
 done
@@ -392,6 +438,7 @@ case "$CMD" in
     status)   cmd_status ;;
     takeover) cmd_takeover ;;
     restore)  cmd_restore ;;
+    guard)    cmd_guard ;;
     -h|--help|help) sed -n '2,20p' "$0" ;;
-    *) die "用法: $0 {status|takeover|restore} [--ifaces 'ens18 ens19']" ;;
+    *) die "用法: $0 {status|takeover|restore|guard} [--ifaces 'ens18 ens19'] [--no-guard]" ;;
 esac

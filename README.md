@@ -112,6 +112,24 @@ When installing by hand:
 - Never enable the WAN route service from an SSH session that runs over the WAN port — that session dies immediately;
 - Locked out? On the console run `systemctl stop landscape`, and if needed `bash /root/lh/hostnet.sh restore` to bring the pre-takeover networking back.
 
+#### Reaching the UI from another subnet
+
+Landscape serves its UI on the LAN side (`br-lan`, e.g. `192.168.5.1:6443`), while your workstation usually sits on the WAN subnet (e.g. `10.0.0.0/24`). They are not the same L2, so pick one of:
+
+1. **SSH local port forwarding (no changes, most reliable)**
+
+   ```bash
+   ssh -L 8443:192.168.5.1:6443 root@<WAN-side IP>
+   ```
+
+   Then open `https://127.0.0.1:8443` (self-signed certificate — accept the warning). As long as SSH to the host works, this path works.
+
+2. **Hit the WAN-side IP directly**: the service listens on `0.0.0.0:6443`, so `https://<WAN-side IP>:6443` answers too — **but only while the WAN route service is disabled**; enabling the WAN chain cuts it off immediately (see the previous section).
+
+3. **Put the workstation on the LAN segment**: add a vNIC on the same LAN, or let the host route `WAN<->LAN`. Not recommended — after takeover the host stack belongs to Landscape, and hand-made routes/forwarding get overwritten.
+
+> Self-check: `sudo ./scripts/hostnet.sh guard` verifies that the target NIC really got an IPv4 address and that 6443 is listening, and rolls back if not. `takeover` arms this check to run 180 s later by default; disable with `--no-guard`.
+
 > Measured on Debian 13 + ifupdown + dhcpcd: after takeover the WAN address is re-acquired by Landscape's own DHCP client (`.193 -> .194` here), the host's original address is cleared and the duplicate lease is gone; with the WAN chain enabled only the LAN side remains reachable. After a rollback `networking` is active again and the address is back.
 
 ## Quick Start
