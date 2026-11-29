@@ -6,7 +6,8 @@
 #   sudo ./scripts/hostnet.sh status                     # 查看宿主侧网络管理现状
 #   sudo ./scripts/hostnet.sh takeover [--ifaces en..]    # 接管（摘掉宿主网络管理器 + 清地址）
 #   sudo ./scripts/hostnet.sh restore                     # 回滚到接管前
-#   sudo ./scripts/hostnet.sh guard                       # 只看验收：接管后是否真的被 Landscape 接住
+#   sudo ./scripts/hostnet.sh guard                       # 验收：接管后是否真的被 Landscape 接住
+#   sudo ./scripts/hostnet.sh mgmt [--mgmt-ports '22']    # 建/补 WAN 侧管理口保活映射（SSH + 8443 面板）
 #
 # 说明:
 #   - 只修改本机文件与 systemd 单元状态，不依赖网络下载。
@@ -389,6 +390,83 @@ cmd_restore() {
 }
 
 
+# ---------- WAN 侧管理口保活 ----------
+#
+# WAN 链接管 ens18 后，入口流量被 eBPF 重定向进 LAN，宿主自身的 22/6443 在 WAN 侧再也收不到包。
+# 唯一还穿得过的是静态 NAT（DNAT 到 LAN 网关地址，也就是宿主自己）。
+# 所以给管理口建一条“自身 DNAT”，WAN 链开着也能 SSH / 开面板。
+#
+#   WAN 22   -> 192.168.5.1:22     (SSH)
+#   WAN 8443 -> 192.168.5.1:6443   (Landscape 面板)
+#
+# 注意：eBPF NAT 表按 LAN 端口做 key，同一个 LAN 端口只能挂一个 WAN 端口，
+# 所以不要再给 6443 建 6443->6443（会把 8443 顶掉）。
+LAND_HOME="${LAND_HOME:-/root/.landscape-router}"
+TOKEN_FILE="${LAND_HOME}/landscape_api_token"
+API_BASE="${API_BASE:-https://127.0.0.1:6443/api/v1}"
+MGMT_PORTS="${MGMT_PORTS:-22}"
+UI_WAN_PORT="${UI_WAN_PORT:-8443}"
+UI_LAN_PORT="${UI_LAN_PORT:-6443}"
+
+api_get()  { curl -sk --max-time 15 -H "Authorization: Bearer $(cat "$TOKEN_FILE")" "${API_BASE}$1"; }
+api_post() {
+    curl -sk --max-time 20 -X POST -H "Authorization: Bearer $(cat "$TOKEN_FILE")" \
+        -H 'Content-Type: application/json' -d "$1" "${API_BASE}$2"
+}
+
+wan_link_id() {
+    api_get /services/wan-links 2>/dev/null |
+        python3 -c 'import json,sys;d=json.load(sys.stdin).get("data") or [];print(d[0]["id"] if d else "")' 2>/dev/null
+}
+
+mapping_names() {
+    api_get /nat/static_mappings/v4 2>/dev/null |
+        python3 -c 'import json,sys;[print(m.get("name") or "") for m in json.load(sys.stdin).get("data") or []]' 2>/dev/null
+}
+
+add_mapping() {
+    local name="$1" wan="$2" lan="$3" remark="$4" link="$5" body resp
+    body="$(printf '{"name":"%s","enable":true,"remark":"%s","wan_link_id":"%s","mapping_pair_ports":[{"wan_port":%s,"lan_port":%s}],"lan_target":{"t":"address","ipv4":"192.168.5.1"},"l4_protocols":[6]}' \
+        "$name" "$remark" "$link" "$wan" "$lan")"
+    resp="$(api_post "$body" /nat/static_mappings/v4)"
+    case "$resp" in
+        *'"id"'*) log "已建立映射 ${wan} -> 192.168.5.1:${lan} (${name})" ; return 0 ;;
+        *)        warn "建立映射失败（${name}）：${resp:-无响应}" ; return 1 ;;
+    esac
+}
+
+cmd_mgmt() {
+    need_root
+    [ -r "$TOKEN_FILE" ] || die "找不到 API token: $TOKEN_FILE（Landscape 是否已启动过？）"
+    has_listener || die "Landscape 未在监听 6443，无法配置管理口映射"
+    local link names rc=0
+    link="$(wan_link_id)"
+    [ -n "$link" ] || die "没有 WAN 链路配置（先启动 Landscape 并建好 WAN 链路）"
+    names="$(mapping_names)"
+
+    # SSH：WAN 端口 -> 宿主自身
+    local p
+    for p in $MGMT_PORTS; do
+        if printf '%s\n' "$names" | grep -qx "mgmt-wan-${p}"; then
+            log "已存在映射 ${p} -> 192.168.5.1:${p}（跳过）"
+        else
+            add_mapping "mgmt-wan-${p}" "$p" "$p" "WAN ${p} -> LAN ${p} (keep host management reachable)" "$link" || rc=1
+        fi
+    done
+
+    # 面板：WAN 8443 -> LAN 6443
+    if printf '%s\n' "$names" | grep -qx "ui-${UI_WAN_PORT}"; then
+        log "已存在映射 ${UI_WAN_PORT} -> 192.168.5.1:${UI_LAN_PORT}（跳过）"
+    else
+        add_mapping "ui-${UI_WAN_PORT}" "$UI_WAN_PORT" "$UI_LAN_PORT" \
+            "WAN ${UI_WAN_PORT} -> LAN ${UI_LAN_PORT} (Landscape UI)" "$link" || rc=1
+    fi
+
+    log "当前管理入口：ssh root@<WAN IP>:${MGMT_PORTS%% *}，https://<WAN IP>:${UI_WAN_PORT}"
+    log "提醒：eBPF NAT 按 LAN 端口做 key，同一 LAN 端口只保留一个 WAN 端口映射"
+    return "$rc"
+}
+
 # ---------- 验收守护 ----------
 has_ipv4() {
     local iface="$1"
@@ -411,6 +489,12 @@ cmd_guard() {
     done
     if [ "$ok" = "1" ] && systemctl is-active --quiet landscape && has_listener; then
         log "验收通过：目标网卡已有 IPv4，6443 正在监听"
+        # 顺手把 WAN 侧管理口保活映射补上，否则 WAN 链一开就只能在 PVE console 里救。
+        if cmd_mgmt >/dev/null 2>&1; then
+            log "管理口保活映射已就绪（WAN 侧可 SSH / 开面板）"
+        else
+            warn "管理口保活映射未能自动建立，请手动执行: $0 mgmt"
+        fi
         return 0
     fi
     warn "验收失败：Landscape 没有接住网络（IPv4=${ok}, service=$(svc_state landscape), listener=$(has_listener && echo yes || echo no)）"
@@ -428,6 +512,8 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --ifaces) IFACES="${2:-}"; shift 2 ;;
         --ifaces=*) IFACES="${1#*=}"; shift ;;
+        --mgmt-ports) MGMT_PORTS="${2:-}"; shift 2 ;;
+        --mgmt-ports=*) MGMT_PORTS="${1#*=}"; shift ;;
         --no-detach) DETACHED=1; shift ;;
         --no-guard) NO_GUARD=1; shift ;;
         *) die "未知参数: $1" ;;
@@ -439,6 +525,7 @@ case "$CMD" in
     takeover) cmd_takeover ;;
     restore)  cmd_restore ;;
     guard)    cmd_guard ;;
-    -h|--help|help) sed -n '2,20p' "$0" ;;
-    *) die "用法: $0 {status|takeover|restore|guard} [--ifaces 'ens18 ens19'] [--no-guard]" ;;
+    mgmt)     cmd_mgmt ;;
+    -h|--help|help) sed -n '2,22p' "$0" ;;
+    *) die "用法: $0 {status|takeover|restore|guard|mgmt} [--ifaces 'ens18 ens19'] [--mgmt-ports '22'] [--no-guard]" ;;
 esac

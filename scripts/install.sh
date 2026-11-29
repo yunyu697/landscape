@@ -23,9 +23,12 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BINARY=""
 STATIC_DIR=""
 IFACES=""
+ADMIN_USER=""
+ADMIN_PASS=""
 PURGE=0
 
 log()  { printf '[install] %s\n' "$*"; }
+warn() { printf '[install][warn] %s\n' "$*" >&2; }
 die()  { printf '[install][error] %s\n' "$*" >&2; exit 1; }
 
 while [ $# -gt 0 ]; do
@@ -36,6 +39,10 @@ while [ $# -gt 0 ]; do
         --static-dir=*) STATIC_DIR="${1#*=}"; shift ;;
         --ifaces)     IFACES="${2:-}"; shift 2 ;;
         --ifaces=*)   IFACES="${1#*=}"; shift ;;
+        --admin-user) ADMIN_USER="${2:-}"; shift 2 ;;
+        --admin-user=*) ADMIN_USER="${1#*=}"; shift ;;
+        --admin-pass) ADMIN_PASS="${2:-}"; shift 2 ;;
+        --admin-pass=*) ADMIN_PASS="${1#*=}"; shift ;;
         --purge)      PURGE=1; shift ;;
         -h|--help)    sed -n '2,25p' "$0"; exit 0 ;;
         *) die "未知参数: $1" ;;
@@ -81,6 +88,10 @@ else
 fi
 
 # 4. systemd 单元（接管结果持久化在 /etc 与 /var/lib 中，重启后依然生效，无需额外守护单元）
+ADMIN_ARGS=""
+[ -n "$ADMIN_USER" ] && ADMIN_ARGS="$ADMIN_ARGS --admin-user $ADMIN_USER"
+[ -n "$ADMIN_PASS" ] && ADMIN_ARGS="$ADMIN_ARGS --admin-pass $ADMIN_PASS"
+
 cat >"$UNIT" <<EOF
 [Unit]
 Description=Landscape Router
@@ -90,7 +101,7 @@ After=network.target
 Type=simple
 User=root
 WorkingDirectory=$HOME_DIR
-ExecStart=$HOME_DIR/landscape-webserver
+ExecStart=$HOME_DIR/landscape-webserver$ADMIN_ARGS
 Restart=always
 RestartSec=3
 LimitNOFILE=1048576
@@ -103,9 +114,22 @@ EOF
 systemctl daemon-reload
 systemctl enable --now landscape.service
 
-sleep 3
+# 5. 等面板起来，然后建 WAN 侧管理口保活映射
+#    （WAN 链一旦启用，宿主 22/6443 在 WAN 侧就收不到包，只有静态 NAT 能穿过去）
+for _ in $(seq 1 30); do
+    ss -lnt 2>/dev/null | grep -q ':6443' && break
+    sleep 1
+done
+
+if ss -lnt 2>/dev/null | grep -q ':6443'; then
+    log "6443 已监听，配置 WAN 侧管理口…"
+    bash "$SCRIPT_DIR/hostnet.sh" mgmt || warn "管理口保活映射未建成，启用 WAN 链前请手动执行 hostnet.sh mgmt"
+else
+    warn "等待 30 秒仍未监听 6443，请查看 journalctl -u landscape"
+fi
+
+sleep 1
 log "服务状态: $(systemctl is-active landscape)"
-log "管理入口: 请从 LAN 侧访问 https://<LAN 侧 IP>:6443 （默认 root/root，首次登录请改密码）"
-log "注意: 启用 WAN 路由服务后，WAN 口上的管理地址将不可达（eBPF WAN 链接管），这是预期行为；"
-log "      不要在 WAN 侧 SSH 里操作，务必保留 console / LAN 侧访问。"
+log "管理入口: LAN 侧 https://<LAN 侧 IP>:6443；WAN 侧 https://<WAN IP>:${UI_WAN_PORT:-8443} 与 ssh root@<WAN IP>（静态 NAT 保活）"
+log "默认账号 root/root，首次登录请立即改密码（--admin-user / --admin-pass 可改）"
 log "如需卸载并回滚宿主网络: sudo $SCRIPT_DIR/uninstall.sh"

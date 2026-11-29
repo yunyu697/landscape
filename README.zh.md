@@ -101,36 +101,65 @@ sudo ./scripts/uninstall.sh [--purge]            # 停服务 + 删单元 + 回�
 
 如果目标网卡正好承载当前 ssh 会话，takeover/restore 会自动把自己放进临时 systemd 单元里执行，清地址不会中断操作本身；期间会有一次短暂断连，等 Landscape 重新拿到 WAN 地址即可。
 
-#### 管理入口：走 LAN 口，不要走 WAN 口
+#### 停服务与回滚的顺序：先 restore，再考虑停服务
 
-Landscape 是路由器。WAN 侧一旦启用 WAN 路由服务（`PUT /api/v1/services/wan`），eBPF 的 WAN 链会接管该网卡的收发路径，**WAN 口上的管理地址随之不可达**（ICMP、SSH、6443 全部不通，宿主自己的 IP 也一样）——这是预期行为，不是故障。
+takeover 会把 `/etc/resolv.conf` 指向 `127.0.0.1`（DNS 交给 Landscape 自己提供）。只看服务状态的话，`systemctl stop landscape` 之后宿主的 DNS 会立刻失效，`curl`、`apt`、`ping` 域名全部报“无法解析”——看起来像“网络坏了”，其实是 resolv.conf 还指着一个已经没人监听的地址。
 
-所以手动安装时请务必：
+正确顺序：
 
-- 先确认能从 **LAN 侧** 打开 `https://192.168.5.1:6443`（或你给 LAN 配的地址）；
-- 准备好 PVE/云平台 console 或物理串口，作为带外兜底；
-- 不要在 WAN 侧的 SSH 会话里直接启用 WAN 路由服务——会话会立刻断开；
-- 万一被锁在外面：console 里 `systemctl stop landscape`，必要时 `bash /root/lh/hostnet.sh restore` 把接管前的宿主网络恢复回来。
+```bash
+systemctl stop landscape
+bash scripts/hostnet.sh restore     # 恢复 NM/networkd/ifupdown/dhcpcd/resolved/ufw 以及原 resolv.conf
+```
 
-#### 从别的网段打开管理界面（管理机不在 LAN 段）
+`uninstall.sh` 内部就是按这个顺序做的；手工操作照抄即可。反过来（先 restore 再停服务）也没问题，restore 不依赖服务状态。
 
-Landscape 的管理面开在 LAN 侧（`br-lan`，例如 `192.168.5.1:6443`），而运维机往往在 WAN 网段（例如 `10.0.0.0/24`），两者不是一个二层。三种做法，按推荐顺序：
+#### 管理入口：WAN 链开启时用静态 NAT 保活
 
-1. **SSH 本地端口转发（零改动，最稳）**
+Landscape 是路由器：WAN 路由服务一启用，eBPF 的 WAN 链就接管该网卡的入口流量，把它重定向进 LAN，**宿主自己的 22/6443 在 WAN 侧就此收不到包**。这不是故障，是路由器的默认姿态。
 
-   ```bash
-   ssh -L 8443:192.168.5.1:6443 root@<WAN 侧 IP>
-   ```
+唯一还能穿过去的是静态 NAT —— 把 WAN 端口 DNAT 到 LAN 网关地址（也就是宿主自己）。所以管理口要自己给自己做一条映射：
 
-   然后在浏览器打开 `https://127.0.0.1:8443`（自签证书，忽略告警即可）。只要到宿主的 SSH 还通，这条路就通。
+```bash
+sudo ./scripts/hostnet.sh mgmt                    # 建两条保活映射（幂等，可重复执行）
+sudo ./scripts/hostnet.sh mgmt --mgmt-ports '22 9000'   # 额外保活其它端口
+```
 
-2. **直接用 WAN 侧 IP 访问**：服务监听 `0.0.0.0:6443`，所以 `https://<WAN 侧 IP>:6443` 也能开——**但只在 WAN 路由服务未启用时有效**，一旦启用 WAN 链，该地址立刻不可达（见上一节）。
+默认建两条：
 
-3. **把管理机接进 LAN 段**：加一块 vNIC 接到同一 LAN，或让宿主承担 `WAN↔LAN` 路由。不推荐——接管后宿主网络栈由 Landscape 掌管，手工加的路由和转发规则会被覆盖。
+- `WAN 22 → 192.168.5.1:22`：WAN 侧 SSH 保活；
+- `WAN 8443 → 192.168.5.1:6443`：WAN 侧面板入口。
 
-> 自检：`sudo ./scripts/hostnet.sh guard` 会在接管后确认“目标网卡是否真的拿到 IPv4、6443 是否在监听”，不满足就自动回滚（接管时默认在 180 秒后自动跑一次，可用 `--no-guard` 关闭）。
+`install.sh` 在服务起来并监听到 6443 之后会自动调用 `mgmt`；`hostnet.sh guard` 验收通过时也会补一次，所以正常安装流程下不需要你手动处理。
 
-> 实测（Debian 13 + ifupdown + dhcpcd）：接管后 WAN 地址由 Landscape 自带的 DHCP 客户端重新获取（本例 `10.0.0.193 → 10.0.0.194`），宿主原地址被清掉，不再出现双租约；WAN 链启用后只有 LAN 侧管理面保持可达。回滚后 `networking` 重新 active、地址回到 `.193`。
+> 坑：eBPF 的 NAT 表按 **LAN 端口** 做 key，同一个 LAN 端口只能挂一个 WAN 端口。所以不要再给 `6443` 建 `6443 → 6443`，那会把 `8443 → 6443` 顶掉（实测：新增之后 8443 立刻不通，删掉立刻恢复）。
+
+实测（Debian 13，`ens18=10.0.0.220/24`，`br-lan=192.168.5.1/24`）：
+
+| WAN 链 | 22 | 6443（直连） | 8443（NAT） | LAN 客户端出网 |
+| --- | --- | --- | --- | --- |
+| 关 | 通 | 通 | 不通 | 不通 |
+| 开 | 通（保活映射） | 不通 | 通 | 通 |
+
+早先“一开 WAN 链就失联、只能进 console 救”的根本原因不是链本身，而是缺这两条映射；补上之后 WAN 链开着也能正常 SSH 和管理。
+
+#### 从别的网段打开管理界面
+
+有了上面两条映射，运维机在 WAN 网段（如 `10.0.0.0/24`）时可以直接用：
+
+```bash
+ssh root@<WAN IP>                        # 22 保活
+https://<WAN IP>:8443                    # 面板（自签证书，忽略告警）
+```
+
+如果映射没建成、或你就是想走 LAN 侧，仍可用 SSH 隧道兜底：
+
+```bash
+ssh -L 8443:192.168.5.1:6443 root@<WAN IP>
+# 然后打开 https://127.0.0.1:8443
+```
+
+> 自检：`sudo ./scripts/hostnet.sh guard` 会在接管后确认“目标网卡是否真的拿到 IPv4、6443 是否在监听”，不满足就自动回滚（接管时默认在 180 秒后自动跑一次，可用 `--no-guard` 关闭）；验收通过时会顺带补齐 WAN 侧管理口保活映射。
 
 ## 快速开始
 

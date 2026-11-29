@@ -101,36 +101,65 @@ sudo ./scripts/uninstall.sh [--purge]            # stop service, remove unit, ro
 
 If the target NIC also carries your SSH session, takeover/restore automatically re-execs itself inside a transient systemd unit, so clearing addresses does not abort the operation. Expect a short connectivity drop while Landscape re-acquires the WAN address.
 
-#### Management access: the LAN side, never the WAN side
+#### Stopping the service vs rolling back: restore first
 
-Landscape is a router. Once the WAN route service (`PUT /api/v1/services/wan`) is enabled, the eBPF WAN chain takes over send/receive on that NIC, and **the management address on the WAN port becomes unreachable** — ICMP, SSH and 6443 all stop answering, including the host's own IP. This is by design, not a failure.
+Takeover points `/etc/resolv.conf` at `127.0.0.1` (DNS is served by Landscape itself). If you run `systemctl stop landscape` alone, the host instantly loses DNS and `curl`/`apt`/`ping` on names fail with "could not resolve host" — it looks like broken networking, but it is just a nameserver pointing at a listener that is gone.
 
-When installing by hand:
+Do it in this order:
 
-- Verify first that you can open `https://192.168.5.1:6443` (or your own LAN address) from the LAN side;
-- Keep a PVE/cloud console or a serial console ready as an out-of-band path;
-- Never enable the WAN route service from an SSH session that runs over the WAN port — that session dies immediately;
-- Locked out? On the console run `systemctl stop landscape`, and if needed `bash /root/lh/hostnet.sh restore` to bring the pre-takeover networking back.
+```bash
+systemctl stop landscape
+bash scripts/hostnet.sh restore     # restores NM/networkd/ifupdown/dhcpcd/resolved/ufw and the original resolv.conf
+```
+
+`uninstall.sh` already follows this order; copy it when doing it by hand. The reverse order (restore, then stop) is fine too — restore does not depend on the service state.
+
+#### Management access: keep it alive with static NAT while the WAN chain is on
+
+Landscape is a router. The moment the WAN route service is enabled, the eBPF WAN chain owns the ingress path of that NIC and redirects it into the LAN, so **the host's own SSH and 6443 stop answering on the WAN side**. That is the router posture, not a bug.
+
+The only traffic that still gets through is static NAT — DNAT a WAN port to the LAN gateway address, which is the host itself. So the management ports have to map to themselves:
+
+```bash
+sudo ./scripts/hostnet.sh mgmt                    # create both keep-alive mappings (idempotent)
+sudo ./scripts/hostnet.sh mgmt --mgmt-ports '22 9000'   # keep additional ports alive
+```
+
+Two mappings are created by default:
+
+- `WAN 22 -> 192.168.5.1:22`: SSH survives on the WAN side;
+- `WAN 8443 -> 192.168.5.1:6443`: the UI stays reachable from the WAN side.
+
+`install.sh` calls `mgmt` automatically once the service is up and 6443 is listening, and `hostnet.sh guard` tops it up on a successful check, so a normal install needs no manual step.
+
+> Gotcha: the eBPF NAT table is keyed by **LAN port**, so one LAN port can only carry one WAN port. Do not add `6443 -> 6443` as well — it overwrites `8443 -> 6443` (measured: 8443 dies immediately, deleting the extra mapping restores it immediately).
+
+Measured (Debian 13, `ens18=10.0.0.220/24`, `br-lan=192.168.5.1/24`):
+
+| WAN chain | 22 | 6443 (direct) | 8443 (NAT) | LAN client egress |
+| --- | --- | --- | --- | --- |
+| off | up | up | down | down |
+| on | up (keep-alive mapping) | down | up | up |
+
+The earlier "enabling the WAN chain locks me out and only the console can save me" was not the chain's fault: those two mappings were simply missing. With them in place, SSH and the UI work with the chain enabled.
 
 #### Reaching the UI from another subnet
 
-Landscape serves its UI on the LAN side (`br-lan`, e.g. `192.168.5.1:6443`), while your workstation usually sits on the WAN subnet (e.g. `10.0.0.0/24`). They are not the same L2, so pick one of:
+With the mappings above, a workstation on the WAN subnet (e.g. `10.0.0.0/24`) can simply use:
 
-1. **SSH local port forwarding (no changes, most reliable)**
+```bash
+ssh root@<WAN IP>                        # 22, kept alive
+https://<WAN IP>:8443                    # UI (self-signed certificate)
+```
 
-   ```bash
-   ssh -L 8443:192.168.5.1:6443 root@<WAN-side IP>
-   ```
+If the mappings are missing, or you prefer the LAN side, the SSH tunnel is still the fallback:
 
-   Then open `https://127.0.0.1:8443` (self-signed certificate — accept the warning). As long as SSH to the host works, this path works.
+```bash
+ssh -L 8443:192.168.5.1:6443 root@<WAN IP>
+# then open https://127.0.0.1:8443
+```
 
-2. **Hit the WAN-side IP directly**: the service listens on `0.0.0.0:6443`, so `https://<WAN-side IP>:6443` answers too — **but only while the WAN route service is disabled**; enabling the WAN chain cuts it off immediately (see the previous section).
-
-3. **Put the workstation on the LAN segment**: add a vNIC on the same LAN, or let the host route `WAN<->LAN`. Not recommended — after takeover the host stack belongs to Landscape, and hand-made routes/forwarding get overwritten.
-
-> Self-check: `sudo ./scripts/hostnet.sh guard` verifies that the target NIC really got an IPv4 address and that 6443 is listening, and rolls back if not. `takeover` arms this check to run 180 s later by default; disable with `--no-guard`.
-
-> Measured on Debian 13 + ifupdown + dhcpcd: after takeover the WAN address is re-acquired by Landscape's own DHCP client (`.193 -> .194` here), the host's original address is cleared and the duplicate lease is gone; with the WAN chain enabled only the LAN side remains reachable. After a rollback `networking` is active again and the address is back.
+> Self-check: `sudo ./scripts/hostnet.sh guard` verifies that the target NIC really got an IPv4 address and that 6443 is listening, and rolls back if not. `takeover` arms this check to run 180 s later by default; disable with `--no-guard`. On success it also tops up the WAN-side management mappings.
 
 ## Quick Start
 
