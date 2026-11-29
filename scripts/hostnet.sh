@@ -1,0 +1,361 @@
+#!/usr/bin/env bash
+#
+# landscape-hostnet —— 让 Landscape 独占宿主网络栈，并提供可回滚的恢复。
+#
+# 用法:
+#   sudo ./scripts/hostnet.sh status                     # 查看宿主侧网络管理现状
+#   sudo ./scripts/hostnet.sh takeover [--ifaces en..]    # 接管（摘掉宿主网络管理器 + 清地址）
+#   sudo ./scripts/hostnet.sh restore                     # 回滚到接管前
+#
+# 说明:
+#   - 只修改本机文件与 systemd 单元状态，不依赖网络下载。
+#   - 所有改动都记录在 STATE_DIR 中，restore 只回滚“自己改过的”东西，重复执行安全。
+#   - 如果目标网卡正是当前 ssh 会话所走的网卡，takeover/restore 会自动脱离到 systemd 单元里执行，
+#     避免清地址时把自己的连接打断（执行后可用 status 或 state 文件确认结果）。
+#
+set -euo pipefail
+
+STATE_DIR="/var/lib/landscape-hostnet"
+STATE_FILE="${STATE_DIR}/state"
+BACKUP_DIR="${STATE_DIR}/backup"
+
+NM_CONF="/etc/NetworkManager/conf.d/99-landscape-hostnet.conf"
+RESOLVED_DROPIN_DIR="/etc/systemd/resolved.conf.d"
+RESOLVED_DROPIN="${RESOLVED_DROPIN_DIR}/99-landscape-hostnet.conf"
+IFUPDOWN_CONF="/etc/network/interfaces"
+
+log()  { printf '[hostnet] %s\n' "$*"; }
+warn() { printf '[hostnet][warn] %s\n' "$*" >&2; }
+die()  { printf '[hostnet][error] %s\n' "$*" >&2; exit 1; }
+
+need_root() { [ "$(id -u)" -eq 0 ] || die "请用 root 运行"; }
+
+state_has() { [ -f "$STATE_FILE" ] && grep -q "^$1=" "$STATE_FILE"; }
+state_get() { [ -f "$STATE_FILE" ] || return 1; sed -n "s/^$1=//p" "$STATE_FILE" | head -1; }
+state_put() {
+    mkdir -p "$STATE_DIR"
+    if state_has "$1"; then
+        sed -i "s|^$1=.*|$1=$2|" "$STATE_FILE"
+    else
+        printf '%s=%s\n' "$1" "$2" >>"$STATE_FILE"
+    fi
+}
+
+# ---------- 目标网卡 ----------
+detect_ifaces() {
+    if [ -n "${IFACES:-}" ]; then
+        printf '%s\n' $IFACES
+        return
+    fi
+    # 默认：所有名称形如 en*/eth* 的物理网卡（不含 lo / br- / veth / docker / tun）
+    for path in /sys/class/net/*; do
+        name="$(basename "$path")"
+        case "$name" in
+            lo|br-*|veth*|docker*|tun*|tap*|dummy*|bond*|ifb*) continue ;;
+        esac
+        case "$name" in
+            en*|eth*) printf '%s\n' "$name" ;;
+        esac
+    done
+}
+
+iface_of_ssh() {
+    local ip iface
+    ip="$(printf '%s' "${SSH_CLIENT:-}" | awk '{print $1}')"
+    [ -n "$ip" ] || return 1
+    iface="$(ip route get "$ip" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)"
+    [ -n "$iface" ] || return 1
+    printf '%s' "$iface"
+}
+
+# 若目标网卡包含当前 ssh 承载网卡，则以独立 systemd 单元运行自身，避免连接被打断
+maybe_detach() {
+    local cmd="$1"; shift
+    [ "${DETACHED:-0}" = "1" ] && return 0
+
+    local carrier iface hit=0
+    carrier="$(iface_of_ssh || true)"
+    if [ -n "$carrier" ]; then
+        for iface in $TARGET_IFACES; do
+            [ "$iface" = "$carrier" ] && hit=1
+        done
+    fi
+    [ "$hit" = "1" ] || return 0
+
+    local unit="landscape-hostnet-${cmd}-$(date +%s)"
+    log "目标网卡包含 ssh 承载网卡($carrier)，改由 systemd 单元 ${unit} 后台执行"
+    systemd-run --unit="$unit" --collect --no-block \
+        --property=Type=oneshot \
+        --setenv=DETACHED=1 \
+        --setenv=IFACES="$TARGET_IFACES" \
+        /usr/bin/env bash "$(readlink -f "$0")" "$cmd" --no-detach >/dev/null
+    log "已提交：systemctl status ${unit}  /  journalctl -u ${unit} -n 50"
+    log "等待约 20~40 秒后重连，或运行: sudo $0 status"
+    exit 0
+}
+
+# ---------- 各项接管/回滚 ----------
+nm_conf_content() {
+    local list="" iface
+    for iface in $TARGET_IFACES; do list="${list}interface-name:${iface};"; done
+    cat <<EOF
+# 由 landscape-hostnet 生成：这些网卡交给 Landscape 管理，NetworkManager 不再插手
+[keyfile]
+unmanaged-devices=${list}
+EOF
+}
+
+takeover_nm() {
+    systemctl is-active --quiet NetworkManager || return 0
+    state_put NM_TOUCHED 1
+    mkdir -p "$(dirname "$NM_CONF")" "$BACKUP_DIR"
+    [ -f "$NM_CONF" ] && cp -a "$NM_CONF" "${BACKUP_DIR}/nm-conf.pre-existing"
+    nm_conf_content >"$NM_CONF"
+    local iface
+    for iface in $TARGET_IFACES; do
+        command -v nmcli >/dev/null 2>&1 && nmcli device set "$iface" managed no >/dev/null 2>&1 || true
+    done
+    systemctl reload NetworkManager 2>/dev/null || systemctl restart NetworkManager
+    log "NetworkManager: 已将 ${TARGET_IFACES} 设为 unmanaged"
+}
+
+takeover_networkd() {
+    systemctl is-active --quiet systemd-networkd || return 0
+    local found=0 f
+    mkdir -p "${BACKUP_DIR}/networkd"
+    for f in /etc/systemd/network/*.network; do
+        [ -e "$f" ] || continue
+        mv "$f" "${BACKUP_DIR}/networkd/"
+        found=1
+    done
+    if [ "$found" = "1" ]; then
+        # /run 下的配置由生成器从 /etc 产出，随 /etc 一起消失；重启后由 restore 恢复的配置再生成
+        rm -f /run/systemd/network/*.network 2>/dev/null || true
+        state_put NETWORKD_TOUCHED 1
+        systemctl restart systemd-networkd
+        log "systemd-networkd: 已移除并备份 /etc/systemd/network 下的配置"
+    else
+        warn "systemd-networkd 在跑，但 /etc/systemd/network 下没有配置文件，未改动"
+    fi
+}
+
+takeover_ifupdown() {
+    [ -f "$IFUPDOWN_CONF" ] || return 0
+    local iface hit=0
+    for iface in $TARGET_IFACES; do
+        grep -qE "^[[:space:]]*(auto|iface|allow-)[[:space:]]+.*${iface}([[:space:]]|\$)" "$IFUPDOWN_CONF" && hit=1
+    done
+    [ "$hit" = "1" ] || return 0
+
+    mkdir -p "$BACKUP_DIR"
+    cp -a "$IFUPDOWN_CONF" "${BACKUP_DIR}/interfaces"
+    # 注释掉目标网卡的 stanza：auto <if> / allow-* <if> / iface <if> ...
+    awk -v ifaces="$TARGET_IFACES" '
+        BEGIN { n = split(ifaces, a, " "); for (i = 1; i <= n; i++) t[a[i]] = 1 }
+        /^[[:space:]]*(auto|allow-[a-z]+)[[:space:]]/ {
+            hit = 0; for (i = 2; i <= NF; i++) if (t[$i]) hit = 1
+            if (hit) { print "# [landscape-hostnet] " $0; next }
+        }
+        /^[[:space:]]*iface[[:space:]]/ {
+            hit = ($2 in t); if (hit) { inblk = 1; print "# [landscape-hostnet] " $0; next }
+            inblk = 0
+        }
+        { if (inblk) print "# [landscape-hostnet] " $0; else print }
+    ' "${BACKUP_DIR}/interfaces" >"$IFUPDOWN_CONF"
+    state_put IFUPDOWN_TOUCHED 1
+    log "ifupdown: 已注释 ${IFUPDOWN_CONF} 中目标网卡的配置"
+}
+
+takeover_dhcpcd() {
+    systemctl is-active --quiet dhcpcd 2>/dev/null || return 0
+    systemctl disable --now dhcpcd >/dev/null 2>&1 || true
+    state_put DHCPCD_TOUCHED 1
+    log "dhcpcd: 已停止并禁用"
+}
+
+takeover_resolved() {
+    # Landscape 自带 DNS，需要 53 端口；systemd-resolved 的 stub 会占用它
+    if systemctl is-active --quiet systemd-resolved; then
+        mkdir -p "$RESOLVED_DROPIN_DIR"
+        cat >"$RESOLVED_DROPIN" <<'EOF'
+# 由 landscape-hostnet 生成：释放 53 端口给 Landscape DNS
+[Resolve]
+DNSStubListener=no
+EOF
+        state_put RESOLVED_TOUCHED 1
+        systemctl restart systemd-resolved
+        log "systemd-resolved: 已关闭 DNSStubListener（53 端口让给 Landscape）"
+    fi
+
+    if [ -f /etc/resolv.conf ]; then
+        cp -a /etc/resolv.conf "${BACKUP_DIR}/resolv.conf" 2>/dev/null || true
+        state_put RESOLV_CONF_TOUCHED 1
+        printf '# 由 landscape-hostnet 生成：指向 Landscape 内置 DNS\nnameserver 127.0.0.1\n' >/etc/resolv.conf
+    fi
+}
+
+takeover_ufw() {
+    command -v ufw >/dev/null 2>&1 || return 0
+    ufw status 2>/dev/null | grep -q "Status: active" || return 0
+    ufw disable >/dev/null 2>&1 || true
+    state_put UFW_TOUCHED 1
+    log "ufw: 已关闭（与 Landscape eBPF 规则冲突）"
+}
+
+takeover_flush() {
+    local iface
+    for iface in $TARGET_IFACES; do
+        ip -4 addr flush dev "$iface" 2>/dev/null || true
+        ip -4 route show default 2>/dev/null | awk -v d="$iface" '$0 ~ ("dev " d " ") {print}' |
+            while read -r line; do
+                # shellcheck disable=SC2086
+                ip -4 route del $line 2>/dev/null || true
+            done
+    done
+    log "已清空 ${TARGET_IFACES} 的 IPv4 地址与默认路由，交由 Landscape 重新下发"
+}
+
+# ---------- restore ----------
+restore_nm() {
+    state_has NM_TOUCHED || return 0
+    if [ -f "${BACKUP_DIR}/nm-conf.pre-existing" ]; then
+        cp -a "${BACKUP_DIR}/nm-conf.pre-existing" "$NM_CONF"
+    else
+        rm -f "$NM_CONF"
+    fi
+    if systemctl list-unit-files NetworkManager.service >/dev/null 2>&1; then
+        systemctl is-active --quiet NetworkManager || systemctl start NetworkManager || true
+        local iface
+        for iface in $TARGET_IFACES; do
+            nmcli device set "$iface" managed yes >/dev/null 2>&1 || true
+        done
+        systemctl reload NetworkManager 2>/dev/null || systemctl restart NetworkManager || true
+    fi
+    log "NetworkManager: 已恢复托管"
+}
+
+restore_networkd() {
+    state_has NETWORKD_TOUCHED || return 0
+    local f
+    for f in "${BACKUP_DIR}/networkd"/*; do
+        [ -e "$f" ] || continue
+        cp -a "$f" /etc/systemd/network/
+    done
+    rm -rf "${BACKUP_DIR}/networkd"
+    systemctl restart systemd-networkd 2>/dev/null || true
+    log "systemd-networkd: 配置已还原"
+}
+
+restore_ifupdown() {
+    state_has IFUPDOWN_TOUCHED || return 0
+    [ -f "${BACKUP_DIR}/interfaces" ] || return 0
+    cp -a "${BACKUP_DIR}/interfaces" "$IFUPDOWN_CONF"
+    log "ifupdown: ${IFUPDOWN_CONF} 已还原"
+}
+
+restore_dhcpcd() {
+    state_has DHCPCD_TOUCHED || return 0
+    systemctl enable --now dhcpcd >/dev/null 2>&1 || true
+    log "dhcpcd: 已重新启用"
+}
+
+restore_resolved() {
+    if state_has RESOLVED_TOUCHED; then
+        rm -f "$RESOLVED_DROPIN"
+        systemctl restart systemd-resolved 2>/dev/null || true
+        log "systemd-resolved: 已恢复 DNSStubListener"
+    fi
+    if state_has RESOLV_CONF_TOUCHED && [ -f "${BACKUP_DIR}/resolv.conf" ]; then
+        cp -a "${BACKUP_DIR}/resolv.conf" /etc/resolv.conf
+        log "/etc/resolv.conf 已还原"
+    fi
+}
+
+restore_ufw() {
+    state_has UFW_TOUCHED || return 0
+    ufw enable >/dev/null 2>&1 || true
+    log "ufw: 已重新启用"
+}
+
+# ---------- 子命令 ----------
+cmd_status() {
+    printf 'target ifaces : %s\n' "$(detect_ifaces | tr '\n' ' ')"
+    printf 'state file    : %s %s\n' "$STATE_FILE" "$([ -f "$STATE_FILE" ] && echo '(存在)' || echo '(不存在，未接管)')"
+    [ -f "$STATE_FILE" ] && sed 's/^/  /' "$STATE_FILE"
+    printf 'NetworkManager : %s\n' "$(systemctl is-active NetworkManager 2>/dev/null || echo inactive)"
+    printf 'networkd       : %s\n' "$(systemctl is-active systemd-networkd 2>/dev/null || echo inactive)"
+    printf 'resolved       : %s\n' "$(systemctl is-active systemd-resolved 2>/dev/null || echo inactive)"
+    printf 'ufw            : %s\n' "$(command -v ufw >/dev/null && (ufw status 2>/dev/null | head -1) || echo '未安装')"
+    local iface
+    for iface in $(detect_ifaces); do
+        printf '%s: %s\n' "$iface" "$(ip -4 -br addr show "$iface" 2>/dev/null || echo '不存在')"
+    done
+}
+
+cmd_takeover() {
+    need_root
+    if [ -f "$STATE_FILE" ]; then
+        die "检测到已有接管状态（$STATE_FILE）。如需重做，请先执行: $0 restore"
+    fi
+    mkdir -p "$STATE_DIR" "$BACKUP_DIR"
+    TARGET_IFACES="$(detect_ifaces | tr '\n' ' ')"
+    [ -n "${TARGET_IFACES// /}" ] || die "没有找到可用网卡，请用 --ifaces 显式指定"
+    maybe_detach takeover
+
+    log "目标网卡: ${TARGET_IFACES}"
+    state_put IFACES "$TARGET_IFACES"
+    state_put TAKEN_AT "$(date -Iseconds)"
+
+    takeover_nm
+    takeover_networkd
+    takeover_ifupdown
+    takeover_dhcpcd
+    takeover_resolved
+    takeover_ufw
+    takeover_flush
+
+    state_put DONE 1
+    log "接管完成。接下来启动 Landscape：systemctl enable --now landscape"
+}
+
+cmd_restore() {
+    need_root
+    if [ ! -f "$STATE_FILE" ]; then
+        warn "没有接管记录，无需恢复"
+        return 0
+    fi
+    TARGET_IFACES="$(state_get IFACES || true)"
+    maybe_detach restore
+
+    restore_nm
+    restore_networkd
+    restore_ifupdown
+    restore_dhcpcd
+    restore_resolved
+    restore_ufw
+
+    mkdir -p "${BACKUP_DIR}/removed-state"
+    mv "$STATE_FILE" "${BACKUP_DIR}/removed-state/state.$(date +%s)"
+    log "已恢复宿主网络管理；接管记录已归档到 ${BACKUP_DIR}/removed-state/"
+    log "提示：如需宿主重新获取地址，可执行 systemctl restart NetworkManager"
+}
+
+# ---------- 参数解析 ----------
+CMD="${1:-status}"; shift || true
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --ifaces) IFACES="${2:-}"; shift 2 ;;
+        --ifaces=*) IFACES="${1#*=}"; shift ;;
+        --no-detach) DETACHED=1; shift ;;
+        *) die "未知参数: $1" ;;
+    esac
+done
+
+case "$CMD" in
+    status)   cmd_status ;;
+    takeover) cmd_takeover ;;
+    restore)  cmd_restore ;;
+    -h|--help|help) sed -n '2,20p' "$0" ;;
+    *) die "用法: $0 {status|takeover|restore} [--ifaces 'ens18 ens19']" ;;
+esac

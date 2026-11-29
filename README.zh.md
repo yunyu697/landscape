@@ -73,6 +73,34 @@ sudo lkit
 
 如果你希望手动安装，仍可使用下面的步骤。
 
+> **裸机手动安装：必须让 Landscape 独占网络栈。**
+> 刚装好的 Debian/Ubuntu 上，NetworkManager、systemd-networkd、systemd-resolved 仍在管理同一批网卡。直接起二进制会出现：同一张网卡两套 DHCP 租约（双地址、双默认路由）、53 端口被 resolved 占用导致内置 DNS 报错。请用下面的包装脚本，而不是直接 `./landscape-webserver` —— 它会做一次**有记录、可回滚**的宿主网络接管。
+
+### 带宿主接管的手动安装（推荐）
+
+```bash
+# 先在本地准备好二进制与解压后的静态资源
+sudo ./scripts/install.sh --binary ./landscape-webserver --static-dir ./static
+```
+
+它做的事：
+
+1. 校验内核 ≥ 6.12 与 BTF；
+2. 把二进制与前端资源装到 `/root/.landscape-router`；
+3. 执行 `scripts/hostnet.sh takeover`：把目标网卡在 NetworkManager 中设为 unmanaged、备份并移走 `systemd-networkd` 配置、注释 `ifupdown` 里对应 stanza、停用 `dhcpcd`、让 `systemd-resolved` 释放 53 端口、关闭 `ufw`，最后清掉残留的 IPv4 地址与默认路由，交给 Landscape 重新下发；
+4. 写入 systemd 单元并启动服务。
+
+所有改动都记录在 `/var/lib/landscape-hostnet/state`，可精确回滚：
+
+```bash
+sudo ./scripts/hostnet.sh status                 # 查看宿主侧现状与接管记录
+sudo ./scripts/hostnet.sh takeover               # 仅接管，不启动服务
+sudo ./scripts/hostnet.sh restore                # 回滚到接管前
+sudo ./scripts/uninstall.sh [--purge]            # 停服务 + 删单元 + 回滚宿主网络
+```
+
+如果目标网卡正好承载当前 ssh 会话，takeover/restore 会自动把自己放进临时 systemd 单元里执行，清地址不会中断操作本身；期间会有一次短暂断连，等 Landscape 重新拿到 WAN 地址即可。
+
 ## 快速开始
 
 ### 前提条件

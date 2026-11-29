@@ -73,6 +73,34 @@ sudo lkit
 
 The manual steps below remain available if you prefer to install by hand.
 
+> **Manual install on a stock Linux host: Landscape must own the network stack.**
+> A plain `apt install debian` box still has NetworkManager / systemd-networkd / systemd-resolved running. They keep managing the same NICs, which produces duplicate DHCP leases, two default routes, and 53-port collisions with the built-in DNS. Use the wrapper below instead of starting the binary directly — it performs a recorded, reversible host-network takeover.
+
+### Install with host takeover (recommended for manual installs)
+
+```bash
+# binary + extracted static assets prepared locally
+sudo ./scripts/install.sh --binary ./landscape-webserver --static-dir ./static
+```
+
+What it does:
+
+1. Checks kernel ≥ 6.12 and BTF.
+2. Installs the binary and frontend assets into `/root/.landscape-router`.
+3. Runs `scripts/hostnet.sh takeover`: marks the target NICs unmanaged in NetworkManager, backs up and removes `systemd-networkd` configs, comments out `ifupdown` stanzas, disables `dhcpcd`, releases port 53 from `systemd-resolved`, disables `ufw`, then flushes stale IPv4 addresses/routes so Landscape can hand out its own.
+4. Writes the systemd unit and starts the service.
+
+Every change is recorded in `/var/lib/landscape-hostnet/state`, so it can be rolled back exactly.
+
+```bash
+sudo ./scripts/hostnet.sh status                 # inspect current host-side state
+sudo ./scripts/hostnet.sh takeover               # takeover only (no service start)
+sudo ./scripts/hostnet.sh restore                # roll back to the pre-takeover state
+sudo ./scripts/uninstall.sh [--purge]            # stop service, remove unit, roll back hostnet
+```
+
+If the target NIC also carries your SSH session, takeover/restore automatically re-execs itself inside a transient systemd unit, so clearing addresses does not abort the operation. Expect a short connectivity drop while Landscape re-acquires the WAN address.
+
 ## Quick Start
 
 ### Prerequisites
