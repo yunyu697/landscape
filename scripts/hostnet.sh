@@ -306,17 +306,25 @@ restore_ufw() {
 }
 
 # ---------- 子命令 ----------
+svc_state() {
+    local st
+    st="$(systemctl is-active "$1" 2>/dev/null || true)"
+    printf '%s' "${st:-inactive}"
+}
+
 cmd_status() {
-    printf 'target ifaces : %s\n' "$(detect_ifaces | tr '\n' ' ')"
-    printf 'state file    : %s %s\n' "$STATE_FILE" "$([ -f "$STATE_FILE" ] && echo '(存在)' || echo '(不存在，未接管)')"
+    printf 'target ifaces  : %s\n' "$(detect_ifaces | tr '\n' ' ')"
+    printf 'state file     : %s %s\n' "$STATE_FILE" "$([ -f "$STATE_FILE" ] && echo '(存在，已接管)' || echo '(不存在，未接管)')"
     [ -f "$STATE_FILE" ] && sed 's/^/  /' "$STATE_FILE"
-    printf 'NetworkManager : %s\n' "$(systemctl is-active NetworkManager 2>/dev/null || echo inactive)"
-    printf 'networkd       : %s\n' "$(systemctl is-active systemd-networkd 2>/dev/null || echo inactive)"
-    printf 'resolved       : %s\n' "$(systemctl is-active systemd-resolved 2>/dev/null || echo inactive)"
+    printf 'NetworkManager : %s\n' "$(svc_state NetworkManager)"
+    printf 'networkd       : %s\n' "$(svc_state systemd-networkd)"
+    printf 'resolved       : %s\n' "$(svc_state systemd-resolved)"
+    printf 'networking     : %s\n' "$(svc_state networking)"
     printf 'ufw            : %s\n' "$(command -v ufw >/dev/null && (ufw status 2>/dev/null | head -1) || echo '未安装')"
-    local iface
+    local iface addr
     for iface in $(detect_ifaces); do
-        printf '%s: %s\n' "$iface" "$(ip -4 -br addr show "$iface" 2>/dev/null || echo '不存在')"
+        addr="$(ip -4 -br addr show "$iface" 2>/dev/null || true)"
+        printf '%s\n' "${addr:-$iface (无 IPv4/不存在)}"
     done
 }
 
