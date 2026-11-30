@@ -2,6 +2,7 @@ import common from "./common";
 import routes from "./routes";
 
 import aboutUi from "./about/index";
+import appsUi from "./apps/index";
 import certUi from "./cert/index";
 import certErr from "./cert/error";
 import ddnsUi from "./ddns/index";
@@ -53,6 +54,7 @@ export default {
   common,
   routes,
   about: aboutUi,
+  apps: appsUi,
   cert: certUi,
   ddns: ddnsUi,
   dns_provider: dnsProviderUi,

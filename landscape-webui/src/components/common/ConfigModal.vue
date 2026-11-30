@@ -61,6 +61,7 @@ function closeModal() {
 <template>
   <n-modal v-bind="$attrs" v-model:show="show" :auto-focus="false">
     <n-card
+      class="config-modal-card"
       :style="cardStyle"
       :bordered="false"
       :closable="closable"
@@ -91,3 +92,20 @@ function closeModal() {
     </n-card>
   </n-modal>
 </template>
+
+<style scoped>
+.config-modal-card {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 24px);
+}
+.config-modal-card :deep(.n-card-header),
+.config-modal-card :deep(.n-card__footer) {
+  flex: 0 0 auto;
+}
+.config-modal-card :deep(.n-card-content) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+</style>

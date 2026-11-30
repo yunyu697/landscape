@@ -85,6 +85,27 @@ async function remove() {
   }
 }
 
+const state_label = computed(() => {
+  const raw = (props.container.State || "").toLowerCase();
+  const known = ["running", "exited", "created", "restarting", "paused", "dead"];
+  return t(`docker.docker_container.state_${known.includes(raw) ? raw : "unknown"}`);
+});
+
+const state_type = computed(() => {
+  switch ((props.container.State || "").toLowerCase()) {
+    case "running":
+      return "success";
+    case "restarting":
+      return "info";
+    case "paused":
+      return "warning";
+    case "dead":
+      return "error";
+    default:
+      return "default";
+  }
+});
+
 const tags = computed(() => {
   let other = [];
   let ld_tag = [];
@@ -102,7 +123,11 @@ const tags = computed(() => {
 });
 </script>
 <template>
-  <n-card class="docker-container-exhibit-card" size="small">
+  <n-card
+    class="m3-detail-card docker-container-exhibit-card"
+    size="small"
+    content-style="display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0;"
+  >
     <template #header>
       <!-- <n-marquee :speed="13">
         {{ title }}
@@ -121,7 +146,7 @@ const tags = computed(() => {
           type="success"
           :disabled="!show_btn.start"
         >
-          start
+          {{ t("docker.docker_container.start") }}
         </n-button>
         <n-popconfirm
           v-model:show="show_stop_popconfirm"
@@ -136,7 +161,7 @@ const tags = computed(() => {
               type="warning"
               :disabled="!show_btn.stop"
             >
-              stop
+              {{ t("docker.docker_container.stop") }}
             </n-button>
           </template>
           {{ t("common.confirm_stop") }}
@@ -151,7 +176,7 @@ const tags = computed(() => {
               type="error"
               :disabled="!show_btn.remove"
             >
-              remove
+              {{ t("docker.docker_container.remove") }}
             </n-button>
           </template>
           {{ t("common.confirm_delete") }}
@@ -159,25 +184,32 @@ const tags = computed(() => {
       </n-flex>
     </template>
 
-    <n-descriptions :column="1" label-placement="left">
-      <n-descriptions-item :label="t('common.image')">
-        <n-ellipsis style="max-width: 220px">
-          {{ frontEndStore.MASK_INFO(props.container.Image) }}
-        </n-ellipsis>
-      </n-descriptions-item>
-      <n-descriptions-item :label="t('common.status')">
-        {{ props.container.State }}
-      </n-descriptions-item>
+    <div class="m3-detail-summary" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
+      <div class="m3-detail-cell">
+        <div class="m3-detail-label">{{ t("common.status") }}</div>
+        <n-tag size="small" :bordered="false" :type="state_type">
+          {{ state_label }}
+        </n-tag>
+      </div>
+      <div class="m3-detail-cell">
+        <div class="m3-detail-label">{{ t("common.created_at") }}</div>
+        <div class="m3-detail-value">
+          <n-time
+            v-if="time !== undefined"
+            :time="time"
+            :time-zone="prefStore.timezone"
+          />
+          <span v-else>N/A</span>
+        </div>
+      </div>
+    </div>
 
-      <n-descriptions-item :label="t('common.created_at')">
-        <n-time
-          v-if="time !== undefined"
-          :time="time"
-          :time-zone="prefStore.timezone"
-        />
-        <span v-else>N/A</span>
-      </n-descriptions-item>
-    </n-descriptions>
+    <div class="m3-detail-row">
+      <div class="m3-detail-label">{{ t("common.image") }}</div>
+      <div class="m3-detail-value m3-detail-mono docker-image-ref">
+        {{ frontEndStore.MASK_INFO(props.container.Image) }}
+      </div>
+    </div>
 
     <!-- {{ props.container }} -->
 
@@ -214,5 +246,10 @@ const tags = computed(() => {
 <style scoped>
 .docker-container-exhibit-card {
   flex: 1;
+}
+
+.docker-image-ref {
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 </style>

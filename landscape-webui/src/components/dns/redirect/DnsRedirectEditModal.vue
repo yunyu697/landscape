@@ -102,6 +102,14 @@ const rules = {
       if (!value || value.length === 0) {
         return new Error(t("dns.redirect_edit.err_match_rules_required"));
       }
+      const has_empty = value.some((source: any) =>
+        source?.t === "config"
+          ? !String(source.value ?? "").trim()
+          : !String(source.key ?? "").trim(),
+      );
+      if (has_empty) {
+        return new Error(t("dns.redirect_edit.err_match_rules_empty"));
+      }
       return true;
     },
   },
@@ -113,7 +121,6 @@ async function saveRule() {
       await formRef.value?.validate();
       commit_spin.value = true;
       await push_dns_redirect(rule.value);
-      console.log("submit success");
       show.value = false;
       emit("refresh");
     } finally {

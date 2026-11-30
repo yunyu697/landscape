@@ -3,7 +3,8 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useThemeVars } from "naive-ui";
 import MobileInterfaceList from "@/components/topology/MobileInterfaceList.vue";
-import { ChevronDown, ChevronUp } from "@vicons/carbon";
+import BridgeCreateModal from "@/components/iface/BridgeCreateModal.vue";
+import { Add, ChevronDown, ChevronUp } from "@vicons/carbon";
 import { useMobileLayout } from "@/composables/useMobileLayout";
 import CPUUsage from "@/components/sysinfo/CPUUsage.vue";
 import MemUsage from "@/components/sysinfo/MemUsage.vue";
@@ -14,6 +15,7 @@ import NetFlow from "@/components/topology/NetFlow.vue";
 const { t } = useI18n();
 const theme = useThemeVars();
 const mapOpen = ref(false);
+const showBridge = ref(false);
 const mobile = useMobileLayout();
 const showDetails = ref(false);
 const compact = computed(() => mobile.value && !showDetails.value);
@@ -56,17 +58,31 @@ const compact = computed(() => mobile.value && !showDetails.value);
 
     <div v-if="mobile" class="section-heading network-heading">
       <h2>{{ t("topology.interfaces") }}</h2>
-      <div
-        class="view-switch"
-        role="group"
-        :aria-label="t('topology.interfaces')"
-      >
-        <button type="button" :aria-pressed="!mapOpen" @click="mapOpen = false">
-          {{ t("topology.list_view") }}
-        </button>
-        <button type="button" :aria-pressed="mapOpen" @click="mapOpen = true">
-          {{ t("topology.graph_view") }}
-        </button>
+      <div class="network-actions">
+        <n-button
+          quaternary
+          circle
+          size="small"
+          :aria-label="t('common.create_bridge_device')"
+          :title="t('common.create_bridge_device')"
+          @click="showBridge = true"
+        >
+          <template #icon>
+            <n-icon :component="Add" :size="18" />
+          </template>
+        </n-button>
+        <div
+          class="view-switch"
+          role="group"
+          :aria-label="t('topology.interfaces')"
+        >
+          <button type="button" :aria-pressed="!mapOpen" @click="mapOpen = false">
+            {{ t("topology.list_view") }}
+          </button>
+          <button type="button" :aria-pressed="mapOpen" @click="mapOpen = true">
+            {{ t("topology.graph_view") }}
+          </button>
+        </div>
       </div>
     </div>
     <n-divider v-else style="margin: 0" title-placement="left">{{
@@ -74,6 +90,7 @@ const compact = computed(() => mobile.value && !showDetails.value);
     }}</n-divider>
     <MobileInterfaceList v-if="mobile && !mapOpen" />
     <NetFlow v-else class="topology" />
+    <BridgeCreateModal v-model:show="showBridge" />
   </n-flex>
 </template>
 
@@ -168,6 +185,11 @@ const compact = computed(() => mobile.value && !showDetails.value);
 }
 .network-heading {
   margin-top: 6px;
+}
+.network-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .view-switch {
   display: flex;

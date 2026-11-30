@@ -35,6 +35,8 @@ const edit_id = ref<string | null>(null);
 const show_info_modal = ref(false);
 const current_info_cert = ref<CertConfig | null>(null);
 const loading_ids = ref<Set<string>>(new Set());
+const loading = ref(true);
+const load_error = ref(false);
 let poll_timer: ReturnType<typeof setInterval> | null = null;
 let refresh_promise: Promise<void> | null = null;
 let refresh_queued = false;
@@ -44,12 +46,14 @@ const has_processing = computed(() =>
 );
 
 async function refresh() {
+  loading.value = true;
   if (refresh_promise) {
     refresh_queued = true;
     await refresh_promise;
     return;
   }
 
+  load_error.value = false;
   refresh_promise = (async () => {
     do {
       refresh_queued = false;
@@ -62,8 +66,12 @@ async function refresh() {
 
   try {
     await refresh_promise;
+  } catch {
+    items.value = [];
+    load_error.value = true;
   } finally {
     refresh_promise = null;
+    loading.value = false;
   }
 }
 
@@ -158,8 +166,13 @@ function is_acme(row: CertConfig) {
 }
 
 function format_ts(ts?: number | null) {
-  if (!ts) return "-";
-  return new Date(ts * 1000).toLocaleDateString();
+  if (!ts || !Number.isFinite(ts) || ts <= 0) return "-";
+  const date = new Date(ts * 1000);
+  const year = date.getFullYear();
+  if (!Number.isFinite(year) || year < 2000 || year > 2100) {
+    return t("cert.cert_time_unknown");
+  }
+  return date.toLocaleDateString();
 }
 
 function setLoading(id: string, val: boolean) {
@@ -476,21 +489,30 @@ const columns = computed<DataTableColumns<CertConfig>>(() => [
 </script>
 
 <template>
-  <n-flex vertical style="flex: 1">
+  <n-flex vertical style="flex: 1" class="table-page">
     <n-flex>
       <n-button @click="open_edit(null)">
         {{ t("common.create") }}
       </n-button>
     </n-flex>
 
-    <n-data-table
-      :columns="columns"
-      :data="items"
-      :bordered="true"
-      :single-line="false"
-      size="small"
-      :scroll-x="960"
-    />
+    <div class="table-scroll">
+      <n-spin :show="loading" :description="t('common.loading')">
+      <div v-if="load_error" class="list-loading-placeholder">
+        <n-empty :description="t('common.load_error')" />
+      </div>
+      <n-data-table
+        v-else-if="!loading || items.length > 0"
+        :columns="columns"
+        :data="items"
+        :bordered="true"
+        :single-line="false"
+        size="small"
+        :scroll-x="960"
+      />
+      <div v-else class="list-loading-placeholder" />
+      </n-spin>
+    </div>
 
     <CertOrderEditModal
       :rule_id="edit_id"

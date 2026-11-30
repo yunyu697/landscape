@@ -73,6 +73,18 @@ sudo lkit
 
 The manual steps below remain available if you prefer to install by hand.
 
+### Debian package and migration
+
+For Debian 13.x, build or install the `.deb` and use the migration tool before changing Debian releases:
+
+```bash
+sudo apt install ./landscape-router_0.29.0_amd64.deb
+sudo landscape-migrate export --with-token --output /root/landscape-before-upgrade.tar.gz
+sudo landscape-migrate verify /root/landscape-before-upgrade.tar.gz
+```
+
+The package declares runtime dependencies with `dpkg-shlibdeps`, checks kernel/BTF in `preinst`, warns on a major Debian upgrade through an apt hook, and never starts the service before host-network takeover. Full path: [docs/UPGRADE.en.md](./docs/UPGRADE.en.md) / [docs/UPGRADE.zh.md](./docs/UPGRADE.zh.md).
+
 > **Manual install on a stock Linux host: Landscape must own the network stack.**
 > A plain `apt install debian` box still has NetworkManager / systemd-networkd / systemd-resolved running. They keep managing the same NICs, which produces duplicate DHCP leases, two default routes, and 53-port collisions with the built-in DNS. Use the wrapper below instead of starting the binary directly — it performs a recorded, reversible host-network takeover.
 

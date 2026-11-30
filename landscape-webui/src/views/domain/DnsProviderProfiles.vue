@@ -25,7 +25,8 @@ const { t } = useI18n();
 const message = useMessage();
 const frontEndStore = useFrontEndStore();
 const items = ref<DnsProviderProfile[]>([]);
-const loading = ref(false);
+const loading = ref(true);
+const load_error = ref(false);
 const showModal = ref(false);
 const saving = ref(false);
 const validating = ref(false);
@@ -172,8 +173,12 @@ function resetForm(item?: DnsProviderProfile) {
 
 async function refresh() {
   loading.value = true;
+  load_error.value = false;
   try {
     items.value = await get_dns_provider_profiles();
+  } catch {
+    items.value = [];
+    load_error.value = true;
   } finally {
     loading.value = false;
   }
@@ -333,7 +338,7 @@ onMounted(refresh);
 </script>
 
 <template>
-  <n-flex vertical style="flex: 1">
+  <n-flex vertical style="flex: 1" class="table-page">
     <n-flex justify="space-between">
       <n-button
         @click="
@@ -347,7 +352,20 @@ onMounted(refresh);
       }}</n-button>
     </n-flex>
 
-    <n-data-table :columns="columns" :data="items" :bordered="false" />
+    <div class="table-scroll">
+      <n-spin :show="loading" :description="t('common.loading')">
+      <div v-if="load_error" class="list-loading-placeholder">
+        <n-empty :description="t('common.load_error')" />
+      </div>
+      <n-data-table
+        v-else-if="!loading || items.length > 0"
+        :columns="columns"
+        :data="items"
+        :bordered="false"
+      />
+      <div v-else class="list-loading-placeholder" />
+      </n-spin>
+    </div>
 
     <n-modal
       v-model:show="showModal"

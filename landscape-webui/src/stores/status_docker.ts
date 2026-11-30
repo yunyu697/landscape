@@ -9,24 +9,40 @@ export const useDockerStore = defineStore("docker_status", () => {
   const container_summarys = ref<any[]>([]);
 
   const page_active = ref(false);
+  const initial_loading = ref(true);
+  const container_error = ref(false);
 
   async function UPDATE_INFO() {
     if (!page_active.value) return;
     try {
       docker_status.value = await get_docker_status();
-      container_summarys.value = await get_docker_container_summarys();
     } catch {
-      // Docker may be unavailable
+      docker_status.value = { t: "failed" };
+    }
+    try {
+      container_summarys.value = await get_docker_container_summarys();
+      container_error.value = false;
+    } catch {
+      container_summarys.value = [];
+      container_error.value = true;
+    } finally {
+      initial_loading.value = false;
     }
   }
 
   function SET_ACTIVE(active: boolean) {
+    if (active && !page_active.value) {
+      initial_loading.value = true;
+      container_error.value = false;
+    }
     page_active.value = active;
   }
 
   return {
     docker_status,
     container_summarys,
+    initial_loading,
+    container_error,
     UPDATE_INFO,
     SET_ACTIVE,
   };

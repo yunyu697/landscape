@@ -45,7 +45,7 @@ const swapData = computed(() => {
 const getUsageColor = (percentage: number) => {
   if (percentage >= 90) return themeVars.value.errorColor;
   if (percentage >= 70) return themeVars.value.warningColor;
-  return themeVars.value.successColor;
+  return "var(--m3-primary)";
 };
 </script>
 

@@ -6,6 +6,8 @@ export default {
   hide_details: "Hide details",
   sample_pending: "Waiting for data",
   sample_failed: "Sample failed",
+  loading: "Loading…",
+  no_data: "No data",
   retry: "Retry",
   auto_refresh: "Auto-refresh",
   refresh_paused: "Refresh failed · paused",
@@ -25,8 +27,14 @@ export default {
   failed: "Failed",
   confirm_stop: "Confirm stop?",
   created_at: "Created At",
-  create_bridge_device: "Create Bridge Device",
+  create_bridge_device: "Create Bridge",
   add_bridge: "Add Bridge",
+  bridge_name: "Bridge name",
+  bridge_name_placeholder: "e.g. br-lan-2",
+  bridge_name_required: "Bridge name is required",
+  bridge_name_invalid:
+    "Use only letters, numbers, underscores or hyphens, up to 15 characters",
+  bridge_create_failed: "Failed to create the bridge. Please retry.",
   refresh: "Refresh",
   force_refresh: "Force Refresh",
   force_refresh_confirm:
@@ -53,7 +61,7 @@ export default {
   switch_current: "Switch current",
   privacy_mode: "Privacy Mode",
   privacy_mode_desc: "Sensitive fields like IP and MAC will be hidden.",
-  select_geo_name: "Select geo name",
+  select_geo_name: "Select Geo name",
   filter_key: "Filter key",
   filter_attr: "Filter attr",
   inverse: "Inverse",
@@ -102,6 +110,8 @@ export default {
   ip_input_placeholder: "Enter IPv4 or IPv6",
 
   update_success: "Updated",
+
+  load_error: "Failed to load. Please refresh and retry.",
 
   topology_divider: "Network topology",
 };

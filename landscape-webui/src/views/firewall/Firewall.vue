@@ -8,10 +8,21 @@ import { useI18n } from "vue-i18n";
 
 const configs = ref<FirewallBlacklistConfig[]>([]);
 const show_create_modal = ref(false);
+const loading = ref(true);
+const load_error = ref(false);
 const { t } = useI18n();
 
 async function read_configs() {
-  configs.value = await get_firewall_blacklists();
+  loading.value = true;
+  load_error.value = false;
+  try {
+    configs.value = await get_firewall_blacklists();
+  } catch {
+    configs.value = [];
+    load_error.value = true;
+  } finally {
+    loading.value = false;
+  }
 }
 
 onMounted(async () => {
@@ -31,26 +42,35 @@ onMounted(async () => {
 
     <n-divider />
 
-    <n-grid
-      v-if="configs.length > 0"
-      x-gap="12"
-      y-gap="10"
-      cols="1 600:2 900:3 1200:4 1600:5"
-    >
-      <n-grid-item
-        v-for="config in configs"
-        :key="config.id"
-        style="display: flex"
-      >
-        <FirewallBlacklistCard :rule="config" @refresh="read_configs()" />
-      </n-grid-item>
-    </n-grid>
+    <n-spin :show="loading" :description="t('common.loading')">
+      <div class="firewall-content">
+        <n-grid
+          v-if="configs.length > 0"
+          x-gap="12"
+          y-gap="10"
+          cols="1 600:2 900:3 1200:4 1600:5"
+        >
+          <n-grid-item
+            v-for="config in configs"
+            :key="config.id"
+            style="display: flex"
+          >
+            <FirewallBlacklistCard :rule="config" @refresh="read_configs()" />
+          </n-grid-item>
+        </n-grid>
 
-    <n-empty
-      v-else
-      :description="t('common.no_firewall_rules')"
-      style="margin-top: 100px"
-    />
+        <n-empty
+          v-else-if="load_error && !loading"
+          :description="t('common.load_error')"
+          style="margin-top: 100px"
+        />
+        <n-empty
+          v-else-if="!loading"
+          :description="t('common.no_firewall_rules')"
+          style="margin-top: 100px"
+        />
+      </div>
+    </n-spin>
 
     <FirewallBlacklistEditModal
       v-model:show="show_create_modal"
@@ -59,3 +79,9 @@ onMounted(async () => {
     />
   </n-flex>
 </template>
+
+<style scoped>
+.firewall-content {
+  min-height: 180px;
+}
+</style>

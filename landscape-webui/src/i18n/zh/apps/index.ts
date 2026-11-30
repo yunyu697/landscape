@@ -1,0 +1,21 @@
+export default {
+  title: "应用",
+  subtitle: "常用网络应用统一放在这里，按需启用，默认关闭，避免与路由、DNS 和端口配置冲突。",
+  runtime_note:
+    "当前版本先提供统一入口与状态目录。安装、启停接口尚未接入，应用均保持默认关闭。",
+  installed: "已安装",
+  running: "运行中",
+  default_policy: "默认策略",
+  all_disabled: "全部关闭",
+  category_proxy: "代理内核",
+  category_mesh: "组网",
+  not_installed: "未安装",
+  default_off: "默认关闭",
+  runtime: "运行方式",
+  runtime_native: "原生 systemd",
+  runtime_docker: "Docker（可选）",
+  planned: "运行时待接入",
+  mihomo_desc: "兼容 Clash / Mihomo 配置与规则，适合作为主代理内核。",
+  singbox_desc: "支持多种入站、出站协议与透明代理，适合作为轻量代理核心。",
+  tailscale_desc: "基于 WireGuard 的组网工具，用于远程访问和管理内网设备。",
+};

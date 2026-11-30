@@ -49,25 +49,33 @@ const status = computed(() => {
 
 <template>
   <n-card
+    class="m3-detail-card"
     style="min-height: 224px"
-    content-style="display: flex"
+    content-style="display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0;"
     size="small"
     :hoverable="true"
   >
     <template #header>
       <StatusTitle :enable="status" :remark="props.iface_name"></StatusTitle>
     </template>
-    <n-descriptions style="flex: 1" bordered label-placement="top" :column="3">
-      <n-descriptions-item :label="t('lan_ipv6.prefix_info.prefix')">
-        {{ frontEndStore.MASK_INFO(actualPrefix.prefix_ip) }}/{{
-          actualPrefix.prefix_len
-        }}
-      </n-descriptions-item>
-      <n-descriptions-item :label="t('lan_ipv6.prefix_info.prefix_len_status')">
+    <div class="m3-detail-summary" style="grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr)">
+      <div class="m3-detail-cell">
+        <div class="m3-detail-label">
+          {{ t("lan_ipv6.prefix_info.prefix") }}
+        </div>
+        <div class="m3-detail-value-lg m3-detail-mono">
+          {{ frontEndStore.MASK_INFO(actualPrefix.prefix_ip) }}/{{ actualPrefix.prefix_len }}
+        </div>
+      </div>
+      <div class="m3-detail-cell">
+        <div class="m3-detail-label">
+          {{ t("lan_ipv6.prefix_info.prefix_len_status") }}
+        </div>
         <n-tag
           v-if="prefix_status.meets_expected_pd_len === true"
           :bordered="false"
           type="success"
+          size="small"
         >
           {{ t("lan_ipv6.prefix_info.prefix_len_matches") }}
         </n-tag>
@@ -75,75 +83,81 @@ const status = computed(() => {
           v-else-if="prefix_status.meets_expected_pd_len === false"
           :bordered="false"
           type="warning"
+          size="small"
         >
           {{ t("lan_ipv6.prefix_info.prefix_len_mismatch") }}
         </n-tag>
-      </n-descriptions-item>
-      <n-descriptions-item>
-        <template #label>
-          <n-flex align="center">
-            <span> {{ t("lan_ipv6.prefix_info.ip_preferred_time") }} </span>
+      </div>
+    </div>
+
+    <div class="m3-detail-summary" style="grid-template-columns: repeat(3, minmax(0, 1fr))">
+      <div class="m3-detail-cell">
+        <div class="m3-detail-label">
+          <n-flex align="center" :size="2">
+            <span>{{ t("lan_ipv6.prefix_info.ip_preferred_time") }}</span>
             <n-popover trigger="hover">
               <template #trigger>
-                <n-button text>
+                <n-button text size="tiny">
                   <template #icon>
-                    <n-icon><HelpFilled /></n-icon>
+                    <n-icon :size="14"><HelpFilled /></n-icon>
                   </template>
                 </n-button>
               </template>
-              <span>{{
-                t("lan_ipv6.prefix_info.ip_preferred_time_desc")
-              }}</span>
+              <span>{{ t("lan_ipv6.prefix_info.ip_preferred_time_desc") }}</span>
             </n-popover>
           </n-flex>
-        </template>
-        <DurationTime
-          :seconds="actualPrefix.preferred_lifetime"
-          mode="detailed"
-        />
-      </n-descriptions-item>
-      <n-descriptions-item>
-        <template #label>
-          <n-flex align="center">
-            <span> {{ t("lan_ipv6.prefix_info.ip_valid_time") }} </span>
+        </div>
+        <div class="m3-detail-value">
+          <DurationTime
+            :seconds="actualPrefix.preferred_lifetime"
+            mode="detailed"
+          />
+        </div>
+      </div>
+      <div class="m3-detail-cell">
+        <div class="m3-detail-label">
+          <n-flex align="center" :size="2">
+            <span>{{ t("lan_ipv6.prefix_info.ip_valid_time") }}</span>
             <n-popover trigger="hover">
               <template #trigger>
-                <n-button text>
+                <n-button text size="tiny">
                   <template #icon>
-                    <n-icon><HelpFilled /></n-icon>
+                    <n-icon :size="14"><HelpFilled /></n-icon>
                   </template>
                 </n-button>
               </template>
               <span>{{ t("lan_ipv6.prefix_info.ip_valid_time_desc") }}</span>
             </n-popover>
           </n-flex>
-        </template>
-        <DurationTime :seconds="actualPrefix.valid_lifetime" mode="detailed" />
-      </n-descriptions-item>
-      <n-descriptions-item>
-        <template #label>
-          <n-flex align="center">
+        </div>
+        <div class="m3-detail-value">
+          <DurationTime :seconds="actualPrefix.valid_lifetime" mode="detailed" />
+        </div>
+      </div>
+      <div class="m3-detail-cell">
+        <div class="m3-detail-label">
+          <n-flex align="center" :size="2">
             <span>{{ t("lan_ipv6.prefix_info.last_update") }}</span>
             <n-popover trigger="hover">
               <template #trigger>
-                <n-button text>
+                <n-button text size="tiny">
                   <template #icon>
-                    <n-icon><HelpFilled /></n-icon>
+                    <n-icon :size="14"><HelpFilled /></n-icon>
                   </template>
                 </n-button>
               </template>
-              <span>{{
-                t("lan_ipv6.prefix_info.dhcpv6_client_prefix_time")
-              }}</span>
+              <span>{{ t("lan_ipv6.prefix_info.dhcpv6_client_prefix_time") }}</span>
             </n-popover>
           </n-flex>
-        </template>
-        <n-time
-          :time="actualPrefix.last_update_time"
-          format="yyyy-MM-dd hh:mm:ss"
-          :time-zone="prefStore.timezone"
-        />
-      </n-descriptions-item>
-    </n-descriptions>
+        </div>
+        <div class="m3-detail-value">
+          <n-time
+            :time="actualPrefix.last_update_time"
+            format="yyyy-MM-dd hh:mm:ss"
+            :time-zone="prefStore.timezone"
+          />
+        </div>
+      </div>
+    </div>
   </n-card>
 </template>

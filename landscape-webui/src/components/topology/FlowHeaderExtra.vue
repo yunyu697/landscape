@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { useIfaceNodeStore } from "@/stores/iface_node";
 import {
-  Add,
-  FitToScreen,
-  Locked,
-  Unlocked,
-  View,
-  ViewOff,
-} from "@vicons/carbon";
+  AddRound,
+  FitScreenRound,
+  LockOpenRound,
+  LockRound,
+  VisibilityOffRound,
+  VisibilityRound,
+} from "@vicons/material";
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
 
@@ -33,9 +33,11 @@ function toggle_down_devices() {
   >
     <n-float-button
       data-testid="topology-create-bridge"
+      :aria-label="t('common.create_bridge_device')"
+      :title="t('common.create_bridge_device')"
       @click="show_create_dev = true"
     >
-      <n-icon><Add /></n-icon>
+      <n-icon :size="20"><AddRound /></n-icon>
     </n-float-button>
     <n-float-button
       data-testid="topology-fit-view"
@@ -43,24 +45,24 @@ function toggle_down_devices() {
       :title="t('topology.fit_view')"
       @click="emit('fit-view')"
     >
-      <n-icon><FitToScreen /></n-icon>
+      <n-icon :size="20"><FitScreenRound /></n-icon>
     </n-float-button>
     <n-float-button
       data-testid="topology-toggle-down"
       @click="toggle_down_devices"
     >
-      <n-icon>
-        <View v-if="ifaceNodeStore.hide_down_dev" />
-        <ViewOff v-else />
+      <n-icon :size="20">
+        <VisibilityRound v-if="ifaceNodeStore.hide_down_dev" />
+        <VisibilityOffRound v-else />
       </n-icon>
     </n-float-button>
     <n-float-button
       data-testid="topology-toggle-lock"
       @click="ifaceNodeStore.TOGGLE_VIEW_LOCK"
     >
-      <n-icon>
-        <Locked v-if="ifaceNodeStore.view_locked" />
-        <Unlocked v-else />
+      <n-icon :size="20">
+        <LockRound v-if="ifaceNodeStore.view_locked" />
+        <LockOpenRound v-else />
       </n-icon>
     </n-float-button>
     <BridgeCreateModal v-model:show="show_create_dev" />

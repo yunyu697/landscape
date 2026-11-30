@@ -7,6 +7,19 @@ import {
   update_ui_config,
 } from "@/api/sys/config";
 import i18n from "@/i18n";
+import type { M3SchemeId, M3ThemeMode } from "@/theme/m3";
+
+const M3_PREF_KEY = "landscape.m3.theme";
+function readM3Pref(): { mode: M3ThemeMode; scheme: M3SchemeId } {
+  try {
+    const raw = JSON.parse(localStorage.getItem(M3_PREF_KEY) || "{}");
+    const mode: M3ThemeMode = ["light", "dark", "system"].includes(raw.mode) ? raw.mode : "light";
+    const scheme: M3SchemeId = ["violet", "blue", "green", "amber"].includes(raw.scheme) ? raw.scheme : "violet";
+    return { mode, scheme };
+  } catch {
+    return { mode: "light", scheme: "violet" };
+  }
+}
 
 function normalizeLanguage(lang?: string, fallback: string = "zh"): string {
   if (!lang) return fallback;
@@ -20,6 +33,9 @@ export const usePreferenceStore = defineStore("preference", () => {
   const timezone = ref<string | undefined>(undefined);
   const theme = ref<string | undefined>(undefined);
   const expectedHash = ref<string>("");
+  const m3Pref = readM3Pref();
+  const themeMode = ref<M3ThemeMode>(m3Pref.mode);
+  const colorScheme = ref<M3SchemeId>(m3Pref.scheme);
 
   async function loadPreference() {
     try {
@@ -77,10 +93,31 @@ export const usePreferenceStore = defineStore("preference", () => {
     }
   });
 
+  function setThemeMode(mode: M3ThemeMode) {
+    themeMode.value = mode;
+    saveM3Pref();
+  }
+  function setColorScheme(scheme: M3SchemeId) {
+    colorScheme.value = scheme;
+    saveM3Pref();
+  }
+  function saveM3Pref() {
+    try {
+      localStorage.setItem(M3_PREF_KEY, JSON.stringify({ mode: themeMode.value, scheme: colorScheme.value }));
+    } catch {
+      /* storage may be unavailable */
+    }
+  }
+  watch([themeMode, colorScheme], saveM3Pref);
+
   return {
     language,
     timezone,
     theme,
+    themeMode,
+    colorScheme,
+    setThemeMode,
+    setColorScheme,
     expectedHash,
     loadPreference,
     loadPreferenceForEdit,

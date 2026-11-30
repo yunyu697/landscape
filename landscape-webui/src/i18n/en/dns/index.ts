@@ -61,6 +61,7 @@ export default {
     err_ip_required: "IP address is required",
     err_ip_invalid: "Please enter a valid IPv4 or IPv6 address",
     err_match_rules_required: "At least one domain match rule is required",
+    err_match_rules_empty: "A match rule cannot be empty",
   },
   upstream_edit: {
     title: "DNS Upstream Config",

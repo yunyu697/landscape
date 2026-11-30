@@ -196,9 +196,16 @@ const services = computed(() => {
 });
 function pillStyle(status?: ServiceStatus) {
   const color = get_service_status_color(status, theme.value);
+  if (!status) {
+    return {
+      borderColor: "transparent",
+      backgroundColor: "var(--m3-surface)",
+      color: theme.value.textColor2,
+    };
+  }
   return {
-    borderColor: changeColor(color, { alpha: status ? 0.45 : 0.22 }),
-    backgroundColor: changeColor(color, { alpha: status ? 0.12 : 0.06 }),
+    borderColor: "transparent",
+    backgroundColor: changeColor(color, { alpha: 0.14 }),
     color,
   };
 }
@@ -281,7 +288,7 @@ function pillStyle(status?: ServiceStatus) {
   font-weight: 600;
   line-height: 1;
   padding: 3px 7px;
-  border: 1px solid;
+  border: 0;
   border-radius: 999px;
   cursor: pointer;
 }

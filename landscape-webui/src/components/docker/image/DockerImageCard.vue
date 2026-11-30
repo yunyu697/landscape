@@ -54,7 +54,11 @@ async function delete_image() {
 const show_create_model = ref(false);
 </script>
 <template>
-  <n-card size="small">
+  <n-card
+    class="docker-image-card"
+    size="small"
+    content-style="display: flex; flex-direction: column; gap: 14px;"
+  >
     <template #header>
       <n-ellipsis>
         {{ props.image.Id }}
@@ -90,21 +94,26 @@ const show_create_model = ref(false);
       </n-flex>
     </template>
 
-    <n-descriptions :column="1" label-placement="left">
-      <n-descriptions-item :label="t('common.created_at')">
-        <n-time
-          v-if="time !== undefined"
-          :time="time"
-          :time-zone="prefStore.timezone"
-        />
-        <span v-else>N/A</span>
-      </n-descriptions-item>
-
-      <n-descriptions-item :label="t('common.size')">
-        <span v-if="size !== undefined"> {{ size }} MB</span>
-        <span v-else>N/A</span>
-      </n-descriptions-item>
-    </n-descriptions>
+    <div class="m3-detail-summary" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
+      <div class="m3-detail-cell">
+        <div class="m3-detail-label">{{ t("common.created_at") }}</div>
+        <div class="m3-detail-value">
+          <n-time
+            v-if="time !== undefined"
+            :time="time"
+            :time-zone="prefStore.timezone"
+          />
+          <span v-else>N/A</span>
+        </div>
+      </div>
+      <div class="m3-detail-cell">
+        <div class="m3-detail-label">{{ t("common.size") }}</div>
+        <div class="m3-detail-value">
+          <span v-if="size !== undefined">{{ size }} MB</span>
+          <span v-else>N/A</span>
+        </div>
+      </div>
+    </div>
 
     <!-- {{ props.container }} -->
 
@@ -121,3 +130,9 @@ const show_create_model = ref(false);
     ></ContainerRunModal>
   </n-card>
 </template>
+
+<style scoped>
+.docker-image-card {
+  width: 100%;
+}
+</style>

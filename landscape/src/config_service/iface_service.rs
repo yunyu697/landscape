@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 pub use landscape_common::dev::iface::{IfaceInfo, IfaceTopology, IfacesInfo, RawIfaceInfo};
 use landscape_common::service::controller::ConfigStoreController;
+use landscape_common::service::ServiceConfigError;
 use landscape_common::{
     config_service::iface::{IfaceCpuSoftBalance, IfaceZoneType, NetworkIfaceConfig, WifiMode},
     database::store::ConfigStore,
@@ -96,17 +97,42 @@ impl IfaceManagerService {
         IfacesInfo { managed, unmanaged }
     }
 
-    pub async fn create_bridge(&self, bridge_config: BridgeCreate) {
-        if crate::create_bridge(bridge_config.name.clone()).await {
-            let bridge_info = NetworkIfaceConfig::crate_bridge(bridge_config.name, None);
+    pub async fn create_bridge(
+        &self,
+        bridge_config: BridgeCreate,
+    ) -> Result<(), ServiceConfigError> {
+        let name = bridge_config.name.clone();
+        if crate::create_bridge(name.clone()).await {
+            let bridge_info = NetworkIfaceConfig::crate_bridge(name, None);
             self.set_iface_config(bridge_info).await;
+            Ok(())
+        } else {
+            Err(ServiceConfigError::InvalidConfig {
+                reason: format!("failed to create bridge '{name}'"),
+            })
         }
     }
 
-    pub async fn delete_bridge(&self, name: String) {
-        if crate::delete_bridge(name.clone()).await {
-            let _ = self.delete(name).await;
+    pub async fn delete_bridge(&self, name: String) -> Result<(), ServiceConfigError> {
+        if !crate::delete_bridge(name.clone()).await {
+            return Err(ServiceConfigError::InvalidConfig {
+                reason: format!("failed to delete bridge '{name}'"),
+            });
         }
+
+        // Deleting a bridge detaches its members in the kernel, so their persisted
+        // controller_name must be cleared too. Otherwise a reboot would try to
+        // re-attach them to a bridge that no longer exists.
+        let configs = self.list().await.unwrap_or_default();
+        for mut config in configs {
+            if config.controller_name.as_deref() == Some(name.as_str()) {
+                config.controller_name = None;
+                self.set_iface_config(config).await;
+            }
+        }
+
+        let _ = self.delete(name).await;
+        Ok(())
     }
 
     pub async fn set_controller(
@@ -117,18 +143,21 @@ impl IfaceManagerService {
             master_name,
             master_ifindex,
         }: AddController,
-    ) {
-        let iface_info = crate::set_controller(&link_name, master_ifindex).await;
-        if let Some(iface_info) = iface_info {
-            let mut link_config = if let Some(link_config) = self.get_iface_config(link_name).await
-            {
-                link_config
-            } else {
-                from_phy_dev(&iface_info)
-            };
-            link_config.controller_name = master_name;
-            self.set_iface_config(link_config).await;
-        }
+    ) -> Result<(), ServiceConfigError> {
+        let Some(iface_info) = crate::set_controller(&link_name, master_ifindex).await else {
+            return Err(ServiceConfigError::InvalidConfig {
+                reason: format!("failed to update controller for '{link_name}'"),
+            });
+        };
+        let mut link_config = if let Some(link_config) = self.get_iface_config(link_name.clone()).await
+        {
+            link_config
+        } else {
+            from_phy_dev(&iface_info)
+        };
+        link_config.controller_name = master_name;
+        self.set_iface_config(link_config).await;
+        Ok(())
     }
 
     pub async fn change_zone(&self, ChangeZone { iface_name, zone }: ChangeZone) {

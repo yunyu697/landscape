@@ -157,7 +157,6 @@ async function submitRule() {
 
       commit_spin.value = true;
       await push_dns_upstream(rule.value);
-      console.log("submit success");
       show.value = false;
       emit("refresh");
     } finally {

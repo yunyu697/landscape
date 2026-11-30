@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useFrontEndStore } from "@/stores/front_end_config";
-import { IosEye, IosEyeOff } from "@vicons/ionicons4";
+import { VisibilityOffFilled, VisibilityRound } from "@vicons/material";
 import { useI18n } from "vue-i18n";
 
 const frontEndStore = useFrontEndStore();
@@ -10,28 +10,21 @@ const { t } = useI18n();
   <n-popover trigger="hover">
     <template #trigger>
       <n-button
-        v-if="frontEndStore.presentation_mode"
-        text
-        style="font-size: 24px"
+        quaternary
+        circle
+        class="header-action"
+        :class="{ 'is-on': frontEndStore.presentation_mode }"
+        aria-label="隐私模式"
         @click="
           frontEndStore.presentation_mode = !frontEndStore.presentation_mode
         "
       >
-        <n-icon>
-          <IosEyeOff />
-        </n-icon>
-      </n-button>
-      <n-button
-        v-else
-        text
-        style="font-size: 24px"
-        @click="
-          frontEndStore.presentation_mode = !frontEndStore.presentation_mode
-        "
-      >
-        <n-icon>
-          <IosEye />
-        </n-icon>
+        <template #icon>
+          <n-icon :size="20">
+            <VisibilityOffFilled v-if="frontEndStore.presentation_mode" />
+            <VisibilityRound v-else />
+          </n-icon>
+        </template>
       </n-button>
     </template>
     <span>

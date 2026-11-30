@@ -147,6 +147,12 @@ watch(
       fontFamily:
         '"v-mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
       allowProposedApi: true,
+      theme: {
+        background: "#1D1B20",
+        foreground: "#E6E0E9",
+        cursor: "#D0BCFF",
+        selectionBackground: "#4F378B",
+      },
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -277,8 +283,8 @@ function onResizeMove(event: PointerEvent) {
       body-content-style="height: 100%; padding: 0; display: flex; flex-direction: column;"
       header-class="terminal-header"
       :header-style="{
-        padding: '4px 8px',
-        minHeight: '36px',
+        padding: '0 10px',
+        minHeight: '48px',
         boxSizing: 'border-box',
       }"
     >
@@ -597,7 +603,10 @@ function onResizeMove(event: PointerEvent) {
   min-width: 0;
   min-height: 0;
   z-index: 1000;
-  background: var(--n-color-modal);
+  overflow: hidden;
+  border: 0;
+  background: var(--m3-surface-low);
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--m3-on-surface) 14%, transparent);
 }
 .terminal-dock.at-bottom {
   height: var(--dock-size);
@@ -606,28 +615,34 @@ function onResizeMove(event: PointerEvent) {
 .terminal-dock.at-right {
   width: var(--dock-size);
   max-width: calc(100% - 8px);
-  border-left: 2px solid rgb(72, 72, 78);
+  border-radius: 16px 0 0 16px;
+}
+.terminal-dock.at-bottom {
+  border-radius: 16px 16px 0 0;
 }
 .terminal-container {
   flex: 1;
   min-width: 0;
   min-height: 0;
-  background-color: #000;
+  margin: 0 8px 8px;
+  border-radius: 12px;
+  background-color: #1D1B20;
   overflow: hidden;
 }
 
 /* Unified header style */
 .dock-header,
 :deep(.terminal-header) {
-  min-height: 36px;
+  min-height: 48px;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  padding: 4px 8px;
-  background-color: rgb(72, 72, 78) !important;
-  border-bottom: 1px solid rgb(60, 60, 66) !important;
-  color: #fff;
+  padding: 0 10px;
+  background-color: var(--m3-surface-container) !important;
+  border-bottom: 1px solid var(--m3-outline-divider) !important;
+  color: var(--m3-on-surface);
   flex-shrink: 0;
+  transition: background-color .24s ease, color .24s ease, border-color .24s ease;
 }
 
 .at-bottom .resize-handle {
@@ -648,13 +663,13 @@ function onResizeMove(event: PointerEvent) {
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: rgb(72, 72, 78);
+  background-color: var(--m3-surface-container);
   transition: background-color 0.2s;
 }
 
 .resize-handle::after {
   content: "";
-  background-color: rgb(120, 120, 126);
+  background-color: var(--m3-outline-soft);
   border-radius: 2px;
 }
 

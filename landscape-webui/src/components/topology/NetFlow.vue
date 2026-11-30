@@ -2,14 +2,16 @@
 import { type Connection, VueFlow, useVueFlow } from "@vue-flow/core";
 import { MiniMap } from "@vue-flow/minimap";
 import { useElementSize } from "@vueuse/core";
-import { useMessage, useThemeVars } from "naive-ui";
+import { useDialog, useMessage, useThemeVars } from "naive-ui";
 import { changeColor } from "seemly";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { add_controller } from "@/api/network";
+import { add_controller, set_controller } from "@/api/network";
 import FlowHeaderExtra from "@/components/topology/FlowHeaderExtra.vue";
 import FlowNode from "@/components/topology/FlowNode.vue";
+import TopologyEdge from "@/components/topology/TopologyEdge.vue";
+import MobileTopology from "@/components/topology/MobileTopology.vue";
 import TopologyDetailDrawer from "./TopologyDetailDrawer.vue";
 import TopologyDetailPanel from "@/components/topology/TopologyDetailPanel.vue";
 import { NetDev } from "@/lib/network/dev";
@@ -37,6 +39,7 @@ const {
   setViewport,
 } = useVueFlow();
 const message = useMessage();
+const dialog = useDialog();
 const ifaceNodeStore = useIfaceNodeStore();
 const topologyMetrics = useTopologyMetricsStore();
 const themeVars = useThemeVars();
@@ -44,6 +47,7 @@ const containerRef = ref<HTMLElement | null>(null);
 const { width } = useElementSize(containerRef);
 const selectedIfaceId = ref<number | null>(null);
 const connectionLoading = ref(false);
+const selectedEdgeId = ref<string | null>(null);
 
 const MOBILE_BREAKPOINT = 960;
 const MIN_READABLE_ZOOM = 0.78;
@@ -95,12 +99,15 @@ const flowEdges = computed(() => {
 
   return ifaceNodeStore.edges.map((edge) => ({
     ...edge,
-    class:
+    class: [
+      "normal-edge",
       highlighted &&
       (!highlighted.has(Number(edge.source)) ||
         !highlighted.has(Number(edge.target)))
-        ? "normal-edge is-dimmed"
-        : "normal-edge",
+        ? "is-dimmed"
+        : "",
+      edge.id === selectedEdgeId.value ? "is-selected" : "",
+    ],
   }));
 });
 const miniMapMaskColor = computed(() =>
@@ -116,13 +123,12 @@ const flowStyle = computed(() => ({
   "--topology-flow-accent-soft": changeColor(themeVars.value.infoColor, {
     alpha: 0.08,
   }),
-  "--topology-flow-bg": changeColor(themeVars.value.bodyColor, { alpha: 0.98 }),
-  "--topology-flow-bg-soft": changeColor(themeVars.value.cardColor, {
-    alpha: 0.98,
-  }),
+  "--topology-flow-bg": themeVars.value.bodyColor,
+  "--topology-flow-bg-soft": themeVars.value.bodyColor,
   "--topology-flow-edge": changeColor(themeVars.value.textColor3, {
-    alpha: 0.78,
+    alpha: 0.62,
   }),
+  "--topology-flow-edge-active": themeVars.value.primaryColor,
   "--topology-flow-minimap-bg": changeColor(themeVars.value.cardColor, {
     alpha: 0.96,
   }),
@@ -291,8 +297,59 @@ async function handleConnect(connection: Connection) {
   }
 }
 
+async function detachFromBridge(controller: NetDev, child: NetDev) {
+  await set_controller({
+    link_name: child.name,
+    link_ifindex: child.index,
+    master_name: null,
+    master_ifindex: null,
+  });
+  selectedEdgeId.value = null;
+  await ifaceNodeStore.UPDATE_INFO();
+  selectedIfaceId.value = child.index;
+  message.success(t("topology.panel.detach_success", { child: child.name, bridge: controller.name }));
+}
+
+function handleEdgeClick(payload: { edge?: { id: string; source: string; target: string } }) {
+  const edge = payload?.edge;
+  if (!edge) return;
+
+  const controller = findDeviceByNodeId(edge.source);
+  const child = findDeviceByNodeId(edge.target);
+
+  if (!controller || !child) return;
+  if (controller.dev_kind !== "bridge") {
+    message.warning(t("topology.panel.detach_bridge_only"));
+    return;
+  }
+  if (child.controller_id !== controller.index) {
+    message.warning(t("topology.panel.detach_not_member"));
+    return;
+  }
+
+  selectedEdgeId.value = edge.id;
+  dialog.warning({
+    title: t("topology.panel.detach_title"),
+    content: t("topology.panel.detach_content", { child: child.name, bridge: controller.name }),
+    positiveText: t("topology.panel.detach_confirm"),
+    negativeText: "取消",
+    positiveButtonProps: { type: "error", tertiary: true },
+    onPositiveClick: async () => {
+      try {
+        await detachFromBridge(controller, child);
+      } catch (error: any) {
+        message.error(error?.message ?? t("topology.panel.detach_failed"));
+      }
+    },
+  });
+}
+
 ifaceNodeStore.SETTING_CALL_BACK(() => {
-  scheduleFitTopology("readable");
+  scheduleFitTopology(isDrawerMode.value ? "overview" : "readable");
+});
+
+watch(isDrawerMode, (drawer) => {
+  if (drawer) scheduleFitTopology("overview");
 });
 
 // Feed measured node heights back into the layout store (batched per frame).
@@ -364,13 +421,16 @@ onNodeClick(({ node }) => {
 });
 
 onPaneClick(() => {
+  selectedEdgeId.value = null;
   closePanel();
 });
 </script>
 
 <template>
   <div ref="containerRef" class="topology-shell" data-testid="topology-page">
+    <MobileTopology v-if="isDrawerMode" />
     <VueFlow
+      v-else
       class="topology-flow"
       :style="flowStyle"
       :nodes="flowNodes"
@@ -381,13 +441,16 @@ onPaneClick(() => {
       :connect-on-click="false"
       :zoom-on-scroll="false"
       :fit-view-on-init="false"
-      @nodes-initialized="
-        isDrawerMode && ifaceNodeStore.view_locked && scheduleFitTopology()
-      "
+      @nodes-initialized="isDrawerMode && scheduleFitTopology('overview')"
       :min-zoom="isDrawerMode ? 0.15 : 0.5"
       :pane-click-distance="4"
       @connect="handleConnect"
+      @edge-click="handleEdgeClick"
     >
+      <template #edge-topo="edgeProps">
+        <TopologyEdge v-bind="edgeProps" />
+      </template>
+
       <template #node-netflow="nodeProps">
         <FlowNode
           :node="nodeProps.data"

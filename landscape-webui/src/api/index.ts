@@ -18,6 +18,18 @@ function formatApiErrorTemplate(
  * Apply common interceptors (auth token, token refresh, error handling)
  * to any axios instance.
  */
+let last_error_toast = { message: "", at: 0 };
+
+function notifyError(message: string) {
+  if (!window.$message) return;
+  const now = Date.now();
+  if (message === last_error_toast.message && now - last_error_toast.at < 2000) {
+    return;
+  }
+  last_error_toast = { message, at: now };
+  window.$message.error(message);
+}
+
 export function applyInterceptors(instance: AxiosInstance): AxiosInstance {
   instance.interceptors.request.use(
     (config) => {
@@ -52,6 +64,12 @@ export function applyInterceptors(instance: AxiosInstance): AxiosInstance {
             path: "/login",
             state: currentPath === "/login" ? {} : { redirect: currentPath },
           });
+
+          // Signed-out background polls must not stack "missing authorization" toasts on the login card.
+          const sent_auth = Boolean(error.config?.headers?.Authorization);
+          if (currentPath === "/login" || !sent_auth) {
+            return Promise.reject(error.response.data);
+          }
         }
 
         const locale =
@@ -74,8 +92,8 @@ export function applyInterceptors(instance: AxiosInstance): AxiosInstance {
             ? (i18n.global.t(errorKey, args || {}) as string)
             : message;
 
-        if (displayMsg && window.$message && !error.config?.silent) {
-          window.$message.error(displayMsg);
+        if (displayMsg && !error.config?.silent) {
+          notifyError(displayMsg);
         }
         return Promise.reject(error.response.data);
       }

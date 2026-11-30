@@ -23,6 +23,18 @@ const is_down = computed(() => {
   );
 });
 
+const status_text = computed(() => {
+  if (dockerStatus.docker_status.t === "failed") {
+    return t("docker.docker_status.failed");
+  }
+  if (dockerStatus.docker_status.t === "stop") {
+    return t("docker.docker_status.stopped");
+  }
+  return t("docker.docker_status.running", {
+    count: dockerStatus.container_summarys.length,
+  });
+});
+
 async function start() {
   await start_docker_service();
 }
@@ -31,7 +43,10 @@ async function stop() {
 }
 </script>
 <template>
-  <n-card content-style="display: flex;">
+  <n-card
+    class="m3-detail-card docker-status-card"
+    content-style="display: flex; align-items: center; padding: 12px 20px;"
+  >
     <template #header>
       <n-icon
         :color="get_service_status_color(dockerStatus.docker_status, themeVars)"
@@ -63,11 +78,25 @@ async function stop() {
         </n-popconfirm>
       </n-flex>
     </template>
-    <n-flex justify="center" align="center" style="flex: 1">
-      <n-empty description="TODO"> </n-empty>
-    </n-flex>
-    <!-- // TODO 展示使用资源
-    {{ dockerStatus.docker_status }} -->
+    <n-spin
+      :show="dockerStatus.initial_loading"
+      :description="t('common.loading')"
+      :content-style="{
+        visibility: dockerStatus.initial_loading ? 'hidden' : 'visible',
+      }"
+      style="width: 100%"
+    >
+      <n-flex
+        align="center"
+        :size="10"
+        style="min-height: 32px; flex-wrap: wrap"
+      >
+        <n-text depth="3">{{ status_text }}</n-text>
+        <n-text v-if="dockerStatus.container_error" type="warning">
+          {{ t("docker.docker_status.container_error") }}
+        </n-text>
+      </n-flex>
+    </n-spin>
     <!-- <template #footer> #footer </template>
     <template #action> #action </template> -->
     <DockerImageDrawer v-model:show="show_image_drawer" />

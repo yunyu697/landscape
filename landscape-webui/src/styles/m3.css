@@ -1,0 +1,388 @@
+:root {
+  --m3-rail-width: 96px;
+  --m3-rail-expanded: 256px;
+  --m3-page-inset: 24px;
+  --m3-header-inset: 16px;
+  --m3-card-radius: 16px;
+}
+
+html[data-m3="light"] { color-scheme: light; }
+html[data-m3="dark"] { color-scheme: dark; }
+
+/* M3 navigation rail / hierarchical drawer */
+.m3-rail {
+  box-sizing: border-box;
+  width: var(--m3-rail-width);
+  flex: 0 0 var(--m3-rail-width);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 8px;
+  overflow: hidden;
+  background: var(--m3-surface-low);
+  color: var(--m3-on-surface);
+  z-index: 20;
+  transition: width .24s cubic-bezier(.2, 0, 0, 1), flex-basis .24s cubic-bezier(.2, 0, 0, 1);
+}
+.m3-rail.is-expanded {
+  width: var(--m3-rail-expanded);
+  flex-basis: var(--m3-rail-expanded);
+}
+.m3-rail .rail-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 2px 8px;
+  flex: 0 0 auto;
+}
+.m3-rail .rail-logo {
+  width: 44px; height: 44px; flex: 0 0 44px; border-radius: 14px;
+  background: var(--m3-primary); color: var(--m3-on-primary);
+  display: grid; place-items: center;
+  margin: 0 auto;
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--m3-primary) 28%, transparent);
+}
+.m3-rail.is-expanded .rail-logo { margin: 0; }
+.m3-rail .rail-logo .landscape-mark { width: 26px; height: 26px; }
+.m3-rail .rail-brand {
+  display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px;
+}
+.m3-rail .rail-brand strong { font-size: 15px; font-weight: 600; line-height: 1.1; }
+.m3-rail .rail-brand span { font-size: 11px; color: var(--m3-on-surface-variant); }
+.m3-rail .rail-toggle {
+  width: 32px; height: 32px; flex: 0 0 32px; border: 0; border-radius: 16px;
+  background: transparent; color: var(--m3-on-surface-variant);
+  display: grid; place-items: center; cursor: pointer;
+}
+.m3-rail .rail-toggle:hover { background: color-mix(in srgb, var(--m3-primary) 8%, transparent); color: var(--m3-primary); }
+.m3-rail .rail-scroll {
+  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  padding: 2px 0 8px; scrollbar-width: thin;
+}
+.m3-rail .rail-group { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
+.m3-rail .rail-item {
+  width: 100%; max-width: 80px; height: 56px; margin: 0 auto;
+  border: 0; border-radius: 12px; background: transparent;
+  color: var(--m3-on-surface-variant);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  font: inherit; font-size: 12px; cursor: pointer;
+  transition: background-color .16s ease, color .16s ease, padding .24s ease;
+}
+.m3-rail.is-expanded .rail-item {
+  max-width: none; height: 44px; padding: 0 12px;
+  flex-direction: row; justify-content: flex-start; gap: 12px;
+  font-size: 13px; font-weight: 500; text-align: start;
+}
+.m3-rail .rail-item:hover { background: color-mix(in srgb, var(--m3-primary) 8%, transparent); color: var(--m3-on-surface); }
+.m3-rail .rail-item.on { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); }
+.m3-rail .rail-group.is-active .rail-parent { color: var(--m3-on-surface); }
+.m3-rail .rail-group.is-active .rail-parent .n-icon { color: var(--m3-primary); }
+.m3-rail .rail-item .n-icon { opacity: .9; transition: transform .2s cubic-bezier(.2,0,0,1), opacity .2s ease; }
+.m3-rail .rail-item:hover .n-icon, .m3-rail .rail-item.on .n-icon { opacity: 1; }
+.m3-rail .rail-item.on .n-icon { transform: scale(1.05); }
+.m3-rail .rail-label {
+  font-size: 11px; line-height: 1.2; text-align: center;
+  white-space: normal; word-break: break-word; max-width: 84px;
+}
+.m3-rail.is-expanded .rail-label {
+  font-size: 13px; line-height: 1.25; text-align: start; max-width: none;
+}
+.m3-rail .rail-children { display: flex; flex-direction: column; gap: 1px; padding: 2px 0 4px 20px; }
+.m3-rail .rail-child {
+  display: flex; align-items: center; gap: 10px;
+  width: 100%; min-height: 34px; padding: 0 10px;
+  border: 0; border-radius: 10px; background: transparent;
+  color: var(--m3-on-surface-variant);
+  font: inherit; font-size: 12.5px; text-align: start; cursor: pointer;
+}
+.m3-rail .rail-child:hover { background: color-mix(in srgb, var(--m3-primary) 7%, transparent); color: var(--m3-on-surface); }
+.m3-rail .rail-child.on { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); font-weight: 600; }
+.m3-rail .rail-child__dot {
+  width: 5px; height: 5px; flex: 0 0 5px; border-radius: 50%;
+  background: var(--m3-outline-variant);
+}
+.m3-rail .rail-child.on .rail-child__dot { background: var(--m3-primary); }
+.m3-rail .rail-foot {
+  margin-top: auto; padding: 8px 4px; font-size: 10px;
+  color: var(--m3-on-surface-variant); text-align: center; flex: 0 0 auto;
+}
+
+/* M3 top app bar + access tabs */
+.app-header {
+  height: 56px !important;
+  /* One 16px inset from the rail to the first tab label, and 16px to the right edge. */
+  padding: 0 var(--m3-header-inset) 0 0 !important;
+  background: var(--m3-surface-low);
+  border-bottom: 0 !important;
+}
+.app-header .header-action {
+  width: 40px !important;
+  height: 40px !important;
+  border-radius: 20px !important;
+  color: var(--m3-on-surface-variant);
+}
+.app-header .header-action:hover { color: var(--m3-primary) !important; }
+.app-header .header-action.is-on {
+  background: var(--m3-primary-container) !important;
+  color: var(--m3-on-primary-container) !important;
+}
+.app-header .header-action .n-icon svg { max-width: 20px; max-height: 20px; }
+.m3-tabs { display: flex; align-items: center; width: 100%; min-width: 0; gap: 8px; height: 48px; border-bottom: 1px solid var(--m3-outline-divider); }
+.m3-tabs .page-location {
+  display: flex; min-width: 0; align-items: baseline; gap: 7px;
+  padding: 0 16px; overflow: hidden; white-space: nowrap;
+}
+.m3-tabs .page-location__parent { color: var(--m3-on-surface-variant); font-size: 13px; }
+.m3-tabs .page-location__sep { color: var(--m3-on-surface-variant); font-size: 13px; }
+.m3-tabs .page-location__current {
+  overflow: hidden; text-overflow: ellipsis;
+  color: var(--m3-on-surface); font-size: 15px; font-weight: 600;
+}
+.m3-tabs .tabstrip { display: flex; align-items: stretch; gap: 2px; overflow-x: auto; flex: 0 1 auto; min-width: 0; max-width: 100%; scrollbar-width: none; }
+.m3-tabs .tabstrip::-webkit-scrollbar { display: none; }
+.m3-tabs .m3-tab {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto;
+  height: 48px; padding: 0 16px; border: 0; background: transparent; cursor: pointer;
+  color: var(--m3-on-surface-variant); font-size: 14px;
+}
+.m3-tabs .m3-tab.on { color: var(--m3-on-surface); font-weight: 500; }
+.m3-tabs .m3-tab.on::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--m3-primary); }
+.m3-tabs .tab-close { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: inherit; opacity: .55; font-size: 11px; }
+.m3-tabs .tab-close:hover { opacity: 1; background: color-mix(in srgb, var(--m3-on-surface) 10%, transparent); }
+.m3-tabs .tab-add { width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; color: var(--m3-on-surface-variant); font-size: 18px; cursor: pointer; }
+.m3-tabs .tab-add:hover { background: color-mix(in srgb, var(--m3-primary) 8%, transparent); }
+
+/* 拓扑连线不显示文字标签，避免压在连线上 */
+.topology-flow .vue-flow__edge-textwrapper,
+.topology-flow .vue-flow__edge-text { display: none; }
+
+/* Keep Naive content tonal: lowest container + elevation, never a 1dp outline */
+.n-card {
+  border: 0 !important;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--m3-on-surface) 8%, transparent),
+              0 2px 6px color-mix(in srgb, var(--m3-on-surface) 5%, transparent) !important;
+}
+.n-button { border: 0 !important; }
+
+/* PWA / 刘海屏安全区 */
+@media (max-width: 768px) {
+  .app-header {
+    height: calc(56px + env(safe-area-inset-top)) !important;
+    padding-top: env(safe-area-inset-top) !important;
+  }
+  .workspace {
+    top: calc(56px + env(safe-area-inset-top)) !important;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* Motion: rail, tabs, cards, page changes */
+.m3-rail,
+.rail-item,
+.rail-label,
+.m3-tabs .m3-tab,
+.m3-tabs .tab-close,
+.m3-tabs .tab-add,
+.n-card,
+.n-button {
+  transition:
+    width 0.24s cubic-bezier(0.2, 0, 0, 1),
+    flex-basis 0.24s cubic-bezier(0.2, 0, 0, 1),
+    background-color 0.24s cubic-bezier(0.2, 0, 0, 1),
+    color 0.24s cubic-bezier(0.2, 0, 0, 1),
+    border-color 0.24s cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 0.24s cubic-bezier(0.2, 0, 0, 1),
+    transform 0.18s cubic-bezier(0.2, 0, 0, 1);
+}
+.m3-rail .rail-item:active { transform: scale(0.96); }
+.m3-tabs .m3-tab.on::after { transition: background-color 0.24s ease, transform 0.24s ease; }
+/* One card shape/container across every page: legacy per-view radii must not win. */
+.n-card {
+  border-radius: var(--m3-card-radius) !important;
+  background-color: var(--m3-card-bg) !important;
+}
+.n-card:hover { box-shadow: 0 6px 16px color-mix(in srgb, var(--m3-on-surface) 8%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+  .m3-rail .rail-item, .m3-tabs .m3-tab, .n-card, .n-button { transition: none; }
+}
+
+/* One control shape across forms: 12px rounded rectangles, never pills */
+.n-base-selection,
+.n-base-selection .n-base-selection-label,
+.n-date-picker,
+.n-input-number .n-input,
+.n-input {
+  border-radius: 12px !important;
+}
+.n-input-number .n-input-number-suffix {
+  border-radius: 0 12px 12px 0;
+}
+
+
+/* Shared empty area while a list request is still in flight. */
+.list-loading-placeholder {
+  min-height: 180px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+
+/* Wide data tables scroll inside the page instead of widening it. */
+.table-page {
+  width: 100%;
+  min-width: 0;
+}
+.table-scroll {
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+/* Tables share the card corner language; clip the white header/row surfaces
+   instead of leaving square edges inside the rounded page surfaces. */
+.n-data-table {
+  border-radius: var(--m3-card-radius) !important;
+  clip-path: inset(0 round var(--m3-card-radius));
+}
+
+
+/* Preset-card dialogs must stay inside the viewport and scroll their body,
+   so the footer actions remain reachable on short or narrow screens. */
+.n-modal.n-card {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 24px);
+  max-width: calc(100vw - 24px) !important;
+}
+.n-modal.n-card > .n-card-header,
+.n-modal.n-card > .n-card__footer {
+  flex: 0 0 auto;
+}
+.n-modal.n-card > .n-card-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Shared card detail layout: tonal summary block, labelled fields and chips.
+   Applied where a card previously used a bordered descriptions table. */
+.m3-detail-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.m3-detail-summary {
+  display: grid;
+  gap: 12px;
+}
+.m3-detail-cell {
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--m3-surface-container);
+}
+.m3-detail-label {
+  margin-bottom: 4px;
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+  line-height: 1.3;
+}
+.m3-detail-value {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.m3-detail-value-lg {
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.m3-detail-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.m3-detail-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.m3-detail-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: var(--m3-surface-container);
+  font-size: 13px;
+  line-height: 1.2;
+}
+.m3-detail-mono {
+  font-family: var(--font-mono);
+}
+
+/* Card headers keep a readable title row on narrow screens: title takes a
+   full row and the action buttons wrap underneath it. */
+/* Keep a readable title even when a card carries many header actions:
+   cap the extra area and let its buttons wrap instead of squeezing the title. */
+.m3-detail-card .n-card-header__extra {
+  min-width: 0;
+  max-width: calc(100% - 150px);
+}
+.m3-detail-card .n-card-header__extra > .n-flex {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 8px;
+}
+
+/* Cards with many header actions put the action row underneath the title,
+   so the title never has to truncate to make room. */
+.m3-detail-card--stacked-header .n-card-header {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.m3-detail-card--stacked-header .n-card-header__main {
+  flex: 1 0 100% !important;
+  width: 100% !important;
+  min-width: 0;
+}
+.m3-detail-card--stacked-header .n-card-header__extra {
+  width: 100%;
+  max-width: 100% !important;
+  margin-left: 0;
+}
+.m3-detail-card--stacked-header .n-card-header__extra > .n-flex {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  row-gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .m3-detail-card .n-card-header {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .m3-detail-card .n-card-header__main {
+    flex: 1 0 100% !important;
+    width: 100% !important;
+    min-width: 0;
+  }
+  .m3-detail-card .n-card-header__extra {
+    width: 100%;
+    max-width: 100% !important;
+    margin-left: 0;
+  }
+  .m3-detail-card .n-card-header__extra .n-flex {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+
+/* Card action bars are part of the tonal card surface, not a white strip. */
+.n-card > .n-card__action {
+  background-color: transparent !important;
+  border-top-color: color-mix(in srgb, var(--m3-on-surface) 10%, transparent);
+}

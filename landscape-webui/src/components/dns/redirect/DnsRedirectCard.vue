@@ -38,75 +38,79 @@ async function del() {
 </script>
 
 <template>
-  <n-card size="small">
+  <n-card
+    size="small"
+    class="redirect-card"
+    content-style="display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0;"
+  >
     <template #header>
       <StatusTitle :enable="rule.enable" :remark="title"></StatusTitle>
     </template>
 
-    <n-descriptions
-      label-style="width: 81px"
-      bordered
-      label-placement="left"
-      :column="1"
-      size="small"
-    >
-      <n-descriptions-item :label="t('dns.redirect_card.apply_to')">
-        <n-flex v-if="rule.apply_flows.length > 0">
-          <n-tag v-for="value in rule.apply_flows" :bordered="false">
-            {{ value === 0 ? t("dns.redirect_card.default_flow") : value }}
-          </n-tag>
-        </n-flex>
-        <n-flex v-else>
-          <span style="min-height: 28px">{{
-            t("dns.redirect_card.all_flows")
-          }}</span>
-        </n-flex>
-      </n-descriptions-item>
+    <div class="redirect-summary">
+      <div class="summary-cell">
+        <div class="cell-label">{{ t("dns.redirect_card.answer_mode") }}</div>
+        <div class="cell-value">{{ answerModeText }}</div>
+      </div>
+      <div class="summary-cell">
+        <div class="cell-label">
+          {{ t("dns.redirect_card.block_metadata_queries") }}
+        </div>
+        <div class="cell-value">{{ blockMetadataQueriesText }}</div>
+      </div>
+    </div>
 
-      <n-descriptions-item :label="t('dns.redirect_card.answer_mode')">
-        {{ answerModeText }}
-      </n-descriptions-item>
+    <div class="redirect-field">
+      <div class="field-label">{{ t("dns.redirect_card.apply_to") }}</div>
+      <div class="tag-list">
+        <span
+          v-for="value in rule.apply_flows"
+          :key="value"
+          class="value-chip"
+        >
+          {{ value === 0 ? t("dns.redirect_card.default_flow") : value }}
+        </span>
+        <span v-if="rule.apply_flows.length === 0" class="field-value">
+          {{ t("dns.redirect_card.all_flows") }}
+        </span>
+      </div>
+    </div>
 
-      <n-descriptions-item
-        :label="t('dns.redirect_card.block_metadata_queries')"
-      >
-        {{ blockMetadataQueriesText }}
-      </n-descriptions-item>
+    <div class="redirect-field">
+      <div class="field-label">{{ t("dns.redirect_card.response_info") }}</div>
+      <div v-if="rule.answer_mode === 'all_local_ips'" class="field-value">
+        {{ t("dns.redirect_card.response_all_local_ips") }}
+      </div>
+      <div v-else-if="rule.result_info.length > 0" class="tag-list">
+        <span
+          v-for="value in rule.result_info"
+          :key="value"
+          class="value-chip mono"
+        >
+          {{ frontEndStore.MASK_INFO(value) }}
+        </span>
+      </div>
+      <div v-else class="field-value">
+        {{ t("dns.redirect_card.response_block") }}
+      </div>
+    </div>
 
-      <n-descriptions-item :label="t('dns.redirect_card.response_info')">
-        <n-flex v-if="rule.answer_mode === 'all_local_ips'">
-          <span style="min-height: 28px">{{
-            t("dns.redirect_card.response_all_local_ips")
-          }}</span>
-        </n-flex>
-        <n-flex v-else-if="rule.result_info.length > 0">
-          <n-tag v-for="value in rule.result_info" :bordered="false">
-            {{ frontEndStore.MASK_INFO(value) }}
-          </n-tag>
-        </n-flex>
-        <n-flex v-else>
-          <span style="min-height: 28px">{{
-            t("dns.redirect_card.response_block")
-          }}</span>
-        </n-flex>
-      </n-descriptions-item>
+    <div class="redirect-field">
+      <div class="field-label">{{ t("dns.rule_card.match_rules") }}</div>
+      <div class="match-list">
+        <RuleSourceExhibit
+          v-for="(item, index) in rule.match_rules"
+          :key="index"
+          :source="item"
+        >
+        </RuleSourceExhibit>
+      </div>
+    </div>
 
-      <n-descriptions-item :label="t('dns.rule_card.match_rules')">
-        <n-scrollbar style="height: 90px">
-          <n-flex>
-            <RuleSourceExhibit v-for="item in rule.match_rules" :source="item">
-            </RuleSourceExhibit>
-          </n-flex>
-        </n-scrollbar>
-        <!-- {{ rule.match_rules }} -->
-      </n-descriptions-item>
-      <n-descriptions-item
-        v-if="rule.name && rule.remark"
-        :label="t('common.remark')"
-      >
-        {{ rule.remark }}
-      </n-descriptions-item>
-    </n-descriptions>
+    <div v-if="rule.name && rule.remark" class="redirect-remark">
+      <div class="field-label">{{ t("common.remark") }}</div>
+      <div class="field-value">{{ rule.remark }}</div>
+    </div>
 
     <template #header-extra>
       <n-flex>
@@ -137,3 +141,71 @@ async function del() {
   >
   </DnsRedirectEditModal>
 </template>
+
+<style scoped>
+.redirect-card {
+  flex: 1;
+}
+
+.redirect-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.summary-cell {
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--m3-surface-container);
+}
+
+.cell-label,
+.field-label {
+  margin-bottom: 4px;
+  color: var(--n-text-color-3);
+  font-size: 12px;
+}
+
+.cell-value {
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.field-value {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.value-chip {
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: var(--m3-surface-container);
+  font-size: 13px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.match-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.redirect-remark {
+  margin-top: auto;
+  padding-top: 2px;
+}
+</style>

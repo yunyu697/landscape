@@ -26,6 +26,7 @@ export default {
   cert_status: "状态",
   cert_issued_at: "签发时间",
   cert_expires: "过期时间",
+  cert_time_unknown: "未知",
   cert_edit_title: "证书",
   cert_name_required: "证书名称不能为空",
   cert_domains_required: "至少需要一个域名",

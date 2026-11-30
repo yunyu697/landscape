@@ -59,6 +59,7 @@ export default {
     err_ip_required: "IP 地址不能为空",
     err_ip_invalid: "请输入有效的 IPv4 或 IPv6 地址",
     err_match_rules_required: "至少需要添加一条匹配域名规则",
+    err_match_rules_empty: "匹配规则的内容不能为空",
   },
   upstream_edit: {
     title: "DNS 上游配置",

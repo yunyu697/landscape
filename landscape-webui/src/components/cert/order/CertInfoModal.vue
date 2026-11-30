@@ -20,8 +20,13 @@ const parsed_error = ref("");
 const collapse_names = ref<string[]>([]);
 
 function format_ts(ts?: number | null) {
-  if (!ts) return "-";
-  return new Date(ts * 1000).toLocaleString();
+  if (!ts || !Number.isFinite(ts) || ts <= 0) return "-";
+  const date = new Date(ts * 1000);
+  const year = date.getFullYear();
+  if (!Number.isFinite(year) || year < 2000 || year > 2100) {
+    return t("cert.cert_time_unknown");
+  }
+  return date.toLocaleString();
 }
 
 function mask_display(value?: string | null) {
@@ -119,29 +124,40 @@ watch(
     <n-empty v-if="!cert" />
 
     <n-flex v-else vertical :size="12">
-      <n-descriptions bordered :column="2" label-placement="left">
-        <n-descriptions-item :label="t('cert.cert_name')">
-          {{ mask_display(cert.name || "-") }}
-        </n-descriptions-item>
-        <n-descriptions-item :label="t('cert.cert_type')">
-          {{ mask_display(cert_type_key) }}
-        </n-descriptions-item>
-        <n-descriptions-item :label="t('cert.cert_status')">
-          {{ mask_display(status_key) }}
-        </n-descriptions-item>
-        <n-descriptions-item :label="t('cert.cert_issued_at')">
-          {{ mask_display(format_ts(cert.issued_at)) }}
-        </n-descriptions-item>
-        <n-descriptions-item :label="t('cert.cert_expires')">
-          {{ mask_display(format_ts(cert.expires_at)) }}
-        </n-descriptions-item>
-        <n-descriptions-item :label="t('cert.for_api')">
-          {{ cert.for_api ? t("common.enable") : t("common.disable") }}
-        </n-descriptions-item>
-        <n-descriptions-item :label="t('cert.for_gateway')">
-          {{ cert.for_gateway ? t("common.enable") : t("common.disable") }}
-        </n-descriptions-item>
-      </n-descriptions>
+      <div class="info-grid">
+        <div class="m3-detail-cell">
+          <div class="m3-detail-label">{{ t("cert.cert_name") }}</div>
+          <div class="m3-detail-value">{{ mask_display(cert.name || "-") }}</div>
+        </div>
+        <div class="m3-detail-cell">
+          <div class="m3-detail-label">{{ t("cert.cert_type") }}</div>
+          <div class="m3-detail-value">{{ mask_display(cert_type_key) }}</div>
+        </div>
+        <div class="m3-detail-cell">
+          <div class="m3-detail-label">{{ t("cert.cert_status") }}</div>
+          <div class="m3-detail-value">{{ mask_display(status_key) }}</div>
+        </div>
+        <div class="m3-detail-cell">
+          <div class="m3-detail-label">{{ t("cert.cert_issued_at") }}</div>
+          <div class="m3-detail-value">{{ mask_display(format_ts(cert.issued_at)) }}</div>
+        </div>
+        <div class="m3-detail-cell">
+          <div class="m3-detail-label">{{ t("cert.cert_expires") }}</div>
+          <div class="m3-detail-value">{{ mask_display(format_ts(cert.expires_at)) }}</div>
+        </div>
+        <div class="m3-detail-cell">
+          <div class="m3-detail-label">{{ t("cert.for_api") }}</div>
+          <div class="m3-detail-value">
+            {{ cert.for_api ? t("common.enable") : t("common.disable") }}
+          </div>
+        </div>
+        <div class="m3-detail-cell">
+          <div class="m3-detail-label">{{ t("cert.for_gateway") }}</div>
+          <div class="m3-detail-value">
+            {{ cert.for_gateway ? t("common.enable") : t("common.disable") }}
+          </div>
+        </div>
+      </div>
 
       <n-card size="small">
         <template #header>{{ t("cert.cert_domains") }}</template>
@@ -189,46 +205,53 @@ watch(
           >
             {{ parsed_error }}
           </n-alert>
-          <n-descriptions
-            v-if="parsed_info"
-            bordered
-            :column="1"
-            label-placement="left"
-          >
-            <n-descriptions-item :label="t('cert.cert_subject')">
-              {{ mask_display(parsed_info.subject || "-") }}
-            </n-descriptions-item>
-            <n-descriptions-item :label="t('cert.cert_issuer')">
-              {{ mask_display(parsed_info.issuer || "-") }}
-            </n-descriptions-item>
-            <n-descriptions-item :label="t('cert.cert_serial_number')">
-              {{ mask_display(parsed_info.serial_number || "-") }}
-            </n-descriptions-item>
-            <n-descriptions-item :label="t('cert.cert_signature_algorithm')">
-              {{ mask_display(parsed_info.signature_algorithm || "-") }}
-            </n-descriptions-item>
-            <n-descriptions-item :label="t('cert.cert_not_before')">
-              {{ mask_display(format_ts(parsed_info.not_before)) }}
-            </n-descriptions-item>
-            <n-descriptions-item :label="t('cert.cert_not_after')">
-              {{ mask_display(format_ts(parsed_info.not_after)) }}
-            </n-descriptions-item>
-            <n-descriptions-item :label="t('cert.cert_fingerprint_sha256')">
-              {{ mask_display(parsed_info.fingerprint_sha256 || "-") }}
-            </n-descriptions-item>
-            <n-descriptions-item :label="t('cert.cert_san')">
-              <n-flex size="small" wrap>
-                <n-tag
+          <div v-if="parsed_info" class="info-grid">
+            <div class="m3-detail-cell">
+              <div class="m3-detail-label">{{ t("cert.cert_subject") }}</div>
+              <div class="m3-detail-value">{{ mask_display(parsed_info.subject || "-") }}</div>
+            </div>
+            <div class="m3-detail-cell">
+              <div class="m3-detail-label">{{ t("cert.cert_issuer") }}</div>
+              <div class="m3-detail-value">{{ mask_display(parsed_info.issuer || "-") }}</div>
+            </div>
+            <div class="m3-detail-cell">
+              <div class="m3-detail-label">{{ t("cert.cert_serial_number") }}</div>
+              <div class="m3-detail-value m3-detail-mono">
+                {{ mask_display(parsed_info.serial_number || "-") }}
+              </div>
+            </div>
+            <div class="m3-detail-cell">
+              <div class="m3-detail-label">{{ t("cert.cert_signature_algorithm") }}</div>
+              <div class="m3-detail-value">{{ mask_display(parsed_info.signature_algorithm || "-") }}</div>
+            </div>
+            <div class="m3-detail-cell">
+              <div class="m3-detail-label">{{ t("cert.cert_not_before") }}</div>
+              <div class="m3-detail-value">{{ mask_display(format_ts(parsed_info.not_before)) }}</div>
+            </div>
+            <div class="m3-detail-cell">
+              <div class="m3-detail-label">{{ t("cert.cert_not_after") }}</div>
+              <div class="m3-detail-value">{{ mask_display(format_ts(parsed_info.not_after)) }}</div>
+            </div>
+            <div class="m3-detail-cell wide">
+              <div class="m3-detail-label">{{ t("cert.cert_fingerprint_sha256") }}</div>
+              <div class="m3-detail-value m3-detail-mono fingerprint">
+                {{ mask_display(parsed_info.fingerprint_sha256 || "-") }}
+              </div>
+            </div>
+            <div class="m3-detail-cell wide">
+              <div class="m3-detail-label">{{ t("cert.cert_san") }}</div>
+              <div class="m3-detail-chips">
+                <span
                   v-for="domain in parsed_info.subject_alt_names"
                   :key="domain"
-                  size="small"
+                  class="m3-detail-chip"
                 >
                   {{ mask_display(domain) }}
-                </n-tag>
+                </span>
                 <span v-if="!parsed_info.subject_alt_names?.length">-</span>
-              </n-flex>
-            </n-descriptions-item>
-          </n-descriptions>
+              </div>
+            </div>
+          </div>
           <n-empty
             v-else-if="!parsed_error"
             :description="t('cert.no_cert_content')"
@@ -285,3 +308,20 @@ watch(
     </template>
   </n-modal>
 </template>
+
+<style scoped>
+.info-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.info-grid .wide {
+  grid-column: 1 / -1;
+}
+
+.fingerprint {
+  font-size: 12px;
+  word-break: break-all;
+}
+</style>

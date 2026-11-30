@@ -6,6 +6,8 @@ export default {
   hide_details: "收起详情",
   sample_pending: "等待读数",
   sample_failed: "采样失败",
+  loading: "正在加载…",
+  no_data: "暂无数据",
   retry: "重试",
   auto_refresh: "自动刷新",
   refresh_paused: "刷新失败，已暂停",
@@ -25,8 +27,13 @@ export default {
   failed: "异常停止",
   confirm_stop: "确定停止吗",
   created_at: "创建时间",
-  create_bridge_device: "创建桥接设备",
-  add_bridge: "添加桥接设备",
+  create_bridge_device: "创建网桥",
+  add_bridge: "添加网桥",
+  bridge_name: "网桥名称",
+  bridge_name_placeholder: "例如 br-lan-2",
+  bridge_name_required: "网桥名称不能为空",
+  bridge_name_invalid: "网桥名称只能包含字母、数字、下划线和短横线，且不超过 15 个字符",
+  bridge_create_failed: "创建网桥失败，请重试",
   refresh: "刷新",
   force_refresh: "强制刷新",
   force_refresh_confirm: "强制刷新吗? 将会清空所有 key 并且重新下载",
@@ -51,9 +58,9 @@ export default {
   switch_current: "切换当前",
   privacy_mode: "隐私模式",
   privacy_mode_desc: "将会隐藏大部分的 IP MAC 等敏感信息",
-  select_geo_name: "选择 geo 名称",
-  filter_key: "筛选key",
-  filter_attr: "筛选 attr",
+  select_geo_name: "选择 Geo 名称",
+  filter_key: "筛选键",
+  filter_attr: "筛选属性",
   inverse: "反选",
 
   enable: "启用",
@@ -100,6 +107,8 @@ export default {
   ip_input_placeholder: "请输入 IPv4 或者 IPv6",
 
   update_success: "更新成功",
+
+  load_error: "加载失败，请刷新重试",
 
   topology_divider: "网络拓扑",
 };

@@ -58,7 +58,8 @@ type SourceInputItem =
       wan_pd_link_id: string;
       family: "ipv6";
     };
-const loading = ref(false);
+const loading = ref(true);
+const load_error = ref(false);
 const showModal = ref(false);
 const showDetailDrawer = ref(false);
 const saving = ref(false);
@@ -198,6 +199,7 @@ function resetForm(item?: DdnsJob) {
 
 async function refresh() {
   loading.value = true;
+  load_error.value = false;
   try {
     const [jobs, runtimeStatuses, profiles, links, prefixInfos, tasks] =
       await Promise.all([
@@ -222,6 +224,9 @@ async function refresh() {
       // The backend keys prefix infos by the wan link uuid.
       disabled: prefixInfos.get(link.id) == null,
     }));
+  } catch {
+    items.value = [];
+    load_error.value = true;
   } finally {
     loading.value = false;
   }
@@ -508,7 +513,11 @@ function updateProviderProfile(value: string) {
 async function save() {
   try {
     await formRef.value?.validate();
-    saving.value = true;
+  } catch {
+    return;
+  }
+  saving.value = true;
+  try {
     const recordNames = recordInputs.value
       .map((item) => normalizeRecordInput(item))
       .filter(Boolean);
@@ -777,7 +786,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <n-flex vertical style="flex: 1">
+  <n-flex vertical style="flex: 1" class="table-page">
     <n-flex justify="space-between">
       <n-button
         @click="
@@ -791,12 +800,21 @@ onMounted(async () => {
       }}</n-button>
     </n-flex>
 
-    <n-data-table
-      :columns="columns"
-      :data="items"
-      :bordered="false"
-      :single-line="false"
-    />
+    <div class="table-scroll">
+      <n-spin :show="loading" :description="t('common.loading')">
+      <div v-if="load_error" class="list-loading-placeholder">
+        <n-empty :description="t('common.load_error')" />
+      </div>
+      <n-data-table
+        v-else-if="!loading || items.length > 0"
+        :columns="columns"
+        :data="items"
+        :bordered="false"
+        :single-line="false"
+      />
+      <div v-else class="list-loading-placeholder" />
+      </n-spin>
+    </div>
 
     <n-drawer
       v-model:show="showDetailDrawer"

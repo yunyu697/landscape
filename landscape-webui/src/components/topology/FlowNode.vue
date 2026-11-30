@@ -159,11 +159,11 @@ const node_style = computed(() => ({
   "--topology-node-bg-soft": changeColor(themeVars.value.tableColor, {
     alpha: 0.82,
   }),
-  "--topology-node-shadow": "none",
+  "--topology-node-shadow": `0 1px 2px ${changeColor(themeVars.value.textColor1, { alpha: 0.08 })}, 0 3px 10px ${changeColor(themeVars.value.textColor1, { alpha: 0.06 })}`,
   "--topology-node-selected-border": changeColor(themeVars.value.primaryColor, {
     alpha: 0.5,
   }),
-  "--topology-node-selected-shadow": `0 18px 36px ${changeColor(themeVars.value.primaryColor, { alpha: 0.18 })}, 0 0 0 1px ${changeColor(themeVars.value.primaryColor, { alpha: 0.18 })}`,
+  "--topology-node-selected-shadow": `0 10px 24px ${changeColor(themeVars.value.primaryColor, { alpha: 0.14 })}, 0 0 0 2px ${changeColor(themeVars.value.primaryColor, { alpha: 0.42 })}`,
   "--topology-node-text": themeVars.value.textColor1,
   "--topology-node-muted": themeVars.value.textColor3,
   "--topology-node-carrier-ring": changeColor(themeVars.value.textColor3, {
@@ -404,12 +404,8 @@ const node_style = computed(() => ({
   min-height: 78px;
   padding: 10px 12px;
   border-radius: 16px;
-  border: 1px solid var(--topology-node-border);
-  background: linear-gradient(
-    180deg,
-    var(--topology-node-bg),
-    var(--topology-node-bg-soft)
-  );
+  border: 0;
+  background: var(--m3-surface-lowest);
   box-shadow: var(--topology-node-shadow);
   transition:
     border-color 0.2s ease,
@@ -419,7 +415,6 @@ const node_style = computed(() => ({
 }
 
 .is-selected .topology-node__card {
-  border-color: var(--topology-node-selected-border);
   box-shadow: var(--topology-node-selected-shadow);
   transform: translateY(-1px);
 }

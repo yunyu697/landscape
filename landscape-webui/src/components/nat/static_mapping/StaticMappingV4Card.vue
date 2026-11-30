@@ -163,12 +163,13 @@ async function del() {
 .mapping-card-wrapper {
   display: flex;
   flex: 1;
-  min-width: 400px;
+  height: 100%;
+  min-width: 0;
 }
 
 .mapping-card {
   flex: 1;
-  border-radius: 4px;
+  /* Shape comes from the shared --m3-card-radius token. */
   transition: all 0.2s ease-in-out;
   border: 1px solid transparent;
   cursor: pointer;
@@ -229,9 +230,9 @@ async function del() {
 }
 
 .port-box {
-  background-color: rgba(128, 128, 128, 0.08);
-  border: 1px solid rgba(128, 128, 128, 0.15);
-  border-radius: 4px;
+  background-color: var(--m3-surface-container);
+  border: 1px solid transparent;
+  border-radius: 10px;
   padding: 6px 8px;
   display: flex;
   align-items: center;

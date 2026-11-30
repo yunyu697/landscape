@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { DnsUpstreamConfig } from "@landscape-router/types/api/schemas";
-import { upstream_mode_exhibit_name } from "@/lib/dns";
+import { upstream_mode_exhibit_name, UPSTREAM_OPTIONS } from "@/lib/dns";
 import { delete_dns_upstream } from "@/api/dns_rule/upstream";
 import { useFrontEndStore } from "@/stores/front_end_config";
 import { useI18n } from "vue-i18n";
@@ -36,54 +36,27 @@ const domain = computed(() => {
     return frontEndStore.MASK_INFO(props.rule.mode.domain);
   }
 });
+const effective_port = computed(() => {
+  if (props.rule.port != null) return props.rule.port;
+  return UPSTREAM_OPTIONS.find((option) => option.value === props.rule.mode.t)
+    ?.defaultPort;
+});
 const title = computed(
   () => props.rule.name?.trim() || props.rule.remark || t("common.unnamed"),
 );
 </script>
 
 <template>
-  <n-card size="small">
+  <n-card
+    size="small"
+    class="upstream-card"
+    content-style="display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0;"
+  >
     <template #header>
       <n-ellipsis>
         {{ title }}
       </n-ellipsis>
     </template>
-    <n-descriptions
-      label-style="width: 81px"
-      bordered
-      label-placement="left"
-      :column="2"
-      size="small"
-    >
-      <n-descriptions-item :label="t('dns.upstream_card.request_mode')">
-        {{ upstream_mode_exhibit_name(rule.mode.t) }}
-      </n-descriptions-item>
-
-      <n-descriptions-item :label="t('dns.upstream_card.request_port')">
-        {{ frontEndStore.MASK_INFO(rule.port?.toString()) }}
-      </n-descriptions-item>
-
-      <n-descriptions-item span="2" :label="t('dns.upstream_card.domain_addr')">
-        {{ domain }}
-      </n-descriptions-item>
-
-      <n-descriptions-item span="2" :label="t('dns.upstream_card.upstream_ip')">
-        <n-scrollbar style="height: 90px">
-          <n-flex>
-            <n-flex v-for="ip in rule.ips">
-              {{ frontEndStore.MASK_INFO(ip) }}
-            </n-flex>
-          </n-flex>
-        </n-scrollbar>
-      </n-descriptions-item>
-      <n-descriptions-item
-        v-if="rule.name && rule.remark"
-        span="2"
-        :label="t('common.remark')"
-      >
-        {{ rule.remark }}
-      </n-descriptions-item>
-    </n-descriptions>
 
     <template v-if="show_action" #header-extra>
       <n-flex>
@@ -106,6 +79,44 @@ const title = computed(
         </n-popconfirm>
       </n-flex>
     </template>
+
+    <div class="upstream-summary">
+      <div class="summary-cell">
+        <div class="cell-label">
+          {{ t("dns.upstream_card.request_mode") }}
+        </div>
+        <div class="cell-value">
+          {{ upstream_mode_exhibit_name(rule.mode.t) }}
+        </div>
+      </div>
+      <div class="summary-cell">
+        <div class="cell-label">
+          {{ t("dns.upstream_card.request_port") }}
+        </div>
+        <div class="cell-value mono">
+          {{ frontEndStore.MASK_INFO(effective_port?.toString()) }}
+        </div>
+      </div>
+    </div>
+
+    <div class="upstream-field">
+      <div class="field-label">{{ t("dns.upstream_card.domain_addr") }}</div>
+      <div class="field-value mono">{{ domain }}</div>
+    </div>
+
+    <div class="upstream-field">
+      <div class="field-label">{{ t("dns.upstream_card.upstream_ip") }}</div>
+      <div class="ip-list">
+        <span v-for="ip in rule.ips" :key="ip" class="ip-chip">
+          {{ frontEndStore.MASK_INFO(ip) }}
+        </span>
+      </div>
+    </div>
+
+    <div v-if="rule.name && rule.remark" class="upstream-remark">
+      <div class="field-label">{{ t("common.remark") }}</div>
+      <div class="field-value">{{ rule.remark }}</div>
+    </div>
   </n-card>
   <UpstreamEditModal
     @refresh="emit('refresh')"
@@ -114,3 +125,65 @@ const title = computed(
   >
   </UpstreamEditModal>
 </template>
+
+<style scoped>
+.upstream-card {
+  flex: 1;
+  height: 100%;
+}
+
+.upstream-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.summary-cell {
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--m3-surface-container);
+}
+
+.cell-label,
+.field-label {
+  margin-bottom: 4px;
+  color: var(--n-text-color-3);
+  font-size: 12px;
+}
+
+.cell-value {
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.field-value {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.ip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ip-chip {
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: var(--m3-surface-container);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.upstream-remark {
+  margin-top: auto;
+  padding-top: 2px;
+}
+</style>

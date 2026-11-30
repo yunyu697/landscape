@@ -52,11 +52,16 @@ async function manualRefresh() {
 
     <n-divider />
 
-    <n-spin :show="enrolledDeviceStore.loading">
-      <n-grid x-gap="12" y-gap="12" cols="1 600:2 1000:3 1400:4">
+    <div class="list-content">
+      <n-spin
+        :show="enrolledDeviceStore.loading"
+        :description="t('common.loading')"
+      >
+        <n-grid x-gap="12" y-gap="12" cols="1 600:2 1000:3 1400:4">
         <n-grid-item
           v-for="item in enrolledDeviceStore.bindings"
           :key="item.id"
+          style="display: flex"
         >
           <EnrolledDeviceCard :rule="item" />
         </n-grid-item>
@@ -76,13 +81,17 @@ async function manualRefresh() {
           }}</n-button>
         </template>
       </n-empty>
-    </n-spin>
+      </n-spin>
+    </div>
 
     <EnrolledDeviceEditModal :rule_id="null" v-model:show="show_edit_modal" />
   </n-flex>
 </template>
 
 <style scoped>
+.list-content {
+  min-height: 180px;
+}
 .n-h2 {
   font-weight: 600;
 }

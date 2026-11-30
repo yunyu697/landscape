@@ -4,7 +4,8 @@ import { useRouter, useRoute } from "vue-router";
 import RouteTabs from "@/components/layout/header/RouteTabs.vue";
 
 import { useI18n } from "vue-i18n";
-import { Logout, Menu, Terminal } from "@vicons/carbon";
+import { Menu } from "@vicons/carbon";
+import { ExitToAppRound, TerminalFilled, TerminalRound } from "@vicons/material";
 import { LANDSCAPE_TOKEN_KEY } from "@/lib/common";
 import { useFrontEndStore } from "@/stores/front_end_config";
 import { useCapabilityStore } from "@/stores/capability";
@@ -13,6 +14,7 @@ import { useEnrolledDeviceStore } from "@/stores/enrolled_device";
 import IntervalFetch from "@/components/layout/header/IntervalFetch.vue";
 import GlobalTerminal from "@/components/GlobalTerminal.vue";
 import LandscapeSiderBar from "@/layouts/LandscapeSiderBar.vue";
+import ThemeMenu from "@/components/layout/header/ThemeMenu.vue";
 
 import { useMobileLayout } from "@/composables/useMobileLayout";
 
@@ -71,20 +73,26 @@ function logout() {
             >
               <template #icon><n-icon :component="Menu" /></template>
             </n-button>
-            <RouteTabs />
+            <RouteTabs v-if="!mobile" />
 
-            <n-flex :size="[5, 0]">
+            <n-flex :size="[4, 0]" class="header-actions">
+              <ThemeMenu />
               <PresentationMode></PresentationMode>
               <n-flex align="center">
                 <n-button
                   quaternary
                   circle
-                  size="small"
+                  class="header-action"
+                  :class="{ 'is-on': ptyStore.isOpen }"
+                  :aria-label="'WebShell'"
+                  :title="'WebShell'"
                   @click="ptyStore.toggleOpen"
-                  title="WebShell"
                 >
                   <template #icon>
-                    <n-icon><Terminal /></n-icon>
+                    <n-icon :size="20">
+                      <TerminalFilled v-if="ptyStore.isOpen" />
+                      <TerminalRound v-else />
+                    </n-icon>
                   </template>
                 </n-button>
               </n-flex>
@@ -92,16 +100,17 @@ function logout() {
                 <n-button
                   quaternary
                   circle
-                  size="small"
+                  class="header-action"
                   @click="logout"
+                  :aria-label="t('common.logout')"
                   :title="t('common.logout')"
                 >
                   <template #icon>
-                    <n-icon><Logout /></n-icon>
+                    <n-icon :size="20"><ExitToAppRound /></n-icon>
                   </template>
                 </n-button>
               </n-flex>
-              <IntervalFetch />
+              <IntervalFetch :mobile="mobile" />
             </n-flex>
           </n-flex>
         </n-layout-header>
@@ -126,14 +135,18 @@ function logout() {
 </template>
 
 <style scoped>
+.app-header .header-actions {
+  flex: 0 0 auto;
+}
 .app-header {
-  height: 30px;
-  padding: 0 10px;
+  height: 56px;
+  padding: 0 var(--m3-header-inset) 0 0;
   display: flex;
+  background: var(--m3-surface);
 }
 .workspace {
   position: absolute;
-  inset: 40px 0 0 25px;
+  inset: 56px 0 0 0;
   display: flex;
   flex-direction: row-reverse;
   gap: 8px;
@@ -146,18 +159,18 @@ function logout() {
   min-width: 0;
   min-height: 0;
   display: flex;
-  padding-right: 15px;
+  padding: 0 var(--m3-header-inset, 16px);
 }
 @media (max-width: 768px) {
   .app-header {
-    height: 44px;
+    height: 56px;
     padding: 0 8px;
   }
   .workspace {
-    inset: 54px 0 0 12px;
+    inset: 56px 0 0 0;
   }
   .layout-content {
-    padding-right: 12px;
+    padding: 0 8px;
   }
 }
 </style>

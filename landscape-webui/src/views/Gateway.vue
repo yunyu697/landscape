@@ -32,6 +32,8 @@ const savingConfig = ref(false);
 const restartingGateway = ref(false);
 const show_edit_modal = ref(false);
 const show_settings = ref(false);
+const loading = ref(true);
+const load_error = ref(false);
 const { t } = useI18n();
 const message = useMessage();
 
@@ -54,7 +56,16 @@ async function refresh_status() {
 }
 
 async function refreshAll() {
-  await Promise.all([refresh_rules(), refresh_status(), refresh_config()]);
+  loading.value = true;
+  load_error.value = false;
+  try {
+    await Promise.all([refresh_rules(), refresh_status(), refresh_config()]);
+  } catch (error) {
+    load_error.value = true;
+    throw error;
+  } finally {
+    loading.value = false;
+  }
 }
 
 const statusPoll = useTimeoutPoll(
@@ -262,13 +273,27 @@ watch(
         <n-text depth="3">{{ t("gateway.recovery_hint") }}</n-text>
       </n-flex>
     </n-alert>
-    <n-flex>
-      <n-grid x-gap="12" y-gap="10" cols="1 600:2 1200:3 1600:3">
-        <n-grid-item v-for="rule in rules" :key="rule.id">
-          <GatewayRuleCard @refresh="refreshAll" :rule="rule" />
-        </n-grid-item>
-      </n-grid>
-    </n-flex>
+    <n-spin :show="loading" :description="t('common.loading')">
+      <div class="gateway-content">
+        <n-flex v-if="rules.length > 0">
+          <n-grid x-gap="12" y-gap="10" cols="1 600:2 1200:3 1600:3">
+            <n-grid-item v-for="rule in rules" :key="rule.id">
+              <GatewayRuleCard @refresh="refreshAll" :rule="rule" />
+            </n-grid-item>
+          </n-grid>
+        </n-flex>
+        <n-empty
+          v-else-if="load_error && !loading"
+          :description="t('common.load_error')"
+          style="padding: 48px 0"
+        />
+        <n-empty
+          v-else-if="!loading"
+          :description="t('common.no_data')"
+          style="padding: 48px 0"
+        />
+      </div>
+    </n-spin>
 
     <GatewayRuleEditModal
       @refresh="refreshAll"
@@ -276,3 +301,9 @@ watch(
     />
   </n-flex>
 </template>
+
+<style scoped>
+.gateway-content {
+  min-height: 180px;
+}
+</style>

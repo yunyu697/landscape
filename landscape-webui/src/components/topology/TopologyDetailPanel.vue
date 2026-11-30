@@ -391,56 +391,23 @@ const action_sections = computed(() => {
 });
 const panelStyle = computed(() => ({
   "--topology-panel-border": themeVars.value.borderColor,
-  "--topology-panel-bg": changeColor(themeVars.value.cardColor, {
-    alpha: 0.98,
-  }),
-  "--topology-panel-bg-soft": changeColor(themeVars.value.bodyColor, {
-    alpha: 0.94,
-  }),
-  "--topology-panel-header-bg": changeColor(themeVars.value.bodyColor, {
-    alpha: 0.92,
-  }),
-  "--topology-panel-shadow": `0 14px 30px ${changeColor(
-    themeVars.value.textColor1,
-    {
-      alpha: 0.12,
-    },
-  )}`,
+  "--topology-panel-bg": changeColor(themeVars.value.cardColor, { alpha: 0.98 }),
+  "--topology-panel-bg-soft": changeColor(themeVars.value.bodyColor, { alpha: 0.94 }),
+  "--topology-panel-header-bg": changeColor(themeVars.value.bodyColor, { alpha: 0.92 }),
+  "--topology-panel-shadow": `0 14px 30px ${changeColor(themeVars.value.textColor1, { alpha: 0.12 })}`,
   "--topology-panel-card-border": themeVars.value.borderColor,
   "--topology-panel-card-shadow": "none",
-  "--topology-panel-rail-bg": changeColor(themeVars.value.bodyColor, {
-    alpha: 0.9,
-  }),
-  "--topology-panel-rail-hover": changeColor(themeVars.value.primaryColor, {
-    alpha: 0.08,
-  }),
-  "--topology-panel-rail-active-bg": changeColor(themeVars.value.successColor, {
-    alpha: 0.14,
-  }),
-  "--topology-panel-rail-active-border": changeColor(
-    themeVars.value.successColor,
-    {
-      alpha: 0.42,
-    },
-  ),
-  "--topology-panel-rail-active-text": themeVars.value.successColor,
-  "--topology-panel-rail-wan-bg": changeColor(themeVars.value.warningColor, {
-    alpha: 0.14,
-  }),
-  "--topology-panel-rail-wan-border": changeColor(
-    themeVars.value.warningColor,
-    {
-      alpha: 0.42,
-    },
-  ),
-  "--topology-panel-rail-wan-text": themeVars.value.warningColor,
-  "--topology-panel-rail-lan-bg": changeColor(themeVars.value.infoColor, {
-    alpha: 0.14,
-  }),
-  "--topology-panel-rail-lan-border": changeColor(themeVars.value.infoColor, {
-    alpha: 0.42,
-  }),
-  "--topology-panel-rail-lan-text": themeVars.value.infoColor,
+  "--topology-panel-rail-bg": "var(--m3-surface-container)",
+  "--topology-panel-rail-hover": "color-mix(in srgb, var(--m3-primary) 7%, transparent)",
+  "--topology-panel-rail-active-bg": "var(--m3-secondary-container)",
+  "--topology-panel-rail-active-border": "transparent",
+  "--topology-panel-rail-active-text": "var(--m3-on-secondary-container)",
+  "--topology-panel-rail-wan-bg": "color-mix(in srgb, var(--m3-error) 12%, transparent)",
+  "--topology-panel-rail-wan-border": "transparent",
+  "--topology-panel-rail-wan-text": "var(--m3-error)",
+  "--topology-panel-rail-lan-bg": "var(--m3-secondary-container)",
+  "--topology-panel-rail-lan-border": "transparent",
+  "--topology-panel-rail-lan-text": "var(--m3-on-secondary-container)",
   "--topology-panel-muted": themeVars.value.textColor3,
   "--topology-panel-text": themeVars.value.textColor1,
 }));
@@ -669,6 +636,7 @@ async function handleDeleteBridge() {
       class="topology-detail__rail-shell"
     >
       <div class="topology-detail__rail">
+        <span class="topology-detail__rail-caption">{{ t("topology.panel.actions") }}</span>
         <n-tooltip
           v-for="section in action_sections"
           :key="section.key"
@@ -879,9 +847,10 @@ async function handleDeleteBridge() {
               <template #header>
                 {{ t("topology.panel.relationship") }}
               </template>
-              <n-flex vertical size="small">
-                <n-descriptions label-placement="left" :column="1" size="small">
-                  <n-descriptions-item :label="t('topology.panel.parent')">
+              <div class="topology-detail__relationship">
+                <div class="m3-detail-row">
+                  <div class="m3-detail-label">{{ t("topology.panel.parent") }}</div>
+                  <div class="m3-detail-value">
                     <n-flex align="center" justify="space-between" wrap>
                       <span>
                         {{
@@ -900,24 +869,29 @@ async function handleDeleteBridge() {
                         {{ t("topology.node.disconnect") }}
                       </n-button>
                     </n-flex>
-                  </n-descriptions-item>
-                  <n-descriptions-item :label="t('topology.panel.children')">
-                    <n-flex v-if="child_devices.length" wrap size="small">
-                      <n-tag
-                        v-for="child in child_devices"
-                        :key="child.index"
-                        size="small"
-                        tertiary
-                      >
-                        {{ child.name }}
-                      </n-tag>
-                    </n-flex>
-                    <span v-else>{{ t("topology.panel.no_children") }}</span>
-                  </n-descriptions-item>
-                  <n-descriptions-item :label="t('topology.panel.peer_link')">
-                    {{ displayValue(node.peer_link_id) }}
-                  </n-descriptions-item>
-                </n-descriptions>
+                  </div>
+                </div>
+                <div class="m3-detail-row">
+                  <div class="m3-detail-label">{{ t("topology.panel.children") }}</div>
+                  <div v-if="child_devices.length" class="m3-detail-chips">
+                    <span
+                      v-for="child in child_devices"
+                      :key="child.index"
+                      class="m3-detail-chip"
+                    >
+                      {{ child.name }}
+                    </span>
+                  </div>
+                  <div v-else class="m3-detail-value">
+                    {{ t("topology.panel.no_children") }}
+                  </div>
+                </div>
+                <div class="m3-detail-row">
+                  <div class="m3-detail-label">{{ t("topology.panel.peer_link") }}</div>
+                  <div class="m3-detail-value">
+                    {{ node.peer_link_id == null ? t('topology.panel.peer_link_none') : node.peer_link_id }}
+                  </div>
+                </div>
 
                 <div
                   v-if="can_manage_controller"
@@ -951,7 +925,7 @@ async function handleDeleteBridge() {
                     </n-button>
                   </n-input-group>
                 </div>
-              </n-flex>
+              </div>
             </n-card>
           </n-flex>
         </div>
@@ -980,8 +954,13 @@ async function handleDeleteBridge() {
   display: flex;
   width: 100%;
   height: 100%;
-  align-items: flex-start;
-  gap: 14px;
+  align-items: stretch;
+  gap: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 22px;
+  background: var(--topology-panel-bg);
+  box-shadow: var(--topology-panel-shadow);
 }
 
 .topology-detail {
@@ -992,14 +971,14 @@ async function handleDeleteBridge() {
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--topology-panel-border);
-  border-radius: 22px;
+  border: 0;
+  border-radius: 0 22px 22px 0;
   background: linear-gradient(
     180deg,
     var(--topology-panel-bg),
     var(--topology-panel-bg-soft)
   );
-  box-shadow: var(--topology-panel-shadow);
+  box-shadow: none;
   color: var(--topology-panel-text);
   backdrop-filter: blur(16px);
 }
@@ -1007,7 +986,7 @@ async function handleDeleteBridge() {
 .topology-detail__header {
   flex: none;
   padding: 18px 18px 14px;
-  border-bottom: 1px solid var(--topology-panel-border);
+  border-bottom: 1px solid var(--m3-outline-divider);
   background: var(--topology-panel-header-bg);
 }
 
@@ -1101,84 +1080,82 @@ async function handleDeleteBridge() {
 
 .topology-detail__rail-shell {
   display: flex;
-  height: 100%;
+  width: 84px;
   flex: none;
-  align-items: flex-start;
-  padding-top: 76px;
+  align-items: stretch;
+  padding: 12px 6px;
+  background: var(--topology-panel-rail-bg);
+  border-right: 1px solid var(--m3-outline-divider);
 }
-
 .topology-detail__rail {
   display: flex;
-  width: 54px;
+  width: 100%;
   flex: none;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
 }
-
+.topology-detail__rail-caption {
+  padding: 2px 0 8px;
+  color: var(--topology-panel-muted);
+  font-size: 10px;
+  line-height: 1.2;
+  text-align: center;
+  letter-spacing: 0.05em;
+}
 .topology-detail__rail-button {
   display: inline-flex;
-  width: 46px;
-  height: 46px;
+  width: 68px;
+  height: 54px;
   align-items: center;
   justify-content: center;
   flex-direction: column;
   gap: 4px;
-  border: 1px solid var(--topology-panel-card-border);
-  border-radius: 14px;
-  background: var(--topology-panel-bg);
-  color: var(--topology-panel-text);
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--topology-panel-muted);
   cursor: pointer;
-  transition:
-    background-color 0.18s ease,
-    border-color 0.18s ease,
-    transform 0.18s ease;
+  font: inherit;
+  transition: background-color .18s ease, color .18s ease, border-color .18s ease, transform .18s ease;
 }
-
 .topology-detail__rail-button:hover {
   background: var(--topology-panel-rail-hover);
-  transform: translateY(-1px);
+  color: var(--topology-panel-text);
+  transform: translateX(1px);
 }
-
 .topology-detail__rail-button.is-active {
   border-color: var(--topology-panel-rail-active-border);
   background: var(--topology-panel-rail-active-bg);
   color: var(--topology-panel-rail-active-text);
 }
-
 .topology-detail__rail-button.is-active:hover {
   border-color: var(--topology-panel-rail-active-border);
   background: var(--topology-panel-rail-active-bg);
 }
-
 .topology-detail__rail-button.is-wan {
   border-color: var(--topology-panel-rail-wan-border);
   background: var(--topology-panel-rail-wan-bg);
   color: var(--topology-panel-rail-wan-text);
 }
-
 .topology-detail__rail-button.is-wan:hover {
   border-color: var(--topology-panel-rail-wan-border);
   background: var(--topology-panel-rail-wan-bg);
 }
-
 .topology-detail__rail-button.is-lan {
   border-color: var(--topology-panel-rail-lan-border);
   background: var(--topology-panel-rail-lan-bg);
   color: var(--topology-panel-rail-lan-text);
 }
-
 .topology-detail__rail-button.is-lan:hover {
   border-color: var(--topology-panel-rail-lan-border);
   background: var(--topology-panel-rail-lan-bg);
 }
-
 .topology-detail__rail-label {
   font-size: 11px;
   line-height: 1;
   font-weight: 600;
 }
-
 .topology-detail__content {
   min-width: 0;
   flex: 1;
@@ -1189,7 +1166,7 @@ async function handleDeleteBridge() {
 }
 
 .topology-detail :deep(.n-card) {
-  border: 1px solid var(--topology-panel-card-border);
+  border: 0;
   box-shadow: var(--topology-panel-card-shadow);
 }
 
@@ -1198,6 +1175,12 @@ async function handleDeleteBridge() {
   box-shadow: none;
   --n-padding-left: 8px;
   --n-padding-right: 8px;
+}
+
+.topology-detail__relationship {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .topology-detail__controller-box {
@@ -1211,6 +1194,7 @@ async function handleDeleteBridge() {
   align-items: stretch;
   box-sizing: border-box;
 }
+.in-drawer.topology-detail-shell { border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
 .in-drawer .topology-detail {
   border: 0;
   border-radius: 0;

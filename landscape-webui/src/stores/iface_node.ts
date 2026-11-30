@@ -448,6 +448,7 @@ export const useIfaceNodeStore = defineStore(
             target: `${each.index}`,
             label: "",
             animated: true,
+            type: "topo",
             class: "normal-edge",
           });
         }

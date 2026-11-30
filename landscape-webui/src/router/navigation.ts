@@ -1,22 +1,37 @@
 import type { Component } from "vue";
 import {
-  Settings,
-  CicsSystemGroup,
-  ModelBuilder,
-  ChartCombo,
-  ServerDns,
-  Devices,
-  Dashboard,
-  Certificate,
-  Gateway,
-} from "@vicons/carbon";
-import { Wall } from "@vicons/tabler";
+  AltRouteFilled,
+  AltRouteRound,
+  AppsFilled,
+  AppsRound,
+  DashboardFilled,
+  DashboardRound,
+  DevicesFilled,
+  DevicesRound,
+  DnsFilled,
+  DnsRound,
+  HubFilled,
+  HubRound,
+  QueryStatsFilled,
+  QueryStatsRound,
+  RouterFilled,
+  RouterRound,
+  PublicFilled,
+  PublicRound,
+  SettingsFilled,
+  SettingsRound,
+  ShieldFilled,
+  ShieldRound,
+  VerifiedFilled,
+  VerifiedRound,
+} from "@vicons/material";
+import { BrandDocker } from "@vicons/tabler";
 import { Docker } from "@vicons/fa";
-import { BookGlobe20Regular } from "@vicons/fluent";
 
 export interface NavigationItem {
   name: string;
   icon?: Component;
+  iconActive?: Component;
   children?: NavigationItem[];
   hideWhenUnavailable?: boolean;
 }
@@ -24,19 +39,23 @@ export interface NavigationItem {
 export const navigation: NavigationItem[] = [
   {
     name: "routes.dashboard",
-    icon: CicsSystemGroup,
+    icon: DashboardRound,
+    iconActive: DashboardFilled,
   },
   {
     name: "routes.flow",
-    icon: ModelBuilder,
+    icon: AltRouteRound,
+    iconActive: AltRouteFilled,
   },
   {
     name: "routes.mac-binding",
-    icon: Devices,
+    icon: DevicesRound,
+    iconActive: DevicesFilled,
   },
   {
     name: "routes.network-status",
-    icon: Dashboard,
+    icon: RouterRound,
+    iconActive: RouterFilled,
     children: [
       { name: "routes.lan-devices" },
       { name: "routes.routes" },
@@ -45,7 +64,8 @@ export const navigation: NavigationItem[] = [
   },
   {
     name: "routes.firewall-nat",
-    icon: Wall,
+    icon: ShieldRound,
+    iconActive: ShieldFilled,
     children: [
       { name: "routes.firewall" },
       { name: "routes.nat-v4" },
@@ -54,7 +74,8 @@ export const navigation: NavigationItem[] = [
   },
   {
     name: "routes.dns",
-    icon: ServerDns,
+    icon: DnsRound,
+    iconActive: DnsFilled,
     children: [
       { name: "routes.dns-upstream" },
       { name: "routes.dns-redirect" },
@@ -62,12 +83,14 @@ export const navigation: NavigationItem[] = [
   },
   {
     name: "routes.geo",
-    icon: BookGlobe20Regular,
+    icon: PublicRound,
+    iconActive: PublicFilled,
     children: [{ name: "routes.geo-domain" }, { name: "routes.geo-ip" }],
   },
   {
     name: "routes.domains",
-    icon: Certificate,
+    icon: VerifiedRound,
+    iconActive: VerifiedFilled,
     children: [
       { name: "routes.dns-provider-profiles" },
       { name: "routes.ddns" },
@@ -77,15 +100,23 @@ export const navigation: NavigationItem[] = [
   },
   {
     name: "routes.gateway",
-    icon: Gateway,
+    icon: HubRound,
+    iconActive: HubFilled,
   },
   {
     name: "routes.docker",
-    icon: Docker,
+    icon: BrandDocker,
+    iconActive: Docker,
+  },
+  {
+    name: "routes.apps",
+    icon: AppsRound,
+    iconActive: AppsFilled,
   },
   {
     name: "routes.metric-group",
-    icon: ChartCombo,
+    icon: QueryStatsRound,
+    iconActive: QueryStatsFilled,
     children: [
       { name: "routes.dns-metric" },
       { name: "routes.self-monitor-memory", hideWhenUnavailable: true },
@@ -98,6 +129,7 @@ export const navigation: NavigationItem[] = [
   },
   {
     name: "routes.config",
-    icon: Settings,
+    icon: SettingsRound,
+    iconActive: SettingsFilled,
   },
 ];

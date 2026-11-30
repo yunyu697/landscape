@@ -73,6 +73,18 @@ sudo lkit
 
 如果你希望手动安装，仍可使用下面的步骤。
 
+### Debian 包与跨版本迁移
+
+Debian 13.x 可以直接安装 `.deb`；跨 Debian 大版本前先用迁移工具导出：
+
+```bash
+sudo apt install ./landscape-router_0.29.0_amd64.deb
+sudo landscape-migrate export --with-token --output /root/landscape-before-upgrade.tar.gz
+sudo landscape-migrate verify /root/landscape-before-upgrade.tar.gz
+```
+
+安装包用 `dpkg-shlibdeps` 声明运行库依赖，`preinst` 检查内核与 BTF，apt hook 会提示 Debian 大版本升级，并且不会在宿主网络接管前自动启动服务。完整流程见 [docs/UPGRADE.zh.md](./docs/UPGRADE.zh.md) / [docs/UPGRADE.en.md](./docs/UPGRADE.en.md)。
+
 > **裸机手动安装：必须让 Landscape 独占网络栈。**
 > 刚装好的 Debian/Ubuntu 上，NetworkManager、systemd-networkd、systemd-resolved 仍在管理同一批网卡。直接起二进制会出现：同一张网卡两套 DHCP 租约（双地址、双默认路由）、53 端口被 resolved 占用导致内置 DNS 报错。请用下面的包装脚本，而不是直接 `./landscape-webserver` —— 它会做一次**有记录、可回滚**的宿主网络接管。
 

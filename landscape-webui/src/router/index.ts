@@ -4,6 +4,7 @@ import Landscape from "@/views/Landscape.vue";
 import MainLayout from "@/layouts/MainLayout.vue";
 import Flow from "@/views/Flow.vue";
 import Docker from "@/views/Docker.vue";
+import Apps from "@/views/Apps.vue";
 import Firewall from "@/views/firewall/Firewall.vue";
 import GeoDatabase from "@/views/geo/GeoDatabase.vue";
 import Config from "@/views/Config.vue";
@@ -65,6 +66,11 @@ const inner_zone: Array<RouteRecordRaw> = [
     path: "/docker",
     name: "routes.docker",
     component: Docker,
+  },
+  {
+    path: "/apps",
+    name: "routes.apps",
+    component: Apps,
   },
   {
     path: "/firewall-nat/firewall",

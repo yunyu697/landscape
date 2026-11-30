@@ -1,0 +1,37 @@
+# Changelog
+
+## v0.29.0 — 2026-11-30
+
+这个版本我把界面统一到 Material 3，同时把 Debian 交付链路补齐了。界面部分不再是“逐页修样式”，而是用一套卡片令牌和详情结构把全站收口；交付部分从“手工 install.sh”推进到可声明的 `.deb`、apt 升级提示和可验证的数据迁移。
+
+### 界面
+
+- 全站卡片统一为 16px 圆角、无深色描边，靠 surface / elevation 分层；浅色和深色主题分别使用偏主题色的卡片底色。
+- 静态映射、DNS、ACME、设备、IPv6 PD、GeoIP/GeoSite、Docker、证书弹窗、分流追踪、拓扑关系卡全部改用共享 `.m3-detail-*` 结构，清掉了残留的 `n-descriptions`。
+- 修复桌面与 390 窄屏的多处布局问题：配置目录滚动常驻、登录输入框对比度、表格圆角、证书弹窗单列、移动端页签。
+- 设备卡固定为“所属网络 / 标签 / 备注”三行摘要，空值显示 `—`；390 下两张卡高度一致。
+- Docker 顶部服务状态卡压成横向状态条，减少无效留白。
+- 导航栏新增单一“应用”入口，内置 mihomo、sing-box、Tailscale 目录，默认关闭、显示未安装；本期先做入口和状态目录，安装与启停接口尚未接入。
+
+### Debian 交付
+
+- 新增 `scripts/build_deb.sh`，支持动态链接包和静态 musl 包两种构建方式。
+- 动态包用 `dpkg-shlibdeps` 从实际二进制生成 `Depends`，不再手写库版本；静态包只声明 `iproute2`。
+- `preinst` 检查 Linux 内核 >= 6.12 和 `/sys/kernel/btf/vmlinux`，不满足直接拒绝安装，避免装完才在启动时崩。
+- 新增 apt hook：检测到 `base-files` 候选版本跨 Debian 大版本时输出警告并写入 `/run/landscape/upgrade-warning`，不阻塞安全更新。
+- 安装后不会自动接管宿主网络。已有 `/var/lib/landscape-hostnet/state` 时才重启服务；全新机器需要先执行 `landscape-hostnet takeover`。
+- 新增 `landscape-migrate export/import/verify`：默认用 SQLite online backup 做不停机快照，强制携带 `landscape_init.lock`，导入前自动备份当前数据库。
+
+### 升级与迁移
+
+- 同 Debian 大版本内的 `apt upgrade` 视为低风险；跨大版本升级会收到 apt 提示。
+- 跨版本不推荐原地硬升。优先在新机器安装同版本 Landscape，导入迁移包，再重新执行网络接管。
+- `landscape_init.lock` 必须随包迁移。删除它且没有 `landscape_init.toml` 会清空已有配置。
+- `/var/lib/landscape-hostnet` 不迁移。新机接口名可能变化，必须重新 takeover 并核对 WAN/LAN 映射。
+
+### 已知限制
+
+- 应用入口目前只有目录和未安装态，mihomo / sing-box / Tailscale 的安装、启停、配置写入还没有后端接口。
+- 静态 musl `.deb` 的构建脚本已就绪，但当前构建环境缺少 zig / cargo-zigbuild，尚未产出正式静态包。
+- Debian 14 尚未实测；Debian 13.x 是当前支持基线。
+- 应用层升级检测还没有接进 Web UI，apt hook 和 `landscape-upgrade-check` 是当前的提示入口。

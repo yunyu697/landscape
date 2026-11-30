@@ -39,7 +39,7 @@ const globalTemp = computed(() => sysinfo.router_status.global_cpu_temp);
 const getUsageColor = (usage: number) => {
   if (usage >= 80) return themeVars.value.errorColor;
   if (usage >= 50) return themeVars.value.warningColor;
-  return themeVars.value.successColor;
+  return "var(--m3-primary)";
 };
 
 // Helper to get color based on temperature (Celsius)

@@ -48,7 +48,10 @@ async function login() {
       content-style="display: flex"
     >
       <n-flex style="flex: 1" align="center" justify="center">
-        <n-card :title="t('common.login')" style="max-width: 400px">
+        <n-card
+          :title="t('common.login')"
+          style="width: min(400px, calc(100vw - 32px))"
+        >
           <n-form>
             <n-form-item-row :label="t('common.username')">
               <n-input v-model:value="login_info.username" />
@@ -62,7 +65,7 @@ async function login() {
               />
             </n-form-item-row>
           </n-form>
-          <n-button type="primary" block secondary strong @click="login">
+          <n-button type="primary" block strong @click="login">
             {{ t("common.login") }}
           </n-button>
         </n-card>
