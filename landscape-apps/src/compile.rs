@@ -278,19 +278,18 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
         if !set.enabled {
             continue;
         }
+        // 规则自己的出口优先，其次用包级出口，最后才落自动选择
+        let set_target = set.target.unwrap_or(PolicyTarget::Auto);
         for rule in &set.rules {
             if rule.value.trim().is_empty() {
                 continue;
             }
-            let mut line = format!(
-                "{},{}",
-                rule.kind.rule_type(),
-                rule.value.trim()
-            );
+            let target = target_name(rule.target.unwrap_or(set_target));
+            let mut line = format!("{},{}", rule.kind.rule_type(), rule.value.trim());
             if rule.kind == CustomRuleKind::IpCidr && rule.no_resolve {
-                line.push_str(&format!(",{},no-resolve", target_name(rule.target)));
+                line.push_str(&format!(",{target},no-resolve"));
             } else {
-                line.push_str(&format!(",{}", target_name(rule.target)));
+                line.push_str(&format!(",{target}"));
             }
             custom_rules.push(line);
         }
@@ -561,15 +560,53 @@ mod tests {
     }
 
     #[test]
+    fn pack_target_applies_to_rules_without_own_target() {
+        let p = MihomoProfile {
+            custom_rule_sets: vec![CustomRuleSet {
+                name: "Mediafire".into(),
+                enabled: true,
+                target: Some(PolicyTarget::Direct),
+                rules: vec![
+                    CustomRule {
+                        kind: CustomRuleKind::DomainSuffix,
+                        value: "mediafire.com".into(),
+                        target: None,
+                        no_resolve: false,
+                    },
+                    CustomRule {
+                        kind: CustomRuleKind::IpCidr,
+                        value: "104.16.0.0/16".into(),
+                        target: None,
+                        no_resolve: true,
+                    },
+                    CustomRule {
+                        kind: CustomRuleKind::IpCidr,
+                        value: "199.91.0.0/16".into(),
+                        target: Some(PolicyTarget::Reject),
+                        no_resolve: false,
+                    },
+                ],
+            }],
+            ..profile_with_provider()
+        };
+        let out = compile_mihomo(&p);
+        assert!(out.rules.iter().any(|r| r == "DOMAIN-SUFFIX,mediafire.com,DIRECT"));
+        assert!(out.rules.iter().any(|r| r == "IP-CIDR,104.16.0.0/16,DIRECT,no-resolve"));
+        // 单条显式目标优先于包级
+        assert!(out.rules.iter().any(|r| r == "IP-CIDR,199.91.0.0/16,REJECT"));
+    }
+
+    #[test]
     fn custom_rules_respect_order_and_target() {
         let p = MihomoProfile {
             custom_rule_sets: vec![CustomRuleSet {
                 name: "公司内网".into(),
                 enabled: true,
+                target: None,
                 rules: vec![CustomRule {
                     kind: CustomRuleKind::IpCidr,
                     value: "10.10.0.0/16".into(),
-                    target: PolicyTarget::Direct,
+                    target: Some(PolicyTarget::Direct),
                     no_resolve: true,
                 }],
             }],

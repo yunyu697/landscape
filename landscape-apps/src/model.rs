@@ -161,8 +161,9 @@ impl CustomRuleKind {
 pub struct CustomRule {
     pub kind: CustomRuleKind,
     pub value: String,
-    #[serde(default)]
-    pub target: PolicyTarget,
+    /// 不填表示跟随所属规则包的出口
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<PolicyTarget>,
     #[serde(default)]
     pub no_resolve: bool,
 }
@@ -173,6 +174,9 @@ pub struct CustomRuleSet {
     pub name: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// 包级默认出口。包内规则没单独指定时用它；两者都没有才落到自动选择。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<PolicyTarget>,
     #[serde(default)]
     pub rules: Vec<CustomRule>,
 }

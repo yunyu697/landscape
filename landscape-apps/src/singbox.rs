@@ -241,6 +241,7 @@ pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
         if !set.enabled {
             continue;
         }
+        let set_target = set.target.unwrap_or(PolicyTarget::Auto);
         for rule in &set.rules {
             if rule.value.trim().is_empty() {
                 continue;
@@ -253,7 +254,8 @@ pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
                 CustomRuleKind::Geosite => "GEOSITE",
                 CustomRuleKind::Geoip => "GEOIP",
             };
-            custom_rules.push(format!("{ty},{},{}", rule.value.trim(), tag(rule.target)));
+            let target = rule.target.unwrap_or(set_target);
+            custom_rules.push(format!("{ty},{},{}", rule.value.trim(), tag(target)));
         }
     }
     push_layer("自定义规则", custom_rules, &mut raw_rules, &mut layers);

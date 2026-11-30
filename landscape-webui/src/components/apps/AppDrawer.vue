@@ -256,16 +256,17 @@ function buildPayload() {
     profile.imported = profile.import_raw?.trim()
       ? { source_name: importName.value || "pasted", raw: profile.import_raw }
       : null;
-    // 规则包落盘前统一整形：去掉空值、清掉临时字段、未定出口的按「代理」兜底
+    // 规则包落盘：包级出口是持久字段；规则出口留空表示跟随本包
     profile.custom_rule_sets = (profile.custom_rule_sets ?? []).map((p: any) => ({
       name: String(p.name ?? "").trim() || "未命名规则包",
       enabled: p.enabled !== false,
+      target: p.target ?? null,
       rules: (p.rules ?? [])
         .filter((r: any) => String(r.value ?? "").trim())
         .map((r: any) => ({
           kind: r.kind,
           value: String(r.value).trim(),
-          target: r.target ?? "proxy",
+          target: r.target ?? null,
           no_resolve: !!r.no_resolve,
         })),
     }));
@@ -466,7 +467,7 @@ function addRuleToPack(index: number) {
   packs()[index].rules.push({
     kind: "domain_suffix",
     value: "",
-    target: packTarget(packs()[index]) ?? "direct",
+    target: null,
     no_resolve: false,
   });
 }
@@ -475,22 +476,19 @@ function removeRule(index: number, ri: number) {
   packs()[index].rules.splice(ri, 1);
 }
 
-/// 包内所有规则同一个出口就显示它，不统一就返回 null
+/// 包级出口是持久字段，直接读 pack.target
 function packTarget(pack: any): string | null {
-  const list: any[] = pack?.rules ?? [];
-  if (!list.length) return null;
-  const first = list[0].target;
-  return list.every((r) => r.target === first) ? first : null;
+  return pack?.target ?? null;
 }
 
-/// 包级动作：把本包所有规则的出口一次性设成同一个
-function setPackTarget(index: number, v: string) {
-  for (const r of packs()[index].rules) if (!r.target) r.target = v;
+/// 改包级出口只写包，不动已经单独设过的规则
+function setPackTarget(index: number, v: string | null) {
+  packs()[index].target = v ?? null;
 }
 
-/// 把本包全部规则强制改成某个出口（包括已单独设过的）
-function forcePackTarget(index: number, v: string) {
-  for (const r of packs()[index].rules) r.target = v;
+/// 被单独设过出口的规则条数，用来提示它们不吃包级出口
+function overriddenCount(index: number) {
+  return (packs()[index]?.rules ?? []).filter((r: any) => !!r.target).length;
 }
 
 function applyPaste(index: number) {
@@ -843,10 +841,13 @@ const ruleCount = computed(() => {
                           class="row-select"
                           :value="packTarget(pack)"
                           :options="targets"
-                          placeholder="各规则不同"
-                          @update:value="(v: string) => forcePackTarget(pi, v)"
+                          clearable
+                          placeholder="自动选择"
+                          @update:value="(v: string | null) => setPackTarget(pi, v)"
                         />
-                        <span class="row-hint">改这里会把包内所有规则一起改</span>
+                        <span class="row-hint">
+                          没单独设出口的规则都用它<template v-if="overriddenCount(pi)">（{{ overriddenCount(pi) }} 条已单独指定，不受影响）</template>
+                        </span>
                       </div>
 
                       <div
@@ -881,7 +882,8 @@ const ruleCount = computed(() => {
                           class="rule-target"
                           v-model:value="r.target"
                           :options="targets"
-                          placeholder="未定"
+                          clearable
+                          placeholder="跟随本包"
                         />
                         <n-button size="tiny" quaternary @click="removeRule(pi, ri)">删</n-button>
                       </div>
@@ -917,7 +919,7 @@ const ruleCount = computed(() => {
 
                     <n-button size="small" dashed block @click="addPack">+ 新建规则包</n-button>
                     <p v-if="pendingCount()" class="row-warn">
-                      还有 {{ pendingCount() }} 条规则没定出口，保存时会按「代理」处理。
+                      还有 {{ pendingCount() }} 条规则没定出口：有包级出口就跟随包，否则按「代理」处理。
                     </p>
                   </div>
                 </section>
