@@ -14,6 +14,7 @@ use crate::dns::redirects::get_dns_redirect_config_paths;
 use crate::dns::rules::get_dns_rule_config_paths;
 use crate::dns::service::get_dns_service_paths;
 use crate::dns::upstreams::get_dns_upstream_config_paths;
+use crate::apps::get_apps_paths;
 use crate::docker::get_docker_paths;
 use crate::firewall::blacklists::get_firewall_blacklist_config_paths;
 use crate::flow::dst_ip_rules::get_dst_ip_rule_config_paths;
@@ -227,6 +228,11 @@ pub fn build_docker_openapi_router() -> OpenApiRouter<LandscapeApp> {
     OpenApiRouter::new().merge(get_docker_paths())
 }
 
+/// /apps — 应用（mihomo / sing-box / Tailscale）的配置编译
+pub fn build_apps_openapi_router() -> OpenApiRouter<LandscapeApp> {
+    OpenApiRouter::new().merge(get_apps_paths())
+}
+
 /// /metrics — monitoring metrics
 pub fn build_metrics_openapi_router() -> OpenApiRouter<LandscapeApp> {
     OpenApiRouter::new().merge(get_metric_paths())
@@ -324,6 +330,10 @@ pub fn build_full_openapi_spec() -> utoipa::openapi::OpenApi {
     let (_, mut docker_openapi) = build_docker_openapi_router().split_for_parts();
     prefix_paths(&mut docker_openapi, "/api/v1/docker");
     spec.merge(docker_openapi);
+
+    let (_, mut apps_openapi) = build_apps_openapi_router().split_for_parts();
+    prefix_paths(&mut apps_openapi, "/api/v1/apps");
+    spec.merge(apps_openapi);
 
     // /api/v1/metrics
     let (_, mut metrics_openapi) = build_metrics_openapi_router().split_for_parts();

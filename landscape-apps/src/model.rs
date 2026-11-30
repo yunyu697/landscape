@@ -1,0 +1,232 @@
+//! 应用配置模型。
+//!
+//! 设计前提：Landscape 自身承担数据面（eBPF + TC + TPROXY + DNS），
+//! 因此这里的模型完全不表达「TUN / 劫持 53 / 改默认网关 / 放通防火墙」这类
+//! 系统级改造，用户也不应该有机会改到这些。模型只表达「出口从哪来」和
+//! 「哪些流量走哪个出口」。
+
+use serde::{Deserialize, Serialize};
+
+/// 规则最终指向的策略目标。用户永远只在这几个语义项之间选择，
+/// 不会直接接触到策略组名或节点名。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PolicyTarget {
+    /// 自动选择最优节点（默认真实出口）
+    #[default]
+    Auto,
+    /// 强制走代理出口
+    Proxy,
+    /// 流媒体专用出口
+    Media,
+    /// AI 服务专用出口
+    Ai,
+    /// 直连，不经过代理
+    Direct,
+    /// 拒绝
+    Reject,
+}
+
+impl PolicyTarget {
+    pub fn group_name(self) -> &'static str {
+        match self {
+            PolicyTarget::Auto | PolicyTarget::Proxy => "LAND-PROXY",
+            PolicyTarget::Media => "LAND-MEDIA",
+            PolicyTarget::Ai => "LAND-AI",
+            PolicyTarget::Direct => "DIRECT",
+            PolicyTarget::Reject => "REJECT",
+        }
+    }
+
+    pub fn label_zh(self) -> &'static str {
+        match self {
+            PolicyTarget::Auto => "自动选择",
+            PolicyTarget::Proxy => "代理",
+            PolicyTarget::Media => "流媒体",
+            PolicyTarget::Ai => "AI 服务",
+            PolicyTarget::Direct => "直连",
+            PolicyTarget::Reject => "拦截",
+        }
+    }
+}
+
+/// 出口来源。用户只需要给出一种。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Subscription {
+    /// 订阅链接
+    Provider {
+        url: String,
+        #[serde(default = "default_interval")]
+        interval_hours: u32,
+    },
+    /// 单条或多条节点链接（ss / trojan / vless / hysteria2）
+    Nodes { links: Vec<String> },
+    /// 还没填
+    None,
+}
+
+fn default_interval() -> u32 {
+    12
+}
+
+impl Default for Subscription {
+    fn default() -> Self {
+        Subscription::None
+    }
+}
+
+/// 使用场景。单选：场景决定「什么流量走代理」的骨架。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SceneId {
+    /// 国内直连、国外代理
+    #[default]
+    Smart,
+    /// 局域网外全部代理
+    Global,
+    /// 全部直连，只有显式规则走代理
+    Direct,
+    /// 智能分流 + 流媒体走专用出口
+    Media,
+    /// 智能分流 + AI 服务走专用出口
+    Ai,
+    /// 智能分流 + 游戏流量直连、降低绕路
+    Gaming,
+}
+
+/// 规则集勾选（3.1）。`target` 为空表示使用该规则集预设的默认目标。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleSetChoice {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<PolicyTarget>,
+}
+
+/// 常见问题修复项（3.3）。勾选即生效，不需要用户理解规则。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FixId {
+    /// OneDrive 无法同步
+    OnedriveSync,
+    /// iOS 无法更新 / App Store 转圈
+    AppleUpdate,
+    /// 微信、QQ 语音视频不通
+    WechatCall,
+    /// 局域网设备互访失败
+    LanAccess,
+    /// 游戏语音掉线
+    GameVoice,
+    /// ChatGPT 无法登录
+    ChatgptLogin,
+}
+
+/// 自定义规则的匹配类型（3.4）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CustomRuleKind {
+    Domain,
+    DomainSuffix,
+    DomainKeyword,
+    IpCidr,
+    Geosite,
+    Geoip,
+}
+
+impl CustomRuleKind {
+    pub fn rule_type(self) -> &'static str {
+        match self {
+            CustomRuleKind::Domain => "DOMAIN",
+            CustomRuleKind::DomainSuffix => "DOMAIN-SUFFIX",
+            CustomRuleKind::DomainKeyword => "DOMAIN-KEYWORD",
+            CustomRuleKind::IpCidr => "IP-CIDR",
+            CustomRuleKind::Geosite => "GEOSITE",
+            CustomRuleKind::Geoip => "GEOIP",
+        }
+    }
+
+    pub fn label_zh(self) -> &'static str {
+        match self {
+            CustomRuleKind::Domain => "完整域名",
+            CustomRuleKind::DomainSuffix => "域名后缀",
+            CustomRuleKind::DomainKeyword => "域名关键字",
+            CustomRuleKind::IpCidr => "IP 网段",
+            CustomRuleKind::Geosite => "内置站点库",
+            CustomRuleKind::Geoip => "内置 IP 库",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomRule {
+    pub kind: CustomRuleKind,
+    pub value: String,
+    #[serde(default)]
+    pub target: PolicyTarget,
+    #[serde(default)]
+    pub no_resolve: bool,
+}
+
+/// 一组用户自己命名的规则，勾选即启用（3.4）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomRuleSet {
+    pub name: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub rules: Vec<CustomRule>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// 用户上传的自有配置（3.2）。只保存原文，编译时抽取可用部分。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportedConfig {
+    pub source_name: String,
+    pub raw: String,
+}
+
+/// mihomo 应用配置。这份结构就是「用户的选择」，落到
+/// `/root/.landscape-router/apps/mihomo/profile.json`，
+/// 配置文件本身是它的编译产物，永远可以被重新生成。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MihomoProfile {
+    #[serde(default)]
+    pub subscription: Subscription,
+    #[serde(default)]
+    pub scene: SceneId,
+    #[serde(default)]
+    pub rule_sets: Vec<RuleSetChoice>,
+    #[serde(default)]
+    pub fixes: Vec<FixId>,
+    #[serde(default)]
+    pub custom_rule_sets: Vec<CustomRuleSet>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported: Option<ImportedConfig>,
+}
+
+impl Default for MihomoProfile {
+    fn default() -> Self {
+        Self {
+            subscription: Subscription::None,
+            scene: SceneId::Smart,
+            rule_sets: vec![],
+            fixes: vec![],
+            custom_rule_sets: vec![],
+            imported: None,
+        }
+    }
+}
+
+impl MihomoProfile {
+    /// 是否已经具备「能跑起来」的最小条件。
+    pub fn is_ready(&self) -> bool {
+        match &self.subscription {
+            Subscription::Provider { url, .. } => !url.trim().is_empty(),
+            Subscription::Nodes { links } => links.iter().any(|l| !l.trim().is_empty()),
+            Subscription::None => false,
+        }
+    }
+}

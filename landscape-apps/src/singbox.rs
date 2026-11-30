@@ -1,0 +1,409 @@
+//! sing-box 配置编译。
+//!
+//! 和 mihomo 共用同一份分层模型（场景 / 规则集 / 修复项 / 自定义规则），
+//! 差别只在输出格式和运行时口径：
+//! - 只开一个 mixed 入站，监听 127.0.0.1，流量由 Landscape 送进来；
+//! - 不启用 TUN、不接管 DNS、不改路由；
+//! - 规则统一走 selector / urltest 组，节点来自节点链接或已导入的 JSON。
+
+use serde::Serialize;
+use serde_json::{json, Value};
+
+use crate::compile::Layer;
+use crate::link::parse_link;
+use crate::model::{CustomRuleKind, MihomoProfile, PolicyTarget, RuleSetChoice, Subscription};
+use crate::presets::{fix_def, rule_set_def, scene_def};
+use crate::rule::{parse_rule, Matcher, PRIVATE_CIDRS, PRIVATE_CIDRS6};
+
+pub const SB_PROXY: &str = "LAND-PROXY";
+pub const SB_AUTO: &str = "LAND-AUTO";
+pub const SB_MEDIA: &str = "LAND-MEDIA";
+pub const SB_AI: &str = "LAND-AI";
+pub const SB_MIXED_PORT: u16 = 7892;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SingBoxOutput {
+    pub json: String,
+    pub layers: Vec<Layer>,
+    pub warnings: Vec<String>,
+    pub rules: Vec<String>,
+    pub proxy_count: usize,
+    pub ready: bool,
+}
+
+fn tag(t: PolicyTarget) -> &'static str {
+    match t {
+        PolicyTarget::Direct => "direct",
+        PolicyTarget::Reject => "block",
+        PolicyTarget::Media => SB_MEDIA,
+        PolicyTarget::Ai => SB_AI,
+        _ => SB_PROXY,
+    }
+}
+
+/// sing-box 需要一个「域名 → 规则集」的引用表
+struct RuleSets {
+    used: Vec<(String, String)>, // (tag, url)
+}
+
+impl RuleSets {
+    fn new() -> Self {
+        Self { used: vec![] }
+    }
+
+    fn geosite(&mut self, name: &str) -> String {
+        let tag = format!("geosite-{}", name.to_ascii_lowercase());
+        if !self.used.iter().any(|(t, _)| t == &tag) {
+            self.used.push((
+                tag.clone(),
+                format!(
+                    "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/{tag}.srs"
+                ),
+            ));
+        }
+        tag
+    }
+
+    fn geoip(&mut self, name: &str) -> String {
+        let tag = format!("geoip-{}", name.to_ascii_lowercase());
+        if !self.used.iter().any(|(t, _)| t == &tag) {
+            self.used.push((
+                tag.clone(),
+                format!(
+                    "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/{tag}.srs"
+                ),
+            ));
+        }
+        tag
+    }
+
+    fn to_json(&self) -> Value {
+        let mut map = serde_json::Map::new();
+        for (tag, url) in &self.used {
+            map.insert(
+                tag.clone(),
+                json!({"type": "remote", "format": "binary", "url": url}),
+            );
+        }
+        Value::Object(map)
+    }
+}
+
+/// 把一条中立规则渲染成 sing-box route rule。
+fn render(matcher: &Matcher, target: &str, sets: &mut RuleSets) -> Value {
+    let mut rule = serde_json::Map::new();
+    match matcher {
+        Matcher::Geosite(n) if n.eq_ignore_ascii_case("private") => {
+            rule.insert("ip_is_private".into(), true.into());
+        }
+        Matcher::Geosite(n) => {
+            let t = sets.geosite(n);
+            rule.insert("rule_set".into(), json!([t]));
+        }
+        Matcher::Geoip(n) if n.eq_ignore_ascii_case("private") => {
+            rule.insert("ip_is_private".into(), true.into());
+        }
+        Matcher::Geoip(n) if n.eq_ignore_ascii_case("cn") => {
+            let t = sets.geoip("cn");
+            rule.insert("rule_set".into(), json!([t]));
+        }
+        Matcher::Geoip(n) => {
+            let t = sets.geoip(n);
+            rule.insert("rule_set".into(), json!([t]));
+        }
+        Matcher::Domain(v) => {
+            rule.insert("domain".into(), json!([v]));
+        }
+        Matcher::DomainSuffix(v) => {
+            rule.insert("domain_suffix".into(), json!([v]));
+        }
+        Matcher::DomainKeyword(v) => {
+            rule.insert("domain_keyword".into(), json!([v]));
+        }
+        Matcher::IpCidr(v) | Matcher::IpCidr6(v) => {
+            rule.insert("ip_cidr".into(), json!([v]));
+        }
+    }
+    rule.insert("outbound".into(), target.into());
+    Value::Object(rule)
+}
+
+pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
+    let mut warnings = vec![];
+    let mut outbounds: Vec<Value> = vec![];
+    let mut node_tags: Vec<String> = vec![];
+
+    match &profile.subscription {
+        Subscription::Provider { .. } => {
+            warnings.push(
+                "sing-box 不能直接读取 Clash 订阅，请改用节点链接或导入 JSON 配置。".to_string(),
+            );
+        }
+        Subscription::Nodes { links } => {
+            for link in links {
+                if link.trim().is_empty() {
+                    continue;
+                }
+                match parse_link(link) {
+                    Ok(node) => {
+                        node_tags.push(node.name.clone());
+                        outbounds.push(node.to_singbox_outbound());
+                    }
+                    Err(err) => warnings.push(format!("有一条节点链接被跳过：{err}")),
+                }
+            }
+        }
+        Subscription::None => {}
+    }
+
+    // 导入的 JSON 配置：只取非内置的 outbounds
+    if let Some(imported) = &profile.imported {
+        match serde_json::from_str::<Value>(&imported.raw) {
+            Ok(v) => {
+                if let Some(list) = v.get("outbounds").and_then(|o| o.as_array()) {
+                    for item in list {
+                        let ty = item.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                        if matches!(ty, "selector" | "urltest" | "direct" | "block" | "dns") {
+                            continue;
+                        }
+                        if let Some(t) = item.get("tag").and_then(|t| t.as_str()) {
+                            node_tags.push(t.to_string());
+                        }
+                        outbounds.push(item.clone());
+                    }
+                }
+            }
+            Err(_) => warnings.push(
+                "上传的配置不是 sing-box 的 JSON 格式，已忽略；只接受 JSON。".to_string(),
+            ),
+        }
+    }
+
+    // ---- 规则分层 ----
+    let mut layers: Vec<Layer> = vec![];
+    let mut raw_rules: Vec<String> = vec![];
+    let mut push_layer = |name: &str, items: Vec<String>, raw: &mut Vec<String>, layers: &mut Vec<Layer>| {
+        let before = raw.len();
+        for item in items {
+            let item = item.trim().to_string();
+            if item.is_empty() || raw.iter().any(|r| r == &item) {
+                continue;
+            }
+            raw.push(item);
+        }
+        layers.push(Layer { name: name.to_string(), count: raw.len() - before });
+    };
+
+    let mut baseline = vec!["GEOSITE,private,DIRECT".to_string()];
+    for c in PRIVATE_CIDRS {
+        baseline.push(format!("IP-CIDR,{c},DIRECT,no-resolve"));
+    }
+    for c in PRIVATE_CIDRS6 {
+        baseline.push(format!("IP-CIDR6,{c},DIRECT,no-resolve"));
+    }
+    baseline.push("DOMAIN-SUFFIX,local,DIRECT".to_string());
+    push_layer("局域网与保留地址", baseline, &mut raw_rules, &mut layers);
+
+    let mut fix_rules = vec![];
+    for fix in &profile.fixes {
+        if let Some(def) = fix_def(*fix) {
+            for r in def.rules {
+                fix_rules.push(expand(r));
+            }
+        }
+    }
+    push_layer("问题修复", fix_rules, &mut raw_rules, &mut layers);
+
+    let scene = scene_def(profile.scene);
+    push_layer(
+        scene.name_zh,
+        scene.rules.iter().map(|r| expand(r)).collect(),
+        &mut raw_rules,
+        &mut layers,
+    );
+
+    let mut set_rules = vec![];
+    for RuleSetChoice { id, target } in &profile.rule_sets {
+        match rule_set_def(id) {
+            Some(def) => {
+                let t = target.unwrap_or(def.default_target);
+                for r in def.rules {
+                    set_rules.push(r.replace("{}", tag(t)));
+                }
+            }
+            None => warnings.push(format!("未知的规则集：{id}")),
+        }
+    }
+    push_layer("规则集", set_rules, &mut raw_rules, &mut layers);
+
+    let mut custom_rules = vec![];
+    for set in &profile.custom_rule_sets {
+        if !set.enabled {
+            continue;
+        }
+        for rule in &set.rules {
+            if rule.value.trim().is_empty() {
+                continue;
+            }
+            let ty = match rule.kind {
+                CustomRuleKind::Domain => "DOMAIN",
+                CustomRuleKind::DomainSuffix => "DOMAIN-SUFFIX",
+                CustomRuleKind::DomainKeyword => "DOMAIN-KEYWORD",
+                CustomRuleKind::IpCidr => "IP-CIDR",
+                CustomRuleKind::Geosite => "GEOSITE",
+                CustomRuleKind::Geoip => "GEOIP",
+            };
+            custom_rules.push(format!("{ty},{},{}", rule.value.trim(), tag(rule.target)));
+        }
+    }
+    push_layer("自定义规则", custom_rules, &mut raw_rules, &mut layers);
+
+    let fallback = tag(scene.fallback);
+    push_layer(
+        "兜底",
+        vec![format!("MATCH,{fallback}")],
+        &mut raw_rules,
+        &mut layers,
+    );
+
+    // ---- 渲染 ----
+    let mut sets = RuleSets::new();
+    let mut route_rules: Vec<Value> = vec![];
+    for line in &raw_rules {
+        if line.starts_with("MATCH,") {
+            continue;
+        }
+        match parse_rule(line) {
+            Some(rule) => {
+                route_rules.push(render(&rule.matcher, tag(rule.target), &mut sets));
+            }
+            None => warnings.push(format!("规则未能转换：{line}")),
+        }
+    }
+
+    // 兜底单独处理（sing-box 用 route.final）
+    let final_out = fallback;
+
+    let mut all_outbounds: Vec<Value> = vec![json!({
+        "type": "selector",
+        "tag": SB_PROXY,
+        "outbounds": [SB_AUTO, "direct"],
+        "default": SB_AUTO,
+    })];
+    all_outbounds.push(json!({
+        "type": "urltest",
+        "tag": SB_AUTO,
+        "outbounds": if node_tags.is_empty() { vec!["direct".to_string()] } else { node_tags.clone() },
+        "url": "http://www.gstatic.com/generate_204",
+        "interval": "5m",
+    }));
+    for g in [SB_MEDIA, SB_AI] {
+        all_outbounds.push(json!({
+            "type": "selector",
+            "tag": g,
+            "outbounds": [SB_PROXY, "direct"],
+            "default": SB_PROXY,
+        }));
+    }
+    all_outbounds.push(json!({"type": "direct", "tag": "direct"}));
+    all_outbounds.push(json!({"type": "block", "tag": "block"}));
+    all_outbounds.extend(outbounds);
+
+    let mut config = json!({
+        "log": {"level": "warn", "timestamp": true},
+        "inbounds": [{
+            "type": "mixed",
+            "tag": "land-in",
+            "listen": "127.0.0.1",
+            "listen_port": SB_MIXED_PORT,
+        }],
+        "outbounds": all_outbounds,
+        "route": {
+            "rules": route_rules,
+            "final": final_out,
+            "auto_detect_interface": false,
+        },
+    });
+    if !sets.used.is_empty() {
+        config["route"]["rule_set"] = sets.to_json();
+    }
+
+    let ready = !node_tags.is_empty();
+    if !ready {
+        warnings.push("还没有可用的节点，sing-box 不会转发任何流量。".to_string());
+    }
+
+    SingBoxOutput {
+        json: serde_json::to_string_pretty(&config).unwrap_or_default(),
+        layers,
+        warnings,
+        rules: raw_rules,
+        proxy_count: node_tags.len(),
+        ready,
+    }
+}
+
+fn expand(rule: &str) -> String {
+    rule.replace("{ai}", SB_AI)
+        .replace("{media}", SB_MEDIA)
+        .replace("{}", SB_PROXY)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p() -> MihomoProfile {
+        MihomoProfile {
+            subscription: Subscription::Nodes {
+                links: vec!["trojan://pass@example.com:443?sni=example.com#节点A".into()],
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn inbounds_never_expose_lan() {
+        let out = compile_singbox(&p());
+        let v: Value = serde_json::from_str(&out.json).unwrap();
+        assert_eq!(v["inbounds"][0]["listen"], "127.0.0.1");
+        assert_eq!(v["inbounds"][0]["listen_port"], 7892);
+        assert!(v.get("tun").is_none());
+    }
+
+    #[test]
+    fn nodes_become_outbounds() {
+        let out = compile_singbox(&p());
+        let v: Value = serde_json::from_str(&out.json).unwrap();
+        let list = v["outbounds"].as_array().unwrap();
+        assert!(list.iter().any(|o| o["tag"] == "节点A" && o["type"] == "trojan"));
+    }
+
+    #[test]
+    fn smart_scene_final_is_proxy() {
+        let out = compile_singbox(&p());
+        let v: Value = serde_json::from_str(&out.json).unwrap();
+        assert_eq!(v["route"]["final"], SB_PROXY);
+    }
+
+    #[test]
+    fn geosite_rules_include_rule_set() {
+        let out = compile_singbox(&p());
+        let v: Value = serde_json::from_str(&out.json).unwrap();
+        assert!(v["route"]["rule_set"].get("geosite-cn").is_some());
+    }
+
+    #[test]
+    fn provider_subscription_is_rejected_for_singbox() {
+        let profile = MihomoProfile {
+            subscription: Subscription::Provider {
+                url: "https://x/sub".into(),
+                interval_hours: 12,
+            },
+            ..Default::default()
+        };
+        let out = compile_singbox(&profile);
+        assert!(!out.ready);
+        assert!(out.warnings.iter().any(|w| w.contains("Clash 订阅")));
+    }
+}

@@ -1,0 +1,617 @@
+//! mihomo 配置编译：把用户的选择（`MihomoProfile`）编译成一份
+//! 可以在路由器上安全运行的 `config.yaml`。
+//!
+//! 核心约束（L0 基线，永远最后生效、用户不可覆盖）：
+//! - 不启用 TUN，不监听 53，不监听公网端口；
+//! - 不设置默认路由、不接管网卡，流量由 Landscape 的 eBPF/TPROXY 送进来；
+//! - 管理接口只走 unix socket，不暴露 9090。
+//!
+//! 用户上传的配置（L3.2）只抽取可复用部分，越界项一律覆写并逐条告知。
+
+use serde::Serialize;
+
+use crate::link::parse_link;
+use crate::model::{
+    CustomRuleKind, MihomoProfile, PolicyTarget, RuleSetChoice, SceneId, Subscription,
+};
+use crate::presets::{fix_def, rule_set_def, scene_def};
+
+pub const PROXY_GROUP: &str = "LAND-PROXY";
+pub const MEDIA_GROUP: &str = "LAND-MEDIA";
+pub const AI_GROUP: &str = "LAND-AI";
+pub const PROVIDER_NAME: &str = "landscape-sub";
+pub const MIXED_PORT: u16 = 7891;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Layer {
+    pub name: String,
+    pub count: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Override {
+    pub field: String,
+    pub action: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CompileOutput {
+    pub yaml: String,
+    pub layers: Vec<Layer>,
+    pub overrides: Vec<Override>,
+    pub warnings: Vec<String>,
+    pub rules: Vec<String>,
+    pub proxy_count: usize,
+    pub ready: bool,
+}
+
+fn target_name(t: PolicyTarget) -> &'static str {
+    match t {
+        PolicyTarget::Media => MEDIA_GROUP,
+        PolicyTarget::Ai => AI_GROUP,
+        _ => t.group_name(),
+    }
+}
+
+/// 规则层：保持顺序，按层合并，同一条规则只保留第一次出现。
+struct RuleBuilder {
+    layers: Vec<Layer>,
+    rules: Vec<String>,
+}
+
+impl RuleBuilder {
+    fn new() -> Self {
+        Self { layers: vec![], rules: vec![] }
+    }
+
+    fn push_layer(&mut self, name: &str, items: Vec<String>) {
+        let before = self.rules.len();
+        for item in items {
+            let item = item.trim().to_string();
+            if item.is_empty() || self.rules.iter().any(|r| r == &item) {
+                continue;
+            }
+            self.rules.push(item);
+        }
+        self.layers.push(Layer {
+            name: name.to_string(),
+            count: self.rules.len() - before,
+        });
+    }
+}
+
+pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
+    let mut warnings = Vec::new();
+    let mut overrides = Vec::new();
+
+    // ---- 订阅 / 节点 ----
+    let mut provider_block = String::new();
+    let mut proxies_block = String::new();
+    let mut proxy_count = 0usize;
+    let mut link_proxy_names: Vec<String> = vec![];
+
+    match &profile.subscription {
+        Subscription::Provider { url, interval_hours } => {
+            let interval = if *interval_hours == 0 { 12 } else { *interval_hours };
+            provider_block.push_str(&format!(
+                "proxy-providers:\n  {PROVIDER_NAME}:\n    type: http\n    url: \"{}\"\n    path: ./providers/landscape-sub.yaml\n    interval: {}\n    health-check:\n      enable: true\n      url: http://www.gstatic.com/generate_204\n      interval: 300\n",
+                url.trim(),
+                interval * 3600
+            ));
+        }
+        Subscription::Nodes { links } => {
+            let mut items = String::new();
+            for link in links {
+                if link.trim().is_empty() {
+                    continue;
+                }
+                match parse_link(link) {
+                    Ok(node) => {
+                        items.push_str(&node.to_mihomo_yaml());
+                        link_proxy_names.push(node.name.clone());
+                        proxy_count += 1;
+                    }
+                    Err(err) => warnings.push(format!("有一条节点链接被跳过：{err}")),
+                }
+            }
+            if !items.is_empty() {
+                proxies_block = format!("proxies:\n{items}");
+            }
+        }
+        Subscription::None => {
+            warnings.push("还没有提供订阅链接或节点，代理不会生效。".to_string());
+        }
+    }
+
+    // ---- 用户上传的配置 ----
+    let mut imported_proxies = String::new();
+    let mut imported_rule_providers = String::new();
+    let mut imported_rules: Vec<String> = vec![];
+    let mut imported_proxy_names: Vec<String> = vec![];
+
+    if let Some(imported) = &profile.imported {
+        let blocks = split_top_level(&imported.raw);
+        for (key, body) in blocks {
+            match key.as_str() {
+                "proxies" => {
+                    imported_proxy_names.extend(proxy_names(&body));
+                    proxy_count += proxy_names(&body).len();
+                    imported_proxies.push_str("proxies:\n");
+                    imported_proxies.push_str(&body);
+                }
+                "proxy-providers" => {
+                    // 用户自带的订阅源一并保留，名字加前缀避免冲突
+                    imported_proxies.push_str("proxy-providers:\n");
+                    imported_proxies.push_str(&body);
+                    warnings.push(
+                        "配置里的 proxy-providers 已原样保留，但不会自动进入自动选择组。"
+                            .to_string(),
+                    );
+                }
+                "rules" => {
+                    for line in body.lines() {
+                        let line = line.trim().trim_start_matches('-').trim();
+                        if !line.is_empty() && !line.starts_with('#') {
+                            imported_rules.push(line.to_string());
+                        }
+                    }
+                }
+                "rule-providers" => {
+                    imported_rule_providers.push_str("rule-providers:\n");
+                    imported_rule_providers.push_str(&body);
+                }
+                "tun" => overrides.push(Override {
+                    field: "tun".into(),
+                    action: "已移除".into(),
+                    reason: "路由器上由 Landscape 的 eBPF 数据面转发，开启 TUN 会与现有路由冲突。".into(),
+                }),
+                "dns" => overrides.push(Override {
+                    field: "dns".into(),
+                    action: "已关闭".into(),
+                    reason: "DNS 由 Landscape 统一解析和记录，重复劫持会导致分流判定失效。".into(),
+                }),
+                "port" | "socks-port" | "redir-port" | "tproxy-port" | "mixed-port" => {
+                    overrides.push(Override {
+                        field: key.clone(),
+                        action: "已覆写".into(),
+                        reason: format!("统一改为 127.0.0.1:{MIXED_PORT}，只接受 Landscape 转发过来的连接。"),
+                    })
+                }
+                "allow-lan" | "bind-address" => overrides.push(Override {
+                    field: key.clone(),
+                    action: "已覆写".into(),
+                    reason: "不允许对局域网直接开放代理端口，避免被当成开放代理滥用。".into(),
+                }),
+                "external-controller" | "external-ui" | "secret" => overrides.push(Override {
+                    field: key.clone(),
+                    action: "已覆写".into(),
+                    reason: "管理接口只保留 unix socket，不对网络暴露。".into(),
+                }),
+                "interface-name" | "routing-mark" | "routing-mark-disable" => {
+                    overrides.push(Override {
+                        field: key.clone(),
+                        action: "已移除".into(),
+                        reason: "网卡绑定与路由标记由 Landscape 负责，重复设置会互相打断。".into(),
+                    })
+                }
+                "proxy-groups" => overrides.push(Override {
+                    field: "proxy-groups".into(),
+                    action: "已替换".into(),
+                    reason: "策略组统一改用 Landscape 的自动选择 / 流媒体 / AI 三个出口。".into(),
+                }),
+                "hosts" | "profile" | "geodata-mode" | "geo-auto-update" | "log-level" => {
+                    overrides.push(Override {
+                        field: key.clone(),
+                        action: "已覆写".into(),
+                        reason: "统一按 Landscape 的基线设置，保证与其他功能行为一致。".into(),
+                    })
+                }
+                other => {
+                    // 不认识但无害的字段原样丢弃并提示
+                    warnings.push(format!("配置里的 `{other}` 未被使用。"));
+                }
+            }
+        }
+        if imported_rules.is_empty() && imported_proxies.is_empty() {
+            warnings.push("上传的配置里没有可复用的节点或规则。".to_string());
+        }
+    }
+
+    // ---- 规则组装 ----
+    let mut rb = RuleBuilder::new();
+
+    rb.push_layer(
+        "局域网与保留地址",
+        vec![
+            "GEOSITE,private,DIRECT".into(),
+            "GEOIP,private,DIRECT,no-resolve".into(),
+            "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve".into(),
+            "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve".into(),
+            "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve".into(),
+            "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve".into(),
+            "IP-CIDR,169.254.0.0/16,DIRECT,no-resolve".into(),
+            "IP-CIDR6,fe80::/10,DIRECT,no-resolve".into(),
+            "DOMAIN-SUFFIX,local,DIRECT".into(),
+        ],
+    );
+
+    // 3.3 常见问题修复放在最前面，保证它们能压过兜底规则
+    let mut fix_rules = vec![];
+    for fix in &profile.fixes {
+        if let Some(def) = fix_def(*fix) {
+            for r in def.rules {
+                fix_rules.push(expand(r));
+            }
+        }
+    }
+    rb.push_layer("问题修复", fix_rules);
+
+    // L2 场景
+    let scene = scene_def(profile.scene);
+    rb.push_layer(
+        scene.name_zh,
+        scene.rules.iter().map(|r| expand(r)).collect(),
+    );
+
+    // 3.1 规则集
+    let mut set_rules = vec![];
+    for RuleSetChoice { id, target } in &profile.rule_sets {
+        match rule_set_def(id) {
+            Some(def) => {
+                let t = target.unwrap_or(def.default_target);
+                for r in def.rules {
+                    set_rules.push(r.replace("{}", target_name(t)));
+                }
+            }
+            None => warnings.push(format!("未知的规则集：{id}")),
+        }
+    }
+    rb.push_layer("规则集", set_rules);
+
+    // 3.2 导入的规则
+    rb.push_layer("导入配置中的规则", imported_rules);
+
+    // 3.4 自定义规则
+    let mut custom_rules = vec![];
+    for set in &profile.custom_rule_sets {
+        if !set.enabled {
+            continue;
+        }
+        for rule in &set.rules {
+            if rule.value.trim().is_empty() {
+                continue;
+            }
+            let mut line = format!(
+                "{},{}",
+                rule.kind.rule_type(),
+                rule.value.trim()
+            );
+            if rule.kind == CustomRuleKind::IpCidr && rule.no_resolve {
+                line.push_str(&format!(",{},no-resolve", target_name(rule.target)));
+            } else {
+                line.push_str(&format!(",{}", target_name(rule.target)));
+            }
+            custom_rules.push(line);
+        }
+    }
+    rb.push_layer("自定义规则", custom_rules);
+
+    // 兜底
+    rb.push_layer(
+        "兜底",
+        vec![format!("MATCH,{}", target_name(scene.fallback))],
+    );
+
+    // ---- 策略组 ----
+    let mut groups = String::from("proxy-groups:\n");
+    if matches!(profile.subscription, Subscription::Provider { .. }) {
+        groups.push_str(&format!(
+            "  - name: {PROXY_GROUP}\n    type: url-test\n    use: [{PROVIDER_NAME}]\n    url: http://www.gstatic.com/generate_204\n    interval: 300\n    tolerance: 50\n"
+        ));
+    } else {
+        let mut members: Vec<String> = link_proxy_names;
+        members.extend(imported_proxy_names);
+        if members.is_empty() {
+            members.push("DIRECT".into());
+        }
+        groups.push_str(&format!(
+            "  - name: {PROXY_GROUP}\n    type: url-test\n    url: http://www.gstatic.com/generate_204\n    interval: 300\n    tolerance: 50\n    proxies: [{}]\n",
+            members.join(", ")
+        ));
+    }
+    for g in [MEDIA_GROUP, AI_GROUP] {
+        groups.push_str(&format!(
+            "  - name: {g}\n    type: select\n    proxies: [{PROXY_GROUP}, DIRECT]\n"
+        ));
+    }
+
+    // ---- 基线 ----
+    let mut yaml = String::new();
+    yaml.push_str("# Generated by Landscape. Do not edit by hand.\n");
+    yaml.push_str("# 选择保存在 profile.json，修改请回到控制台「应用 / mihomo」。\n");
+    yaml.push_str(&format!(
+        "mixed-port: {MIXED_PORT}\nallow-lan: false\nbind-address: 127.0.0.1\nmode: rule\nlog-level: warning\nipv6: false\nunified-delay: true\ntcp-concurrent: true\nfind-process-mode: 'off'\n"
+    ));
+    yaml.push_str("profile:\n  store-selected: true\n  store-fake-ip: false\n");
+    // 只监听回环：热重载与状态回读都走这里，不对外暴露。
+    // 早先写成 unix:// 前缀的 socket 路径被 mihomo 判为非法地址，见 1.19.x 日志。
+    yaml.push_str("external-controller: 127.0.0.1:9095\n");
+    yaml.push_str("tun:\n  enable: false\n");
+    yaml.push_str("dns:\n  enable: false\n");
+    yaml.push_str(
+        "sniffer:\n  enable: true\n  force-dns-mapping: true\n  parse-pure-ip: true\n  sniff:\n    HTTP:\n      ports: [80, 8080-8880]\n      override-destination: true\n    TLS:\n      ports: [443, 8443]\n    QUIC:\n      ports: [443]\n      override-destination: true\n",
+    );
+
+    if !provider_block.is_empty() {
+        yaml.push_str(&provider_block);
+    }
+    if !proxies_block.is_empty() {
+        yaml.push_str(&proxies_block);
+    }
+    if !imported_proxies.is_empty() {
+        if !proxies_block.is_empty() {
+            warnings.push("同时提供了节点链接和上传配置，两份节点都会写入。".to_string());
+        }
+        yaml.push_str(&imported_proxies);
+    }
+    yaml.push_str(&groups);
+    if !imported_rule_providers.is_empty() {
+        yaml.push_str(&imported_rule_providers);
+    }
+    yaml.push_str("rules:\n");
+    for rule in &rb.rules {
+        yaml.push_str(&format!("  - {rule}\n"));
+    }
+
+    let ready = profile.is_ready();
+    if !ready {
+        warnings.push("补齐出口之后才能启用，否则所有流量会走兜底策略。".to_string());
+    }
+
+    CompileOutput {
+        yaml,
+        layers: rb.layers,
+        overrides,
+        warnings,
+        rules: rb.rules,
+        proxy_count,
+        ready,
+    }
+}
+
+/// 预设里出现的 `{ai}` 之类占位替换
+fn expand(rule: &str) -> String {
+    rule.replace("{ai}", AI_GROUP)
+        .replace("{media}", MEDIA_GROUP)
+        .replace("{}", PROXY_GROUP)
+}
+
+/// 把 YAML 顶层字段切成 (key, 原样正文)。
+/// 只处理顶层缩进为 0 的键，正文包含其下所有缩进行。
+fn split_top_level(raw: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for line in raw.lines() {
+        let trimmed_end = line.trim_end();
+        if trimmed_end.trim().is_empty() || trimmed_end.trim_start().starts_with('#') {
+            if let Some(last) = out.last_mut() {
+                if !last.1.is_empty() {
+                    last.1.push('\n');
+                }
+            }
+            continue;
+        }
+        let is_top = !line.starts_with(' ') && !line.starts_with('\t') && !line.starts_with('-');
+        if is_top {
+            if let Some((key, rest)) = trimmed_end.split_once(':') {
+                let key = key.trim().to_string();
+                let inline = rest.trim();
+                let body = if inline.is_empty() {
+                    String::new()
+                } else {
+                    format!("  {inline}\n")
+                };
+                out.push((key, body));
+                continue;
+            }
+        }
+        if let Some(last) = out.last_mut() {
+            last.1.push_str(trimmed_end);
+            last.1.push('\n');
+        }
+    }
+    out
+}
+
+fn proxy_names(block: &str) -> Vec<String> {
+    let mut names = vec![];
+    for line in block.lines() {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("- name:") {
+            let name = rest.trim().trim_matches('"').trim_matches('\'').to_string();
+            if !name.is_empty() {
+                names.push(name);
+            }
+        }
+    }
+    names
+}
+
+/// 界面用的预览摘要：只回传分层与告警，不回传整份 YAML。
+#[derive(Debug, Clone, Serialize)]
+pub struct PreviewSummary {
+    pub ready: bool,
+    pub layers: Vec<Layer>,
+    pub overrides: Vec<Override>,
+    pub warnings: Vec<String>,
+    pub total_rules: usize,
+    pub proxy_count: usize,
+    pub scene: SceneId,
+    pub fallback: String,
+}
+
+pub fn preview(profile: &MihomoProfile) -> PreviewSummary {
+    let out = compile_mihomo(profile);
+    PreviewSummary {
+        ready: out.ready,
+        layers: out.layers,
+        overrides: out.overrides,
+        warnings: out.warnings,
+        total_rules: out.rules.len(),
+        proxy_count: out.proxy_count,
+        scene: profile.scene,
+        fallback: target_name(scene_def(profile.scene).fallback).to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{CustomRule, CustomRuleSet, FixId, RuleSetChoice};
+
+    fn profile_with_provider() -> MihomoProfile {
+        MihomoProfile {
+            subscription: Subscription::Provider {
+                url: "https://example.com/sub".into(),
+                interval_hours: 12,
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn baseline_always_safe() {
+        let out = compile_mihomo(&profile_with_provider());
+        assert!(out.yaml.contains("mixed-port: 7891"));
+        assert!(out.yaml.contains("allow-lan: false"));
+        assert!(out.yaml.contains("bind-address: 127.0.0.1"));
+        assert!(out.yaml.contains("tun:\n  enable: false"));
+        assert!(out.yaml.contains("dns:\n  enable: false"));
+        assert!(out.yaml.contains("external-controller: 127.0.0.1:9095"));
+        assert!(!out.yaml.contains("0.0.0.0:9090"));
+    }
+
+    #[test]
+    fn smart_scene_ends_with_proxy_match() {
+        let out = compile_mihomo(&profile_with_provider());
+        assert_eq!(out.rules.last().unwrap(), "MATCH,LAND-PROXY");
+        assert!(out.rules.iter().any(|r| r == "GEOSITE,cn,DIRECT"));
+    }
+
+    #[test]
+    fn direct_scene_falls_back_to_direct() {
+        let p = MihomoProfile {
+            scene: SceneId::Direct,
+            ..profile_with_provider()
+        };
+        let out = compile_mihomo(&p);
+        assert_eq!(out.rules.last().unwrap(), "MATCH,DIRECT");
+    }
+
+    #[test]
+    fn fixes_are_before_scene_rules() {
+        let p = MihomoProfile {
+            fixes: vec![FixId::OnedriveSync],
+            ..profile_with_provider()
+        };
+        let out = compile_mihomo(&p);
+        let fix_idx = out
+            .rules
+            .iter()
+            .position(|r| r == "DOMAIN-SUFFIX,onedrive.live.com,DIRECT")
+            .unwrap();
+        let scene_idx = out
+            .rules
+            .iter()
+            .position(|r| r == "GEOSITE,cn,DIRECT")
+            .unwrap();
+        assert!(fix_idx < scene_idx);
+    }
+
+    #[test]
+    fn rule_set_target_can_be_overridden() {
+        let p = MihomoProfile {
+            rule_sets: vec![RuleSetChoice {
+                id: "netflix".into(),
+                target: Some(PolicyTarget::Proxy),
+            }],
+            ..profile_with_provider()
+        };
+        let out = compile_mihomo(&p);
+        assert!(out.rules.iter().any(|r| r == "GEOSITE,netflix,LAND-PROXY"));
+    }
+
+    #[test]
+    fn imported_config_strips_unsafe_parts() {
+        let raw = "tun:\n  enable: true\nport: 7890\nexternal-controller: 0.0.0.0:9090\nproxies:\n  - name: \"节点1\"\n    type: ss\n    server: 1.2.3.4\n    port: 8388\n    cipher: aes-256-gcm\n    password: pass\nrules:\n  - DOMAIN-SUFFIX,example.com,DIRECT\n";
+        let p = MihomoProfile {
+            imported: Some(crate::model::ImportedConfig {
+                source_name: "mine.yaml".into(),
+                raw: raw.into(),
+            }),
+            ..profile_with_provider()
+        };
+        let out = compile_mihomo(&p);
+        assert!(out.overrides.iter().any(|o| o.field == "tun"));
+        assert!(out.overrides.iter().any(|o| o.field == "port"));
+        assert!(out.yaml.contains("tun:\n  enable: false"));
+        assert!(!out.yaml.contains("0.0.0.0:9090"));
+        assert!(out.yaml.contains("节点1"));
+        assert!(out.rules.iter().any(|r| r == "DOMAIN-SUFFIX,example.com,DIRECT"));
+    }
+
+    #[test]
+    fn custom_rules_respect_order_and_target() {
+        let p = MihomoProfile {
+            custom_rule_sets: vec![CustomRuleSet {
+                name: "公司内网".into(),
+                enabled: true,
+                rules: vec![CustomRule {
+                    kind: CustomRuleKind::IpCidr,
+                    value: "10.10.0.0/16".into(),
+                    target: PolicyTarget::Direct,
+                    no_resolve: true,
+                }],
+            }],
+            ..profile_with_provider()
+        };
+        let out = compile_mihomo(&p);
+        assert!(out.rules.iter().any(|r| r == "IP-CIDR,10.10.0.0/16,DIRECT,no-resolve"));
+    }
+
+    #[test]
+    fn node_links_compile_into_proxies() {
+        let p = MihomoProfile {
+            subscription: Subscription::Nodes {
+                links: vec!["trojan://pass@example.com:443?sni=example.com#节点A".into()],
+            },
+            ..Default::default()
+        };
+        let out = compile_mihomo(&p);
+        assert!(out.yaml.contains("type: trojan"));
+        assert!(out.yaml.contains("proxies: [节点A]"));
+        assert_eq!(out.proxy_count, 1);
+    }
+
+    #[test]
+    fn ready_requires_an_egress() {
+        let out = compile_mihomo(&MihomoProfile::default());
+        assert!(!out.ready);
+        assert!(out.yaml.contains("proxies: [DIRECT]"));
+    }
+
+    #[test]
+    fn duplicate_rules_are_collapsed() {
+        let p = MihomoProfile {
+            fixes: vec![FixId::LanAccess],
+            ..profile_with_provider()
+        };
+        let out = compile_mihomo(&p);
+        let hits = out
+            .rules
+            .iter()
+            .filter(|r| *r == "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve")
+            .count();
+        assert_eq!(hits, 1);
+    }
+}

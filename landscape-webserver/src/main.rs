@@ -34,6 +34,7 @@ use utoipa_scalar::{Scalar, Servable};
 
 mod api;
 mod app;
+mod apps;
 mod auth;
 mod bootstrap;
 mod cert;
@@ -198,6 +199,7 @@ async fn run_system(
     let (devices_router, _) = openapi::build_devices_openapi_router().split_for_parts();
     let (cert_router, _) = openapi::build_cert_openapi_router().split_for_parts();
     let (docker_router, _) = openapi::build_docker_openapi_router().split_for_parts();
+    let (apps_router, _) = openapi::build_apps_openapi_router().split_for_parts();
     let (metrics_router, _) = openapi::build_metrics_openapi_router().split_for_parts();
     let (self_monitor_router, _) = openapi::build_self_monitor_openapi_router().split_for_parts();
     let (gateway_router, _) = openapi::build_gateway_openapi_router().split_for_parts();
@@ -222,6 +224,7 @@ async fn run_system(
         .nest("/devices", devices_router)
         .nest("/cert", cert_router)
         .nest("/docker", docker_router)
+        .nest("/apps", apps_router)
         .nest("/metrics", metrics_router)
         .nest("/self-monitor", self_monitor_router)
         .nest("/gateway", gateway_router)
