@@ -55,6 +55,110 @@ const targets = [
   { label: "拦截", value: "reject" },
 ];
 
+function targetLabel(v?: string | null) {
+  return targets.find((t) => t.value === v)?.label ?? "自动选择";
+}
+
+const kindOptions = [
+  { label: "域名后缀", value: "domain_suffix" },
+  { label: "完整域名", value: "domain" },
+  { label: "关键字", value: "domain_keyword" },
+  { label: "IP 网段", value: "ip_cidr" },
+  { label: "站点库", value: "geosite" },
+  { label: "IP 库", value: "geoip" },
+];
+
+// 卡片展开状态：默认只展开规则集，其余按需打开，避免一进高级页就是一屏折叠头
+const sections = reactive({ rules: true, fixes: false, import: false, packs: false });
+
+// 导入配置：文件入口 + 粘贴入口
+const fileInput = ref<HTMLInputElement | null>(null);
+const dragging = ref(false);
+const pasteOpen = ref(false);
+const importName = ref("");
+const importLines = ref(0);
+
+// 规则包：每个包的粘贴面板与未识别策略聚合
+const packUi = reactive<Record<number, { paste: boolean; text: string; unknown: Record<string, number> }>>(
+  {},
+);
+
+function packState(i: number) {
+  if (!packUi[i]) packUi[i] = { paste: false, text: "", unknown: {} };
+  return packUi[i];
+}
+
+// 策略别名表：用户粘进来的第三列千奇百怪，这里把能认的认下来
+const TARGET_ALIAS: Record<string, string> = {
+  DIRECT: "direct",
+  直连: "direct",
+  "🎯 全球直连": "direct",
+  REJECT: "reject",
+  "REJECT-DROP": "reject",
+  拦截: "reject",
+  "🛑 广告拦截": "reject",
+  广告拦截: "reject",
+  PROXY: "proxy",
+  代理: "proxy",
+  节点选择: "proxy",
+  "🚀 节点选择": "proxy",
+  "🚀 代理": "proxy",
+  "LAND-PROXY": "proxy",
+  SELECT: "proxy",
+  AUTO: "auto",
+  自动选择: "auto",
+  "♻️ 自动选择": "auto",
+  "LAND-MEDIA": "media",
+  流媒体: "media",
+  "📺 流媒体": "media",
+  "LAND-AI": "ai",
+  AI: "ai",
+  "AI 服务": "ai",
+  "🤖 AI服务": "ai",
+};
+
+const KIND_MAP: Record<string, string> = {
+  DOMAIN: "domain",
+  "DOMAIN-SUFFIX": "domain_suffix",
+  "DOMAIN-KEYWORD": "domain_keyword",
+  "IP-CIDR": "ip_cidr",
+  GEOSITE: "geosite",
+  GEOIP: "geoip",
+};
+
+function mapTarget(raw: string): string | null {
+  const t = raw.trim();
+  return TARGET_ALIAS[t] ?? TARGET_ALIAS[t.toUpperCase()] ?? null;
+}
+
+/// 解析多行规则：能认的直接成条目，认不出的策略名聚合成组，交给用户点一次
+function parseRuleText(text: string) {
+  const rules: any[] = [];
+  const unknown: Record<string, number> = {};
+  let unsupported = 0;
+  for (const line of text.split("\n")) {
+    const s = line.trim();
+    if (!s || s.startsWith("#") || s.startsWith("//")) continue;
+    const parts = s.split(",").map((x) => x.trim());
+    const kind = KIND_MAP[parts[0]?.toUpperCase() ?? ""];
+    if (!kind || parts.length < 2 || !parts[1]) {
+      unsupported += 1;
+      continue;
+    }
+    const rawTarget = parts[2] ?? "";
+    const target = rawTarget ? mapTarget(rawTarget) : null;
+    if (rawTarget && !target) unknown[rawTarget] = (unknown[rawTarget] ?? 0) + 1;
+    rules.push({
+      kind,
+      value: parts[1],
+      target,
+      pending: target ? undefined : rawTarget || undefined,
+      no_resolve: parts.slice(3).includes("no-resolve"),
+    });
+  }
+  return { rules, unknown, unsupported };
+}
+
 function resetProxyProfile() {
   Object.assign(profile, {
     subscription: { kind: "provider", url: "", interval_hours: 12 },
@@ -150,8 +254,21 @@ function buildPayload() {
   if (isProxy.value) {
     syncSubscription();
     profile.imported = profile.import_raw?.trim()
-      ? { source_name: "pasted", raw: profile.import_raw }
+      ? { source_name: importName.value || "pasted", raw: profile.import_raw }
       : null;
+    // 规则包落盘前统一整形：去掉空值、清掉临时字段、未定出口的按「代理」兜底
+    profile.custom_rule_sets = (profile.custom_rule_sets ?? []).map((p: any) => ({
+      name: String(p.name ?? "").trim() || "未命名规则包",
+      enabled: p.enabled !== false,
+      rules: (p.rules ?? [])
+        .filter((r: any) => String(r.value ?? "").trim())
+        .map((r: any) => ({
+          kind: r.kind,
+          value: String(r.value).trim(),
+          target: r.target ?? "proxy",
+          no_resolve: !!r.no_resolve,
+        })),
+    }));
     return {
       subscription: profile.subscription,
       scene: profile.scene,
@@ -296,9 +413,27 @@ function ruleSetTarget(id: string) {
   return (profile.rule_sets ?? []).find((x: any) => x.id === id)?.target ?? null;
 }
 
+/// 预设推荐的出口，来自后端 catalog 的 default_target
+function ruleSetPreset(id: string): string {
+  const rs = (catalog.value?.rule_sets ?? []).find((x: any) => x.id === id);
+  return rs?.default_target ?? "auto";
+}
+
+/// 下拉里显示生效值：用户没改过就显示预设，改过就显示改过的
+function ruleSetEffective(id: string) {
+  return ruleSetTarget(id) ?? ruleSetPreset(id);
+}
+
 function setRuleSetTarget(id: string, v: string | null) {
   const item = (profile.rule_sets ?? []).find((x: any) => x.id === id);
-  if (item) item.target = v;
+  if (!item) return;
+  // 选回预设值就存 null，界面上继续带「推荐」标记
+  item.target = !v || v === ruleSetPreset(id) ? null : v;
+}
+
+function resetRuleSetTarget(id: string) {
+  const item = (profile.rule_sets ?? []).find((x: any) => x.id === id);
+  if (item) item.target = null;
 }
 
 function toggleFix(id: string, on: boolean) {
@@ -312,20 +447,120 @@ function fixChecked(id: string) {
   return (profile.fixes ?? []).includes(id);
 }
 
-function addCustomRule() {
-  if (!profile.custom_rule_sets?.length) {
-    profile.custom_rule_sets = [{ name: "我的规则", enabled: true, rules: [] }];
-  }
-  profile.custom_rule_sets[0].rules.push({
+// —— 规则包 ——
+function packs(): any[] {
+  if (!Array.isArray(profile.custom_rule_sets)) profile.custom_rule_sets = [];
+  return profile.custom_rule_sets;
+}
+
+function addPack() {
+  packs().push({ name: `规则包 ${packs().length + 1}`, enabled: true, rules: [] });
+}
+
+function removePack(index: number) {
+  packs().splice(index, 1);
+  delete packUi[index];
+}
+
+function addRuleToPack(index: number) {
+  packs()[index].rules.push({
     kind: "domain_suffix",
     value: "",
-    target: "direct",
+    target: packTarget(packs()[index]) ?? "direct",
     no_resolve: false,
   });
 }
 
-function removeCustomRule(index: number) {
-  profile.custom_rule_sets[0].rules.splice(index, 1);
+function removeRule(index: number, ri: number) {
+  packs()[index].rules.splice(ri, 1);
+}
+
+/// 包内所有规则同一个出口就显示它，不统一就返回 null
+function packTarget(pack: any): string | null {
+  const list: any[] = pack?.rules ?? [];
+  if (!list.length) return null;
+  const first = list[0].target;
+  return list.every((r) => r.target === first) ? first : null;
+}
+
+/// 包级动作：把本包所有规则的出口一次性设成同一个
+function setPackTarget(index: number, v: string) {
+  for (const r of packs()[index].rules) if (!r.target) r.target = v;
+}
+
+/// 把本包全部规则强制改成某个出口（包括已单独设过的）
+function forcePackTarget(index: number, v: string) {
+  for (const r of packs()[index].rules) r.target = v;
+}
+
+function applyPaste(index: number) {
+  const st = packState(index);
+  const pack = packs()[index];
+  const parsed = parseRuleText(st.text);
+  if (!parsed.rules.length && !parsed.unsupported) {
+    window.$message?.warning("没解析出规则，检查一下格式");
+    return;
+  }
+  pack.rules.push(...parsed.rules);
+  // 多次粘贴时把未识别项累加，别把上一次的丢了
+  st.unknown = { ...st.unknown, ...parsed.unknown };
+  st.text = "";
+  st.paste = false;
+  const names = Object.keys(parsed.unknown);
+  if (parsed.unsupported) {
+    window.$message?.warning(`有 ${parsed.unsupported} 行不是支持的规则类型，已跳过`);
+  } else if (names.length) {
+    window.$message?.warning(`有 ${names.length} 个策略名不认识，需要你点一次`);
+  } else {
+    window.$message?.success(`已加入 ${parsed.rules.length} 条规则`);
+  }
+}
+
+/// 用户为某个未识别策略名选好出口，整组规则一次改完
+function resolveUnknown(index: number, name: string, v: string) {
+  const st = packState(index);
+  for (const r of packs()[index].rules) {
+    if (!r.target && r.pending === name) {
+      r.target = v;
+      r.pending = undefined;
+    }
+  }
+  delete st.unknown[name];
+}
+
+function pendingCount() {
+  return packs().reduce((n: number, p: any) => n + (p.rules ?? []).filter((r: any) => !r.target).length, 0);
+}
+
+// —— 导入配置 ——
+function pickFile() {
+  fileInput.value?.click();
+}
+
+async function readFile(file: File) {
+  const text = await file.text();
+  profile.import_raw = text;
+  importName.value = file.name;
+  importLines.value = text.split("\n").length;
+  window.$message?.success(`已读取 ${file.name}`);
+}
+
+async function onFilePick(e: Event) {
+  const f = (e.target as HTMLInputElement).files?.[0];
+  if (f) await readFile(f);
+  (e.target as HTMLInputElement).value = "";
+}
+
+async function onDrop(e: DragEvent) {
+  dragging.value = false;
+  const f = e.dataTransfer?.files?.[0];
+  if (f) await readFile(f);
+}
+
+function clearImport() {
+  profile.import_raw = "";
+  importName.value = "";
+  importLines.value = 0;
 }
 
 const ruleCount = computed(() => {
@@ -456,127 +691,265 @@ const ruleCount = computed(() => {
             </n-tab-pane>
 
             <n-tab-pane name="advanced" tab="高级">
-              <n-collapse :default-expanded-names="isProxy ? ['modules'] : ['network']">
-                <template v-if="isProxy">
-                  <n-collapse-item title="规则集" name="modules">
-                    <div v-for="rs in catalog.rule_sets" :key="rs.id" class="adv-row">
-                      <n-checkbox
-                        :checked="ruleSetChecked(rs.id)"
-                        @update:checked="(v: boolean) => toggleRuleSet(rs.id, v)"
-                      >
-                        {{ rs.name }}
-                      </n-checkbox>
-                      <n-select
-                        v-if="ruleSetChecked(rs.id)"
-                        size="small"
-                        style="width: 132px"
-                        :value="ruleSetTarget(rs.id)"
-                        :options="targets"
-                        placeholder="默认"
-                        clearable
-                        @update:value="(v: string | null) => setRuleSetTarget(rs.id, v)"
-                      />
+              <div v-if="isProxy" class="stack">
+                <section class="section-card">
+                  <header class="section-head" @click="sections.rules = !sections.rules">
+                    <div class="section-title">
+                      <strong>规则集</strong>
+                      <span class="section-meta">
+                        {{ (profile.rule_sets ?? []).length }} / {{ catalog.rule_sets.length }}
+                      </span>
                     </div>
-                  </n-collapse-item>
-
-                  <n-collapse-item title="问题修复" name="fixes">
-                    <div v-for="f in catalog.fixes" :key="f.id" class="adv-row adv-row--stack">
-                      <n-checkbox
-                        :checked="fixChecked(f.id)"
-                        @update:checked="(v: boolean) => toggleFix(f.id, v)"
-                      >
-                        {{ f.name }}
-                      </n-checkbox>
-                      <span class="app-help">{{ f.symptom }}</span>
+                    <span class="section-chev" :class="{ open: sections.rules }">›</span>
+                  </header>
+                  <div v-show="sections.rules" class="section-body">
+                    <div v-for="rs in catalog.rule_sets" :key="rs.id" class="row">
+                      <div class="row-main">
+                        <n-checkbox
+                          :checked="ruleSetChecked(rs.id)"
+                          @update:checked="(v: boolean) => toggleRuleSet(rs.id, v)"
+                        >
+                          {{ rs.name }}
+                        </n-checkbox>
+                        <span class="row-hint">{{ rs.note }}</span>
+                      </div>
+                      <div v-if="ruleSetChecked(rs.id)" class="row-ctl">
+                        <n-tag v-if="ruleSetTarget(rs.id) === null" size="tiny" round>推荐</n-tag>
+                        <n-select
+                          size="small"
+                          class="row-select"
+                          :value="ruleSetEffective(rs.id)"
+                          :options="targets"
+                          @update:value="(v: string) => setRuleSetTarget(rs.id, v)"
+                        />
+                      </div>
                     </div>
-                  </n-collapse-item>
+                  </div>
+                </section>
 
-                  <n-collapse-item title="导入配置" name="import">
+                <section class="section-card">
+                  <header class="section-head" @click="sections.fixes = !sections.fixes">
+                    <div class="section-title">
+                      <strong>问题修复</strong>
+                      <span class="section-meta">{{ (profile.fixes ?? []).length }} 项已启用</span>
+                    </div>
+                    <span class="section-chev" :class="{ open: sections.fixes }">›</span>
+                  </header>
+                  <div v-show="sections.fixes" class="section-body">
+                    <p class="app-help">症状对得上就勾上，不用管规则怎么写。</p>
+                    <div v-for="f in catalog.fixes" :key="f.id" class="row">
+                      <div class="row-main">
+                        <n-checkbox
+                          :checked="fixChecked(f.id)"
+                          @update:checked="(v: boolean) => toggleFix(f.id, v)"
+                        >
+                          {{ f.name }}
+                        </n-checkbox>
+                        <span class="row-hint">{{ f.symptom }}</span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="section-card">
+                  <header class="section-head" @click="sections.import = !sections.import">
+                    <div class="section-title">
+                      <strong>导入配置</strong>
+                      <span class="section-meta">
+                        {{ profile.import_raw?.trim() ? importName || "已粘贴" : "未导入" }}
+                      </span>
+                    </div>
+                    <span class="section-chev" :class="{ open: sections.import }">›</span>
+                  </header>
+                  <div v-show="sections.import" class="section-body">
                     <p class="app-help">
                       只抽取节点与规则。TUN、DNS、端口、策略组会被自动覆写，并在结果里逐条列出。
                     </p>
-                    <n-input
-                      v-model:value="profile.import_raw"
-                      type="textarea"
-                      :autosize="{ minRows: 5, maxRows: 12 }"
-                      placeholder="粘贴配置文件内容"
-                    />
-                  </n-collapse-item>
+                    <div v-if="profile.import_raw?.trim()" class="import-chip">
+                      <div>
+                        <strong>{{ importName || "粘贴的内容" }}</strong>
+                        <span class="row-hint">
+                          {{ profile.import_raw.split("\n").length }} 行 · 保存时一并写入
+                        </span>
+                      </div>
+                      <n-button size="tiny" quaternary @click="clearImport">移除</n-button>
+                    </div>
+                    <template v-else>
+                      <div
+                        class="drop-zone"
+                        :class="{ 'is-drag': dragging }"
+                        @dragover.prevent="dragging = true"
+                        @dragleave="dragging = false"
+                        @drop.prevent="onDrop"
+                        @click="pickFile"
+                      >
+                        <strong>拖入配置文件</strong>
+                        <span class="app-help">或点这里选择文件（.yaml / .yml / .conf / .txt）</span>
+                      </div>
+                      <input
+                        ref="fileInput"
+                        type="file"
+                        accept=".yaml,.yml,.conf,.txt,.json"
+                        class="hidden-input"
+                        @change="onFilePick"
+                      />
+                      <n-button size="small" text @click="pasteOpen = !pasteOpen">
+                        {{ pasteOpen ? "收起粘贴框" : "也可以直接粘贴内容" }}
+                      </n-button>
+                      <n-input
+                        v-if="pasteOpen"
+                        v-model:value="profile.import_raw"
+                        type="textarea"
+                        :autosize="{ minRows: 5, maxRows: 12 }"
+                        placeholder="粘贴 Clash / mihomo 配置文件内容"
+                      />
+                    </template>
+                  </div>
+                </section>
 
-                  <n-collapse-item title="自定义规则" name="custom">
+                <section class="section-card">
+                  <header class="section-head" @click="sections.packs = !sections.packs">
+                    <div class="section-title">
+                      <strong>自定义规则包</strong>
+                      <span class="section-meta">{{ (profile.custom_rule_sets ?? []).length }} 个</span>
+                    </div>
+                    <span class="section-chev" :class="{ open: sections.packs }">›</span>
+                  </header>
+                  <div v-show="sections.packs" class="section-body">
+                    <p class="app-help">
+                      把一组规则存成一张卡片，比如几条 Mediafire 规则存成「Mediafire」，以后勾一下就用。
+                    </p>
+
                     <div
-                      v-for="(set, si) in profile.custom_rule_sets ?? []"
-                      :key="si"
-                      class="custom-set"
+                      v-for="(pack, pi) in profile.custom_rule_sets ?? []"
+                      :key="pi"
+                      class="pack-card"
                     >
-                      <n-flex align="center" justify="space-between">
-                        <strong>{{ set.name }}</strong>
-                        <n-switch v-model:value="set.enabled" size="small" />
-                      </n-flex>
-                      <div v-for="(r, ri) in set.rules" :key="ri" class="custom-rule">
-                        <n-select
+                      <div class="pack-head">
+                        <n-input
+                          v-model:value="pack.name"
                           size="small"
-                          style="width: 108px"
-                          v-model:value="r.kind"
-                          :options="[
-                            { label: '域名后缀', value: 'domain_suffix' },
-                            { label: '完整域名', value: 'domain' },
-                            { label: '关键字', value: 'domain_keyword' },
-                            { label: 'IP 网段', value: 'ip_cidr' },
-                            { label: '站点库', value: 'geosite' },
-                            { label: 'IP 库', value: 'geoip' },
-                          ]"
+                          placeholder="规则包名称"
+                          class="pack-name"
                         />
-                        <n-input size="small" v-model:value="r.value" placeholder="example.com" />
+                        <n-switch v-model:value="pack.enabled" size="small" />
+                        <n-button size="tiny" quaternary @click="removePack(pi)">删除</n-button>
+                      </div>
+
+                      <div class="pack-target">
+                        <span class="row-hint">本包默认出口</span>
                         <n-select
                           size="small"
-                          style="width: 104px"
+                          class="row-select"
+                          :value="packTarget(pack)"
+                          :options="targets"
+                          placeholder="各规则不同"
+                          @update:value="(v: string) => forcePackTarget(pi, v)"
+                        />
+                        <span class="row-hint">改这里会把包内所有规则一起改</span>
+                      </div>
+
+                      <div
+                        v-for="(count, name) in packState(pi).unknown"
+                        :key="name"
+                        class="unknown-row"
+                      >
+                        <div class="unknown-text">
+                          <span>未识别策略</span>
+                          <code>{{ name }}</code>
+                          <span>· {{ count }} 条</span>
+                        </div>
+                        <n-select
+                          size="small"
+                          class="row-select"
+                          :options="targets"
+                          placeholder="选一个出口"
+                          @update:value="(v: string) => resolveUnknown(pi, String(name), v)"
+                        />
+                      </div>
+
+                      <div v-for="(r, ri) in pack.rules" :key="ri" class="rule-row">
+                        <n-select
+                          size="small"
+                          class="rule-kind"
+                          v-model:value="r.kind"
+                          :options="kindOptions"
+                        />
+                        <n-input v-model:value="r.value" size="small" placeholder="example.com" />
+                        <n-select
+                          size="small"
+                          class="rule-target"
                           v-model:value="r.target"
                           :options="targets"
+                          placeholder="未定"
                         />
-                        <n-button size="tiny" quaternary @click="removeCustomRule(ri)">
-                          删除
+                        <n-button size="tiny" quaternary @click="removeRule(pi, ri)">删</n-button>
+                      </div>
+
+                      <div class="pack-actions">
+                        <n-button size="small" dashed @click="addRuleToPack(pi)">+ 一条规则</n-button>
+                        <n-button
+                          size="small"
+                          dashed
+                          @click="packState(pi).paste = !packState(pi).paste"
+                        >
+                          粘贴多条
                         </n-button>
                       </div>
-                      <n-button size="small" dashed block @click="addCustomRule">
-                        + 添加规则
-                      </n-button>
-                    </div>
-                    <n-button
-                      v-if="!profile.custom_rule_sets?.length"
-                      size="small"
-                      dashed
-                      block
-                      @click="addCustomRule"
-                    >
-                      + 新建「我的规则」
-                    </n-button>
-                  </n-collapse-item>
-                </template>
 
-                <n-collapse-item v-else title="网络参数" name="network">
-                  <div class="app-label">对外宣告的子网</div>
-                  <n-input
-                    v-model:value="profile.subnet_text"
-                    type="textarea"
-                    :autosize="{ minRows: 2, maxRows: 6 }"
-                    placeholder="一行一个，例如 192.168.10.0/24"
-                  />
-                  <div class="app-label" style="margin-top: 12px">出口节点</div>
-                  <n-input v-model:value="profile.exit_node" placeholder="留空表示不启用" clearable />
-                  <n-flex justify="space-between" align="center" class="app-row" style="margin-top: 12px">
-                    <div>
-                      <div class="app-label">允许 Tailscale 接管 DNS</div>
-                      <div class="app-help">会与 Landscape 的 DNS 抢 53 端口，默认关闭。</div>
+                      <div v-if="packState(pi).paste" class="pack-paste">
+                        <n-input
+                          v-model:value="packState(pi).text"
+                          type="textarea"
+                          :autosize="{ minRows: 5, maxRows: 12 }"
+                          placeholder="一行一条，例如 DOMAIN-SUFFIX,mediafire.com,DIRECT"
+                        />
+                        <n-flex justify="end" :size="8">
+                          <n-button size="small" text @click="packState(pi).paste = false">
+                            取消
+                          </n-button>
+                          <n-button size="small" type="primary" @click="applyPaste(pi)">
+                            解析并加入
+                          </n-button>
+                        </n-flex>
+                      </div>
                     </div>
-                    <n-switch v-model:value="profile.accept_dns" />
-                  </n-flex>
-                  <n-flex justify="space-between" align="center" class="app-row">
-                    <div class="app-label">允许通过 Tailscale 登录 SSH</div>
-                    <n-switch v-model:value="profile.ssh" />
-                  </n-flex>
-                </n-collapse-item>
-              </n-collapse>
+
+                    <n-button size="small" dashed block @click="addPack">+ 新建规则包</n-button>
+                    <p v-if="pendingCount()" class="row-warn">
+                      还有 {{ pendingCount() }} 条规则没定出口，保存时会按「代理」处理。
+                    </p>
+                  </div>
+                </section>
+              </div>
+
+              <section v-else class="section-card section-card--flat">
+                <div class="app-label">对外宣告的子网</div>
+                <n-input
+                  v-model:value="profile.subnet_text"
+                  type="textarea"
+                  :autosize="{ minRows: 2, maxRows: 6 }"
+                  placeholder="一行一个，例如 192.168.10.0/24"
+                />
+                <div class="app-label" style="margin-top: 12px">出口节点</div>
+                <n-input v-model:value="profile.exit_node" placeholder="留空表示不启用" clearable />
+                <n-flex
+                  justify="space-between"
+                  align="center"
+                  class="app-row"
+                  style="margin-top: 12px"
+                >
+                  <div>
+                    <div class="app-label">允许 Tailscale 接管 DNS</div>
+                    <div class="app-help">会与 Landscape 的 DNS 抢 53 端口，默认关闭。</div>
+                  </div>
+                  <n-switch v-model:value="profile.accept_dns" />
+                </n-flex>
+                <n-flex justify="space-between" align="center" class="app-row">
+                  <div class="app-label">允许通过 Tailscale 登录 SSH</div>
+                  <n-switch v-model:value="profile.ssh" />
+                </n-flex>
+              </section>
             </n-tab-pane>
           </n-tabs>
 
@@ -739,15 +1112,224 @@ const ruleCount = computed(() => {
   gap: 6px;
   padding: 14px 16px;
   border-radius: 16px;
-  background: var(--m3-surface-container);
+  background: var(--m3-card-bg, var(--m3-surface-container));
   cursor: pointer;
-  transition: background 0.15s ease, outline-color 0.15s ease;
-  outline: 2px solid transparent;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+  /* 选中态画在盒子内部：outline 画在盒外，会被滚动容器裁掉并压住相邻卡片 */
+  box-shadow: inset 0 0 0 0 var(--m3-primary);
   min-height: 96px;
 }
 .scene-card.active {
-  outline-color: var(--m3-primary);
+  box-shadow: inset 0 0 0 2px var(--m3-primary);
   background: var(--m3-surface-container-high);
+}
+
+/* 高级页统一卡片骨架 */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.section-card {
+  border-radius: 16px;
+  background: var(--m3-card-bg, var(--m3-surface-container));
+  padding: 4px 16px 8px;
+}
+.section-card--flat {
+  padding: 16px;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 0 10px;
+  cursor: pointer;
+  user-select: none;
+}
+.section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.section-title strong {
+  font-size: 14px;
+}
+.section-meta {
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+}
+.section-chev {
+  color: var(--m3-on-surface-variant);
+  font-size: 18px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+.section-chev.open {
+  transform: rotate(90deg);
+}
+.section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 8px;
+}
+.row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+/* 窄屏：控件换到下一行，避免挤掉规则集名称 */
+@media (max-width: 560px) {
+  .row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .row-ctl {
+    justify-content: flex-end;
+  }
+  .row-select {
+    width: 132px;
+  }
+  .rule-kind {
+    width: 88px;
+  }
+  .rule-target {
+    width: 82px;
+  }
+  .section-card {
+    padding: 2px 12px 6px;
+  }
+}
+.row-ctl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-top: 1px;
+}
+.row-select {
+  width: 124px;
+  flex: none;
+}
+.row-hint {
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.row-warn {
+  margin: 4px 0 0;
+  color: var(--m3-error);
+  font-size: 12px;
+}
+/* 导入配置 */
+.drop-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 20px;
+  border-radius: 12px;
+  border: 1px dashed var(--m3-outline-variant, var(--m3-outline));
+  background: var(--m3-surface-container-high);
+  cursor: pointer;
+  text-align: center;
+}
+.drop-zone.is-drag {
+  border-color: var(--m3-primary);
+  background: var(--m3-surface-container-highest, var(--m3-surface-container-high));
+}
+.hidden-input {
+  display: none;
+}
+.import-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--m3-surface-container-high);
+}
+.import-chip strong {
+  font-size: 13px;
+}
+/* 规则包 */
+.pack-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--m3-surface-high, var(--m3-surface-container-high));
+}
+.pack-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pack-name {
+  flex: 1;
+}
+.pack-target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rule-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rule-kind {
+  width: 104px;
+  flex: none;
+}
+.rule-target {
+  width: 96px;
+  flex: none;
+}
+.pack-actions {
+  display: flex;
+  gap: 8px;
+}
+.pack-paste {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.unknown-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--m3-surface-container-highest, #fff);
+}
+.unknown-text {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  min-width: 0;
+}
+.unknown-text code {
+  font-family: var(--m3-font-mono, monospace);
+  font-size: 11px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--m3-surface-container);
 }
 .scene-card strong {
   font-size: 14px;
@@ -756,29 +1338,6 @@ const ruleCount = computed(() => {
   color: var(--m3-on-surface-variant);
   font-size: 12px;
   line-height: 1.6;
-}
-.adv-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 0;
-}
-.adv-row--stack {
-  align-items: flex-start;
-  flex-direction: column;
-  gap: 2px;
-}
-.custom-set {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-.custom-rule {
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 .result-block {
   border-radius: 16px;
