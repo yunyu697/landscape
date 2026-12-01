@@ -130,7 +130,7 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
     let mut imported_rules: Vec<String> = vec![];
     let mut imported_proxy_names: Vec<String> = vec![];
 
-    if let Some(imported) = &profile.imported {
+    if let Some(imported) = profile.active_imported() {
         let blocks = split_top_level(&imported.raw);
         for (key, body) in blocks {
             match key.as_str() {
@@ -213,6 +213,28 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
                 }
             }
         }
+        // 导入配置自己的 proxy-groups 按设计会被替换掉，但它的规则仍会按原样引用这些组名，
+        // 直接编译出来 mihomo 会因为「proxy 不存在」整份配置启动失败，这里统一兜底到自动选择组。
+        if !imported_rules.is_empty() {
+            let mut remapped = Vec::with_capacity(imported_rules.len());
+            let mut remap_count = 0usize;
+            for rule in std::mem::take(&mut imported_rules) {
+                match remap_rule_target(&rule, &imported_proxy_names) {
+                    Some(new_rule) => {
+                        remap_count += 1;
+                        remapped.push(new_rule);
+                    }
+                    None => remapped.push(rule),
+                }
+            }
+            if remap_count > 0 {
+                warnings.push(format!(
+                    "{remap_count} 条导入规则的出口在 Landscape 里没有对应策略组，已改走自动选择组 {PROXY_GROUP}。"
+                ));
+            }
+            imported_rules = remapped;
+        }
+
         if imported_rules.is_empty() && imported_proxies.is_empty() {
             warnings.push("上传的配置里没有可复用的节点或规则。".to_string());
         }
@@ -422,6 +444,32 @@ fn split_top_level(raw: &str) -> Vec<(String, String)> {
     out
 }
 
+/// 把一条导入规则里指向「Landscape 不存在的出口」的目标改写为自动选择组；
+/// 目标本身合法（内置动作、Landscape 自己的三个组、导入里带过来的节点名）时返回 None。
+fn remap_rule_target(rule: &str, imported_proxies: &[String]) -> Option<String> {
+    let mut parts: Vec<&str> = rule.split(',').collect();
+    // 常规规则是 `类型,匹配值,出口`；`MATCH,出口` 只有两段，出口落在下标 1 上。
+    let target_idx = if parts.len() >= 3 {
+        2
+    } else if parts.len() == 2 && parts[0].trim().eq_ignore_ascii_case("MATCH") {
+        1
+    } else {
+        return None;
+    };
+    let target = parts[target_idx].trim();
+    let upper = target.to_ascii_uppercase();
+    let builtin = matches!(
+        upper.as_str(),
+        "DIRECT" | "REJECT" | "REJECT-DROP" | "PASS" | "GLOBAL" | "COMPATIBLE"
+    ) || matches!(target, PROXY_GROUP | MEDIA_GROUP | AI_GROUP)
+        || imported_proxies.iter().any(|p| p == target);
+    if builtin {
+        return None;
+    }
+    parts[target_idx] = PROXY_GROUP;
+    Some(parts.join(","))
+}
+
 fn proxy_names(block: &str) -> Vec<String> {
     let mut names = vec![];
     for line in block.lines() {
@@ -544,10 +592,14 @@ mod tests {
     fn imported_config_strips_unsafe_parts() {
         let raw = "tun:\n  enable: true\nport: 7890\nexternal-controller: 0.0.0.0:9090\nproxies:\n  - name: \"节点1\"\n    type: ss\n    server: 1.2.3.4\n    port: 8388\n    cipher: aes-256-gcm\n    password: pass\nrules:\n  - DOMAIN-SUFFIX,example.com,DIRECT\n";
         let p = MihomoProfile {
-            imported: Some(crate::model::ImportedConfig {
+            imports: vec![crate::model::ImportedConfig {
+                id: "c1".into(),
                 source_name: "mine.yaml".into(),
                 raw: raw.into(),
-            }),
+                imported_at: 0,
+                source: "upload".into(),
+            }],
+            active_import: Some("c1".into()),
             ..profile_with_provider()
         };
         let out = compile_mihomo(&p);
@@ -557,6 +609,81 @@ mod tests {
         assert!(!out.yaml.contains("0.0.0.0:9090"));
         assert!(out.yaml.contains("节点1"));
         assert!(out.rules.iter().any(|r| r == "DOMAIN-SUFFIX,example.com,DIRECT"));
+    }
+
+    #[test]
+    fn imported_rules_aiming_at_missing_groups_fall_back_to_auto() {
+        // 用户配置自带 proxy-groups（PROXY / 媒体组），而 Landscape 按设计会替换掉这些组，
+        // 规则里的目标必须兜底到自动选择组，否则 mihomo 整份配置启动失败。
+        let raw = "proxy-groups:\n  - name: PROXY\n    type: select\n    proxies: [DIRECT]\nrules:\n  - DOMAIN-SUFFIX,github.com,PROXY\n  - DOMAIN-SUFFIX,openai.com,AI\n  - DOMAIN-SUFFIX,keep.example,DIRECT\n  - MATCH,PROXY\n";
+        let p = MihomoProfile {
+            imports: vec![crate::model::ImportedConfig {
+                id: "c1".into(),
+                source_name: "mine.yaml".into(),
+                raw: raw.into(),
+                imported_at: 0,
+                source: "upload".into(),
+            }],
+            active_import: Some("c1".into()),
+            ..profile_with_provider()
+        };
+        let out = compile_mihomo(&p);
+        assert!(out.rules.iter().any(|r| r == "DOMAIN-SUFFIX,github.com,LAND-PROXY"));
+        assert!(out.rules.iter().any(|r| r == "DOMAIN-SUFFIX,openai.com,LAND-PROXY"));
+        assert!(out.rules.iter().any(|r| r == "DOMAIN-SUFFIX,keep.example,DIRECT"));
+        assert!(out.rules.iter().any(|r| r == "MATCH,LAND-PROXY"));
+        assert!(!out.rules.iter().any(|r| r.contains(",PROXY")));
+        assert!(out.warnings.iter().any(|w| w.contains("自动选择组")));
+    }
+
+    #[test]
+    fn switching_active_import_switches_compiled_config() {
+        let a = "rules:\n  - DOMAIN-SUFFIX,one.example,DIRECT\n";
+        let b = "rules:\n  - DOMAIN-SUFFIX,two.example,DIRECT\n";
+        let mut p = MihomoProfile {
+            imports: vec![
+                crate::model::ImportedConfig {
+                    id: "a".into(),
+                    source_name: "a.yaml".into(),
+                    raw: a.into(),
+                    imported_at: 0,
+                    source: "upload".into(),
+                },
+                crate::model::ImportedConfig {
+                    id: "b".into(),
+                    source_name: "b.yaml".into(),
+                    raw: b.into(),
+                    imported_at: 0,
+                    source: "upload".into(),
+                },
+            ],
+            active_import: Some("a".into()),
+            ..profile_with_provider()
+        };
+        let first = compile_mihomo(&p);
+        assert!(first.rules.iter().any(|r| r == "DOMAIN-SUFFIX,one.example,DIRECT"));
+        assert!(!first.rules.iter().any(|r| r == "DOMAIN-SUFFIX,two.example,DIRECT"));
+
+        p.active_import = Some("b".into());
+        let second = compile_mihomo(&p);
+        assert!(second.rules.iter().any(|r| r == "DOMAIN-SUFFIX,two.example,DIRECT"));
+        assert!(!second.rules.iter().any(|r| r == "DOMAIN-SUFFIX,one.example,DIRECT"));
+    }
+
+    #[test]
+    fn legacy_single_import_still_compiles() {
+        let p = MihomoProfile {
+            imported: Some(crate::model::ImportedConfig {
+                id: String::new(),
+                source_name: "old.yaml".into(),
+                raw: "rules:\n  - DOMAIN-SUFFIX,legacy.example,DIRECT\n".into(),
+                imported_at: 0,
+                source: String::new(),
+            }),
+            ..profile_with_provider()
+        };
+        let out = compile_mihomo(&p);
+        assert!(out.rules.iter().any(|r| r == "DOMAIN-SUFFIX,legacy.example,DIRECT"));
     }
 
     #[test]

@@ -186,10 +186,23 @@ fn default_true() -> bool {
 }
 
 /// 用户上传的自有配置（3.2）。只保存原文，编译时抽取可用部分。
+///
+/// 一个应用可以存多份（配置文件库），`active_import` 指向当前生效的那份。
+/// 老数据只有 `source_name` + `raw`，这里都给了默认值，读旧 `profile.json` 不会失败。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportedConfig {
+    /// 库内唯一键；老数据没有，读进来后由前端补一个
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
     pub source_name: String,
     pub raw: String,
+    /// 导入时间，unix 秒；0 表示老数据没记
+    #[serde(default)]
+    pub imported_at: i64,
+    /// 来源：upload / paste；老数据为空
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
 }
 
 /// mihomo 应用配置。这份结构就是「用户的选择」，落到
@@ -207,6 +220,13 @@ pub struct MihomoProfile {
     pub fixes: Vec<FixId>,
     #[serde(default)]
     pub custom_rule_sets: Vec<CustomRuleSet>,
+    /// 配置文件库：用户可以放多份，随时切换
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub imports: Vec<ImportedConfig>,
+    /// 当前生效那份的 id；为空时回落到老的单份 `imported`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_import: Option<String>,
+    /// 老字段：升级前只有一份配置的情况，新写入不再产生
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imported: Option<ImportedConfig>,
 }
@@ -219,12 +239,27 @@ impl Default for MihomoProfile {
             rule_sets: vec![],
             fixes: vec![],
             custom_rule_sets: vec![],
+            imports: vec![],
+            active_import: None,
             imported: None,
         }
     }
 }
 
 impl MihomoProfile {
+    /// 当前生效的那份配置文件。优先级：`active_import` 指向的库内条目 →
+    /// 库里第一条 → 老的单份 `imported`。三者都没有就是没导入。
+    pub fn active_imported(&self) -> Option<&ImportedConfig> {
+        if let Some(id) = self.active_import.as_deref() {
+            if let Some(hit) = self.imports.iter().find(|c| c.id == id) {
+                return Some(hit);
+            }
+        }
+        if let Some(first) = self.imports.first() {
+            return Some(first);
+        }
+        self.imported.as_ref()
+    }
     /// 是否已经具备「能跑起来」的最小条件。
     pub fn is_ready(&self) -> bool {
         match &self.subscription {

@@ -4,6 +4,12 @@
   --m3-page-inset: 24px;
   --m3-header-inset: 16px;
   --m3-card-radius: 16px;
+  /* 圆角只有四档：控件 12 / 卡片 16 / 大块容器 20 / 标签胶囊 999。
+     低于 10px 的方角在这里一律不出现。 */
+  --m3-radius-control: 12px;
+  --m3-radius-card: 16px;
+  --m3-radius-block: 20px;
+  --m3-radius-chip: 999px;
 }
 
 html[data-m3="light"] { color-scheme: light; }
@@ -218,6 +224,54 @@ html[data-m3="dark"] { color-scheme: dark; }
 }
 .n-input-number .n-input-number-suffix {
   border-radius: 0 12px 12px 0;
+}
+
+/* Tabs / tags / alerts: 全站的直角都出在这三处，Naive 默认是 3px 甚至 0 */
+.n-tabs {
+  --n-tab-border-radius: 12px;
+}
+.n-tabs .n-tabs-rail {
+  border-radius: 16px !important;
+  padding: 4px !important;
+  background-color: var(--m3-surface-high) !important;
+}
+.n-tabs .n-tabs-tab {
+  border-radius: 12px !important;
+}
+.n-tabs .n-tabs-tab.n-tabs-tab--active,
+.n-tabs .n-tabs-tab--active::before {
+  border-radius: 12px !important;
+}
+.n-tabs .n-tabs-tab--active {
+  background-color: var(--m3-surface-lowest) !important;
+  color: var(--m3-on-surface) !important;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--m3-on-surface) 10%, transparent);
+}
+.n-tag {
+  border-radius: 999px !important;
+}
+/* 标签形状收敛：任何一处自写的小圆角小片都归到同一枚胶囊，防止方角回潮 */
+.app-chip,
+.app-state-chip,
+.impact-chip,
+.stat-chip,
+.metric-chip,
+.record-type,
+.mt-zone,
+.mt-meta,
+.usage-bar-container,
+.usage-bar-fill,
+.cpu-core-fill,
+.topology-node__metric-row {
+  border-radius: var(--m3-radius-chip, 999px) !important;
+}
+.n-alert {
+  border-radius: 16px !important;
+}
+.n-popover,
+.n-dropdown-menu,
+.n-base-select-menu {
+  border-radius: 16px !important;
 }
 
 

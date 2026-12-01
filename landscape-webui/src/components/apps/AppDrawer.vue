@@ -46,6 +46,19 @@ const probing = ref(false);
 
 const isProxy = computed(() => props.kind !== "tailscale");
 
+// 状态本身信息量大：版本串里只有版本号有用，其余塞进 title
+const stateText = computed(() =>
+  status.value?.active ? "运行中" : status.value?.installed ? "已安装·未运行" : "未安装",
+);
+const stateTone = computed(() =>
+  status.value?.active ? "is-live" : status.value?.installed ? "is-idle" : "is-off",
+);
+const versionShort = computed(() => {
+  const raw = status.value?.version ?? "";
+  const hit = raw.match(/\bv?\d+\.\d+\.\d+\b/);
+  return hit ? hit[0] : raw;
+});
+
 const targets = [
   { label: "自动选择", value: "auto" },
   { label: "代理", value: "proxy" },
@@ -68,15 +81,111 @@ const kindOptions = [
   { label: "IP 库", value: "geoip" },
 ];
 
-// 卡片展开状态：默认只展开规则集，其余按需打开，避免一进高级页就是一屏折叠头
-const sections = reactive({ rules: true, fixes: false, import: false, packs: false });
+// 高级里的四件事各自独立成段，用同一排小标签切换。
+// 不再「点开才看见」：折叠要手动展开，展开后列表又把页面拉长，两头都不好受。
+type SubId = "rules" | "fixes" | "import" | "packs";
+const subs: { id: SubId; label: string }[] = [
+  { id: "rules", label: "规则集" },
+  { id: "fixes", label: "修复" },
+  { id: "import", label: "导入" },
+  { id: "packs", label: "规则包" },
+];
+const sub = ref<SubId>("rules");
 
-// 导入配置：文件入口 + 粘贴入口
+// 影响面只在抬头写一次，不再用一排 chip 占掉一整块
+const impactSummary = computed(() => {
+  if (!isProxy.value) return "登录后自动回读状态";
+  const rs = (profile.rule_sets ?? []).length;
+  const fx = (profile.fixes ?? []).length;
+  return `${rs} 个规则集 · ${fx} 项修复 · ${ruleCount.value ? `${ruleCount.value} 条规则` : "条数待预览"}`;
+});
+
+/// 分段控件：左右键可切，不用鼠标也能走完
+function stepSeg<T extends { id: string }>(list: T[], cur: string, delta: number): string {
+  const i = list.findIndex((x) => x.id === cur);
+  const next = (i + delta + list.length) % list.length;
+  return list[next].id;
+}
+function onSegKey(e: KeyboardEvent) {
+  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+  e.preventDefault();
+  const order = ["basic", ...(catalog.value?.spec.scenes.length ? ["scene"] : []), "advanced"];
+  const next = stepSeg(order.map((id) => ({ id })), tab.value, e.key === "ArrowRight" ? 1 : -1);
+  tab.value = next;
+  (document.getElementById(`seg-${next}`) as HTMLElement | null)?.focus();
+}
+function onSubKey(e: KeyboardEvent) {
+  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+  e.preventDefault();
+  const next = stepSeg(subs, sub.value, e.key === "ArrowRight" ? 1 : -1) as SubId;
+  sub.value = next;
+  (document.getElementById(`sub-${next}`) as HTMLElement | null)?.focus();
+}
+
+// 配置文件库：一个应用存多份，只有「当前」那份参与编译
 const fileInput = ref<HTMLInputElement | null>(null);
 const dragging = ref(false);
 const pasteOpen = ref(false);
-const importName = ref("");
-const importLines = ref(0);
+const pasteText = ref("");
+const editingId = ref("");
+
+function importList(): any[] {
+  if (!Array.isArray(profile.imports)) profile.imports = [];
+  return profile.imports;
+}
+function importLineCount(raw?: string) {
+  return String(raw ?? "").trim() ? String(raw).split("\n").length : 0;
+}
+function importSize(raw?: string) {
+  const n = new Blob([String(raw ?? "")]).size;
+  if (!n) return "0 KB";
+  return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+}
+function importDate(ts?: number) {
+  if (!ts) return "早前导入";
+  const d = new Date(ts * 1000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+const activeImport = computed(() => importList().find((c) => c.id === profile.active_import) ?? null);
+
+function addImport(name: string, raw: string, source: string) {
+  const text = String(raw ?? "");
+  if (!text.trim()) return;
+  const list = importList();
+  list.push({
+    id: `cfg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    source_name: name || `配置 ${list.length + 1}`,
+    raw: text,
+    imported_at: Math.floor(Date.now() / 1000),
+    source,
+  });
+  // 库里原本没有当前项时，新加的直接成为当前
+  if (!profile.active_import || !list.some((c) => c.id === profile.active_import)) {
+    profile.active_import = list[list.length - 1].id;
+  }
+}
+function setActiveImport(id: string) {
+  profile.active_import = id;
+}
+function removeImport(id: string) {
+  const list = importList();
+  const hit = list.find((c) => c.id === id);
+  const idx = list.findIndex((c) => c.id === id);
+  if (idx < 0) return;
+  const wasActive = profile.active_import === id;
+  list.splice(idx, 1);
+  if (wasActive) profile.active_import = list[0]?.id ?? "";
+  window.$message?.success(`已删除「${hit?.source_name || "配置"}」`);
+}
+function addPasted() {
+  const text = pasteText.value.trim();
+  if (!text) return;
+  addImport("粘贴的配置", text, "paste");
+  pasteText.value = "";
+  pasteOpen.value = false;
+  window.$message?.success("已加入配置文件库");
+}
 
 // 规则包：每个包的粘贴面板与未识别策略聚合
 const packUi = reactive<Record<number, { paste: boolean; text: string; unknown: Record<string, number> }>>(
@@ -166,6 +275,8 @@ function resetProxyProfile() {
     rule_sets: [],
     fixes: [],
     custom_rule_sets: [],
+    imports: [],
+    active_import: "",
     imported: null,
   });
 }
@@ -208,7 +319,22 @@ async function load() {
       } else {
         profile.sub_mode = "provider";
       }
-      profile.import_raw = p.imported?.raw ?? "";
+      // 配置文件库：老版本只有单份 imported，读进来时补成一条，用户看到的还是同一份
+      const legacy = p.imported?.raw?.trim()
+        ? [{ id: "cfg-legacy", source_name: p.imported.source_name || "原来的配置", raw: p.imported.raw, imported_at: 0, source: "legacy" }]
+        : [];
+      profile.imports = (Array.isArray(p.imports) ? p.imports : []).map((c: any, i: number) => ({
+        id: c.id || `cfg-${i + 1}`,
+        source_name: c.source_name || `配置 ${i + 1}`,
+        raw: String(c.raw ?? ""),
+        imported_at: Number(c.imported_at ?? 0),
+        source: c.source || "",
+      }));
+      if (!profile.imports.length && legacy.length) profile.imports = legacy;
+      profile.active_import =
+        p.active_import && profile.imports.some((c: any) => c.id === p.active_import)
+          ? p.active_import
+          : profile.imports[0]?.id ?? "";
     }
   } catch (e: any) {
     window.$message?.error(e?.message ?? "加载应用信息失败");
@@ -222,6 +348,7 @@ watch(
   (v) => {
     if (v) {
       tab.value = "basic";
+      sub.value = "rules";
       probes.value = [];
       steps.value = [];
       logsText.value = "";
@@ -253,9 +380,21 @@ function syncSubscription() {
 function buildPayload() {
   if (isProxy.value) {
     syncSubscription();
-    profile.imported = profile.import_raw?.trim()
-      ? { source_name: importName.value || "pasted", raw: profile.import_raw }
-      : null;
+    // 配置文件库：只把有内容的条目写回，当前项必须指向库内存在的一条
+    profile.imports = importList()
+      .filter((c) => String(c.raw ?? "").trim())
+      .map((c) => ({
+        id: c.id,
+        source_name: String(c.source_name ?? "").trim() || "未命名配置",
+        raw: c.raw,
+        imported_at: Number(c.imported_at ?? 0),
+        source: c.source ?? "",
+      }));
+    profile.active_import =
+      profile.imports.find((c: any) => c.id === profile.active_import)?.id ??
+      profile.imports[0]?.id ??
+      null;
+    profile.imported = null;
     // 规则包落盘：包级出口是持久字段；规则出口留空表示跟随本包
     profile.custom_rule_sets = (profile.custom_rule_sets ?? []).map((p: any) => ({
       name: String(p.name ?? "").trim() || "未命名规则包",
@@ -276,7 +415,8 @@ function buildPayload() {
       rule_sets: profile.rule_sets,
       fixes: profile.fixes,
       custom_rule_sets: profile.custom_rule_sets,
-      imported: profile.imported,
+      imports: profile.imports,
+      active_import: profile.active_import,
     };
   }
   return {
@@ -530,35 +670,32 @@ function pendingCount() {
   return packs().reduce((n: number, p: any) => n + (p.rules ?? []).filter((r: any) => !r.target).length, 0);
 }
 
-// —— 导入配置 ——
+// —— 配置文件库 ——
 function pickFile() {
   fileInput.value?.click();
 }
 
 async function readFile(file: File) {
   const text = await file.text();
-  profile.import_raw = text;
-  importName.value = file.name;
-  importLines.value = text.split("\n").length;
-  window.$message?.success(`已读取 ${file.name}`);
+  if (!text.trim()) {
+    window.$message?.warning(`${file.name} 是空文件`);
+    return;
+  }
+  addImport(file.name, text, "upload");
+  window.$message?.success(`已加入 ${file.name}（${importLineCount(text)} 行）`);
 }
 
 async function onFilePick(e: Event) {
-  const f = (e.target as HTMLInputElement).files?.[0];
-  if (f) await readFile(f);
-  (e.target as HTMLInputElement).value = "";
+  const input = e.target as HTMLInputElement;
+  const files = Array.from(input.files ?? []);
+  for (const f of files) await readFile(f);
+  input.value = "";
 }
 
 async function onDrop(e: DragEvent) {
   dragging.value = false;
-  const f = e.dataTransfer?.files?.[0];
-  if (f) await readFile(f);
-}
-
-function clearImport() {
-  profile.import_raw = "";
-  importName.value = "";
-  importLines.value = 0;
+  const files = Array.from(e.dataTransfer?.files ?? []);
+  for (const f of files) await readFile(f);
 }
 
 const ruleCount = computed(() => {
@@ -569,66 +706,109 @@ const ruleCount = computed(() => {
 
 <template>
   <n-drawer v-model:show="visible" :width="'min(720px, 100vw)'" placement="right">
-    <n-drawer-content :native-scrollbar="false" closable>
+    <n-drawer-content class="app-drawer-content" :native-scrollbar="false" closable>
       <template #header>
         <n-flex align="center" :size="10">
           <strong>{{ catalog?.spec.name ?? kind }}</strong>
-          <n-tag v-if="result?.ready || plan?.ready" round size="small" type="success">
-            已就绪
-          </n-tag>
-          <n-tag v-else round size="small">未配置</n-tag>
+          <span class="app-help">{{ result?.ready || plan?.ready ? "已配置" : "未配置" }}</span>
         </n-flex>
       </template>
 
       <n-spin :show="loading">
         <div class="app-drawer" v-if="catalog">
-          <div class="runtime-card">
-            <n-flex justify="space-between" align="center" :size="8">
-              <n-flex align="center" :size="8">
-                <n-tag
-                  round
-                  size="small"
-                  :type="status?.active ? 'success' : status?.installed ? 'default' : 'warning'"
-                >
-                  {{ status?.active ? "运行中" : status?.installed ? "已安装·未运行" : "未安装" }}
-                </n-tag>
-                <span class="app-help" v-if="status?.version">{{ status.version }}</span>
-                <span class="app-help" v-if="status?.listen">监听 {{ status.listen }}</span>
-              </n-flex>
+          <!-- 状态自己就是一块色：运行中/已装未跑/未装，用容器色承载，不用小圆点加一串灰字 -->
+          <div class="runtime-card" :class="stateTone">
+            <div class="runtime-main">
+              <div class="runtime-state">
+                <strong>{{ stateText }}</strong>
+                <span class="runtime-meta">
+                  <span v-if="versionShort" :title="status?.version">{{ versionShort }}</span>
+                  <span v-if="status?.listen">监听 {{ status.listen }}</span>
+                </span>
+              </div>
               <n-flex :size="6">
                 <n-button size="small" :loading="probing" @click="runProbe">探测</n-button>
                 <n-button size="small" @click="doLogs">日志</n-button>
                 <n-button size="small" :disabled="!status?.active" @click="doStop">停止</n-button>
               </n-flex>
-            </n-flex>
+            </div>
 
-            <div v-if="steps.length" class="step-list">
-              <div v-for="(s, i) in steps" :key="i" class="step-row">
-                <n-tag size="tiny" :type="s.ok ? 'success' : 'error'">{{ s.name }}</n-tag>
-                <span class="app-help">{{ s.detail }}</span>
+            <div v-if="steps.length" class="status-grid">
+              <div v-for="(s, i) in steps" :key="i" class="status-item" :class="s.ok ? 'ok' : 'bad'">
+                <strong>{{ s.name }}</strong>
+                <span>{{ s.detail }}</span>
               </div>
             </div>
 
-            <div v-if="probes.length" class="probe-list">
-              <div v-for="p in probes" :key="p.key" class="probe-row">
-                <span class="probe-dot" :class="p.ok ? 'ok' : 'bad'"></span>
-                <span class="probe-label">{{ p.label }}</span>
-                <span class="app-help">{{ p.detail }}</span>
+            <div v-if="probes.length" class="status-grid">
+              <div v-for="p in probes" :key="p.key" class="status-item" :class="p.ok ? 'ok' : 'bad'">
+                <strong>{{ p.label }}</strong>
+                <span>{{ p.detail }}</span>
               </div>
             </div>
 
             <pre v-if="showLogs" class="log-box">{{ logsText }}</pre>
           </div>
 
-          <n-tabs v-model:value="tab" type="segment" animated>
-            <n-tab-pane name="basic" tab="基础">
-              <p class="app-hint">{{ catalog.spec.summary }}</p>
+          <!-- 分段控件：容器一层填充，选中段自身成胶囊；与全站按钮同一套形状 -->
+          <nav class="seg" role="tablist" aria-label="配置分区" @keydown="onSegKey">
+            <button
+              id="seg-basic"
+              role="tab"
+              class="seg__item"
+              :aria-selected="tab === 'basic'"
+              :tabindex="tab === 'basic' ? 0 : -1"
+              @click="tab = 'basic'"
+            >
+              基础
+            </button>
+            <button
+              v-if="catalog.spec.scenes.length"
+              id="seg-scene"
+              role="tab"
+              class="seg__item"
+              :aria-selected="tab === 'scene'"
+              :tabindex="tab === 'scene' ? 0 : -1"
+              @click="tab = 'scene'"
+            >
+              场景
+            </button>
+            <button
+              id="seg-advanced"
+              role="tab"
+              class="seg__item"
+              :aria-selected="tab === 'advanced'"
+              :tabindex="tab === 'advanced' ? 0 : -1"
+              @click="tab = 'advanced'"
+            >
+              高级
+            </button>
+          </nav>
+
+          <section v-show="tab === 'basic'" class="pane" role="tabpanel" aria-labelledby="seg-basic">
+            <header class="pane-head">
+              <h2>{{ isProxy ? "接入方式" : "接入" }}</h2>
+              <span class="pane-meta">{{ isProxy ? "只需要一项" : "留空则首次启用时给登录链接" }}</span>
+            </header>
+            <p class="pane-desc">{{ catalog.spec.summary }}</p>
 
               <template v-if="isProxy">
-                <n-radio-group v-model:value="profile.sub_mode" class="app-mode">
-                  <n-radio-button value="provider">订阅链接</n-radio-button>
-                  <n-radio-button value="nodes">节点链接</n-radio-button>
-                </n-radio-group>
+                <div class="seg seg--inline app-mode" role="group" aria-label="接入来源">
+                  <button
+                    class="seg__item"
+                    :aria-pressed="profile.sub_mode !== 'nodes'"
+                    @click="profile.sub_mode = 'provider'"
+                  >
+                    订阅链接
+                  </button>
+                  <button
+                    class="seg__item"
+                    :aria-pressed="profile.sub_mode === 'nodes'"
+                    @click="profile.sub_mode = 'nodes'"
+                  >
+                    节点链接
+                  </button>
+                </div>
                 <n-input
                   v-if="profile.sub_mode !== 'nodes'"
                   v-model:value="profile.subscription.url"
@@ -670,10 +850,20 @@ const ruleCount = computed(() => {
                   </n-flex>
                 </n-flex>
               </template>
-            </n-tab-pane>
+          </section>
 
-            <n-tab-pane v-if="catalog.spec.scenes.length" name="scene" tab="场景">
-              <p class="app-hint">选一个即可，不需要自己写规则。</p>
+          <section
+            v-if="catalog.spec.scenes.length"
+            v-show="tab === 'scene'"
+            class="pane"
+            role="tabpanel"
+            aria-labelledby="seg-scene"
+          >
+            <header class="pane-head">
+              <h2>分流场景</h2>
+              <span class="pane-meta">选一个即可</span>
+            </header>
+            <p class="pane-desc">场景决定默认的分流倾向，选一个就行，不需要自己写规则。</p>
               <n-grid cols="1 560:2" :x-gap="12" :y-gap="12">
                 <n-grid-item v-for="s in catalog.spec.scenes" :key="s.id">
                   <div
@@ -686,137 +876,182 @@ const ruleCount = computed(() => {
                   </div>
                 </n-grid-item>
               </n-grid>
-            </n-tab-pane>
+          </section>
 
-            <n-tab-pane name="advanced" tab="高级">
+          <section
+            v-show="tab === 'advanced'"
+            class="pane"
+            role="tabpanel"
+            aria-labelledby="seg-advanced"
+          >
               <div v-if="isProxy" class="stack">
-                <section class="section-card">
-                  <header class="section-head" @click="sections.rules = !sections.rules">
-                    <div class="section-title">
-                      <strong>规则集</strong>
-                      <span class="section-meta">
-                        {{ (profile.rule_sets ?? []).length }} / {{ catalog.rule_sets.length }}
-                      </span>
-                    </div>
-                    <span class="section-chev" :class="{ open: sections.rules }">›</span>
-                  </header>
-                  <div v-show="sections.rules" class="section-body">
-                    <div v-for="rs in catalog.rule_sets" :key="rs.id" class="row">
-                      <div class="row-main">
-                        <n-checkbox
-                          :checked="ruleSetChecked(rs.id)"
-                          @update:checked="(v: boolean) => toggleRuleSet(rs.id, v)"
-                        >
-                          {{ rs.name }}
-                        </n-checkbox>
-                        <span class="row-hint">{{ rs.note }}</span>
-                      </div>
-                      <div v-if="ruleSetChecked(rs.id)" class="row-ctl">
-                        <n-tag v-if="ruleSetTarget(rs.id) === null" size="tiny" round>推荐</n-tag>
-                        <n-select
-                          size="small"
-                          class="row-select"
-                          :value="ruleSetEffective(rs.id)"
-                          :options="targets"
-                          @update:value="(v: string) => setRuleSetTarget(rs.id, v)"
-                        />
+                <p class="pane-desc">仅保存只入库；保存并启用会写盘并重载。</p>
+                <nav class="seg seg--sub" role="tablist" aria-label="高级分区" @keydown="onSubKey">
+                  <button
+                    v-for="s in subs"
+                    :id="`sub-${s.id}`"
+                    :key="s.id"
+                    role="tab"
+                    class="seg__item"
+                    :aria-selected="sub === s.id"
+                    :tabindex="sub === s.id ? 0 : -1"
+                    @click="sub = s.id"
+                  >
+                    {{ s.label }}
+                  </button>
+                </nav>
+
+                <section v-show="sub === 'rules'" class="pane-block" role="tabpanel">
+                  <div class="block-line">
+                    <p class="pane-desc">勾选需要的规则集；每一组都能单独选出口，不选就用推荐值。</p>
+                    <span class="block-meta">
+                      {{ (profile.rule_sets ?? []).length }} / {{ catalog.rule_sets.length }} 已启用
+                    </span>
+                  </div>
+                  <div class="section-body">
+                    <div class="option-grid">
+                      <div
+                        v-for="rs in catalog.rule_sets"
+                        :key="rs.id"
+                        class="option-card"
+                        :class="{ 'is-on': ruleSetChecked(rs.id) }"
+                        @click="toggleRuleSet(rs.id, !ruleSetChecked(rs.id))"
+                      >
+                        <div class="option-head">
+                          <strong>{{ rs.name }}</strong>
+                          <span v-if="ruleSetChecked(rs.id)" class="option-check">✓</span>
+                        </div>
+                        <span class="option-note">{{ rs.note }}</span>
+                        <div v-if="ruleSetChecked(rs.id)" class="option-foot" @click.stop>
+                          <n-tag v-if="ruleSetTarget(rs.id) === null" size="tiny" round>推荐</n-tag>
+                          <n-select
+                            size="small"
+                            class="option-select"
+                            :value="ruleSetEffective(rs.id)"
+                            :options="targets"
+                            @update:value="(v: string) => setRuleSetTarget(rs.id, v)"
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
                 </section>
 
-                <section class="section-card">
-                  <header class="section-head" @click="sections.fixes = !sections.fixes">
-                    <div class="section-title">
-                      <strong>问题修复</strong>
-                      <span class="section-meta">{{ (profile.fixes ?? []).length }} 项已启用</span>
-                    </div>
-                    <span class="section-chev" :class="{ open: sections.fixes }">›</span>
-                  </header>
-                  <div v-show="sections.fixes" class="section-body">
-                    <p class="app-help">症状对得上就勾上，不用管规则怎么写。</p>
-                    <div v-for="f in catalog.fixes" :key="f.id" class="row">
-                      <div class="row-main">
-                        <n-checkbox
-                          :checked="fixChecked(f.id)"
-                          @update:checked="(v: boolean) => toggleFix(f.id, v)"
-                        >
-                          {{ f.name }}
-                        </n-checkbox>
-                        <span class="row-hint">{{ f.symptom }}</span>
+                <section v-show="sub === 'fixes'" class="pane-block" role="tabpanel">
+                  <div class="block-line">
+                    <p class="pane-desc">症状对得上就勾上，不用管规则怎么写。</p>
+                    <span class="block-meta">{{ (profile.fixes ?? []).length }} 项已启用</span>
+                  </div>
+                  <div class="section-body">
+                    <div class="option-grid">
+                      <div
+                        v-for="f in catalog.fixes"
+                        :key="f.id"
+                        class="option-card"
+                        :class="{ 'is-on': fixChecked(f.id) }"
+                        @click="toggleFix(f.id, !fixChecked(f.id))"
+                      >
+                        <div class="option-head">
+                          <strong>{{ f.name }}</strong>
+                          <span v-if="fixChecked(f.id)" class="option-check">✓</span>
+                        </div>
+                        <span class="option-note">{{ f.symptom }}</span>
                       </div>
                     </div>
                   </div>
                 </section>
 
-                <section class="section-card">
-                  <header class="section-head" @click="sections.import = !sections.import">
-                    <div class="section-title">
-                      <strong>导入配置</strong>
-                      <span class="section-meta">
-                        {{ profile.import_raw?.trim() ? importName || "已粘贴" : "未导入" }}
-                      </span>
-                    </div>
-                    <span class="section-chev" :class="{ open: sections.import }">›</span>
-                  </header>
-                  <div v-show="sections.import" class="section-body">
-                    <p class="app-help">
-                      只抽取节点与规则。TUN、DNS、端口、策略组会被自动覆写，并在结果里逐条列出。
+                <section v-show="sub === 'import'" class="pane-block" role="tabpanel">
+                  <div class="block-line">
+                    <p class="pane-desc">
+                      一个应用可以放多份；只有标「当前」的那份会被编译进配置。切换后要点保存并启用才生效。
                     </p>
-                    <div v-if="profile.import_raw?.trim()" class="import-chip">
-                      <div>
-                        <strong>{{ importName || "粘贴的内容" }}</strong>
-                        <span class="row-hint">
-                          {{ profile.import_raw.split("\n").length }} 行 · 保存时一并写入
+                    <span class="block-meta">
+                      {{ importList().length }} 份<template v-if="activeImport"> · 当前 {{ activeImport.source_name }}</template>
+                    </span>
+                  </div>
+
+                  <!-- 库：一份一张片，点一下切当前，不再靠一个文本框来回覆盖 -->
+                  <div v-if="importList().length" class="cfg-list">
+                    <div
+                      v-for="c in importList()"
+                      :key="c.id"
+                      class="cfg-card"
+                      :class="{ 'is-active': c.id === profile.active_import }"
+                    >
+                      <div class="cfg-main" @click="setActiveImport(c.id)">
+                        <div class="cfg-head">
+                          <n-input
+                            v-if="editingId === c.id"
+                            v-model:value="c.source_name"
+                            size="tiny"
+                            class="cfg-name-input"
+                            @click.stop
+                            @keyup.enter="editingId = ''"
+                            @blur="editingId = ''"
+                          />
+                          <strong v-else>{{ c.source_name || "未命名配置" }}</strong>
+                          <span v-if="c.id === profile.active_import" class="cfg-badge">当前</span>
+                        </div>
+                        <span class="cfg-meta">
+                          {{ importLineCount(c.raw) }} 行 · {{ importSize(c.raw) }} · {{ importDate(c.imported_at) }}
                         </span>
                       </div>
-                      <n-button size="tiny" quaternary @click="clearImport">移除</n-button>
-                    </div>
-                    <template v-else>
-                      <div
-                        class="drop-zone"
-                        :class="{ 'is-drag': dragging }"
-                        @dragover.prevent="dragging = true"
-                        @dragleave="dragging = false"
-                        @drop.prevent="onDrop"
-                        @click="pickFile"
-                      >
-                        <strong>拖入配置文件</strong>
-                        <span class="app-help">或点这里选择文件（.yaml / .yml / .conf / .txt）</span>
+                      <div class="cfg-actions">
+                        <n-button size="tiny" text @click.stop="editingId = c.id">重命名</n-button>
+                        <n-button size="tiny" text @click.stop="removeImport(c.id)">删除</n-button>
                       </div>
-                      <input
-                        ref="fileInput"
-                        type="file"
-                        accept=".yaml,.yml,.conf,.txt,.json"
-                        class="hidden-input"
-                        @change="onFilePick"
-                      />
-                      <n-button size="small" text @click="pasteOpen = !pasteOpen">
-                        {{ pasteOpen ? "收起粘贴框" : "也可以直接粘贴内容" }}
-                      </n-button>
+                    </div>
+                  </div>
+                  <p v-else class="app-help">还没有配置文件。拖一个进来，或者把内容粘进来。</p>
+
+                  <div class="cfg-add">
+                    <div
+                      class="drop-zone"
+                      :class="{ 'is-drag': dragging }"
+                      @dragover.prevent="dragging = true"
+                      @dragleave="dragging = false"
+                      @drop.prevent="onDrop"
+                      @click="pickFile"
+                    >
+                      <strong>拖入配置文件</strong>
+                      <span class="app-help">可一次选多个（.yaml / .yml / .conf / .txt / .json）</span>
+                    </div>
+                    <input
+                      ref="fileInput"
+                      type="file"
+                      multiple
+                      accept=".yaml,.yml,.conf,.txt,.json"
+                      class="hidden-input"
+                      @change="onFilePick"
+                    />
+                    <n-button size="small" text @click="pasteOpen = !pasteOpen">
+                      {{ pasteOpen ? "收起粘贴框" : "也可以直接粘贴内容" }}
+                    </n-button>
+                    <template v-if="pasteOpen">
                       <n-input
-                        v-if="pasteOpen"
-                        v-model:value="profile.import_raw"
+                        v-model:value="pasteText"
                         type="textarea"
                         :autosize="{ minRows: 5, maxRows: 12 }"
                         placeholder="粘贴 Clash / mihomo 配置文件内容"
                       />
+                      <n-flex justify="end">
+                        <n-button size="small" :disabled="!pasteText.trim()" @click="addPasted">
+                          加入配置文件库
+                        </n-button>
+                      </n-flex>
                     </template>
                   </div>
                 </section>
 
-                <section class="section-card">
-                  <header class="section-head" @click="sections.packs = !sections.packs">
-                    <div class="section-title">
-                      <strong>自定义规则包</strong>
-                      <span class="section-meta">{{ (profile.custom_rule_sets ?? []).length }} 个</span>
-                    </div>
-                    <span class="section-chev" :class="{ open: sections.packs }">›</span>
-                  </header>
-                  <div v-show="sections.packs" class="section-body">
-                    <p class="app-help">
+                <section v-show="sub === 'packs'" class="pane-block" role="tabpanel">
+                  <div class="block-line">
+                    <p class="pane-desc">
                       把一组规则存成一张卡片，比如几条 Mediafire 规则存成「Mediafire」，以后勾一下就用。
                     </p>
+                    <span class="block-meta">{{ (profile.custom_rule_sets ?? []).length }} 个</span>
+                  </div>
+                  <div class="section-body">
 
                     <div
                       v-for="(pack, pi) in profile.custom_rule_sets ?? []"
@@ -925,7 +1160,7 @@ const ruleCount = computed(() => {
                 </section>
               </div>
 
-              <section v-else class="section-card section-card--flat">
+              <section v-else class="pane-block pane-block--flat">
                 <div class="app-label">对外宣告的子网</div>
                 <n-input
                   v-model:value="profile.subnet_text"
@@ -952,8 +1187,7 @@ const ruleCount = computed(() => {
                   <n-switch v-model:value="profile.ssh" />
                 </n-flex>
               </section>
-            </n-tab-pane>
-          </n-tabs>
+          </section>
 
           <div v-if="result" class="result-block">
             <n-flex align="center" :size="8" class="result-head">
@@ -1008,12 +1242,10 @@ const ruleCount = computed(() => {
       </n-spin>
 
       <template #footer>
-        <n-flex justify="space-between" align="center">
-          <span class="app-help">
-            {{ isProxy ? `${ruleCount} 条规则` : "登录后自动回读状态" }}
-          </span>
+        <n-flex justify="space-between" align="center" class="drawer-foot">
+          <span class="foot-hint">{{ impactSummary }}</span>
           <n-flex :size="8">
-            <n-button :loading="busy" @click="runPreview">预览</n-button>
+            <n-button quaternary :loading="busy" @click="runPreview">预览</n-button>
             <n-button :loading="busy" @click="runSave">仅保存</n-button>
             <n-button type="primary" :loading="enabling" @click="runEnable">
               保存并启用
@@ -1026,52 +1258,89 @@ const ruleCount = computed(() => {
 </template>
 
 <style scoped>
+/* 与 Sluice 同一套做法：页面 surface-low，卡片升到 surface-lowest；
+   层高只靠色阶，不画描边、不加外发光；主色只出现在「选中」和「主行动」两处。
+   间距只用 8 / 12 / 16 / 24 四档，圆角只用 12（小件）与 16（区块）。 */
 .app-drawer {
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
+/* 抽屉本身就是「页面表面」：亮暗都取 surface，卡片才往上抬一档。
+   否则暗色下抽屉被抬成 container，卡片反而比底更暗，层高就反了。 */
+.app-drawer-content {
+  background: var(--m3-surface);
+}
+
+/* 状态块：整块一个色调，状态字不染彩色 */
 .runtime-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: 12px;
+  padding: 16px;
   border-radius: 16px;
   background: var(--m3-surface-container);
+  transition: background-color 0.22s cubic-bezier(0.2, 0, 0, 1);
 }
-.step-list,
-.probe-list {
+.runtime-card.is-live {
+  background: color-mix(in srgb, var(--m3-success) 9%, var(--m3-card-bg));
+}
+.runtime-card.is-off {
+  background: color-mix(in srgb, var(--m3-error) 7%, var(--m3-card-bg));
+}
+.runtime-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.runtime-state {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
+  min-width: 0;
 }
-.step-row {
+.runtime-state strong {
+  font-size: 19px;
+  line-height: 26px;
+  font-weight: 500;
+  letter-spacing: -0.2px;
+  color: var(--m3-on-surface);
+}
+.runtime-meta {
   display: flex;
-  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
+}
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 8px;
 }
-.probe-row {
+.status-item {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--m3-card-bg) 70%, transparent);
+}
+.status-item strong {
   font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
 }
-.probe-label {
-  min-width: 84px;
+.status-item span {
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
 }
-.probe-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--m3-outline);
-  flex: none;
-  transform: translateY(-1px);
-}
-.probe-dot.ok {
-  background: var(--m3-success, #2f9e44);
-}
-.probe-dot.bad {
-  background: var(--m3-error);
+.status-item.bad {
+  background: color-mix(in srgb, var(--m3-error) 12%, var(--m3-card-bg));
 }
 .log-box {
   margin: 0;
@@ -1079,27 +1348,195 @@ const ruleCount = computed(() => {
   overflow: auto;
   padding: 10px 12px;
   border-radius: 12px;
-  background: var(--m3-surface-container-high);
-  font-family: var(--m3-font-mono, monospace);
-  font-size: 11px;
-  line-height: 1.55;
+  background: var(--m3-surface-high);
+  color: var(--m3-on-surface);
+  font-family: var(--m3-font-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+/* ---- 分段控件：容器一层填充，选中段自身成胶囊；与全站按钮同一套形状 ---- */
+.seg {
+  display: flex;
+  gap: 2px;
+  height: 40px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--m3-surface-container);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.seg::-webkit-scrollbar {
+  display: none;
+}
+.seg__item {
+  flex: 1 0 auto;
+  min-width: 84px;
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--m3-on-surface-variant);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.22s cubic-bezier(0.2, 0, 0, 1),
+    color 0.22s cubic-bezier(0.2, 0, 0, 1);
+}
+.seg__item:hover {
+  background: color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
+}
+.seg__item[aria-selected="true"],
+.seg__item[aria-pressed="true"] {
+  background: var(--m3-primary-container);
+  color: var(--m3-on-primary-container);
+  font-weight: 600;
+}
+.seg__item:focus-visible {
+  outline: 2px solid var(--m3-primary);
+  outline-offset: 2px;
+}
+/* 行内小分段：与主分段同族，只矮一档 */
+.seg--inline {
+  width: max-content;
+  max-width: 100%;
+  height: 36px;
+}
+.seg--inline .seg__item {
+  min-width: 0;
+  height: 32px;
+  font-size: 13px;
+}
+/* 二级标签：不再套一层胶囊容器，只留一排可点的小块，
+   选中用 secondary 色调，避免与外层主色胶囊抢 */
+.seg--sub {
+  height: 32px;
+  gap: 4px;
+  padding: 0;
+  background: none;
+  border-radius: 0;
+}
+.seg--sub .seg__item {
+  min-width: 0;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--m3-surface-container);
+  font-size: 12.5px;
+}
+.seg--sub .seg__item[aria-selected="true"] {
+  background: var(--m3-secondary-container);
+  color: var(--m3-on-secondary-container);
+  font-weight: 600;
+}
+
+/* ---- 分页：抬头一行字重、一行说明，再进内容 ---- */
+.pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pane-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pane-head h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+  letter-spacing: 0.1px;
+  color: var(--m3-on-surface);
+}
+.pane-meta {
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: right;
+  max-width: 60%;
+}
+.pane-desc {
+  margin: -4px 0 0;
+  color: var(--m3-on-surface-variant);
+  font-size: 12.5px;
+  line-height: 19px;
+}
+.pane-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 20px;
+  background: var(--m3-surface-container);
+}
+.pane-block--flat {
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--m3-card-bg);
+}
+.block-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
+}
+/* 抬头已被二级标签接管，这里只剩「一句说明 + 右侧计数」 */
+.block-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
+}
+.block-line .pane-desc {
+  margin: 0;
+}
+.block-line .block-meta {
+  flex: none;
+}
+.block-head h3 {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--m3-on-surface);
+}
+.block-meta {
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* ---- 文本档位：只有三档，避免字号越加越多 ---- */
 .app-hint {
   margin: 0 0 12px;
   color: var(--m3-on-surface-variant);
-  line-height: 1.6;
+  font-size: 13px;
+  line-height: 20px;
 }
 .app-help {
   color: var(--m3-on-surface-variant);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 18px;
 }
 .app-label {
-  font-size: 13px;
-  color: var(--m3-on-surface-variant);
   margin-bottom: 6px;
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
 }
 .app-row {
   padding: 10px 0;
@@ -1108,132 +1545,97 @@ const ruleCount = computed(() => {
 .app-mode {
   margin-bottom: 12px;
 }
-.scene-card {
+
+/* ---- 可选项：不画线，默认比所在底亮一档，悬停升一档，选中换填充 ---- */
+.scene-card,
+.option-card {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 14px 16px;
-  border-radius: 16px;
-  background: var(--m3-card-bg, var(--m3-surface-container));
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--m3-card-bg);
   cursor: pointer;
-  transition: background 0.15s ease, box-shadow 0.15s ease;
-  /* 选中态画在盒子内部：outline 画在盒外，会被滚动容器裁掉并压住相邻卡片 */
-  box-shadow: inset 0 0 0 0 var(--m3-primary);
+  transition: background-color 0.22s cubic-bezier(0.2, 0, 0, 1);
+  min-height: 84px;
+}
+.scene-card {
   min-height: 96px;
+  gap: 6px;
 }
-.scene-card.active {
-  box-shadow: inset 0 0 0 2px var(--m3-primary);
-  background: var(--m3-surface-container-high);
+.scene-card:hover,
+.option-card:hover {
+  background: var(--m3-surface-container);
 }
-
-/* 高级页统一卡片骨架 */
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.scene-card.active,
+.option-card.is-on {
+  background: var(--m3-secondary-container);
 }
-.section-card {
-  border-radius: 16px;
-  background: var(--m3-card-bg, var(--m3-surface-container));
-  padding: 4px 16px 8px;
+.scene-card strong,
+.option-head strong {
+  font-size: 13.5px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--m3-on-surface);
 }
-.section-card--flat {
-  padding: 16px;
+.scene-card.active strong,
+.option-card.is-on .option-head strong {
+  color: var(--m3-on-secondary-container);
+  font-weight: 600;
 }
-.section-head {
+.scene-card span,
+.option-note {
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+  line-height: 18px;
+}
+.scene-card.active span,
+.option-card.is-on .option-note {
+  color: color-mix(in srgb, var(--m3-on-secondary-container) 80%, transparent);
+}
+.option-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+  align-content: start;
+  align-items: start;
+  gap: 10px;
+}
+.option-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 14px 0 10px;
-  cursor: pointer;
-  user-select: none;
-}
-.section-title {
-  display: flex;
-  align-items: baseline;
   gap: 8px;
-  min-width: 0;
 }
-.section-title strong {
-  font-size: 14px;
-}
-.section-meta {
-  color: var(--m3-on-surface-variant);
-  font-size: 12px;
-}
-.section-chev {
-  color: var(--m3-on-surface-variant);
-  font-size: 18px;
+/* 选中不只靠底色：一枚实心勾，色弱也分得清 */
+.option-check {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--m3-primary);
+  color: var(--m3-on-primary);
+  font-size: 10px;
   line-height: 1;
-  transition: transform 0.15s ease;
 }
-.section-chev.open {
-  transform: rotate(90deg);
+.option-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+.option-select {
+  flex: 1;
+  min-width: 0;
 }
 .section-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding-bottom: 8px;
 }
-.row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-.row-main {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-/* 窄屏：控件换到下一行，避免挤掉规则集名称 */
-@media (max-width: 560px) {
-  .row {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
-  }
-  .row-ctl {
-    justify-content: flex-end;
-  }
-  .row-select {
-    width: 132px;
-  }
-  .rule-kind {
-    width: 88px;
-  }
-  .rule-target {
-    width: 82px;
-  }
-  .section-card {
-    padding: 2px 12px 6px;
-  }
-}
-.row-ctl {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  margin-top: 1px;
-}
-.row-select {
-  width: 124px;
-  flex: none;
-}
-.row-hint {
-  color: var(--m3-on-surface-variant);
-  font-size: 12px;
-  line-height: 1.5;
-}
-.row-warn {
-  margin: 4px 0 0;
-  color: var(--m3-error);
-  font-size: 12px;
-}
-/* 导入配置 */
+
+/* ---- 导入：虚线只作提示，仍是发丝级 ---- */
 .drop-zone {
   display: flex;
   flex-direction: column;
@@ -1242,14 +1644,15 @@ const ruleCount = computed(() => {
   gap: 4px;
   padding: 20px;
   border-radius: 12px;
-  border: 1px dashed var(--m3-outline-variant, var(--m3-outline));
-  background: var(--m3-surface-container-high);
+  border: 1px dashed color-mix(in srgb, var(--m3-outline-variant) 70%, transparent);
+  background: var(--m3-card-bg);
   cursor: pointer;
   text-align: center;
+  transition: background-color 0.22s cubic-bezier(0.2, 0, 0, 1);
 }
+.drop-zone:hover,
 .drop-zone.is-drag {
-  border-color: var(--m3-primary);
-  background: var(--m3-surface-container-highest, var(--m3-surface-container-high));
+  background: var(--m3-surface-container);
 }
 .hidden-input {
   display: none;
@@ -1259,21 +1662,97 @@ const ruleCount = computed(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border-radius: 12px;
-  background: var(--m3-surface-container-high);
+  background: var(--m3-card-bg);
 }
 .import-chip strong {
-  font-size: 13px;
+  font-size: 13.5px;
+  line-height: 20px;
+  font-weight: 500;
 }
-/* 规则包 */
+
+/* 配置文件库：一份一行，当前那份换填充，其余保持中性 */
+.cfg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cfg-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--m3-card-bg);
+  transition: background-color 0.2s cubic-bezier(0.2, 0, 0, 1);
+}
+.cfg-card:hover {
+  background: var(--m3-surface-lowest);
+}
+.cfg-card.is-active {
+  background: var(--m3-secondary-container);
+}
+.cfg-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+}
+.cfg-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.cfg-head strong {
+  font-size: 13.5px;
+  line-height: 20px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cfg-badge {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--m3-surface-lowest);
+  color: var(--m3-on-secondary-container);
+  font-size: 11.5px;
+  line-height: 18px;
+}
+.cfg-meta {
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
+}
+.cfg-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.cfg-name-input {
+  max-width: 220px;
+}
+.cfg-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+/* ---- 规则包 ---- */
 .pack-card {
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 12px;
   border-radius: 12px;
-  background: var(--m3-surface-high, var(--m3-surface-container-high));
+  background: var(--m3-card-bg);
 }
 .pack-head {
   display: flex;
@@ -1317,7 +1796,7 @@ const ruleCount = computed(() => {
   gap: 8px;
   padding: 8px 10px;
   border-radius: 10px;
-  background: var(--m3-surface-container-highest, #fff);
+  background: var(--m3-surface-container);
 }
 .unknown-text {
   display: flex;
@@ -1327,27 +1806,36 @@ const ruleCount = computed(() => {
   min-width: 0;
 }
 .unknown-text code {
-  font-family: var(--m3-font-mono, monospace);
-  font-size: 11px;
   padding: 1px 4px;
   border-radius: 4px;
-  background: var(--m3-surface-container);
+  background: var(--m3-surface-low);
+  font-family: var(--m3-font-mono, ui-monospace, monospace);
+  font-size: 11px;
 }
-.scene-card strong {
-  font-size: 14px;
+.row-select {
+  width: 124px;
+  flex: none;
 }
-.scene-card span {
+.row-hint {
   color: var(--m3-on-surface-variant);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 18px;
 }
+.row-warn {
+  margin: 4px 0 0;
+  color: var(--m3-error);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* ---- 结果 ---- */
 .result-block {
-  border-radius: 16px;
-  background: var(--m3-surface-container);
-  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--m3-surface-container);
 }
 .result-head {
   align-items: center;
@@ -1376,8 +1864,32 @@ const ruleCount = computed(() => {
   padding: 6px 0;
 }
 .cmd-row code {
-  font-family: var(--m3-font-mono, monospace);
+  font-family: var(--m3-font-mono, ui-monospace, monospace);
   font-size: 12px;
   word-break: break-all;
+}
+.foot-hint {
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* ---- 窄屏：可选项单列，规则包控件换行 ---- */
+@media (max-width: 560px) {
+  .option-grid {
+    grid-template-columns: 1fr;
+  }
+  .row-select {
+    width: 132px;
+  }
+  .rule-kind {
+    width: 88px;
+  }
+  .rule-target {
+    width: 82px;
+  }
+  .app-mode {
+    width: 100%;
+  }
 }
 </style>

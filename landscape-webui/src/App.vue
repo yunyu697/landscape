@@ -48,7 +48,7 @@ watchEffect(() => {
   const root = document.documentElement;
   root.dataset.m3 = isDark.value ? "dark" : "light";
   root.dataset.m3Scheme = colorScheme.value;
-  applyM3Vars(palette.value, isDark.value);
+  applyM3Vars(palette.value);
 
   let meta = document.querySelector('meta[name="theme-color"]');
   if (!meta) {

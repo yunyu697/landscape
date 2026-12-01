@@ -1,9 +1,17 @@
 import type { GlobalThemeOverrides } from "naive-ui";
 
-export type M3SchemeId = "violet" | "blue" | "green" | "amber";
+/**
+ * 主题取值与 Sluice（pxpanel）保持同一套语义：
+ * · 表面是中性灰，层高靠 surface-container 五级色阶，不靠投影、不靠描边；
+ * · 主色只做「一处强调」——填充按钮、选中段、选中卡；
+ * · 配色有实打实的颜色：航蓝（默认）/ 松绿 / 靛青 / 琥珀 / 紫罗兰。
+ *   紫只是其中一支，不再当默认，灰度也不作为方案。
+ */
+export type M3SchemeId = "blue" | "pine" | "indigo" | "amber" | "violet";
 export type M3ThemeMode = "light" | "dark" | "system";
 
 export interface M3Palette {
+  dark: boolean;
   primary: string;
   onPrimary: string;
   primaryContainer: string;
@@ -24,37 +32,40 @@ export interface M3Palette {
 }
 
 export const M3_SCHEMES: { id: M3SchemeId; name: string; swatch: string }[] = [
-  { id: "violet", name: "紫罗兰", swatch: "#6750A4" },
-  { id: "blue", name: "海蓝", swatch: "#0B57D0" },
-  { id: "green", name: "森绿", swatch: "#146C2E" },
+  { id: "blue", name: "航道蓝", swatch: "#316483" },
+  { id: "pine", name: "松绿", swatch: "#296A55" },
+  { id: "indigo", name: "靛青", swatch: "#535C8C" },
   { id: "amber", name: "琥珀", swatch: "#8A5100" },
+  { id: "violet", name: "紫罗兰", swatch: "#6750A4" },
 ];
 
+export const DEFAULT_M3_SCHEME: M3SchemeId = "blue";
+
 const NEUTRAL_LIGHT = {
-  surface: "#FEF7FF",
-  surfaceLow: "#F7F2FA",
+  surface: "#F8F9FF",
+  surfaceLow: "#F2F3FA",
   surfaceLowest: "#FFFFFF",
-  surfaceContainer: "#F3EDF7",
-  surfaceHigh: "#ECE6F0",
-  surfaceHighest: "#E6E0E9",
-  onSurface: "#1D1B20",
-  onSurfaceVariant: "#49454F",
-  outlineVariant: "#CAC4D0",
-  success: "#146C2E",
-  error: "#B3261E",
+  surfaceContainer: "#ECEEF5",
+  surfaceHigh: "#E6E8EF",
+  surfaceHighest: "#E0E2E9",
+  onSurface: "#191C20",
+  onSurfaceVariant: "#44474E",
+  outlineVariant: "#C4C6CF",
+  success: "#1F6B3A",
+  error: "#BA1A1A",
 };
 const NEUTRAL_DARK = {
-  surface: "#141218",
-  surfaceLow: "#1D1B20",
-  surfaceLowest: "#0F0D13",
-  surfaceContainer: "#211F26",
-  surfaceHigh: "#2B2930",
-  surfaceHighest: "#36343B",
-  onSurface: "#E6E0E9",
-  onSurfaceVariant: "#CAC4D0",
-  outlineVariant: "#49454F",
-  success: "#6DD58C",
-  error: "#F2B8B5",
+  surface: "#101318",
+  surfaceLow: "#1C2026",
+  surfaceLowest: "#191C22",
+  surfaceContainer: "#22262D",
+  surfaceHigh: "#282D35",
+  surfaceHighest: "#30353E",
+  onSurface: "#E3E6EC",
+  onSurfaceVariant: "#B7BCC6",
+  outlineVariant: "#3B404A",
+  success: "#7FD79A",
+  error: "#FFB4AB",
 };
 
 type Family = Pick<
@@ -68,58 +79,58 @@ type Family = Pick<
 >;
 
 const FAMILIES: Record<M3SchemeId, { light: Family; dark: Family }> = {
-  violet: {
-    light: {
-      primary: "#6750A4",
-      onPrimary: "#FFFFFF",
-      primaryContainer: "#EADDFF",
-      onPrimaryContainer: "#21005D",
-      secondaryContainer: "#E8DEF8",
-      onSecondaryContainer: "#1D192B",
-    },
-    dark: {
-      primary: "#D0BCFF",
-      onPrimary: "#381E72",
-      primaryContainer: "#4F378B",
-      onPrimaryContainer: "#EADDFF",
-      secondaryContainer: "#4A4458",
-      onSecondaryContainer: "#E8DEF8",
-    },
-  },
   blue: {
     light: {
-      primary: "#0B57D0",
-      onPrimary: "#FFFFFF",
-      primaryContainer: "#D3E3FD",
-      onPrimaryContainer: "#041E49",
-      secondaryContainer: "#DDE9FF",
-      onSecondaryContainer: "#0B1B33",
+      primary: "#316483",
+      onPrimary: "#F5F9FF",
+      primaryContainer: "#A6D8FB",
+      onPrimaryContainer: "#124C6A",
+      secondaryContainer: "#D2E5F5",
+      onSecondaryContainer: "#425461",
     },
     dark: {
-      primary: "#A8C7FA",
-      onPrimary: "#062E6F",
-      primaryContainer: "#0842A0",
-      onPrimaryContainer: "#D3E3FD",
-      secondaryContainer: "#284777",
-      onSecondaryContainer: "#DDE9FF",
+      primary: "#A6CBE6",
+      onPrimary: "#1E445A",
+      primaryContainer: "#32566E",
+      onPrimaryContainer: "#C9E7FF",
+      secondaryContainer: "#2C3D4A",
+      onSecondaryContainer: "#AFC2D1",
     },
   },
-  green: {
+  pine: {
     light: {
-      primary: "#146C2E",
-      onPrimary: "#FFFFFF",
-      primaryContainer: "#C4EED0",
-      onPrimaryContainer: "#072711",
-      secondaryContainer: "#D7F0DC",
-      onSecondaryContainer: "#0B2013",
+      primary: "#296A55",
+      onPrimary: "#E5FFF2",
+      primaryContainer: "#AEF0D6",
+      onPrimaryContainer: "#185C48",
+      secondaryContainer: "#CEE9DC",
+      onSecondaryContainer: "#3F574D",
     },
     dark: {
-      primary: "#6DD58C",
-      onPrimary: "#0A3818",
-      primaryContainer: "#0F5223",
-      onPrimaryContainer: "#C4EED0",
-      secondaryContainer: "#2A5235",
-      onSecondaryContainer: "#D7F0DC",
+      primary: "#A0D1BD",
+      onPrimary: "#184839",
+      primaryContainer: "#2C5B4B",
+      onPrimaryContainer: "#BCEED9",
+      secondaryContainer: "#294037",
+      onSecondaryContainer: "#ABC5B9",
+    },
+  },
+  indigo: {
+    light: {
+      primary: "#535C8C",
+      onPrimary: "#FAF8FF",
+      primaryContainer: "#BDC6FD",
+      onPrimaryContainer: "#363F6D",
+      secondaryContainer: "#DFE1F9",
+      onSecondaryContainer: "#4E5165",
+    },
+    dark: {
+      primary: "#BEC4EE",
+      onPrimary: "#373E61",
+      primaryContainer: "#4A5074",
+      onPrimaryContainer: "#DEE1FF",
+      secondaryContainer: "#373A4D",
+      onSecondaryContainer: "#BCBED5",
     },
   },
   amber: {
@@ -140,10 +151,29 @@ const FAMILIES: Record<M3SchemeId, { light: Family; dark: Family }> = {
       onSecondaryContainer: "#FFE2C2",
     },
   },
+  violet: {
+    light: {
+      primary: "#6750A4",
+      onPrimary: "#FFFFFF",
+      primaryContainer: "#EADDFF",
+      onPrimaryContainer: "#21005D",
+      secondaryContainer: "#E8DEF8",
+      onSecondaryContainer: "#1D192B",
+    },
+    dark: {
+      primary: "#D0BCFF",
+      onPrimary: "#381E72",
+      primaryContainer: "#4F378B",
+      onPrimaryContainer: "#EADDFF",
+      secondaryContainer: "#4A4458",
+      onSecondaryContainer: "#E8DEF8",
+    },
+  },
 };
 
 export function getM3Palette(dark: boolean, scheme: M3SchemeId): M3Palette {
-  return { ...(dark ? NEUTRAL_DARK : NEUTRAL_LIGHT), ...FAMILIES[scheme][dark ? "dark" : "light"] };
+  const family = FAMILIES[scheme] ?? FAMILIES[DEFAULT_M3_SCHEME];
+  return { dark, ...(dark ? NEUTRAL_DARK : NEUTRAL_LIGHT), ...family[dark ? "dark" : "light"] };
 }
 
 function alphaColor(hex: string, alpha: number) {
@@ -155,28 +185,14 @@ function alphaColor(hex: string, alpha: number) {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-function mixHex(base: string, tint: string, weight: number) {
-  const parse = (hex: string) => {
-    const value = hex.replace("#", "");
-    const full = value.length === 3
-      ? value.split("").map((c) => c + c).join("")
-      : value;
-    return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
-  };
-  const [br, bg, bb] = parse(base);
-  const [tr, tg, tb] = parse(tint);
-  const channel = (b: number, t: number) =>
-    Math.round(b * (1 - weight) + t * weight);
-  return `rgb(${channel(br, tr)}, ${channel(bg, tg)}, ${channel(bb, tb)})`;
+// 卡片永远比所在页面亮一档：亮色基础上取 surface-lowest（纯白），
+// 暗色下 surface-lowest 比页面更暗，所以改用 surface-container。
+// 不给主色染色：染色卡在五套配色下会各自偏色，也让「一处强调」失效。
+export function cardSurface(p: M3Palette) {
+  return p.dark ? p.surfaceContainer : p.surfaceLowest;
 }
 
-// Filled M3 cards use a tonal surface rather than paper-white. Tint the
-// neutral surface with the active primary so every scheme stays in-family.
-export function cardSurface(p: M3Palette, dark: boolean) {
-  return mixHex(p.surfaceLow, p.primary, dark ? 0.16 : 0.12);
-}
-
-export function applyM3Vars(p: M3Palette, dark = false) {
+export function applyM3Vars(p: M3Palette) {
   const root = document.documentElement;
   const map: Record<string, string> = {
     "m3-primary": p.primary,
@@ -191,7 +207,7 @@ export function applyM3Vars(p: M3Palette, dark = false) {
     "m3-surface-container": p.surfaceContainer,
     "m3-surface-high": p.surfaceHigh,
     "m3-surface-highest": p.surfaceHighest,
-    "m3-card-bg": cardSurface(p, dark),
+    "m3-card-bg": cardSurface(p),
     "m3-on-surface": p.onSurface,
     "m3-on-surface-variant": p.onSurfaceVariant,
     "m3-outline-variant": p.outlineVariant,
@@ -207,14 +223,14 @@ export function m3ThemeOverrides(p: M3Palette, dark: boolean): GlobalThemeOverri
   return {
     common: {
       primaryColor: p.primary,
-      primaryColorHover: p.primary,
-      primaryColorPressed: p.primaryContainer,
+      primaryColorHover: alphaColor(p.primary, 0.86),
+      primaryColorPressed: p.primary,
       primaryColorSuppl: p.primary,
       bodyColor: p.surfaceLow,
-      // Filled M3 cards: a tonal, primary-tinted surface, elevation by shadow, never by outline.
-      cardColor: cardSurface(p, dark),
+      // 卡片比页面亮一档，靠色阶分层；阴影只压一点点，不做描边。
+      cardColor: cardSurface(p),
       modalColor: p.surfaceContainer,
-      popoverColor: p.surfaceContainer,
+      popoverColor: p.surfaceLowest,
       tableColor: p.surfaceLowest,
       textColorBase: p.onSurface,
       textColor1: p.onSurface,
@@ -234,11 +250,11 @@ export function m3ThemeOverrides(p: M3Palette, dark: boolean): GlobalThemeOverri
     },
     Card: {
       borderRadius: "16px",
-      color: cardSurface(p, dark),
+      color: cardSurface(p),
       borderColor: "transparent",
       boxShadow: dark
         ? "0 1px 2px rgba(0,0,0,.55), 0 2px 6px rgba(0,0,0,.35)"
-        : "0 1px 2px rgba(29,27,32,.08), 0 2px 6px rgba(29,27,32,.05)",
+        : "0 1px 2px rgba(25,28,32,.06), 0 2px 6px rgba(25,28,32,.04)",
     },
     Button: { borderRadiusMedium: "20px", heightMedium: "40px", fontWeight: "500" },
     Input: {
@@ -262,12 +278,13 @@ export function m3ThemeOverrides(p: M3Palette, dark: boolean): GlobalThemeOverri
     Dropdown: { borderRadius: "12px", optionColorActive: p.secondaryContainer, optionTextColorActive: p.onSecondaryContainer },
     Popover: { borderRadius: "16px" },
     Tag: { borderRadius: "999px" },
-    Tabs: { tabBorderRadius: "0px", barColor: p.primary },
+    // 分段控件统一成胶囊：容器一层填充，选中段自身成胶囊。
+    Tabs: { tabBorderRadius: "999px", barColor: p.primary },
     Progress: { fillColor: p.primary, railColor: p.surfaceHighest },
     Switch: { railColorActive: p.primary, buttonColor: p.onPrimary },
     Slider: { fillColor: p.primary, handleColor: p.primary, railColor: p.surfaceHighest },
     Checkbox: { colorChecked: p.primary, borderChecked: p.primary, checkMarkColor: p.onPrimary },
     Radio: { color: p.primary, dotColor: p.onPrimary },
-    Pagination: { itemColorActive: p.primary, itemColorActiveHover: p.primary }, 
+    Pagination: { itemColorActive: p.primary, itemColorActiveHover: p.primary },
   };
 }

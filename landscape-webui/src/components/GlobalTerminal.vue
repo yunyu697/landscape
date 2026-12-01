@@ -148,10 +148,10 @@ watch(
         '"v-mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
       allowProposedApi: true,
       theme: {
-        background: "#1D1B20",
-        foreground: "#E6E0E9",
-        cursor: "#D0BCFF",
-        selectionBackground: "#4F378B",
+        background: "#101318",
+        foreground: "#E3E6EC",
+        cursor: "#A6CBE6",
+        selectionBackground: "#32566E",
       },
     });
     const fit = new FitAddon();

@@ -157,7 +157,7 @@ pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
     }
 
     // 导入的 JSON 配置：只取非内置的 outbounds
-    if let Some(imported) = &profile.imported {
+    if let Some(imported) = profile.active_imported() {
         match serde_json::from_str::<Value>(&imported.raw) {
             Ok(v) => {
                 if let Some(list) = v.get("outbounds").and_then(|o| o.as_array()) {

@@ -8,16 +8,28 @@ import {
 } from "@/api/sys/config";
 import i18n from "@/i18n";
 import type { M3SchemeId, M3ThemeMode } from "@/theme/m3";
+import { DEFAULT_M3_SCHEME } from "@/theme/m3";
 
 const M3_PREF_KEY = "landscape.m3.theme";
+// 旧存档里的 green / graphite 归到现有的颜色上；紫保留为可选的一支，不再做默认
+const LEGACY_SCHEME: Record<string, M3SchemeId> = {
+  blue: "blue",
+  pine: "pine",
+  green: "pine",
+  indigo: "indigo",
+  amber: "amber",
+  violet: "violet",
+  graphite: "blue",
+};
+
 function readM3Pref(): { mode: M3ThemeMode; scheme: M3SchemeId } {
   try {
     const raw = JSON.parse(localStorage.getItem(M3_PREF_KEY) || "{}");
     const mode: M3ThemeMode = ["light", "dark", "system"].includes(raw.mode) ? raw.mode : "light";
-    const scheme: M3SchemeId = ["violet", "blue", "green", "amber"].includes(raw.scheme) ? raw.scheme : "violet";
+    const scheme = LEGACY_SCHEME[String(raw.scheme)] ?? DEFAULT_M3_SCHEME;
     return { mode, scheme };
   } catch {
-    return { mode: "light", scheme: "violet" };
+    return { mode: "light", scheme: DEFAULT_M3_SCHEME };
   }
 }
 

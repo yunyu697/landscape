@@ -40,12 +40,17 @@ const fallback: AppSummary[] = [
 ];
 
 const apps = ref<AppSummary[]>(fallback);
+// 版本串里只有版本号有用，整串塞进 title
+const shortVersion = (v?: string | null) => {
+  const hit = (v ?? "").match(/\bv?\d+\.\d+\.\d+\b/);
+  return hit ? hit[0] : (v ?? "");
+};
 const loading = ref(false);
 const open = ref(false);
 const current = ref<AppKind>("mihomo");
 
 const accents: Record<string, { initial: string; color: string }> = {
-  mihomo: { initial: "M", color: "#6750A4" },
+  mihomo: { initial: "M", color: "#316483" },
   "sing-box": { initial: "S", color: "#386A20" },
   tailscale: { initial: "T", color: "#0061A4" },
 };
@@ -111,37 +116,46 @@ onMounted(reload);
             </n-flex>
           </template>
           <template #header-extra>
-            <n-tag v-if="app.running" round size="small" type="success">运行中</n-tag>
-            <n-tag v-else-if="app.ready" round size="small" type="warning">已配置·未启动</n-tag>
-            <n-tag v-else-if="app.configured" round size="small">待补齐</n-tag>
-            <n-tag v-else round size="small">未配置</n-tag>
+            <!-- 状态自己是一块色，不靠描边小标签 -->
+            <span
+              class="app-state-chip"
+              :class="
+                app.running ? 'is-live' : app.ready ? 'is-ready' : app.configured ? 'is-partial' : 'is-off'
+              "
+            >
+              {{
+                app.running
+                  ? "运行中"
+                  : app.ready
+                    ? "已配置·未启动"
+                    : app.configured
+                      ? "待补齐"
+                      : "未配置"
+              }}
+            </span>
           </template>
 
           <p class="app-description">{{ app.summary }}</p>
 
-          <div class="m3-detail-summary app-meta">
-            <div class="m3-detail-cell">
-              <div class="m3-detail-label">运行状态</div>
-              <div class="m3-detail-value">
-                {{ app.running ? "运行中" : app.installed ? "已安装·未运行" : "未安装" }}
-              </div>
-            </div>
-            <div class="m3-detail-cell">
-              <div class="m3-detail-label">版本</div>
-              <div class="m3-detail-value" :title="app.version ?? ''">
-                {{ app.version || t("apps.default_off") }}
-              </div>
-            </div>
+          <div class="app-meta">
+            <span class="app-meta-label">版本</span>
+            <span class="app-meta-value" :title="app.version ?? ''">
+              {{ app.version ? shortVersion(app.version) : t("apps.default_off") }}
+            </span>
           </div>
 
           <n-flex :size="6" class="app-probes" v-if="app.probes?.length">
-            <n-tag v-for="p in app.probes" :key="p.key" size="tiny" round>
-              {{ p.label }}
-            </n-tag>
+            <span v-for="p in app.probes" :key="p.key" class="app-chip">{{ p.label }}</span>
           </n-flex>
 
           <div class="app-foot">
-            <n-button size="small" :type="app.running ? 'default' : 'primary'" @click="configure(app.kind)">
+            <n-button
+              size="small"
+              class="app-btn"
+              :class="{ 'is-tonal': app.running }"
+              :type="app.running ? 'tertiary' : 'primary'"
+              @click="configure(app.kind)"
+            >
               {{ app.configured ? "配置" : "配置并启用" }}
             </n-button>
           </div>
@@ -230,14 +244,63 @@ onMounted(reload);
   color: var(--m3-on-surface-variant);
   line-height: 1.6;
 }
+/* 状态容器：颜色只说明状态，不加描边、不做小圆点 */
+.app-state-chip {
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  background: var(--m3-surface-high);
+  color: var(--m3-on-surface-variant);
+}
+.app-state-chip.is-live {
+  background: color-mix(in srgb, var(--m3-success, #2f9e44) 16%, var(--m3-surface-lowest));
+  color: color-mix(in srgb, var(--m3-success, #2f9e44) 72%, #000);
+}
+.app-state-chip.is-ready {
+  background: color-mix(in srgb, #b26a00 16%, var(--m3-surface-lowest));
+  color: #7a4a00;
+}
+.app-state-chip.is-partial {
+  background: var(--m3-surface-highest);
+}
 .app-meta {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.app-meta-label {
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+}
+.app-meta-value {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-chip {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--m3-surface-container);
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+  line-height: 1.2;
 }
 .app-probes {
   flex-wrap: wrap;
 }
 .app-foot {
   margin-top: auto;
+}
+/* 运行中的应用是「进去看」，用色调按钮；未运行才是主操作 */
+.app-btn {
+  border-radius: 12px;
+}
+.app-btn.is-tonal {
+  background: var(--m3-secondary-container);
+  color: var(--m3-on-surface);
 }
 @media (max-width: 700px) {
   .apps-page {

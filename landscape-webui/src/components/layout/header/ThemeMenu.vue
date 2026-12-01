@@ -72,11 +72,13 @@ const triggerIcon = computed(() => {
 .m3-theme-panel { width: 320px; padding: 16px; }
 .m3-theme-panel h3 { margin: 0 0 12px; font-size: 20px; font-weight: 400; }
 .m3-theme-panel .label { margin: 14px 0 8px; font-size: 12px; opacity: .7; }
-.mode-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 20px; background: var(--m3-surface-high); }
-.mode-seg button { height: 36px; border: 0; border-radius: 16px; background: transparent; color: var(--m3-on-surface); cursor: pointer; font-size: 13px; }
-.mode-seg button.on { background: var(--m3-primary); color: var(--m3-on-primary); }
+.mode-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 2px; border-radius: 999px; background: var(--m3-surface-container); }
+.mode-seg button { height: 32px; border: 0; border-radius: 10px; background: transparent; color: var(--m3-on-surface-variant); cursor: pointer; font-size: 13px; font-weight: 500; transition: background-color .22s cubic-bezier(.2,0,0,1), border-radius .22s cubic-bezier(.2,0,0,1), color .22s cubic-bezier(.2,0,0,1); }
+.mode-seg button.on { border-radius: 999px; background: var(--m3-primary-container); color: var(--m3-on-primary-container); }
 .scheme-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.scheme-card { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px; border: 0; border-radius: 14px; background: var(--m3-surface-high); color: var(--m3-on-surface); cursor: pointer; text-align: left; }
-.scheme-card.on { box-shadow: 0 0 0 2px var(--m3-primary) inset; }
+/* 选中不描边：换底层的色调，勾选项与外层胶囊不抢注意力 */
+.scheme-card { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--m3-surface-container); color: var(--m3-on-surface); cursor: pointer; text-align: left; transition: background-color .22s cubic-bezier(.2,0,0,1); }
+.scheme-card:hover { background: var(--m3-surface-high); }
+.scheme-card.on { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); font-weight: 500; }
 .scheme-card .sw { width: 22px; height: 22px; border-radius: 50%; }
 </style>
