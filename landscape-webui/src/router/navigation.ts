@@ -36,6 +36,27 @@ export interface NavigationItem {
   hideWhenUnavailable?: boolean;
 }
 
+/** kind → 该应用自己的路由名。侧边栏子菜单按这个挂。 */
+export const APP_ROUTE: Record<string, string> = {
+  mihomo: "routes.app-mihomo",
+  "sing-box": "routes.app-singbox",
+  tailscale: "routes.app-tailscale",
+};
+
+/**
+ * 应用组：启用的应用排在前面（顺序由调用方按 orderApps 排好），
+ * 「应用管理」永远最后——它是常驻入口，不跟着应用增删动位置。
+ */
+export function withApps(base: NavigationItem[], enabled: string[]): NavigationItem[] {
+  return base.map((item) => {
+    if (item.name !== "routes.apps") return item;
+    const kids = enabled
+      .filter((kind) => APP_ROUTE[kind])
+      .map((kind) => ({ name: APP_ROUTE[kind] }));
+    return { ...item, children: [...kids, { name: "routes.apps-manage" }] };
+  });
+}
+
 export const navigation: NavigationItem[] = [
   {
     name: "routes.dashboard",

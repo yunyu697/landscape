@@ -13,6 +13,8 @@ export interface AppSummary {
   summary: string;
   configured: boolean;
   ready: boolean;
+  /** 是否在系统里：由 apps/{kind}/state.json 决定，后端缺省为 true。停用后配置仍在，configured 不变。 */
+  enabled: boolean;
   running: boolean;
   installed?: boolean;
   listening?: boolean;
@@ -224,4 +226,84 @@ export async function run_probes(kind: AppKind): Promise<AppProbeResult[]> {
 
 export async function enable_app(kind: AppKind, profile: any): Promise<EnableReport> {
   return appsAxios.post(`/${kind}/enable`, profile, { timeout: 600000 });
+}
+
+/** 重新启用：配置不动，只装回来并登记，不启动。 */
+export async function reenable_app(kind: AppKind): Promise<any> {
+  return appsAxios.post(`/${kind}/reenable`, undefined, { timeout: 600000 });
+}
+
+/** 卸载：停掉 + 删应用与全部数据 + 摘单元，不可恢复。 */
+export async function uninstall_app(kind: AppKind): Promise<any> {
+  return appsAxios.delete(`/${kind}`, { timeout: 120000 });
+}
+
+// ---------------------------------------------------------------- 可观测性
+
+export interface InsightNode {
+  name: string;
+  type: string;
+  alive: boolean;
+  delay: number | null;
+  upload: number;
+  download: number;
+  connections: number;
+}
+
+export interface InsightGroup {
+  name: string;
+  type: string;
+  now: string;
+  nodes: number;
+}
+
+export interface InsightConnection {
+  host: string;
+  network: string;
+  dest: string;
+  source: string;
+  rule: string;
+  node: string;
+  target: string;
+  upload: number;
+  download: number;
+  start: string;
+}
+
+export interface InsightRule {
+  rule: string;
+  hits: number;
+  target: string;
+}
+
+export interface AppInsight {
+  kind: AppKind;
+  active: boolean;
+  ready?: boolean;
+  reason?: string;
+  version?: string | null;
+  mode?: string;
+  listen?: string;
+  selected?: string;
+  selected_group?: string;
+  groups?: InsightGroup[];
+  nodes?: InsightNode[];
+  dns?: { mihomo_enabled: boolean; note: string };
+  totals?: { connections: number; upload: number; download: number; memory: number };
+  rules?: InsightRule[];
+  connections?: InsightConnection[];
+  errors?: string[];
+  generated_at: number;
+}
+
+/// 运行态快照。应用没起来时也会正常返回，`active` 为假，不抛异常。
+export async function get_insight(kind: AppKind): Promise<AppInsight> {
+  return appsAxios.get(`/${kind}/insight`);
+}
+
+/// 让内核把节点重测一遍；返回按延迟排好的结果。
+export async function run_speedtest(
+  kind: AppKind,
+): Promise<{ ok: boolean; reason?: string; results: { name: string; delay: number | null }[] }> {
+  return appsAxios.post(`/${kind}/insight/speedtest`, null, { timeout: 60000 });
 }

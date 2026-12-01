@@ -274,7 +274,17 @@ pub async fn start(id: AppId) -> Result<serde_json::Value, String> {
             return Err(format!("服务没起来，通常是配置有错。最近日志：\n{tail}"));
         }
     }
-    Ok(json!({ "started": true, "listening": listening }))
+    // Tailscale 还差最后一步：真正登录。命令是 argv 形式，不经 shell。
+    // 登录属于「跑起来」的一部分，所以放在 start 里，而不是启用时。
+    let login = if id == AppId::Tailscale {
+        Some(match run_tailscale_login().await {
+            Ok(detail) => json!({ "ok": true, "detail": detail }),
+            Err(e) => json!({ "ok": false, "detail": e }),
+        })
+    } else {
+        None
+    };
+    Ok(json!({ "started": true, "listening": listening, "login": login }))
 }
 
 pub async fn stop(id: AppId) -> Result<serde_json::Value, String> {
@@ -399,10 +409,13 @@ pub async fn probes(id: AppId) -> Vec<serde_json::Value> {
     out
 }
 
-// ---------------------------------------------------------------- 一键启用
+// ---------------------------------------------------------------- 启用与卸载
 
-/// 一次动作完成「装 → 写单元 → 起 → 探」，把每一步结果都带回去。
-pub async fn enable(id: AppId) -> Result<serde_json::Value, String> {
+/// 只登记、不启动：装本体 → 写单元 → daemon-reload。
+///
+/// 不 `systemctl enable`，也不 restart：开机自启只在「真正启动成功过」之后由 start() 写，
+/// 没跑过的应用不该出现在开机自启里。
+pub async fn activate(id: AppId) -> Result<serde_json::Value, String> {
     let mut steps = vec![];
     let installed = ensure_binary(id).await?;
     steps.push(json!({
@@ -415,32 +428,48 @@ pub async fn enable(id: AppId) -> Result<serde_json::Value, String> {
         },
     }));
 
-    let started = start(id).await?;
-    steps.push(json!({
-        "name": "启动",
-        "ok": true,
-        "detail": if started["listening"].as_bool().unwrap_or(false) {
-            "端口已在监听".to_string()
-        } else {
-            "进程在跑，端口还没起来：首次启动要下载地理数据，通常 30 秒内完成".to_string()
-        },
-    }));
-
-    // Tailscale 还差最后一步：真正登录。命令是 argv 形式，不经 shell。
-    if id == AppId::Tailscale {
-        match run_tailscale_login().await {
-            Ok(detail) => steps.push(json!({ "name": "登录", "ok": true, "detail": detail })),
-            Err(e) => steps.push(json!({ "name": "登录", "ok": false, "detail": e })),
+    // Tailscale 走命令行计划，没有常驻单元文件。
+    if id != AppId::Tailscale {
+        let s = spec(id);
+        let dir = app_dir(id);
+        std::fs::create_dir_all(&dir).map_err(|e| format!("创建目录失败：{e}"))?;
+        let unit = rt::unit_file(&s, &dir.to_string_lossy());
+        let unit_file_path = unit_path(id);
+        std::fs::write(&unit_file_path, unit)
+            .map_err(|e| format!("写 {} 失败：{e}", unit_file_path.display()))?;
+        let (code, _, err) = run("systemctl", &["daemon-reload"]).await?;
+        if code != 0 {
+            return Err(format!("daemon-reload 失败：{}", err.trim()));
         }
+        steps.push(json!({ "name": "登记", "ok": true, "detail": "单元文件已就位，等待手动启动" }));
     }
 
-    let probe_results = probes(id).await;
     Ok(json!({
         "steps": steps,
-        "probes": probe_results,
-        "status": status(id).await,
+        "activated": true,
+        "running": status(id).await["active"],
     }))
 }
+
+/// 卸载：先停，再删这个应用自己的目录（配置、原件、state 都在里面）。
+/// 停失败也继续删——用户要的是「它不在了」，卡在停这一步反而删不掉。
+pub async fn uninstall(id: AppId) -> Result<serde_json::Value, String> {
+    let _ = disable(id).await;
+    let dir = app_dir(id);
+    let existed = dir.exists();
+    if existed {
+        std::fs::remove_dir_all(&dir).map_err(|e| format!("删除 {} 失败：{e}", dir.display()))?;
+    }
+    // 单元文件不属于 app 目录，单独收掉，否则 systemctl 里还留一个死单元。
+    let unit_file_path = unit_path(id);
+    if unit_file_path.exists() {
+        let _ = std::fs::remove_file(&unit_file_path);
+        let _ = run("systemctl", &["daemon-reload"]).await;
+    }
+    Ok(json!({ "removed": existed, "dir": dir.to_string_lossy() }))
+}
+
+// ---------------------------------------------------------------- Tailscale 登录
 
 async fn run_tailscale_login() -> Result<String, String> {
     let raw = std::fs::read_to_string(app_dir(AppId::Tailscale).join("profile.json"))

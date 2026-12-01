@@ -29,7 +29,11 @@ use landscape_core::cert::build_tls_server_config_with_shared_resolver;
 use landscape_core::time::SyncTimeService;
 use landscape_database::provider::LandscapeDBServiceProvider;
 use tokio::runtime::Builder as RuntimeBuilder;
-use tower_http::{compression::CompressionLayer, services::ServeDir, trace::TraceLayer};
+use tower_http::{
+    compression::CompressionLayer,
+    services::{ServeDir, ServeFile},
+    trace::TraceLayer,
+};
 use utoipa_scalar::{Scalar, Servable};
 
 mod api;
@@ -181,10 +185,11 @@ async fn run_system(
         task_label::task::WEB_REDIRECT_HTTPS,
         redirect_https::redirect_http_to_https(config.web.clone()),
     );
-    let web_root = config.web.web_root.clone();
-    let service = (move || handle_404(web_root)).into_service();
-
-    let serve_dir = ServeDir::new(&config.web.web_root).not_found_service(service);
+    // 前端是 SPA：`/apps/mihomo` 这类深层路径在磁盘上没有对应文件，
+    // 必须回 index.html 交给前端路由。用 ServeFile 兜底而不是自造 404 service，
+    // 后者会把状态码留在 404，浏览器拿到 404 的 HTML 虽然能渲染，但缓存与 PWA 都会当成失败。
+    let index_file = config.web.web_root.join("index.html");
+    let serve_dir = ServeDir::new(&config.web.web_root).fallback(ServeFile::new(index_file));
 
     auth::output_sys_token(&config.auth).await;
     // Build OpenApiRouter for each domain, then split into plain Router + discard local spec
@@ -507,18 +512,6 @@ async fn shutdown_signal() {
     }
 
     tracing::info!("Shutdown signal received, starting graceful cleanup...");
-}
-
-/// NOT Found
-async fn handle_404(web_root: PathBuf) -> impl IntoResponse {
-    let path = web_root.join("index.html");
-    if path.exists()
-        && let Ok(content) = std::fs::read_to_string(path)
-    {
-        return (StatusCode::OK, [(axum::http::header::CONTENT_TYPE, "text/html")], content)
-            .into_response();
-    }
-    (StatusCode::NOT_FOUND, "Not found").into_response()
 }
 
 fn banner(config: &RuntimeConfig) {

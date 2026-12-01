@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
+import { NDrawer, NDrawerContent } from "naive-ui";
 import {
   create_import,
   enable_app,
@@ -22,7 +23,14 @@ import {
   type TailscalePlanResult,
 } from "@/api/apps";
 
-const props = defineProps<{ show: boolean; kind: AppKind }>();
+const props = defineProps<{
+  show: boolean;
+  kind: AppKind;
+  /** 嵌进应用页的分区时置 true：不渲染抽屉外壳，只出内容 */
+  inline?: boolean;
+  /** inline 时只显示这一段，其余 section 收起来 */
+  only?: "settings" | "rules" | "config";
+}>();
 const emit = defineEmits<{ (e: "update:show", v: boolean): void; (e: "saved"): void }>();
 
 const visible = computed({
@@ -95,6 +103,21 @@ const subs: { id: SubId; label: string }[] = [
   { id: "config", label: "配置" },
 ];
 const sub = ref<SubId>("rules");
+
+// 应用页的分区比抽屉页签更细：一个分区可能要几段抽屉内容拼起来。
+// 抽屉里仍按页签走，inline 时按 only 决定谁露面。
+function showPane(id: "basic" | "scene" | "advanced"): boolean {
+  if (!props.inline) return tab.value === id;
+  if (props.only === "settings") return id === "basic" || id === "scene";
+  if (props.only === "rules" || props.only === "config") return id === "advanced";
+  return true;
+}
+function showSub(id: SubId): boolean {
+  if (!props.inline) return sub.value === id;
+  if (props.only === "rules") return id !== "config";
+  if (props.only === "config") return id === "config";
+  return true;
+}
 
 // 影响面只在抬头写一次，不再用一排 chip 占掉一整块
 const impactSummary = computed(() => {
@@ -288,7 +311,7 @@ async function saveRunning() {
   try {
     const r = await get_config(props.kind);
     if (!r?.content?.trim()) {
-      window.$message?.warning("还没有生成过配置文件，先保存并启用一次");
+      window.$message?.warning("还没有生成过配置文件，先保存并生效一次");
       return;
     }
     // 运行态配置本身就是成品，不再走一遍覆写
@@ -301,7 +324,7 @@ async function saveRunning() {
   }
 }
 
-/// 切换 = 把它设成运行配置：写盘并重载，和「保存并启用」同一条链路
+/// 切换 = 把它设成运行配置：写盘并重载，和「保存并生效」同一条链路
 async function switchTo(c: any) {
   if (c.id === profile.active_import) return;
   switching.value = c.id;
@@ -487,18 +510,19 @@ async function load() {
 }
 
 watch(
-  () => props.show,
-  (v) => {
-    if (v) {
-      tab.value = "basic";
-      sub.value = "rules";
-      probes.value = [];
-      steps.value = [];
-      logsText.value = "";
-      showLogs.value = false;
-      load();
-    }
+  () => [props.show, props.kind] as const,
+  ([v]) => {
+    // 嵌在应用页里时不靠 show 驱动：挂载就得把配置读出来
+    if (!v && !props.inline) return;
+    tab.value = props.only === "rules" || props.only === "config" ? "advanced" : "basic";
+    sub.value = props.only === "config" ? "config" : "rules";
+    probes.value = [];
+    steps.value = [];
+    logsText.value = "";
+    showLogs.value = false;
+    load();
   },
+  { immediate: true },
 );
 
 function syncSubscription() {
@@ -625,7 +649,7 @@ async function refreshStatus() {
   }
 }
 
-/// 一键启用：保存 → 安装 → 起服务 → 探测，结果一条条摆出来
+/// 启用：保存 → 安装 → 登记单元。**不启动**，启动是应用页自己顶部的事。
 async function runEnable(switchLabel?: string) {
   enabling.value = true;
   steps.value = [];
@@ -634,12 +658,14 @@ async function runEnable(switchLabel?: string) {
   try {
     const r = await enable_app(props.kind, buildPayload());
     steps.value = r.steps ?? [];
-    probes.value = r.probes ?? [];
     status.value = r.status ?? status.value;
     if (r.compile) applyCompile(r.compile);
     const bad = steps.value.filter((x) => !x.ok);
     if (bad.length) window.$message?.warning(`「${bad[0].name}」没通过，看下面的清单`);
-    else window.$message?.success(switchLabel ? `已切换到「${switchLabel}」` : "已启用");
+    else
+      window.$message?.success(
+        switchLabel ? `已切换到「${switchLabel}」，还没启动` : "已启用，去它的页面点启动",
+      );
     emit("saved");
   } catch (e: any) {
     const detail = typeof e?.response?.data === "string" ? e.response.data : e?.message;
@@ -850,9 +876,24 @@ const ruleCount = computed(() => {
 </script>
 
 <template>
-  <n-drawer v-model:show="visible" :width="'min(720px, 100vw)'" placement="right">
-    <n-drawer-content class="app-drawer-content" :native-scrollbar="false" closable>
-      <template #header>
+  <!-- inline：只出内容，外壳交给应用页的分区；否则就是一整个抽屉 -->
+  <component
+    :is="inline ? 'div' : NDrawer"
+    :class="{ 'app-inline': inline }"
+    v-bind="
+      inline
+        ? {}
+        : { show: visible, width: 'min(720px, 100vw)', placement: 'right' }
+    "
+    @update:show="(v: boolean) => emit('update:show', v)"
+  >
+    <component
+      :is="inline ? 'div' : NDrawerContent"
+      class="app-drawer-content"
+      :native-scrollbar="false"
+      :closable="!inline"
+    >
+      <template v-if="!inline" #header>
         <n-flex align="center" :size="10">
           <strong>{{ catalog?.spec.name ?? kind }}</strong>
           <span class="app-help">{{ result?.ready || plan?.ready ? "已配置" : "未配置" }}</span>
@@ -861,8 +902,8 @@ const ruleCount = computed(() => {
 
       <n-spin :show="loading">
         <div class="app-drawer" v-if="catalog">
-          <!-- 状态自己就是一块色：运行中/已装未跑/未装，用容器色承载，不用小圆点加一串灰字 -->
-          <div class="runtime-card" :class="stateTone">
+          <!-- 运行态与页签属于抽屉自己的壳；应用页有独立的状态条和分区 -->
+          <div v-if="!inline" class="runtime-card" :class="stateTone">
             <div class="runtime-main">
               <div class="runtime-state">
                 <strong>{{ stateText }}</strong>
@@ -896,7 +937,7 @@ const ruleCount = computed(() => {
           </div>
 
           <!-- 分段控件：容器一层填充，选中段自身成胶囊；与全站按钮同一套形状 -->
-          <nav class="seg" role="tablist" aria-label="配置分区" @keydown="onSegKey">
+          <nav v-if="!inline" class="seg" role="tablist" aria-label="配置分区" @keydown="onSegKey">
             <button
               id="seg-basic"
               role="tab"
@@ -930,7 +971,7 @@ const ruleCount = computed(() => {
             </button>
           </nav>
 
-          <section v-show="tab === 'basic'" class="pane" role="tabpanel" aria-labelledby="seg-basic">
+          <section v-show="showPane('basic')" class="pane" role="tabpanel" aria-labelledby="seg-basic">
             <header class="pane-head">
               <h2>{{ isProxy ? "接入方式" : "接入" }}</h2>
               <span class="pane-meta">{{ isProxy ? "只需要一项" : "留空则首次启用时给登录链接" }}</span>
@@ -999,7 +1040,7 @@ const ruleCount = computed(() => {
 
           <section
             v-if="catalog.spec.scenes.length"
-            v-show="tab === 'scene'"
+            v-show="showPane('scene')"
             class="pane"
             role="tabpanel"
             aria-labelledby="seg-scene"
@@ -1024,14 +1065,20 @@ const ruleCount = computed(() => {
           </section>
 
           <section
-            v-show="tab === 'advanced'"
+            v-show="showPane('advanced')"
             class="pane"
             role="tabpanel"
             aria-labelledby="seg-advanced"
           >
               <div v-if="isProxy" class="stack">
-                <p class="pane-desc">仅保存只入库；保存并启用会写盘并重载。</p>
-                <nav class="seg seg--sub" role="tablist" aria-label="高级分区" @keydown="onSubKey">
+                <p class="pane-desc">仅保存只入库；保存并生效会写盘并重载，运行中的会重启一次。</p>
+                <nav
+                  v-if="!inline"
+                  class="seg seg--sub"
+                  role="tablist"
+                  aria-label="高级分区"
+                  @keydown="onSubKey"
+                >
                   <button
                     v-for="s in subs"
                     :id="`sub-${s.id}`"
@@ -1046,7 +1093,7 @@ const ruleCount = computed(() => {
                   </button>
                 </nav>
 
-                <section v-show="sub === 'rules'" class="pane-block" role="tabpanel">
+                <section v-show="showSub('rules')" class="pane-block" role="tabpanel">
                   <div class="block-line">
                     <p class="pane-desc">勾选需要的规则集；每一组都能单独选出口，不选就用推荐值。</p>
                     <span class="block-meta">
@@ -1082,7 +1129,7 @@ const ruleCount = computed(() => {
                   </div>
                 </section>
 
-                <section v-show="sub === 'fixes'" class="pane-block" role="tabpanel">
+                <section v-show="showSub('fixes')" class="pane-block" role="tabpanel">
                   <div class="block-line">
                     <p class="pane-desc">症状对得上就勾上，不用管规则怎么写。</p>
                     <span class="block-meta">{{ (profile.fixes ?? []).length }} 项已启用</span>
@@ -1106,7 +1153,7 @@ const ruleCount = computed(() => {
                   </div>
                 </section>
 
-                <section v-show="sub === 'packs'" class="pane-block" role="tabpanel">
+                <section v-show="showSub('packs')" class="pane-block" role="tabpanel">
                   <div class="block-line">
                     <p class="pane-desc">
                       把一组规则存成一张卡片，比如几条 Mediafire 规则存成「Mediafire」，以后勾一下就用。
@@ -1221,7 +1268,7 @@ const ruleCount = computed(() => {
                   </div>
                 </section>
 
-                <section v-show="sub === 'config'" class="pane-block pane-block--config" role="tabpanel">
+                <section v-show="showSub('config')" class="pane-block pane-block--config" role="tabpanel">
                   <div class="block-line">
                     <p class="pane-desc">
                       这里管的是「哪个配置文件在跑」：保存当前运行配置，或者在已保存的几份之间切换。
@@ -1430,7 +1477,26 @@ const ruleCount = computed(() => {
         </div>
       </n-spin>
 
-      <template #footer>
+      <!-- 内嵌时没有 footer 插槽，操作条直接跟在内容后面 -->
+      <n-flex
+        v-if="inline"
+        justify="space-between"
+        align="center"
+        class="drawer-foot drawer-foot--inline"
+      >
+        <span class="foot-hint">
+          {{ sub === "config" ? "配置库的增删改会立刻写入，不用再点保存" : impactSummary }}
+        </span>
+        <n-flex v-if="sub !== 'config'" :size="8">
+          <n-button size="small" quaternary :loading="busy" @click="runPreview">预览</n-button>
+          <n-button size="small" :loading="busy" @click="runSave">仅保存</n-button>
+          <n-button size="small" type="primary" :loading="enabling" @click="runEnable">
+            保存并生效
+          </n-button>
+        </n-flex>
+      </n-flex>
+
+      <template v-if="!inline" #footer>
         <n-flex justify="space-between" align="center" class="drawer-foot">
           <span class="foot-hint">
             {{ sub === "config" ? "配置库的增删改会立刻写入，不用再点保存" : impactSummary }}
@@ -1439,13 +1505,13 @@ const ruleCount = computed(() => {
             <n-button quaternary :loading="busy" @click="runPreview">预览</n-button>
             <n-button :loading="busy" @click="runSave">仅保存</n-button>
             <n-button type="primary" :loading="enabling" @click="runEnable">
-              保存并启用
+              保存并生效
             </n-button>
           </n-flex>
         </n-flex>
       </template>
-    </n-drawer-content>
-  </n-drawer>
+    </component>
+  </component>
 
   <n-modal
     v-model:show="originOpen"

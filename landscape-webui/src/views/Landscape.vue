@@ -1,96 +1,138 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useThemeVars } from "naive-ui";
-import MobileInterfaceList from "@/components/topology/MobileInterfaceList.vue";
-import BridgeCreateModal from "@/components/iface/BridgeCreateModal.vue";
-import { Add, ChevronDown, ChevronUp } from "@vicons/carbon";
-import { useMobileLayout } from "@/composables/useMobileLayout";
+import { Add, ChevronDown, ChevronUp, Edit, Close } from "@vicons/carbon";
+
 import CPUUsage from "@/components/sysinfo/CPUUsage.vue";
 import MemUsage from "@/components/sysinfo/MemUsage.vue";
 import DnsStatusCard from "@/components/dns/DnsStatusCard.vue";
 import SystemInfo from "@/components/sysinfo/SystemInfo.vue";
-import NetFlow from "@/components/topology/NetFlow.vue";
+import MihomoSummaryCard from "@/components/overview/MihomoSummaryCard.vue";
+import { useMobileLayout } from "@/composables/useMobileLayout";
 
 const { t } = useI18n();
 const theme = useThemeVars();
-const mapOpen = ref(false);
-const showBridge = ref(false);
 const mobile = useMobileLayout();
 const showDetails = ref(false);
 const compact = computed(() => mobile.value && !showDetails.value);
+
+/**
+ * 概览只有一张卡片画布，卡可以增减——布局不是固定的四格。
+ * 偏好只存在本地：换设备看到的是那台机器自己的摆法。
+ */
+const CARDS = [
+  { id: "system", label: "系统信息" },
+  { id: "cpu", label: "CPU" },
+  { id: "mem", label: "内存" },
+  { id: "dns", label: "DNS" },
+  { id: "mihomo", label: "mihomo" },
+] as const;
+type CardId = (typeof CARDS)[number]["id"];
+
+const STORAGE_KEY = "landscape.overview.cards";
+const DEFAULT_CARDS: CardId[] = ["system", "cpu", "mem", "dns", "mihomo"];
+
+function loadCards(): CardId[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [...DEFAULT_CARDS];
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return [...DEFAULT_CARDS];
+    const ids = list.filter((id: string) => CARDS.some((c) => c.id === id)) as CardId[];
+    return ids.length ? ids : [...DEFAULT_CARDS];
+  } catch {
+    return [...DEFAULT_CARDS];
+  }
+}
+
+const cards = ref<CardId[]>(loadCards());
+const editing = ref(false);
+
+watch(cards, (v) => localStorage.setItem(STORAGE_KEY, JSON.stringify(v)), { deep: true });
+
+const addOptions = computed(() =>
+  CARDS.filter((c) => !cards.value.includes(c.id)).map((c) => ({
+    key: c.id,
+    label: c.label,
+  })),
+);
+
+function addCard(id: CardId) {
+  if (!cards.value.includes(id)) cards.value = [...cards.value, id];
+}
+function removeCard(id: CardId) {
+  cards.value = cards.value.filter((x) => x !== id);
+}
 </script>
 
 <template>
   <n-flex vertical :wrap="false" class="dashboard">
-    <div v-if="mobile && showDetails" class="section-heading">
+    <div class="section-heading">
       <h2>{{ t("routes.dashboard") }}</h2>
-      <n-button
-        size="small"
-        quaternary
-        :aria-expanded="true"
-        aria-controls="overview-cards"
-        @click="showDetails = false"
-      >
-        {{ t("common.hide_details") }}
-        <template #icon><n-icon :component="ChevronUp" /></template>
-      </n-button>
-    </div>
-    <div id="overview-cards" class="overview" :class="{ compact }">
-      <SystemInfo :compact="compact">
-        <template #details>
-          <n-button
-            size="small"
-            quaternary
-            :aria-expanded="false"
-            aria-controls="overview-cards"
-            @click="showDetails = true"
-          >
-            {{ t("common.show_details") }}
-            <template #icon><n-icon :component="ChevronDown" /></template>
-          </n-button>
-        </template>
-      </SystemInfo>
-      <CPUUsage :compact="compact" />
-      <MemUsage :compact="compact" />
-      <DnsStatusCard :compact="compact" />
-    </div>
-
-    <div v-if="mobile" class="section-heading network-heading">
-      <h2>{{ t("topology.interfaces") }}</h2>
-      <div class="network-actions">
-        <n-button
-          quaternary
-          circle
-          size="small"
-          :aria-label="t('common.create_bridge_device')"
-          :title="t('common.create_bridge_device')"
-          @click="showBridge = true"
+      <div class="head-actions">
+        <n-dropdown
+          v-if="editing"
+          trigger="click"
+          placement="bottom-end"
+          :options="addOptions"
+          :disabled="!addOptions.length"
+          @select="addCard"
         >
+          <n-button size="small" quaternary :disabled="!addOptions.length">
+            <template #icon><n-icon :component="Add" /></template>
+            添加卡片
+          </n-button>
+        </n-dropdown>
+        <n-button
+          size="small"
+          quaternary
+          :aria-pressed="editing"
+          :type="editing ? 'primary' : 'default'"
+          @click="editing = !editing"
+        >
+          <template #icon><n-icon :component="editing ? Close : Edit" /></template>
+          {{ editing ? "完成" : "编辑卡片" }}
+        </n-button>
+        <n-button
+          v-if="mobile"
+          size="small"
+          quaternary
+          :aria-expanded="showDetails"
+          aria-controls="overview-cards"
+          @click="showDetails = !showDetails"
+        >
+          {{ showDetails ? t("common.hide_details") : t("common.show_details") }}
           <template #icon>
-            <n-icon :component="Add" :size="18" />
+            <n-icon :component="showDetails ? ChevronUp : ChevronDown" />
           </template>
         </n-button>
-        <div
-          class="view-switch"
-          role="group"
-          :aria-label="t('topology.interfaces')"
-        >
-          <button type="button" :aria-pressed="!mapOpen" @click="mapOpen = false">
-            {{ t("topology.list_view") }}
-          </button>
-          <button type="button" :aria-pressed="mapOpen" @click="mapOpen = true">
-            {{ t("topology.graph_view") }}
-          </button>
-        </div>
       </div>
     </div>
-    <n-divider v-else style="margin: 0" title-placement="left">{{
-      t("common.topology_divider")
-    }}</n-divider>
-    <MobileInterfaceList v-if="mobile && !mapOpen" />
-    <NetFlow v-else class="topology" />
-    <BridgeCreateModal v-model:show="showBridge" />
+
+    <div id="overview-cards" class="overview" :class="{ compact }">
+      <div v-for="id in cards" :key="id" class="overview-slot">
+        <SystemInfo v-if="id === 'system'" :compact="compact" />
+        <CPUUsage v-else-if="id === 'cpu'" :compact="compact" />
+        <MemUsage v-else-if="id === 'mem'" :compact="compact" />
+        <DnsStatusCard v-else-if="id === 'dns'" :compact="compact" />
+        <MihomoSummaryCard v-else :compact="compact" />
+
+        <button
+          v-if="editing"
+          class="card-remove"
+          type="button"
+          :aria-label="`移除 ${CARDS.find((c) => c.id === id)?.label}`"
+          @click="removeCard(id)"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div v-if="editing && !cards.length" class="overview-empty">
+        还没有卡片，点右上角「添加卡片」开始。
+      </div>
+    </div>
   </n-flex>
 </template>
 
@@ -99,19 +141,63 @@ const compact = computed(() => mobile.value && !showDetails.value);
   width: 100%;
   min-width: 0;
   container-type: inline-size;
+  padding: 24px;
+  gap: 12px;
 }
-.dashboard > .overview,
-.dashboard > .section-heading {
-  flex-shrink: 0;
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.section-heading h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
 }
 .overview {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.overview > * {
-  min-height: 280px;
+.overview-slot {
+  position: relative;
   min-width: 0;
+  min-height: 280px;
+  display: flex;
+}
+.overview-slot > * {
+  flex: 1;
+  min-width: 0;
+}
+.card-remove {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--m3-surface-highest);
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.card-remove:hover {
+  background: color-mix(in srgb, var(--m3-error, #b3261e) 16%, var(--m3-surface-lowest));
+  color: var(--m3-error, #b3261e);
+}
+.overview-empty {
+  grid-column: 1 / -1;
+  padding: 40px 0;
+  text-align: center;
+  color: var(--m3-on-surface-variant);
 }
 @container (min-width: 1200px) {
   .overview {
@@ -131,17 +217,17 @@ const compact = computed(() => mobile.value && !showDetails.value);
   background: v-bind("theme.cardColor");
   overflow: hidden;
 }
-.compact > * {
+.compact .overview-slot {
   min-height: 0;
 }
-.compact > :first-child {
+.compact .overview-slot:first-child {
   grid-column: 1 / -1;
 }
-.compact > .n-card {
+.compact :deep(.n-card) {
   border: none;
   border-radius: 0;
 }
-.compact > .n-card + .n-card {
+.compact :deep(.n-card + .n-card) {
   border-inline-start: 1px solid v-bind("theme.dividerColor");
 }
 .compact :deep(.n-card-header) {
@@ -172,48 +258,9 @@ const compact = computed(() => mobile.value && !showDetails.value);
   height: 100%;
   border-radius: inherit;
 }
-.section-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.section-heading h2 {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 600;
-}
-.network-heading {
-  margin-top: 6px;
-}
-.network-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.view-switch {
-  display: flex;
-  border-radius: 7px;
-  padding: 2px;
-  border: 1px solid v-bind("theme.dividerColor");
-}
-.view-switch button {
-  font: inherit;
-  font-size: 13px;
-  padding: 5px 12px;
-  border-radius: 5px;
-  border: none;
-  background: transparent;
-  color: v-bind("theme.textColor2");
-  cursor: pointer;
-}
-.view-switch button[aria-pressed="true"] {
-  background: color-mix(in srgb, currentColor 12%, transparent);
-  color: v-bind("theme.primaryColor");
-}
-.topology {
-  flex: 1;
-  min-height: 550px;
-  min-width: 0;
+@media (max-width: 700px) {
+  .dashboard {
+    padding: 16px;
+  }
 }
 </style>

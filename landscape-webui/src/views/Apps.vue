@@ -1,10 +1,21 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { list_apps, type AppSummary, type AppKind } from "@/api/apps";
+import { useMessage } from "naive-ui";
+import {
+  disable_app,
+  reenable_app,
+  uninstall_app,
+  type AppSummary,
+  type AppKind,
+} from "@/api/apps";
+import { orderApps } from "@/lib/apps/order";
+import { useAppsCatalog } from "@/stores/apps_catalog";
 import AppDrawer from "@/components/apps/AppDrawer.vue";
 
 const { t } = useI18n();
+const message = useMessage();
+const catalog = useAppsCatalog();
 
 const fallback: AppSummary[] = [
   {
@@ -13,6 +24,7 @@ const fallback: AppSummary[] = [
     summary: "接管需要走代理的流量。Landscape 负责把流量送进来，你只需要给它一个出口。",
     configured: false,
     ready: false,
+    enabled: false,
     running: false,
     minimal: [],
     probes: [],
@@ -23,6 +35,7 @@ const fallback: AppSummary[] = [
     summary: "接管需要走代理的流量。Landscape 负责把流量送进来，你只需要给它一个出口。",
     configured: false,
     ready: false,
+    enabled: false,
     running: false,
     minimal: [],
     probes: [],
@@ -33,6 +46,7 @@ const fallback: AppSummary[] = [
     summary: "把设备连成一张私有网，不需要公网 IP，也不需要配端口映射。",
     configured: false,
     ready: false,
+    enabled: false,
     running: false,
     minimal: [],
     probes: [],
@@ -40,6 +54,9 @@ const fallback: AppSummary[] = [
 ];
 
 const apps = ref<AppSummary[]>(fallback);
+// 顺序规则固定在 lib/apps/order：英文按首字母、中文按拼音，中文排在英文之后。
+const ordered = computed(() => orderApps(apps.value));
+
 // 版本串里只有版本号有用，整串塞进 title
 const shortVersion = (v?: string | null) => {
   const hit = (v ?? "").match(/\bv?\d+\.\d+\.\d+\b/);
@@ -48,6 +65,7 @@ const shortVersion = (v?: string | null) => {
 const loading = ref(false);
 const open = ref(false);
 const current = ref<AppKind>("mihomo");
+const pending = ref<Record<string, boolean>>({});
 
 const accents: Record<string, { initial: string; color: string }> = {
   mihomo: { initial: "M", color: "#316483" },
@@ -55,13 +73,26 @@ const accents: Record<string, { initial: string; color: string }> = {
   tailscale: { initial: "T", color: "#0061A4" },
 };
 
+/**
+ * 四态。运行态压过一切；没启用时用「装过没有」区分停用和从没来过。
+ * ready 只影响提示，不单独成为一个态——启用但配置缺字段仍然是「已启用 · 未运行」。
+ */
+type Phase = "running" | "enabled" | "stopped" | "absent";
+function phaseOf(app: AppSummary): Phase {
+  if (app.running) return "running";
+  if (app.enabled) return "enabled";
+  return app.installed || app.configured ? "stopped" : "absent";
+}
+const phaseLabel = (p: Phase) => t(`apps.state_${p}`);
+const phaseClass = (p: Phase) => `is-${p}`;
+
 async function reload() {
   loading.value = true;
   try {
-    const list = await list_apps();
-    if (list?.length) apps.value = list;
-  } catch {
-    // 后端还没部署时保持兜底列表，界面不报错
+    // 目录只有一份：这里刷完，侧边栏的孩子跟着一起变
+    await catalog.LOAD(true);
+    // 只有真拿到服务端结果才替换兜底，后端不在时继续用兜底清单撑页面
+    if (catalog.loaded) apps.value = catalog.apps;
   } finally {
     loading.value = false;
   }
@@ -71,6 +102,49 @@ function configure(kind: string) {
   current.value = kind as AppKind;
   open.value = true;
 }
+
+// 停用与卸载要过一次确认；重新启用是安全的，直接做。
+const confirmKind = ref<"disable" | "uninstall" | null>(null);
+const confirmApp = ref<AppSummary | null>(null);
+
+function askDisable(app: AppSummary) {
+  confirmApp.value = app;
+  confirmKind.value = "disable";
+}
+function askUninstall(app: AppSummary) {
+  confirmApp.value = app;
+  confirmKind.value = "uninstall";
+}
+function closeConfirm() {
+  confirmKind.value = null;
+  confirmApp.value = null;
+}
+
+async function run(kind: string, todo: () => Promise<unknown>, okText: string) {
+  pending.value[kind] = true;
+  try {
+    await todo();
+    message.success(okText);
+    closeConfirm();
+    await reload();
+  } catch (e: any) {
+    const msg = e?.response?.data ?? e?.message ?? String(e);
+    message.error(t("apps.action_failed", { msg: typeof msg === "string" ? msg : JSON.stringify(msg) }));
+  } finally {
+    pending.value[kind] = false;
+  }
+}
+
+const doDisable = (app: AppSummary) =>
+  run(app.kind, () => disable_app(app.kind as AppKind), t("apps.disabled_ok"));
+const doReenable = (app: AppSummary) =>
+  run(app.kind, () => reenable_app(app.kind as AppKind), t("apps.reenabled_ok"));
+const doUninstall = (app: AppSummary) =>
+  run(app.kind, () => uninstall_app(app.kind as AppKind), t("apps.uninstalled_ok"));
+
+const confirmBody = computed(() =>
+  confirmKind.value === "disable" ? t("apps.disable_body") : "",
+);
 
 onMounted(reload);
 </script>
@@ -84,8 +158,8 @@ onMounted(reload);
       </div>
       <div class="apps-summary">
         <div class="apps-metric">
-          <span>{{ t("apps.installed") }}</span>
-          <strong>{{ apps.filter((a) => a.configured).length }}</strong>
+          <span>{{ t("apps.enabled_count") }}</span>
+          <strong>{{ apps.filter((a) => a.enabled).length }}</strong>
         </div>
         <div class="apps-metric">
           <span>{{ t("apps.running") }}</span>
@@ -99,7 +173,7 @@ onMounted(reload);
     </div>
 
     <n-grid x-gap="12" y-gap="12" cols="1 700:2 1200:3">
-      <n-grid-item v-for="app in apps" :key="app.kind" style="display: flex">
+      <n-grid-item v-for="app in ordered" :key="app.kind" style="display: flex">
         <n-card
           class="m3-detail-card app-card"
           content-style="display: flex; flex-direction: column; gap: 14px; flex: 1;"
@@ -117,21 +191,8 @@ onMounted(reload);
           </template>
           <template #header-extra>
             <!-- 状态自己是一块色，不靠描边小标签 -->
-            <span
-              class="app-state-chip"
-              :class="
-                app.running ? 'is-live' : app.ready ? 'is-ready' : app.configured ? 'is-partial' : 'is-off'
-              "
-            >
-              {{
-                app.running
-                  ? "运行中"
-                  : app.ready
-                    ? "已配置·未启动"
-                    : app.configured
-                      ? "待补齐"
-                      : "未配置"
-              }}
+            <span class="app-state-chip" :class="phaseClass(phaseOf(app))">
+              {{ phaseLabel(phaseOf(app)) }}
             </span>
           </template>
 
@@ -150,18 +211,96 @@ onMounted(reload);
 
           <div class="app-foot">
             <n-button
+              v-if="phaseOf(app) === 'absent'"
               size="small"
               class="app-btn"
-              :class="{ 'is-tonal': app.running }"
-              :type="app.running ? 'tertiary' : 'primary'"
+              type="primary"
               @click="configure(app.kind)"
             >
-              {{ app.configured ? "配置" : "配置并启用" }}
+              {{ t("apps.act_enable") }}
+            </n-button>
+
+            <n-button
+              v-else-if="phaseOf(app) === 'stopped'"
+              size="small"
+              class="app-btn"
+              type="primary"
+              :loading="pending[app.kind]"
+              @click="doReenable(app)"
+            >
+              {{ t("apps.act_reenable") }}
+            </n-button>
+
+            <n-button
+              v-else
+              size="small"
+              class="app-btn app-btn--quiet"
+              :loading="pending[app.kind]"
+              @click="askDisable(app)"
+            >
+              {{ t("apps.act_disable") }}
+            </n-button>
+
+            <n-button
+              v-if="phaseOf(app) !== 'absent'"
+              size="small"
+              class="app-btn app-btn--danger"
+              text
+              type="error"
+              @click="askUninstall(app)"
+            >
+              {{ t("apps.act_uninstall") }}
             </n-button>
           </div>
         </n-card>
       </n-grid-item>
     </n-grid>
+
+    <!-- 停用：说清「配置留着」 -->
+    <n-modal
+      preset="dialog"
+      :show="confirmKind === 'disable'"
+      :title="t('apps.disable_title', { name: confirmApp?.name ?? '' })"
+      :content="confirmBody"
+      :positive-text="t('apps.disable_ok')"
+      :negative-text="t('apps.cancel')"
+      :loading="!!confirmApp && pending[confirmApp.kind]"
+      @positive-click="confirmApp && doDisable(confirmApp)"
+      @negative-click="closeConfirm"
+      @update:show="closeConfirm"
+    />
+
+    <!-- 卸载：三段式，最后一段是「不可恢复」 -->
+    <n-modal
+      :show="confirmKind === 'uninstall'"
+      preset="card"
+      class="uninstall-modal"
+      :title="t('apps.uninstall_title', { name: confirmApp?.name ?? '' })"
+      :bordered="false"
+      @update:show="closeConfirm"
+    >
+      <div class="uninstall-body">
+        <p class="uninstall-line uninstall-line--warn">{{ t("apps.uninstall_will") }}</p>
+        <p class="uninstall-line">{{ t("apps.uninstall_keep") }}</p>
+        <p class="uninstall-line uninstall-line--gone">{{ t("apps.uninstall_gone") }}</p>
+      </div>
+      <template #footer>
+        <n-flex justify="end" :size="8">
+          <n-button size="small" class="app-btn" @click="closeConfirm">
+            {{ t("apps.cancel") }}
+          </n-button>
+          <n-button
+            size="small"
+            class="app-btn"
+            type="error"
+            :loading="!!confirmApp && pending[confirmApp.kind]"
+            @click="confirmApp && doUninstall(confirmApp)"
+          >
+            {{ t("apps.uninstall_ok") }}
+          </n-button>
+        </n-flex>
+      </template>
+    </n-modal>
 
     <AppDrawer v-model:show="open" :kind="current" @saved="reload" />
   </n-flex>
@@ -254,16 +393,20 @@ onMounted(reload);
   background: var(--m3-surface-high);
   color: var(--m3-on-surface-variant);
 }
-.app-state-chip.is-live {
+.app-state-chip.is-running {
   background: color-mix(in srgb, var(--m3-success, #2f9e44) 16%, var(--m3-surface-lowest));
   color: color-mix(in srgb, var(--m3-success, #2f9e44) 72%, #000);
 }
-.app-state-chip.is-ready {
+.app-state-chip.is-enabled {
   background: color-mix(in srgb, #b26a00 16%, var(--m3-surface-lowest));
   color: #7a4a00;
 }
-.app-state-chip.is-partial {
+.app-state-chip.is-stopped {
   background: var(--m3-surface-highest);
+}
+.app-state-chip.is-absent {
+  background: var(--m3-surface-container);
+  color: var(--m3-on-surface-variant);
 }
 .app-meta {
   display: flex;
@@ -293,14 +436,37 @@ onMounted(reload);
 }
 .app-foot {
   margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-/* 运行中的应用是「进去看」，用色调按钮；未运行才是主操作 */
 .app-btn {
   border-radius: 12px;
 }
-.app-btn.is-tonal {
-  background: var(--m3-secondary-container);
+/* 停用是收缩动作，不用主色抢眼；卸载只是文字，靠红色说明后果 */
+.app-btn--quiet {
+  --n-border: 1px solid var(--m3-outline-variant);
+  color: var(--m3-on-surface-variant);
+}
+.app-btn--danger {
+  margin-left: auto;
+  padding-inline: 6px;
+}
+.uninstall-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.uninstall-line {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--m3-on-surface-variant);
+}
+.uninstall-line--warn {
   color: var(--m3-on-surface);
+}
+.uninstall-line--gone {
+  color: var(--m3-error, #b3261e);
 }
 @media (max-width: 700px) {
   .apps-page {

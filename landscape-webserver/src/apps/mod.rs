@@ -6,6 +6,7 @@
 //!
 //! 所有接口都不碰系统网络，只做「保存选择 → 编译 → 回传结果与覆写清单」。
 
+pub mod insight;
 pub mod runtime;
 
 use std::path::PathBuf;
@@ -42,6 +43,10 @@ pub fn get_apps_paths() -> OpenApiRouter<LandscapeApp> {
         .routes(routes!(app_logs))
         .routes(routes!(app_probes))
         .routes(routes!(app_enable))
+        .routes(routes!(app_reenable))
+        .routes(routes!(app_uninstall))
+        .routes(routes!(app_insight))
+        .routes(routes!(app_insight_speedtest))
 }
 
 fn app_dir(kind: &str) -> PathBuf {
@@ -50,6 +55,41 @@ fn app_dir(kind: &str) -> PathBuf {
 
 fn profile_file(kind: &str) -> PathBuf {
     app_dir(kind).join("profile.json")
+}
+
+/// 启用标记落在这个文件里。不放进 profile.json：配置是用户的内容，
+/// 启用与否是系统状态，卸载和停用对两者的处理方式不一样。
+fn state_file(kind: &str) -> PathBuf {
+    app_dir(kind).join("state.json")
+}
+
+/// 是否启用。没有 state.json 时按「配过就算启用」判断：
+/// 老数据有 profile 的照旧出现在侧边栏，从没碰过的应用不要凭空多出一行。
+fn is_enabled(kind: &str) -> bool {
+    let Ok(raw) = std::fs::read_to_string(state_file(kind)) else {
+        return profile_file(kind).exists();
+    };
+    serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| v.get("enabled").and_then(|x| x.as_bool()))
+        .unwrap_or(true)
+}
+
+/// 写启用标记。返回 false 表示没写下去，调用方据此决定要不要提示。
+fn set_enabled(kind: &str, enabled: bool) -> bool {
+    let dir = app_dir(kind);
+    if std::fs::create_dir_all(&dir).is_err() {
+        tracing::warn!("建不了应用目录，启用标记没写下去：{}", dir.display());
+        return false;
+    }
+    let body = serde_json::json!({ "enabled": enabled });
+    match std::fs::write(state_file(kind), body.to_string()) {
+        Ok(_) => true,
+        Err(e) => {
+            tracing::warn!("启用标记写失败：{e}");
+            false
+        }
+    }
 }
 
 /// 原件目录：每份导入配置的原样留档，只读，用来回看与重新覆写。
@@ -162,6 +202,7 @@ async fn list_apps() -> ApiResult {
             "summary": s.summary,
             "configured": configured,
             "ready": ready,
+            "enabled": is_enabled(id.key()),
             "installed": st["installed"],
             "running": st["active"],
             "listening": st["listening"],
@@ -594,7 +635,11 @@ async fn app_stop(Path(kind): Path<String>) -> ApiResult {
 )]
 async fn app_disable(Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
-    runtime::disable(id).await.map(Json).map_err(io_err)
+    let mut report = runtime::disable(id).await.map_err(io_err)?;
+    // 停用后配置全留，只把「在不在系统里」这个标记翻过去。写失败不影响停用本身，
+    // 但要在返回里说清楚，否则界面会以为已经停用了。
+    report["state_written"] = serde_json::json!(set_enabled(id.key(), false));
+    Ok(Json(report))
 }
 
 /// 最近日志，默认 100 行。
@@ -635,7 +680,10 @@ async fn app_probes(Path(kind): Path<String>) -> ApiResult {
     Ok(Json(serde_json::json!({ "probes": list })))
 }
 
-/// 一键启用：保存 → 安装 → 启动 → 探测，一步到位。
+/// 启用：保存配置 → 编译 → 装上并登记，**不启动**。
+///
+/// 启动是应用自己页面顶部的事。启用只回答「它进没进系统」，
+/// 所以这里既不 restart 也不写开机自启。
 #[utoipa::path(
     post,
     path = "/{kind}/enable",
@@ -650,7 +698,82 @@ async fn app_enable(
 ) -> ApiResult {
     let id = resolve(&kind)?;
     let compiled = apply_profile(id, body)?;
-    let mut report = runtime::enable(id).await.map_err(io_err)?;
+    // 本来就在跑的应用，保存完必须按新配置重来一遍，否则改了等于没改。
+    // 没在跑就只登记不启动，启动仍然是应用页自己的按钮。
+    let was_running = runtime::status(id).await["active"]
+        .as_bool()
+        .unwrap_or(false);
+    let mut report = if was_running {
+        runtime::start(id).await.map_err(io_err)?
+    } else {
+        runtime::activate(id).await.map_err(io_err)?
+    };
     report["compile"] = compiled;
+    report["restarted"] = serde_json::json!(was_running);
+    report["state_written"] = serde_json::json!(set_enabled(id.key(), true));
     Ok(Json(report))
+}
+
+/// 重新启用：配置一份都不动，只把它装回来并登记，同样不启动。
+#[utoipa::path(
+    post,
+    path = "/{kind}/reenable",
+    tag = "Apps",
+    operation_id = "reenable_app",
+    params(("kind" = String, Path, description = "应用标识")),
+    responses((status = 200, description = "Success"))
+)]
+async fn app_reenable(Path(kind): Path<String>) -> ApiResult {
+    let id = resolve(&kind)?;
+    if !profile_file(id.key()).exists() {
+        return Err(bad_req("这个应用还没有配置，先用启用填一份"));
+    }
+    let mut report = runtime::activate(id).await.map_err(io_err)?;
+    report["state_written"] = serde_json::json!(set_enabled(id.key(), true));
+    Ok(Json(report))
+}
+
+/// 卸载：停掉、删除应用与它的全部数据、摘掉单元。不可恢复，界面必须二次确认。
+#[utoipa::path(
+    delete,
+    path = "/{kind}",
+    tag = "Apps",
+    operation_id = "uninstall_app",
+    params(("kind" = String, Path, description = "应用标识")),
+    responses((status = 200, description = "Success"))
+)]
+async fn app_uninstall(Path(kind): Path<String>) -> ApiResult {
+    let id = resolve(&kind)?;
+    let report = runtime::uninstall(id).await.map_err(io_err)?;
+    Ok(Json(report))
+}
+
+/// 运行态快照：出口节点、节点延迟、规则命中、活跃连接。
+///
+/// 进程没起来不算错误：返回 `active: false` 与一句原因，界面据此决定是否可用。
+#[utoipa::path(
+    get,
+    path = "/{kind}/insight",
+    tag = "Apps",
+    operation_id = "get_app_insight",
+    params(("kind" = String, Path, description = "应用标识")),
+    responses((status = 200, description = "Success"))
+)]
+async fn app_insight(Path(kind): Path<String>) -> ApiResult {
+    let id = resolve(&kind)?;
+    Ok(Json(insight::snapshot(id).await))
+}
+
+/// 让内核把所有节点重测一遍延迟（控制器自己测，本接口只收结果）。
+#[utoipa::path(
+    post,
+    path = "/{kind}/insight/speedtest",
+    tag = "Apps",
+    operation_id = "run_app_speedtest",
+    params(("kind" = String, Path, description = "应用标识")),
+    responses((status = 200, description = "Success"))
+)]
+async fn app_insight_speedtest(Path(kind): Path<String>) -> ApiResult {
+    let id = resolve(&kind)?;
+    Ok(Json(insight::speedtest(id).await))
 }
