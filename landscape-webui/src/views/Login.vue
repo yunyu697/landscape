@@ -9,6 +9,8 @@ import CopyRight from "@/components/CopyRight.vue";
 import { LANDSCAPE_TOKEN_KEY } from "@/lib/common";
 import { useFrontEndStore } from "@/stores/front_end_config";
 import { useI18n } from "vue-i18n";
+import bgLight from "@/assets/login/prism-light.webp";
+import bgDark from "@/assets/login/prism-dark.webp";
 
 const { t } = useI18n();
 const login_info = ref<LoginInfo>({ username: "", password: "" });
@@ -38,70 +40,16 @@ async function login() {
 
 <template>
   <div class="login-page">
-    <!-- 背景：一组从画面外扇开的同心弧。圆心在画布之外，弧线整条贯穿全幅、不被任何
-         遮罩切断（卡片自己压在上面），中间一条主色弧代表主链路，其余为中性弧。 -->
-    <div class="login-bg" aria-hidden="true">
-      <svg class="bg-wide" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
-        <defs>
-          <linearGradient id="lg-tint" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" style="stop-color: var(--m3-primary); stop-opacity: 0.06" />
-            <stop offset="52%" style="stop-color: var(--m3-primary); stop-opacity: 0" />
-            <stop offset="100%" style="stop-color: var(--m3-primary); stop-opacity: 0.04" />
-          </linearGradient>
-        </defs>
-
-        <rect width="1440" height="900" fill="url(#lg-tint)" />
-
-        <g fill="none" stroke="currentColor">
-          <circle cx="-160" cy="450" r="620" stroke-width="1" stroke-opacity=".14" />
-          <circle cx="-160" cy="450" r="1140" stroke-width="1" stroke-opacity=".1" />
-          <circle cx="-160" cy="450" r="1400" stroke-width="1" stroke-opacity=".07" />
-        </g>
-        <circle
-          cx="-160"
-          cy="450"
-          r="880"
-          fill="none"
-          stroke="var(--m3-primary)"
-          stroke-width="2"
-          stroke-opacity=".22"
-        />
-
-        <circle cx="460" cy="450" r="3.5" fill="currentColor" fill-opacity=".28" />
-        <circle cx="1240" cy="450" r="4" fill="var(--m3-primary)" fill-opacity=".42" />
-      </svg>
-
-      <!-- 竖屏：同一组弧改成从画面下方扇开，圆心同样落在画布外 -->
-      <svg class="bg-tall" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice">
-        <defs>
-          <linearGradient id="lg-tint-t" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" style="stop-color: var(--m3-primary); stop-opacity: 0.07" />
-            <stop offset="55%" style="stop-color: var(--m3-primary); stop-opacity: 0" />
-            <stop offset="100%" style="stop-color: var(--m3-primary); stop-opacity: 0.05" />
-          </linearGradient>
-        </defs>
-
-        <rect width="390" height="844" fill="url(#lg-tint-t)" />
-
-        <!-- 竖屏卡片几乎满宽，弧顶必须落在卡上方/下方的空带里：
-             上方一簇（圆心在画布上方外）、下方一簇（圆心在画布下方外） -->
-        <g fill="none" stroke="currentColor">
-          <circle cx="195" cy="-920" r="1040" stroke-width="1" stroke-opacity=".14" />
-          <circle cx="195" cy="-920" r="1120" stroke-width="1" stroke-opacity=".1" />
-          <circle cx="195" cy="1840" r="1140" stroke-width="1" stroke-opacity=".12" />
-          <circle cx="195" cy="1840" r="1060" stroke-width="1" stroke-opacity=".09" />
-        </g>
-        <circle
-          cx="195"
-          cy="1840"
-          r="1220"
-          fill="none"
-          stroke="var(--m3-primary)"
-          stroke-width="2"
-          stroke-opacity=".22"
-        />
-      </svg>
-    </div>
+    <!-- 背景：一张光学主视觉。一束白光穿过玻璃棱镜、折射成三束光带向右散开，
+         就是"一个入口分流到多条链路"最直白的样子；棱镜固定在左下，中间留给登录卡。 -->
+    <div
+      class="login-bg lg-bg"
+      aria-hidden="true"
+      :style="{
+        '--bg-light': `url(${bgLight})`,
+        '--bg-dark': `url(${bgDark})`,
+      }"
+    ></div>
 
     <header class="login-chrome login-head">
       <n-flex align="center">Landscape</n-flex>
@@ -109,6 +57,7 @@ async function login() {
 
     <main class="login-chrome login-main">
       <n-card
+        class="login-card lg-card"
         :title="t('common.login')"
         style="width: min(400px, calc(100vw - 32px))"
       >
@@ -149,26 +98,24 @@ async function login() {
   position: absolute;
   inset: 0;
   z-index: 0;
-  overflow: hidden;
   pointer-events: none;
-  color: var(--m3-on-surface-variant);
+  background-image: var(--bg-light);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }
-.login-bg svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.login-bg .bg-tall {
-  display: none;
-}
+/* 竖屏：cover 从 1.78 的横图里裁出中间一条，棱镜会跑出画面，
+   所以把取景往左推，保证棱镜仍在左下的可见范围内 */
 @media (max-aspect-ratio: 3/4) {
-  .login-bg .bg-wide {
-    display: none;
+  .login-bg {
+    background-position: 22% center;
   }
-  .login-bg .bg-tall {
-    display: block;
-  }
+}
+
+.login-card {
+  overflow: hidden;
+  border-radius: 18px !important;
+  backdrop-filter: blur(14px);
 }
 .login-chrome {
   position: relative;
@@ -192,5 +139,27 @@ async function login() {
 .login-foot {
   flex: 0 0 24px;
   height: 24px;
+}
+</style>
+
+<!-- 亮/暗切换的覆盖必须放在非 scoped 块里：scoped 内写
+     :global(html[data-m3="dark"]) .xxx 在本项目的构建链上不会产出规则，
+     暗色样式会整条失效（踩过一次，表现为深色文字压白卡看不清）。 -->
+<style>
+html[data-m3="dark"] .lg-bg {
+  background-image: var(--bg-dark) !important;
+}
+.lg-card {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  box-shadow:
+    0 2px 6px rgba(20, 40, 60, 0.06),
+    0 18px 48px rgba(20, 40, 60, 0.1) !important;
+}
+html[data-m3="dark"] .lg-card {
+  background-color: rgba(28, 32, 38, 0.8) !important;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.4),
+    0 18px 48px rgba(0, 0, 0, 0.45) !important;
 }
 </style>
