@@ -150,15 +150,18 @@ html[data-m3="dark"] .lg-bg {
   background-image: var(--bg-dark) !important;
 }
 .lg-card {
-  background-color: rgba(255, 255, 255, 0.92) !important;
+  background-color: rgba(255, 255, 255, 0.86) !important;
+  border: 1px solid rgba(255, 255, 255, 0.72);
   box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
     0 2px 6px rgba(20, 40, 60, 0.06),
     0 18px 48px rgba(20, 40, 60, 0.1) !important;
 }
 html[data-m3="dark"] .lg-card {
-  background-color: rgba(28, 32, 38, 0.8) !important;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background-color: rgba(20, 24, 30, 0.72) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
     0 2px 6px rgba(0, 0, 0, 0.4),
     0 18px 48px rgba(0, 0, 0, 0.45) !important;
 }
