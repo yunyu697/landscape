@@ -367,7 +367,7 @@ async fn save_app_profile(
     Json(body): Json<serde_json::Value>,
 ) -> ApiResult {
     let id = resolve(&kind)?;
-    apply_profile(id, body).map(Json)
+    apply_profile(id, body).await.map(Json)
 }
 
 /// 读回当前生效的配置文件全文：界面用来「保存当前运行配置」和下载。
@@ -523,7 +523,11 @@ fn sweep_origins(id: AppId, p: &MihomoProfile) -> Vec<std::path::PathBuf> {
     removed
 }
 
-fn apply_profile(id: AppId, body: serde_json::Value) -> Result<serde_json::Value, (StatusCode, String)> {    let dir = app_dir(id.key());
+async fn apply_profile(
+    id: AppId,
+    body: serde_json::Value,
+) -> Result<serde_json::Value, (StatusCode, String)> {
+    let dir = app_dir(id.key());
     std::fs::create_dir_all(&dir).map_err(io_err)?;
 
     match id {
@@ -556,7 +560,22 @@ fn apply_profile(id: AppId, body: serde_json::Value) -> Result<serde_json::Value
                 (landscape_apps::compile_singbox(&p).json, "config.json")
             };
             let out_path = dir.join(file);
-            std::fs::write(&out_path, content).map_err(io_err)?;
+            let previous = std::fs::read_to_string(&out_path).ok();
+            std::fs::write(&out_path, &content).map_err(io_err)?;
+            // 写完立刻让内核自己读一遍。不认就把上一份写回去，
+            // 绝不把「起不来」的配置留在生产路径上等重启才炸（DP-07 / GW-13）。
+            if let Some(bad) = runtime::validate_config(id, &out_path).await {
+                match previous {
+                    Some(old) => std::fs::write(&out_path, old).map_err(io_err)?,
+                    None => {
+                        let _ = std::fs::remove_file(&out_path);
+                    }
+                }
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    format!("新配置没通过内核校验，已保留上一份可运行的：{bad}"),
+                ));
+            }
 
             let mut v = compile_proxy(id, &p);
             v["config_path"] = serde_json::json!(out_path);
@@ -697,7 +716,7 @@ async fn app_enable(
     Json(body): Json<serde_json::Value>,
 ) -> ApiResult {
     let id = resolve(&kind)?;
-    let compiled = apply_profile(id, body)?;
+    let compiled = apply_profile(id, body).await?;
     // 本来就在跑的应用，保存完必须按新配置重来一遍，否则改了等于没改。
     // 没在跑就只登记不启动，启动仍然是应用页自己的按钮。
     let was_running = runtime::status(id).await["active"]

@@ -503,7 +503,7 @@ async function load() {
           : profile.imports[0]?.id ?? "";
     }
   } catch (e: any) {
-    window.$message?.error(e?.message ?? "加载应用信息失败");
+    window.$message?.error(e?.response?.data ?? e?.message ?? "加载应用信息失败");
   } finally {
     loading.value = false;
   }
@@ -612,7 +612,7 @@ async function runPreview() {
       result.value = r as CompileResult;
     }
   } catch (e: any) {
-    window.$message?.error(e?.message ?? "预览失败");
+    window.$message?.error(e?.response?.data ?? e?.message ?? "预览失败");
   } finally {
     busy.value = false;
   }
@@ -630,7 +630,10 @@ async function runSave() {
     window.$message?.success("已保存并生成配置");
     emit("saved");
   } catch (e: any) {
-    window.$message?.error(e?.message ?? "保存失败");
+    // 后端的拒绝理由（比如"新配置没通过内核校验，已保留上一份可运行的"）在 response.data 里，
+    // 只取 e.message 会退化成 "Request failed with status code 400"。
+    const detail = typeof e?.response?.data === "string" ? e.response.data : e?.message;
+    window.$message?.error(detail ?? "保存失败");
   } finally {
     busy.value = false;
   }
@@ -681,7 +684,7 @@ async function runProbe() {
   try {
     probes.value = await run_probes(props.kind);
   } catch (e: any) {
-    window.$message?.error(e?.message ?? "探测失败");
+    window.$message?.error(e?.response?.data ?? e?.message ?? "探测失败");
   } finally {
     probing.value = false;
   }
@@ -693,7 +696,7 @@ async function doStop() {
     window.$message?.success("已停止");
     await refreshStatus();
   } catch (e: any) {
-    window.$message?.error(e?.message ?? "停止失败");
+    window.$message?.error(e?.response?.data ?? e?.message ?? "停止失败");
   }
 }
 

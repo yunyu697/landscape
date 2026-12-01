@@ -5,9 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use axum::{
-    Router, handler::HandlerWithoutStateExt, http::StatusCode, response::IntoResponse, routing::get,
-};
+use axum::{Router, routing::get};
 
 use axum_server::tls_rustls::RustlsConfig;
 use colored::Colorize;

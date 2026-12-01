@@ -33,6 +33,39 @@ fn unit_path(id: AppId) -> PathBuf {
     PathBuf::from("/etc/systemd/system").join(spec(id).service)
 }
 
+/// 让内核自己读一遍新写出来的配置，返回第一个错误（None = 通过）。
+///
+/// 这一步只回答「内核认不认这份文件」，不回答「这台机器能不能起」——
+/// 所以它不能替代启动自检，但能在写盘当场就把坏配置拦下来，
+/// 不至于先写坏、再重启、再靠人回滚（DP-07）。
+/// 二进制还没装时不校验：允许用户先把配置配好，之后才启用。
+pub async fn validate_config(id: AppId, config: &std::path::Path) -> Option<String> {
+    let bin = bin_path(id);
+    if !bin.is_file() {
+        return None;
+    }
+    let cfg = config.to_string_lossy().to_string();
+    let dir = app_dir(id).to_string_lossy().to_string();
+    let bin_s = bin.to_string_lossy().to_string();
+    let args: Vec<&str> = match id {
+        AppId::Mihomo => vec!["-t", "-f", &cfg, "-d", &dir],
+        AppId::SingBox => vec!["check", "-c", &cfg, "-D", &dir],
+        _ => return None,
+    };
+    let (code, out, err) = match run_timeout(&bin_s, &args, 20).await {
+        Ok(v) => v,
+        Err(e) => return Some(e),
+    };
+    if code == 0 {
+        return None;
+    }
+    // 内核的诊断都在 stdout / stderr 里，取最后几行就够定位，别整段塞给界面
+    let raw = if err.trim().is_empty() { out } else { err };
+    let tail: Vec<&str> = raw.lines().filter(|l| !l.trim().is_empty()).collect();
+    let keep = tail.len().saturating_sub(4);
+    Some(tail[keep..].join(" / "))
+}
+
 // ---------------------------------------------------------------- 命令执行
 
 async fn run_timeout(
