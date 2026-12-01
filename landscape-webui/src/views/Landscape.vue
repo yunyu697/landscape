@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useThemeVars } from "naive-ui";
 import { Add, ChevronDown, ChevronUp, Edit, Close } from "@vicons/carbon";
@@ -9,6 +9,7 @@ import MemUsage from "@/components/sysinfo/MemUsage.vue";
 import DnsStatusCard from "@/components/dns/DnsStatusCard.vue";
 import SystemInfo from "@/components/sysinfo/SystemInfo.vue";
 import MihomoSummaryCard from "@/components/overview/MihomoSummaryCard.vue";
+import { get_overview_cards, save_overview_cards } from "@/api/prefs";
 import { useMobileLayout } from "@/composables/useMobileLayout";
 
 const { t } = useI18n();
@@ -19,7 +20,8 @@ const compact = computed(() => mobile.value && !showDetails.value);
 
 /**
  * 概览只有一张卡片画布，卡可以增减——布局不是固定的四格。
- * 偏好只存在本地：换设备看到的是那台机器自己的摆法。
+ * 摆法以后端为准（换浏览器、换机器都一致），localStorage 只做首屏缓存，
+ * 免得等接口那一下先闪一版默认布局。
  */
 const CARDS = [
   { id: "system", label: "系统信息" },
@@ -49,7 +51,45 @@ function loadCards(): CardId[] {
 const cards = ref<CardId[]>(loadCards());
 const editing = ref(false);
 
-watch(cards, (v) => localStorage.setItem(STORAGE_KEY, JSON.stringify(v)), { deep: true });
+/** 只认画布里真实存在的卡；不认识的 id 一律丢掉。 */
+function sanitize(list: string[]): CardId[] {
+  return list.filter((id) => CARDS.some((c) => c.id === id)) as CardId[];
+}
+
+let pushTimer: number | undefined;
+/// 改动频繁（连点增删）时合并成一次请求，250ms 内的操作只发最后一次。
+function pushCards() {
+  window.clearTimeout(pushTimer);
+  pushTimer = window.setTimeout(() => {
+    // 存后端失败不影响这一屏：本地缓存还在，只是换设备拿不到新摆法。不打扰用户。
+    save_overview_cards(cards.value).catch(() => {});
+  }, 250);
+}
+
+watch(
+  cards,
+  (v) => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(v));
+    pushCards();
+  },
+  { deep: true },
+);
+
+onMounted(async () => {
+  try {
+    const r = await get_overview_cards();
+    const remote = r?.cards ? sanitize(r.cards) : [];
+    if (remote.length) {
+      // 后端有记录就以它为准；watch 会把同一份再推回去，值相同，幂等。
+      cards.value = remote;
+      return;
+    }
+    // 后端还没有记录：把这台机器现在的摆法迁上去，之后别的浏览器也能拿到。
+    await save_overview_cards(cards.value);
+  } catch {
+    // 接口不可用就退化成纯本地，不影响使用。
+  }
+});
 
 const addOptions = computed(() =>
   CARDS.filter((c) => !cards.value.includes(c.id)).map((c) => ({

@@ -53,6 +53,7 @@ mod interfaces;
 mod metrics;
 mod nat;
 mod openapi;
+mod prefs;
 mod redirect_https;
 mod self_monitor;
 mod services;
@@ -228,6 +229,7 @@ async fn run_system(
         .nest("/cert", cert_router)
         .nest("/docker", docker_router)
         .nest("/apps", apps_router)
+        .nest("/prefs", prefs::get_prefs_paths())
         .nest("/metrics", metrics_router)
         .nest("/self-monitor", self_monitor_router)
         .nest("/gateway", gateway_router)
