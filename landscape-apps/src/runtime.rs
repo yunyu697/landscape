@@ -83,6 +83,10 @@ pub fn unit_file(s: &RuntimeSpec, dir: &str) -> String {
          Documentation=https://github.com/{repo}\n\
          After=network-online.target\n\
          Wants=network-online.target\n\
+         # 配置写坏时 mihomo 会立刻 fatal 退出；没有上限的话 Restart=always 会 3 秒一次\n\
+         # 无限重启，把日志刷满、CPU 拉高，界面上却一直显示「正在启动」。\n\
+         StartLimitIntervalSec=120\n\
+         StartLimitBurst=5\n\
          \n\
          [Service]\n\
          Type=simple\n\

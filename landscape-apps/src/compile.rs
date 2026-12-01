@@ -91,14 +91,30 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
     let mut proxy_count = 0usize;
     let mut link_proxy_names: Vec<String> = vec![];
 
+    // 订阅「填了」才算数：`Provider` 变体存在但 url 为空，是界面上选过又没填完的状态。
+    // 早先只看变体，空订阅照样写 proxy-providers，于是 mihomo 每 90 秒拉一次空地址，
+    // 日志里全是 `Get "": unsupported protocol scheme ""`，同时把导入的节点挤出策略组。
+    let provider_active = match &profile.subscription {
+        Subscription::Provider { url, .. } => !url.trim().is_empty(),
+        _ => false,
+    };
+
     match &profile.subscription {
-        Subscription::Provider { url, interval_hours } => {
+        Subscription::Provider { url, interval_hours } if provider_active => {
             let interval = if *interval_hours == 0 { 12 } else { *interval_hours };
             provider_block.push_str(&format!(
-                "proxy-providers:\n  {PROVIDER_NAME}:\n    type: http\n    url: \"{}\"\n    path: ./providers/landscape-sub.yaml\n    interval: {}\n    health-check:\n      enable: true\n      url: http://www.gstatic.com/generate_204\n      interval: 300\n",
+                "  {PROVIDER_NAME}:\n    type: http\n    url: \"{}\"\n    path: ./providers/landscape-sub.yaml\n    interval: {}\n    health-check:\n      enable: true\n      url: http://www.gstatic.com/generate_204\n      interval: 300\n",
                 url.trim(),
                 interval * 3600
             ));
+        }
+        Subscription::Provider { .. } => {
+            warnings.push(
+                "订阅链接是空的，已跳过订阅源；现在只使用你自己提供的节点。".to_string(),
+            );
+        }
+        Subscription::None => {
+            warnings.push("还没有提供订阅链接或节点，代理不会生效。".to_string());
         }
         Subscription::Nodes { links } => {
             let mut items = String::new();
@@ -127,6 +143,8 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
     // ---- 用户上传的配置 ----
     let mut imported_proxies = String::new();
     let mut imported_rule_providers = String::new();
+    // 导入配置里的 proxy-providers 正文，最后和自带的订阅合并成一个顶层块
+    let mut imported_provider_body = String::new();
     let mut imported_rules: Vec<String> = vec![];
     let mut imported_proxy_names: Vec<String> = vec![];
 
@@ -141,13 +159,20 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
                     imported_proxies.push_str(&body);
                 }
                 "proxy-providers" => {
-                    // 用户自带的订阅源一并保留，名字加前缀避免冲突
-                    imported_proxies.push_str("proxy-providers:\n");
-                    imported_proxies.push_str(&body);
-                    warnings.push(
-                        "配置里的 proxy-providers 已原样保留，但不会自动进入自动选择组。"
-                            .to_string(),
-                    );
+                    // 用户自带的订阅源一并保留，但不能另起一个顶层 proxy-providers ——
+                    // YAML 顶层 key 重复会让 mihomo 直接 fatal 退出（line 43 already defined at line 33），
+                    // 而且 systemd 会 3 秒一次无限重启。这里先攒着，最后合并成同一个块。
+                    if body.contains(&format!("  {PROVIDER_NAME}:")) {
+                        warnings.push(format!(
+                            "配置里的 proxy-providers 与 Landscape 的订阅同名（{PROVIDER_NAME}），已跳过以免冲突。"
+                        ));
+                    } else {
+                        imported_provider_body.push_str(&body);
+                        warnings.push(
+                            "配置里的 proxy-providers 已原样保留，但不会自动进入自动选择组。"
+                                .to_string(),
+                        );
+                    }
                 }
                 "rules" => {
                     for line in body.lines() {
@@ -325,21 +350,24 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
     );
 
     // ---- 策略组 ----
+    // 订阅和导入的节点可以同时存在，组里两样都要有：`use` 引 provider，`proxies` 列直连节点。
+    // 早先是二选一，只要碰过订阅（哪怕 url 是空的）就把导入的节点全丢出组，
+    // 结果组里一个可用节点都没有，所有流量落到兜底。
+    let mut members: Vec<String> = link_proxy_names;
+    members.extend(imported_proxy_names);
+    if members.is_empty() && !provider_active {
+        members.push("DIRECT".into());
+    }
+
     let mut groups = String::from("proxy-groups:\n");
-    if matches!(profile.subscription, Subscription::Provider { .. }) {
-        groups.push_str(&format!(
-            "  - name: {PROXY_GROUP}\n    type: url-test\n    use: [{PROVIDER_NAME}]\n    url: http://www.gstatic.com/generate_204\n    interval: 300\n    tolerance: 50\n"
-        ));
-    } else {
-        let mut members: Vec<String> = link_proxy_names;
-        members.extend(imported_proxy_names);
-        if members.is_empty() {
-            members.push("DIRECT".into());
-        }
-        groups.push_str(&format!(
-            "  - name: {PROXY_GROUP}\n    type: url-test\n    url: http://www.gstatic.com/generate_204\n    interval: 300\n    tolerance: 50\n    proxies: [{}]\n",
-            members.join(", ")
-        ));
+    groups.push_str(&format!(
+        "  - name: {PROXY_GROUP}\n    type: url-test\n    url: http://www.gstatic.com/generate_204\n    interval: 300\n    tolerance: 50\n"
+    ));
+    if provider_active {
+        groups.push_str(&format!("    use: [{PROVIDER_NAME}]\n"));
+    }
+    if !members.is_empty() {
+        groups.push_str(&format!("    proxies: [{}]\n", members.join(", ")));
     }
     for g in [MEDIA_GROUP, AI_GROUP] {
         groups.push_str(&format!(
@@ -364,8 +392,12 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
         "sniffer:\n  enable: true\n  force-dns-mapping: true\n  parse-pure-ip: true\n  sniff:\n    HTTP:\n      ports: [80, 8080-8880]\n      override-destination: true\n    TLS:\n      ports: [443, 8443]\n    QUIC:\n      ports: [443]\n      override-destination: true\n",
     );
 
-    if !provider_block.is_empty() {
-        yaml.push_str(&provider_block);
+    // 订阅 provider 与导入配置里的 provider 合并为唯一的顶层 `proxy-providers`
+    let mut providers = provider_block;
+    providers.push_str(&imported_provider_body);
+    if !providers.trim().is_empty() {
+        yaml.push_str("proxy-providers:\n");
+        yaml.push_str(&providers);
     }
     if !proxies_block.is_empty() {
         yaml.push_str(&proxies_block);
@@ -385,7 +417,9 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
         yaml.push_str(&format!("  - {rule}\n"));
     }
 
-    let ready = profile.is_ready();
+    // 「能不能跑」看的是最终有没有节点，而不是用户是走订阅还是走导入件。
+    // 早先只看 subscription，只导入配置的用户会一直被提示「补齐出口」。
+    let ready = profile.is_ready() || proxy_count > 0;
     if !ready {
         warnings.push("补齐出口之后才能启用，否则所有流量会走兜底策略。".to_string());
     }
@@ -470,15 +504,45 @@ pub(crate) fn remap_rule_target(rule: &str, imported_proxies: &[String]) -> Opti
     Some(parts.join(","))
 }
 
+/// 从 `proxies:` 正文里取节点名。
+///
+/// 必须同时认两种写法：`- name: 节点A`（手写常见）和
+/// `- type: trojan` 换行后跟 `name: 节点A`（YAML 序列化后的常见形态）。
+/// 早先只认前者，导入配置里的节点名一个都取不到，于是节点虽然写进了
+/// `proxies:`，却从没被放进 `LAND-PROXY` 的 `proxies: []`，组里永远没有可用出口。
 pub(crate) fn proxy_names(block: &str) -> Vec<String> {
-    let mut names = vec![];
+    fn clean(v: &str) -> String {
+        v.trim().trim_matches('"').trim_matches('\'').trim().to_string()
+    }
+
+    let mut names: Vec<String> = vec![];
+    let mut current: Option<String> = None;
+
     for line in block.lines() {
         let t = line.trim();
-        if let Some(rest) = t.strip_prefix("- name:") {
-            let name = rest.trim().trim_matches('"').trim_matches('\'').to_string();
-            if !name.is_empty() {
-                names.push(name);
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        if let Some(rest) = t.strip_prefix("- ") {
+            // 新条目：先把上一条收尾
+            if let Some(name) = current.take() {
+                if !name.is_empty() {
+                    names.push(name);
+                }
             }
+            current = Some(match rest.trim().strip_prefix("name:") {
+                Some(v) => clean(v),
+                None => String::new(),
+            });
+        } else if current.is_some() {
+            if let Some(v) = t.strip_prefix("name:") {
+                current = Some(clean(v));
+            }
+        }
+    }
+    if let Some(name) = current {
+        if !name.is_empty() {
+            names.push(name);
         }
     }
     names
@@ -787,5 +851,108 @@ mod tests {
             .filter(|r| *r == "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve")
             .count();
         assert_eq!(hits, 1);
+    }
+
+    /// 订阅选了但 url 没填，不能当成「有订阅」：否则 provider 块照样生成，
+    /// mihomo 每 90 秒拉一次空地址，而导入进来的节点被挤出策略组。
+    #[test]
+    fn empty_provider_url_is_not_a_provider() {
+        let p = MihomoProfile {
+            subscription: Subscription::Provider { url: "   ".into(), interval_hours: 12 },
+            ..profile_with_imported_proxies()
+        };
+        let out = compile_mihomo(&p);
+        assert!(!out.yaml.contains("proxy-providers:"), "空订阅不该生成 provider 块");
+        assert!(
+            out.yaml.contains("proxies: [进口节点A]"),
+            "导入的节点必须仍然在策略组里：\n{}",
+            out.yaml
+        );
+    }
+
+    /// 订阅 + 导入配置各带一个 proxy-providers 时，只能输出一个顶层键。
+    /// 重复的顶层 key 会让 mihomo fatal 退出（line N: mapping key already defined），
+    /// 随后 systemd 3 秒一次无限重启。
+    #[test]
+    fn proxy_providers_never_duplicate_at_top_level() {
+        let mut p = profile_with_provider();
+        p.imports = vec![crate::model::ImportedConfig {
+            id: "cfg-1".into(),
+            source_name: "own.yaml".into(),
+            raw: "proxy-providers:\n  own-sub:\n    type: http\n    url: \"https://example.com/sub\"\n    path: ./providers/own.yaml\n".into(),
+            imported_at: 0,
+            source: "upload".into(),
+            schema: 1,
+            overwrite_count: 0,
+        }];
+        let out = compile_mihomo(&p);
+        let top = out
+            .yaml
+            .lines()
+            .filter(|l| l.trim_end() == "proxy-providers:")
+            .count();
+        assert_eq!(top, 1, "顶层 proxy-providers 只能出现一次：\n{}", out.yaml);
+        assert!(out.yaml.contains("  own-sub:"), "导入的 provider 要合并进同一个块");
+        assert!(out.yaml.contains(&format!("  {PROVIDER_NAME}:")), "自带的订阅也还在");
+    }
+
+    /// 同名的导入 provider 会与自带订阅撞 key，此时跳过并给出告警。
+    #[test]
+    fn imported_provider_with_same_name_is_skipped() {
+        let mut p = profile_with_provider();
+        p.imports = vec![crate::model::ImportedConfig {
+            id: "cfg-2".into(),
+            source_name: "own.yaml".into(),
+            raw: format!("proxy-providers:\n  {PROVIDER_NAME}:\n    type: http\n    url: \"https://x/y\"\n"),
+            imported_at: 0,
+            source: "upload".into(),
+            schema: 1,
+            overwrite_count: 0,
+        }];
+        let out = compile_mihomo(&p);
+        assert_eq!(
+            out.yaml.lines().filter(|l| l.contains(&format!("{PROVIDER_NAME}:"))).count(),
+            1,
+            "同名 provider 不能出现两次"
+        );
+        assert!(out.warnings.iter().any(|w| w.contains("同名")));
+    }
+
+    fn profile_with_imported_proxies() -> MihomoProfile {
+        MihomoProfile {
+            imports: vec![crate::model::ImportedConfig {
+                id: "cfg-x".into(),
+                source_name: "own.yaml".into(),
+                raw: "proxies:\n  - name: 进口节点A\n    type: trojan\n    server: a.example.com\n    port: 443\n    password: p\n".into(),
+                imported_at: 0,
+                source: "upload".into(),
+                schema: 1,
+                overwrite_count: 0,
+            }],
+            ..Default::default()
+        }
+    }
+
+    /// 序列化出来的写法是「先 type 再 name」，节点名照样要取到，
+    /// 否则节点进了 proxies 却进不了策略组（真机踩过：组里只剩 DIRECT）。
+    #[test]
+    fn proxy_names_read_multiline_items() {
+        let block = "    - client-fingerprint: chrome\n      name: vless-tcp-reality-abc\n      port: 33310\n    - type: trojan\n      name: \"trojan-b\"\n      port: 443\n";
+        assert_eq!(proxy_names(block), vec!["vless-tcp-reality-abc", "trojan-b"]);
+    }
+
+    /// 导入件用多行写法时，编译结果里策略组必须引用到这些节点。
+    #[test]
+    fn multi_line_imported_proxies_reach_the_group() {
+        let mut p = profile_with_imported_proxies();
+        p.imports[0].raw = "proxies:\n    - client-fingerprint: chrome\n      name: 多行节点\n      type: vless\n      server: a.example.com\n      port: 443\n".into();
+        let out = compile_mihomo(&p);
+        assert_eq!(out.proxy_count, 1, "节点数要统计到");
+        assert!(
+            out.yaml.contains("proxies: [多行节点]"),
+            "节点必须出现在 LAND-PROXY 的成员里：\n{}",
+            out.yaml
+        );
+        assert!(out.ready, "有节点就算具备启用条件，不该再提示补齐出口");
     }
 }
