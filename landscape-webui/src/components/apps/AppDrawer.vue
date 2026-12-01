@@ -1643,6 +1643,7 @@ const ruleCount = computed(() => {
   padding: 0;
   background: none;
   border-radius: 0;
+  margin-bottom: 8px;
 }
 .seg--sub .seg__item {
   flex: 1 1 0;
