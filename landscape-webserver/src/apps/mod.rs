@@ -6,12 +6,14 @@
 //!
 //! 所有接口都不碰系统网络，只做「保存选择 → 编译 → 回传结果与覆写清单」。
 
+pub mod impact;
 pub mod insight;
 pub mod runtime;
 
 use std::path::PathBuf;
 
 use axum::extract::Path;
+use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
 use landscape_apps::model::MihomoProfile;
@@ -40,6 +42,7 @@ pub fn get_apps_paths() -> OpenApiRouter<LandscapeApp> {
         .routes(routes!(app_start))
         .routes(routes!(app_stop))
         .routes(routes!(app_disable))
+        .routes(routes!(app_impact))
         .routes(routes!(app_logs))
         .routes(routes!(app_probes))
         .routes(routes!(app_enable))
@@ -625,9 +628,20 @@ async fn app_install(Path(kind): Path<String>) -> ApiResult {
     params(("kind" = String, Path, description = "应用标识")),
     responses((status = 200, description = "Success"))
 )]
-async fn app_start(Path(kind): Path<String>) -> ApiResult {
+async fn app_start(State(state): State<LandscapeApp>, Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
-    runtime::start(id).await.map(Json).map_err(io_err)
+    let mut report = runtime::start(id).await.map_err(io_err)?;
+    // 端口真的起来了才回放停用时置灰的引用：进程没起来就恢复，等于把流量
+    // 重新导进一个没人听的端口。启动失败时快照原样留着，下次启动再试。
+    if report["listening"].as_bool().unwrap_or(false) || !is_proxy_app(id) {
+        let restored = impact::restore(&state, id).await;
+        if restored["restored"].as_u64().unwrap_or(0) > 0 || restored["skipped"].as_u64().unwrap_or(0) > 0 {
+            report["impact_restore"] = restored;
+        }
+    } else if impact::pending(id.key()) > 0 {
+        report["impact_pending"] = serde_json::json!(impact::pending(id.key()));
+    }
+    Ok(Json(report))
 }
 
 #[utoipa::path(
@@ -643,7 +657,7 @@ async fn app_stop(Path(kind): Path<String>) -> ApiResult {
     runtime::stop(id).await.map(Json).map_err(io_err)
 }
 
-/// 取消开机自启并停止。
+/// 取消开机自启并停止。停之前先把指着它的数据面配置记快照并置灰。
 #[utoipa::path(
     post,
     path = "/{kind}/disable",
@@ -652,13 +666,30 @@ async fn app_stop(Path(kind): Path<String>) -> ApiResult {
     params(("kind" = String, Path, description = "应用标识")),
     responses((status = 200, description = "Success"))
 )]
-async fn app_disable(Path(kind): Path<String>) -> ApiResult {
+async fn app_disable(State(state): State<LandscapeApp>, Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
+    // 顺序有意：先撤引用再停进程。反过来的话，规则还指着端口、端口已经空了。
+    let impact = impact::quiesce(&state, id).await;
     let mut report = runtime::disable(id).await.map_err(io_err)?;
+    report["impact"] = impact;
     // 停用后配置全留，只把「在不在系统里」这个标记翻过去。写失败不影响停用本身，
     // 但要在返回里说清楚，否则界面会以为已经停用了。
     report["state_written"] = serde_json::json!(set_enabled(id.key(), false));
     Ok(Json(report))
+}
+
+/// 停用前先看会动到哪些设置（只读，不改任何东西）。
+#[utoipa::path(
+    get,
+    path = "/{kind}/impact",
+    tag = "Apps",
+    operation_id = "get_app_impact",
+    params(("kind" = String, Path, description = "应用标识")),
+    responses((status = 200, description = "Success"))
+)]
+async fn app_impact(State(state): State<LandscapeApp>, Path(kind): Path<String>) -> ApiResult {
+    let id = resolve(&kind)?;
+    Ok(Json(impact::preview(&state, id).await))
 }
 
 /// 最近日志，默认 100 行。
@@ -712,6 +743,7 @@ async fn app_probes(Path(kind): Path<String>) -> ApiResult {
     responses((status = 200, description = "Success"))
 )]
 async fn app_enable(
+    State(state): State<LandscapeApp>,
     Path(kind): Path<String>,
     Json(body): Json<serde_json::Value>,
 ) -> ApiResult {
@@ -730,6 +762,11 @@ async fn app_enable(
     report["compile"] = compiled;
     report["restarted"] = serde_json::json!(was_running);
     report["state_written"] = serde_json::json!(set_enabled(id.key(), true));
+    // 正在跑的应用不该有待恢复的快照；真有一条（比如上次停用在别的入口留下的），
+    // 借这次「已经在跑」把引用放回去。
+    if was_running && impact::pending(id.key()) > 0 {
+        report["impact_restore"] = impact::restore(&state, id).await;
+    }
     Ok(Json(report))
 }
 
@@ -749,6 +786,12 @@ async fn app_reenable(Path(kind): Path<String>) -> ApiResult {
     }
     let mut report = runtime::activate(id).await.map_err(io_err)?;
     report["state_written"] = serde_json::json!(set_enabled(id.key(), true));
+    // 重新启用按定稿不自动运行，所以置灰的引用也不回放：进程没起来就恢复，
+    // 规则会把流量导进一个空端口。等用户手动启动成功，start 里再放回去。
+    let pending = impact::pending(id.key());
+    if pending > 0 {
+        report["impact_pending"] = serde_json::json!(pending);
+    }
     Ok(Json(report))
 }
 
@@ -764,6 +807,8 @@ async fn app_reenable(Path(kind): Path<String>) -> ApiResult {
 async fn app_uninstall(Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
     let report = runtime::uninstall(id).await.map_err(io_err)?;
+    // 应用本体和配置都没了，留着这条「还有 N 条待恢复」的记录只会误导下一次判断。
+    impact::drop_snapshot(id.key());
     Ok(Json(report))
 }
 

@@ -4,8 +4,10 @@ import { useI18n } from "vue-i18n";
 import { useMessage } from "naive-ui";
 import {
   disable_app,
+  get_app_impact,
   reenable_app,
   uninstall_app,
+  type AppImpact,
   type AppSummary,
   type AppKind,
 } from "@/api/apps";
@@ -106,19 +108,36 @@ function configure(kind: string) {
 // 停用与卸载要过一次确认；重新启用是安全的，直接做。
 const confirmKind = ref<"disable" | "uninstall" | null>(null);
 const confirmApp = ref<AppSummary | null>(null);
+/** 停用前先问后端「谁正指着它」，把会一起置灰的东西摆出来。 */
+const impact = ref<AppImpact | null>(null);
 
-function askDisable(app: AppSummary) {
+async function askDisable(app: AppSummary) {
   confirmApp.value = app;
   confirmKind.value = "disable";
+  impact.value = null;
+  try {
+    impact.value = await get_app_impact(app.kind as AppKind);
+  } catch {
+    // 拿不到影响面就不显示清单，但不拦着停用本身
+    impact.value = null;
+  }
 }
 function askUninstall(app: AppSummary) {
   confirmApp.value = app;
   confirmKind.value = "uninstall";
+  impact.value = null;
 }
 function closeConfirm() {
   confirmKind.value = null;
   confirmApp.value = null;
+  impact.value = null;
 }
+
+const impactItems = computed(() => {
+  const i = impact.value;
+  if (!i) return [];
+  return [...i.flows, ...i.dst_ips, ...i.static_nat4];
+});
 
 async function run(kind: string, todo: () => Promise<unknown>, okText: string) {
   pending.value[kind] = true;
@@ -136,15 +155,27 @@ async function run(kind: string, todo: () => Promise<unknown>, okText: string) {
 }
 
 const doDisable = (app: AppSummary) =>
-  run(app.kind, () => disable_app(app.kind as AppKind), t("apps.disabled_ok"));
+  run(
+    app.kind,
+    async () => {
+      const report = await disable_app(app.kind as AppKind);
+      const n = report?.impact?.disabled ?? 0;
+      if (n > 0) message.success(t("apps.disabled_impact_ok", { n }));
+    },
+    t("apps.disabled_ok"),
+  );
 const doReenable = (app: AppSummary) =>
-  run(app.kind, () => reenable_app(app.kind as AppKind), t("apps.reenabled_ok"));
+  run(
+    app.kind,
+    async () => {
+      const report = await reenable_app(app.kind as AppKind);
+      const n = report?.impact_pending ?? 0;
+      if (n > 0) message.info(t("apps.impact_pending", { n }));
+    },
+    t("apps.reenabled_ok"),
+  );
 const doUninstall = (app: AppSummary) =>
   run(app.kind, () => uninstall_app(app.kind as AppKind), t("apps.uninstalled_ok"));
-
-const confirmBody = computed(() =>
-  confirmKind.value === "disable" ? t("apps.disable_body") : "",
-);
 
 onMounted(reload);
 </script>
@@ -256,19 +287,54 @@ onMounted(reload);
       </n-grid-item>
     </n-grid>
 
-    <!-- 停用：说清「配置留着」 -->
+    <!-- 停用：说清「配置留着」，并把会一起置灰的引用摆出来 -->
     <n-modal
-      preset="dialog"
       :show="confirmKind === 'disable'"
+      preset="card"
+      class="disable-modal"
       :title="t('apps.disable_title', { name: confirmApp?.name ?? '' })"
-      :content="confirmBody"
-      :positive-text="t('apps.disable_ok')"
-      :negative-text="t('apps.cancel')"
-      :loading="!!confirmApp && pending[confirmApp.kind]"
-      @positive-click="confirmApp && doDisable(confirmApp)"
-      @negative-click="closeConfirm"
+      :bordered="false"
       @update:show="closeConfirm"
-    />
+    >
+      <div class="impact-body">
+        <p class="impact-line">{{ t("apps.disable_body") }}</p>
+        <template v-if="impact && impactItems.length">
+          <p class="impact-line impact-line--warn">
+            {{ t("apps.disable_impact", { n: impactItems.length }) }}
+          </p>
+          <ul class="impact-list">
+            <li v-for="item in impactItems" :key="`${item.source}-${item.id}`">
+              <span class="impact-src">{{
+                item.source === "static_nat4"
+                  ? "静态 NAT"
+                  : item.source === "flow"
+                    ? "FLOW"
+                    : "目的 IP 规则"
+              }}</span>
+              <span class="impact-label">{{ item.label }}</span>
+            </li>
+          </ul>
+        </template>
+        <p v-else-if="impact" class="impact-line impact-line--quiet">
+          {{ t("apps.disable_impact_none") }}
+        </p>
+      </div>
+      <template #footer>
+        <n-flex justify="end" :size="8">
+          <n-button size="small" class="app-btn" @click="closeConfirm">
+            {{ t("apps.cancel") }}
+          </n-button>
+          <n-button
+            size="small"
+            class="app-btn"
+            :loading="!!confirmApp && pending[confirmApp.kind]"
+            @click="confirmApp && doDisable(confirmApp)"
+          >
+            {{ t("apps.disable_ok") }}
+          </n-button>
+        </n-flex>
+      </template>
+    </n-modal>
 
     <!-- 卸载：三段式，最后一段是「不可恢复」 -->
     <n-modal
@@ -467,6 +533,52 @@ onMounted(reload);
 }
 .uninstall-line--gone {
   color: var(--m3-error, #b3261e);
+}
+/* 停用确认里的「会一起动到谁」：清单只列名字，不抢按钮的注意力 */
+.impact-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.impact-line {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--m3-on-surface-variant);
+}
+.impact-line--warn {
+  color: var(--m3-on-surface);
+}
+.impact-line--quiet {
+  opacity: 0.75;
+}
+.impact-list {
+  margin: 0;
+  padding: 10px 12px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: 12px;
+  background: var(--m3-surface-container-high, rgba(127, 127, 127, 0.08));
+  max-height: 220px;
+  overflow: auto;
+}
+.impact-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.impact-src {
+  flex: none;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  opacity: 0.7;
+}
+.impact-label {
+  color: var(--m3-on-surface);
+  word-break: break-all;
 }
 @media (max-width: 700px) {
   .apps-page {

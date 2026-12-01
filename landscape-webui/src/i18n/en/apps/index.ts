@@ -21,6 +21,13 @@ export default {
   disable_body:
     "It stops running and its sidebar entry is removed. Configuration, subscriptions and rules are kept, so you can enable it again later.",
   disable_ok: "Disable",
+  disable_impact:
+    "{n} setting(s) point at this app. They are greyed out together and put back the next time it actually starts:",
+  disable_impact_none:
+    "Nothing in the data plane references this app, so disabling it leaves routing and port forwarding untouched.",
+  disable_impact_failed: "{n} setting(s) could not be changed and need a manual check",
+  impact_pending: "{n} setting(s) are waiting to be restored on this start",
+  impact_restored: "Restored {n} setting(s) that were greyed out on disable",
   uninstall_title: "Uninstall {name}?",
   uninstall_will:
     "Deletes the app, its configuration, imported source files and all data, and removes its sidebar entry.",
@@ -30,6 +37,7 @@ export default {
   uninstall_ok: "Uninstall",
   cancel: "Cancel",
   disabled_ok: "Disabled, configuration kept",
+  disabled_impact_ok: "Disabled, and greyed out {n} setting(s) that pointed at it",
   reenabled_ok: "Enabled again — open its page to start it",
   uninstalled_ok: "Uninstalled",
   action_failed: "Action failed: {msg}",

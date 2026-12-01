@@ -82,6 +82,11 @@ async function toggle() {
       const r: any = await start_app(props.kind);
       if (r?.login && r.login.ok === false) message.warning(String(r.login.detail ?? ""));
       else message.success(t("apps.start_ok"));
+      // 停用时置灰的引用只有等这一刻才放回去：启动失败时后端会留下 pending。
+      const restored = r?.impact_restore?.restored ?? 0;
+      if (restored > 0) message.info(t("apps.impact_restored", { n: restored }));
+      const waiting = r?.impact_pending ?? 0;
+      if (waiting > 0) message.warning(t("apps.impact_pending", { n: waiting }));
     }
   } catch (e: any) {
     const msg = e?.response?.data ?? e?.message ?? String(e);

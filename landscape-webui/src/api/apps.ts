@@ -210,8 +210,31 @@ export async function stop_app(kind: AppKind): Promise<any> {
   return appsAxios.post(`/${kind}/stop`);
 }
 
+/** 一条「指着这个应用」的数据面配置。停用会把它置灰，真正启动后再放回去。 */
+export interface AppImpactItem {
+  source: "flow" | "dst_ip" | "static_nat4";
+  id: string;
+  label: string;
+  flow_id?: number;
+  enabled: boolean;
+}
+
+export interface AppImpact {
+  total: number;
+  flows: AppImpactItem[];
+  dst_ips: AppImpactItem[];
+  static_nat4: AppImpactItem[];
+  /** 已经置灰、等着应用下次启动时恢复的条数 */
+  pending_restore: number;
+}
+
 export async function disable_app(kind: AppKind): Promise<any> {
   return appsAxios.post(`/${kind}/disable`);
+}
+
+/** 停用前的影响面：哪些数据面配置正指着这个应用（只读）。 */
+export async function get_app_impact(kind: AppKind): Promise<AppImpact> {
+  return appsAxios.get(`/${kind}/impact`);
 }
 
 export async function get_logs(kind: AppKind, lines = 100): Promise<string> {

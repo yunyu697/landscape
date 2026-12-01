@@ -267,11 +267,21 @@ impl MihomoProfile {
         self.imported.as_ref()
     }
     /// 是否已经具备「能跑起来」的最小条件。
+    ///
+    /// 两条路都算：订阅里有地址/节点链接，或者配置文件库里有一份
+    /// 能解析出节点的覆写件。只看订阅的话，用户明明导入了一份能跑的
+    /// 配置，卡片会一直显示「未就绪」。
     pub fn is_ready(&self) -> bool {
-        match &self.subscription {
+        let from_subscription = match &self.subscription {
             Subscription::Provider { url, .. } => !url.trim().is_empty(),
             Subscription::Nodes { links } => links.iter().any(|l| !l.trim().is_empty()),
             Subscription::None => false,
-        }
+        };
+        from_subscription
+            || self
+                .imports
+                .iter()
+                .chain(self.imported.iter())
+                .any(|i| !crate::compile::proxy_names(&i.raw).is_empty())
     }
 }
