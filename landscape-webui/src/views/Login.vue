@@ -9,8 +9,8 @@ import CopyRight from "@/components/CopyRight.vue";
 import { LANDSCAPE_TOKEN_KEY } from "@/lib/common";
 import { useFrontEndStore } from "@/stores/front_end_config";
 import { useI18n } from "vue-i18n";
-import bgLight from "@/assets/login/prism-light.webp";
-import bgDark from "@/assets/login/prism-dark.webp";
+import bgLight from "@/assets/login/topology-light.svg";
+import bgDark from "@/assets/login/topology-dark.svg";
 
 const { t } = useI18n();
 const login_info = ref<LoginInfo>({ username: "", password: "" });
@@ -40,8 +40,9 @@ async function login() {
 
 <template>
   <div class="login-page">
-    <!-- 背景：一张光学主视觉。一束白光穿过玻璃棱镜、折射成三束光带向右散开，
-         就是"一个入口分流到多条链路"最直白的样子；棱镜固定在左下，中间留给登录卡。 -->
+    <!-- 背景：一张几何线框。圆点与细直线连成一张网，从左侧密处铺开、
+         向右逐渐稀疏没入暗场，正好是这张面板在做的事——把一张网收敛到一个入口。
+         矢量绘制，随主题走两套配色，缩放不糊。 -->
     <div
       class="login-bg lg-bg"
       aria-hidden="true"
@@ -104,8 +105,8 @@ async function login() {
   background-position: center;
   background-repeat: no-repeat;
 }
-/* 竖屏：cover 从 1.78 的横图里裁出中间一条，棱镜会跑出画面，
-   所以把取景往左推，保证棱镜仍在左下的可见范围内 */
+/* 竖屏：cover 从 1.78 的横图里裁出中间一条，节点最密的左侧会跑出画面，
+   所以把取景往左推，保证密集的网络结构还在可见范围内 */
 @media (max-aspect-ratio: 3/4) {
   .login-bg {
     background-position: 22% center;
