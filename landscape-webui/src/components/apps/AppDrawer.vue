@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import {
+  create_import,
   enable_app,
   get_catalog,
+  get_config,
+  get_import_origin,
   get_logs,
   get_profile,
   get_status,
@@ -82,13 +85,14 @@ const kindOptions = [
 ];
 
 // 高级里的四件事各自独立成段，用同一排小标签切换。
-// 不再「点开才看见」：折叠要手动展开，展开后列表又把页面拉长，两头都不好受。
-type SubId = "rules" | "fixes" | "import" | "packs";
+// 顺序按「先选规则，再管配置」：规则集 → 修复 → 规则包 → 配置。
+// 导入不是平级分区，它只是「配置」里的一种来源，跟保存、切换并列。
+type SubId = "rules" | "fixes" | "packs" | "config";
 const subs: { id: SubId; label: string }[] = [
   { id: "rules", label: "规则集" },
   { id: "fixes", label: "修复" },
-  { id: "import", label: "导入" },
   { id: "packs", label: "规则包" },
+  { id: "config", label: "配置" },
 ];
 const sub = ref<SubId>("rules");
 
@@ -149,34 +153,79 @@ function importDate(ts?: number) {
 }
 const activeImport = computed(() => importList().find((c) => c.id === profile.active_import) ?? null);
 
-function addImport(name: string, raw: string, source: string) {
+// 入库时先跑一次覆写（原件留档在服务端），库里存的直接是覆写件，
+// 以后切换、保存都不再重算，也不会因为覆写规则变化而内容漂移。
+async function addImport(name: string, raw: string, source: string, normalize = true) {
   const text = String(raw ?? "");
   if (!text.trim()) return;
-  const list = importList();
-  list.push({
-    id: `cfg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-    source_name: name || `配置 ${list.length + 1}`,
-    raw: text,
-    imported_at: Math.floor(Date.now() / 1000),
-    source,
-  });
-  // 库里原本没有当前项时，新加的直接成为当前
-  if (!profile.active_import || !list.some((c) => c.id === profile.active_import)) {
-    profile.active_import = list[list.length - 1].id;
+  try {
+    const r = await create_import(props.kind, {
+      name: name || undefined,
+      content: text,
+      source,
+      normalize,
+    });
+    const list = importList();
+    list.push({
+      id: r.id,
+      source_name: r.source_name,
+      raw: r.effective,
+      imported_at: r.imported_at,
+      source: r.source || source,
+      schema: r.schema,
+      overwrite_count: r.overrides?.length ?? 0,
+      warnings: r.warnings ?? [],
+    });
+    if (!profile.active_import || !list.some((c) => c.id === profile.active_import)) {
+      profile.active_import = list[list.length - 1].id;
+    }
+    if (r.overrides?.length) {
+      window.$message?.success(`已导入并覆写 ${r.overrides.length} 项（原件已留档）`);
+    } else {
+      window.$message?.success("已导入（原件已留档）");
+    }
+  } catch (e: any) {
+    window.$message?.error(e?.response?.data ?? e?.message ?? "导入失败");
   }
 }
 function setActiveImport(id: string) {
   profile.active_import = id;
 }
-function removeImport(id: string) {
+/// 配置库的任何一次改动都要立刻落盘，不能只改界面
+async function persistLibrary(okMsg: string, failMsg: string) {
+  try {
+    await save_profile(props.kind, buildPayload());
+    window.$message?.success(okMsg);
+    emit("saved");
+  } catch (e: any) {
+    const detail = typeof e?.response?.data === "string" ? e.response.data : e?.message;
+    window.$message?.error(detail ?? failMsg);
+    load();
+  }
+}
+
+async function removeImport(id: string) {
   const list = importList();
   const hit = list.find((c) => c.id === id);
   const idx = list.findIndex((c) => c.id === id);
   if (idx < 0) return;
-  const wasActive = profile.active_import === id;
+  if (profile.active_import === id) {
+    window.$message?.warning("正在用的配置不能直接删，先切到别的再删");
+    return;
+  }
   list.splice(idx, 1);
-  if (wasActive) profile.active_import = list[0]?.id ?? "";
-  window.$message?.success(`已删除「${hit?.source_name || "配置"}」`);
+  await persistLibrary(`已删除「${hit?.source_name || "配置"}」，原件一并删除`, "删除失败");
+}
+
+async function commitRename() {
+  const id = editingId.value;
+  if (!id) return;
+  editingId.value = "";
+  const hit = importList().find((c) => c.id === id);
+  if (!hit) return;
+  const name = String(hit.source_name ?? "").trim() || "未命名配置";
+  hit.source_name = name;
+  await persistLibrary(`已重命名为「${name}」`, "重命名失败");
 }
 function addPasted() {
   const text = pasteText.value.trim();
@@ -184,7 +233,98 @@ function addPasted() {
   addImport("粘贴的配置", text, "paste");
   pasteText.value = "";
   pasteOpen.value = false;
-  window.$message?.success("已加入配置文件库");
+}
+
+// —— 原件：只读留档，看内容 / 下载 ——
+const originOpen = ref(false);
+const originName = ref("");
+const originText = ref("");
+const originLoading = ref(false);
+
+async function openOrigin(c: any) {
+  originName.value = c.source_name || "未命名配置";
+  originText.value = "";
+  originOpen.value = true;
+  originLoading.value = true;
+  try {
+    const r = await get_import_origin(props.kind, c.id);
+    originText.value = r?.exists ? r.content : "（这份还没有留下原件：它是更早版本导入的，或者是运行态导出的）";
+  } catch (e: any) {
+    originText.value = `取原件失败：${e?.message ?? ""}`;
+  } finally {
+    originLoading.value = false;
+  }
+}
+function downloadOrigin() {
+  if (!originText.value.trim()) return;
+  const blob = new Blob([originText.value], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${originName.value.replace(/[\\/:*?"<>|]/g, "_")}.origin.yaml`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// —— 配置：保存当前运行配置 / 切换 / 下载 ——
+const saveOpen = ref(false);
+const saveName = ref("");
+const switching = ref("");
+
+function defaultSaveName() {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `运行配置 ${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function openSave() {
+  saveName.value = defaultSaveName();
+  saveOpen.value = true;
+}
+
+/// 把磁盘上真正在跑的那份配置读回来，存进库里（不是拿界面表单重新拼一遍）
+async function saveRunning() {
+  const name = saveName.value.trim() || defaultSaveName();
+  busy.value = true;
+  try {
+    const r = await get_config(props.kind);
+    if (!r?.content?.trim()) {
+      window.$message?.warning("还没有生成过配置文件，先保存并启用一次");
+      return;
+    }
+    // 运行态配置本身就是成品，不再走一遍覆写
+    await addImport(name, r.content, "runtime", false);
+    saveOpen.value = false;
+  } catch (e: any) {
+    window.$message?.error(e?.response?.data ?? e?.message ?? "读取运行配置失败");
+  } finally {
+    busy.value = false;
+  }
+}
+
+/// 切换 = 把它设成运行配置：写盘并重载，和「保存并启用」同一条链路
+async function switchTo(c: any) {
+  if (c.id === profile.active_import) return;
+  switching.value = c.id;
+  profile.active_import = c.id;
+  try {
+    await runEnable(c.source_name || "未命名配置");
+  } finally {
+    switching.value = "";
+  }
+}
+
+function downloadImport(c: any) {
+  const raw = String(c.raw ?? "");
+  if (!raw.trim()) return;
+  const ext = props.kind === "sing-box" ? "json" : "yaml";
+  const safe = String(c.source_name || "config").replace(/[\\/:*?"<>|]/g, "_");
+  const blob = new Blob([raw], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${safe}.${ext}`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 // 规则包：每个包的粘贴面板与未识别策略聚合
@@ -329,6 +469,9 @@ async function load() {
         raw: String(c.raw ?? ""),
         imported_at: Number(c.imported_at ?? 0),
         source: c.source || "",
+        // 这两项丢了会把覆写件当原件再覆写一次
+        schema: Number(c.schema ?? 0),
+        overwrite_count: Number(c.overwrite_count ?? 0),
       }));
       if (!profile.imports.length && legacy.length) profile.imports = legacy;
       profile.active_import =
@@ -389,6 +532,9 @@ function buildPayload() {
         raw: c.raw,
         imported_at: Number(c.imported_at ?? 0),
         source: c.source ?? "",
+        // schema / 覆写条数必须原样带回去，否则服务端会把覆写件当成原件再覆写一次
+        schema: Number(c.schema ?? 0),
+        overwrite_count: Number(c.overwrite_count ?? 0),
       }));
     profile.active_import =
       profile.imports.find((c: any) => c.id === profile.active_import)?.id ??
@@ -480,7 +626,7 @@ async function refreshStatus() {
 }
 
 /// 一键启用：保存 → 安装 → 起服务 → 探测，结果一条条摆出来
-async function runEnable() {
+async function runEnable(switchLabel?: string) {
   enabling.value = true;
   steps.value = [];
   probes.value = [];
@@ -493,7 +639,7 @@ async function runEnable() {
     if (r.compile) applyCompile(r.compile);
     const bad = steps.value.filter((x) => !x.ok);
     if (bad.length) window.$message?.warning(`「${bad[0].name}」没通过，看下面的清单`);
-    else window.$message?.success("已启用");
+    else window.$message?.success(switchLabel ? `已切换到「${switchLabel}」` : "已启用");
     emit("saved");
   } catch (e: any) {
     const detail = typeof e?.response?.data === "string" ? e.response.data : e?.message;
@@ -682,7 +828,6 @@ async function readFile(file: File) {
     return;
   }
   addImport(file.name, text, "upload");
-  window.$message?.success(`已加入 ${file.name}（${importLineCount(text)} 行）`);
 }
 
 async function onFilePick(e: Event) {
@@ -961,89 +1106,6 @@ const ruleCount = computed(() => {
                   </div>
                 </section>
 
-                <section v-show="sub === 'import'" class="pane-block" role="tabpanel">
-                  <div class="block-line">
-                    <p class="pane-desc">
-                      一个应用可以放多份；只有标「当前」的那份会被编译进配置。切换后要点保存并启用才生效。
-                    </p>
-                    <span class="block-meta">
-                      {{ importList().length }} 份<template v-if="activeImport"> · 当前 {{ activeImport.source_name }}</template>
-                    </span>
-                  </div>
-
-                  <!-- 库：一份一张片，点一下切当前，不再靠一个文本框来回覆盖 -->
-                  <div v-if="importList().length" class="cfg-list">
-                    <div
-                      v-for="c in importList()"
-                      :key="c.id"
-                      class="cfg-card"
-                      :class="{ 'is-active': c.id === profile.active_import }"
-                    >
-                      <div class="cfg-main" @click="setActiveImport(c.id)">
-                        <div class="cfg-head">
-                          <n-input
-                            v-if="editingId === c.id"
-                            v-model:value="c.source_name"
-                            size="tiny"
-                            class="cfg-name-input"
-                            @click.stop
-                            @keyup.enter="editingId = ''"
-                            @blur="editingId = ''"
-                          />
-                          <strong v-else>{{ c.source_name || "未命名配置" }}</strong>
-                          <span v-if="c.id === profile.active_import" class="cfg-badge">当前</span>
-                        </div>
-                        <span class="cfg-meta">
-                          {{ importLineCount(c.raw) }} 行 · {{ importSize(c.raw) }} · {{ importDate(c.imported_at) }}
-                        </span>
-                      </div>
-                      <div class="cfg-actions">
-                        <n-button size="tiny" text @click.stop="editingId = c.id">重命名</n-button>
-                        <n-button size="tiny" text @click.stop="removeImport(c.id)">删除</n-button>
-                      </div>
-                    </div>
-                  </div>
-                  <p v-else class="app-help">还没有配置文件。拖一个进来，或者把内容粘进来。</p>
-
-                  <div class="cfg-add">
-                    <div
-                      class="drop-zone"
-                      :class="{ 'is-drag': dragging }"
-                      @dragover.prevent="dragging = true"
-                      @dragleave="dragging = false"
-                      @drop.prevent="onDrop"
-                      @click="pickFile"
-                    >
-                      <strong>拖入配置文件</strong>
-                      <span class="app-help">可一次选多个（.yaml / .yml / .conf / .txt / .json）</span>
-                    </div>
-                    <input
-                      ref="fileInput"
-                      type="file"
-                      multiple
-                      accept=".yaml,.yml,.conf,.txt,.json"
-                      class="hidden-input"
-                      @change="onFilePick"
-                    />
-                    <n-button size="small" text @click="pasteOpen = !pasteOpen">
-                      {{ pasteOpen ? "收起粘贴框" : "也可以直接粘贴内容" }}
-                    </n-button>
-                    <template v-if="pasteOpen">
-                      <n-input
-                        v-model:value="pasteText"
-                        type="textarea"
-                        :autosize="{ minRows: 5, maxRows: 12 }"
-                        placeholder="粘贴 Clash / mihomo 配置文件内容"
-                      />
-                      <n-flex justify="end">
-                        <n-button size="small" :disabled="!pasteText.trim()" @click="addPasted">
-                          加入配置文件库
-                        </n-button>
-                      </n-flex>
-                    </template>
-                  </div>
-                </section>
-
                 <section v-show="sub === 'packs'" class="pane-block" role="tabpanel">
                   <div class="block-line">
                     <p class="pane-desc">
@@ -1158,6 +1220,133 @@ const ruleCount = computed(() => {
                     </p>
                   </div>
                 </section>
+
+                <section v-show="sub === 'config'" class="pane-block pane-block--config" role="tabpanel">
+                  <div class="block-line">
+                    <p class="pane-desc">
+                      这里管的是「哪个配置文件在跑」：保存当前运行配置，或者在已保存的几份之间切换。
+                    </p>
+                    <span class="block-meta">
+                      {{ importList().length }} 份<template v-if="activeImport"> · 当前 {{ activeImport.source_name }}</template>
+                    </span>
+                  </div>
+
+                  <div class="cfg-save">
+                    <template v-if="saveOpen">
+                      <n-input
+                        v-model:value="saveName"
+                        size="small"
+                        class="cfg-save-name"
+                        placeholder="给这份配置起个名字"
+                        @keyup.enter="saveRunning"
+                      />
+                      <n-button size="small" text @click="saveOpen = false">取消</n-button>
+                      <n-button size="small" type="primary" :loading="busy" @click="saveRunning">保存</n-button>
+                    </template>
+                    <template v-else>
+                      <n-button size="small" secondary :loading="busy" @click="openSave">
+                        保存当前运行配置
+                      </n-button>
+                      <span class="app-help">读回磁盘上正在生效的那份，存进下面的列表。</span>
+                    </template>
+                  </div>
+
+                  <div v-if="importList().length" class="cfg-list">
+                    <div
+                      v-for="c in importList()"
+                      :key="c.id"
+                      class="cfg-card"
+                      :class="{ 'is-active': c.id === profile.active_import }"
+                    >
+                      <div class="cfg-main">
+                        <div class="cfg-head">
+                          <n-input
+                            v-if="editingId === c.id"
+                            v-model:value="c.source_name"
+                            size="tiny"
+                            class="cfg-name-input"
+                            @keyup.enter="commitRename"
+                            @blur="commitRename"
+                          />
+                          <strong v-else>{{ c.source_name || "未命名配置" }}</strong>
+                          <span v-if="c.id === profile.active_import" class="cfg-badge">当前</span>
+                        </div>
+                        <span class="cfg-meta">
+                          {{ importLineCount(c.raw) }} 行 · {{ importSize(c.raw) }} · {{ importDate(c.imported_at) }}
+                          <template v-if="c.overwrite_count"> · 已覆写 {{ c.overwrite_count }} 项</template>
+                          <template v-else-if="c.source === 'runtime'"> · 运行态导出</template>
+                        </span>
+                      </div>
+                      <div class="cfg-actions">
+                        <n-button
+                          size="tiny"
+                          text
+                          :disabled="c.id === profile.active_import || enabling"
+                          :loading="switching === c.id"
+                          @click.stop="switchTo(c)"
+                        >
+                          切换
+                        </n-button>
+                        <n-button size="tiny" text @click.stop="downloadImport(c)">下载</n-button>
+                        <n-button size="tiny" text @click.stop="openOrigin(c)">原件</n-button>
+                        <n-button size="tiny" text @click.stop="editingId = c.id">重命名</n-button>
+                        <n-popconfirm @positive-click="removeImport(c.id)">
+                          <template #trigger>
+                            <n-button
+                              size="tiny"
+                              text
+                              :disabled="c.id === profile.active_import"
+                              @click.stop
+                            >
+                              删除
+                            </n-button>
+                          </template>
+                          删除后原件一并删掉，不可恢复。确定删「{{ c.source_name || "未命名配置" }}」？
+                        </n-popconfirm>
+                      </div>
+                    </div>
+                  </div>
+                  <p v-else class="app-help">还没有保存过配置。先保存当前运行配置，或者从下面导入一份。</p>
+
+                  <div class="cfg-import">
+                    <div class="cfg-subhead">导入</div>
+                    <div
+                      class="drop-zone"
+                      :class="{ 'is-drag': dragging }"
+                      @dragover.prevent="dragging = true"
+                      @dragleave="dragging = false"
+                      @drop.prevent="onDrop"
+                      @click="pickFile"
+                    >
+                      <strong>拖入配置文件</strong>
+                      <span class="app-help">可一次选多个（.yaml / .yml / .conf / .txt / .json）</span>
+                    </div>
+                    <input
+                      ref="fileInput"
+                      type="file"
+                      multiple
+                      accept=".yaml,.yml,.conf,.txt,.json"
+                      class="hidden-input"
+                      @change="onFilePick"
+                    />
+                    <n-button size="small" text @click="pasteOpen = !pasteOpen">
+                      {{ pasteOpen ? "收起粘贴框" : "也可以直接粘贴内容" }}
+                    </n-button>
+                    <template v-if="pasteOpen">
+                      <n-input
+                        v-model:value="pasteText"
+                        type="textarea"
+                        :autosize="{ minRows: 5, maxRows: 12 }"
+                        placeholder="粘贴 Clash / mihomo 配置文件内容"
+                      />
+                      <n-flex justify="end">
+                        <n-button size="small" :disabled="!pasteText.trim()" @click="addPasted">
+                          加入配置列表
+                        </n-button>
+                      </n-flex>
+                    </template>
+                  </div>
+                </section>
               </div>
 
               <section v-else class="pane-block pane-block--flat">
@@ -1243,8 +1432,10 @@ const ruleCount = computed(() => {
 
       <template #footer>
         <n-flex justify="space-between" align="center" class="drawer-foot">
-          <span class="foot-hint">{{ impactSummary }}</span>
-          <n-flex :size="8">
+          <span class="foot-hint">
+            {{ sub === "config" ? "配置库的增删改会立刻写入，不用再点保存" : impactSummary }}
+          </span>
+          <n-flex v-if="sub !== 'config'" :size="8">
             <n-button quaternary :loading="busy" @click="runPreview">预览</n-button>
             <n-button :loading="busy" @click="runSave">仅保存</n-button>
             <n-button type="primary" :loading="enabling" @click="runEnable">
@@ -1255,6 +1446,36 @@ const ruleCount = computed(() => {
       </template>
     </n-drawer-content>
   </n-drawer>
+
+  <n-modal
+    v-model:show="originOpen"
+    preset="card"
+    :title="`原件 · ${originName}`"
+    class="origin-modal"
+    style="width: min(720px, 92vw)"
+  >
+    <div class="origin-body">
+      <p class="app-help">
+        导入当时的原始文件，只读。运行用的是覆写件，原件只用来核对与重新导入。
+      </p>
+      <n-input
+        :value="originText"
+        type="textarea"
+        readonly
+        :autosize="{ minRows: 12, maxRows: 22 }"
+        :loading="originLoading"
+        placeholder="加载中…"
+      />
+    </div>
+    <template #footer>
+      <n-flex justify="end" :size="8">
+        <n-button size="small" @click="originOpen = false">关闭</n-button>
+        <n-button size="small" :disabled="!originText.trim()" @click="downloadOrigin">
+          下载原件
+        </n-button>
+      </n-flex>
+    </template>
+  </n-modal>
 </template>
 
 <style scoped>
@@ -1414,8 +1635,8 @@ const ruleCount = computed(() => {
   height: 32px;
   font-size: 13px;
 }
-/* 二级标签：不再套一层胶囊容器，只留一排可点的小块，
-   选中用 secondary 色调，避免与外层主色胶囊抢 */
+/* 二级标签：等宽四段，间距统一 4px；不再按文字长短各自撑宽，
+   否则选中块一宽一窄，看着像没对齐 */
 .seg--sub {
   height: 32px;
   gap: 4px;
@@ -1424,12 +1645,14 @@ const ruleCount = computed(() => {
   border-radius: 0;
 }
 .seg--sub .seg__item {
+  flex: 1 1 0;
   min-width: 0;
   height: 32px;
-  padding: 0 12px;
+  padding: 0 8px;
   border-radius: 999px;
   background: var(--m3-surface-container);
   font-size: 12.5px;
+  text-align: center;
 }
 .seg--sub .seg__item[aria-selected="true"] {
   background: var(--m3-secondary-container);
@@ -1503,6 +1726,7 @@ const ruleCount = computed(() => {
 }
 .block-line .block-meta {
   flex: none;
+  white-space: nowrap;
 }
 .block-head h3 {
   margin: 0;
@@ -1673,6 +1897,14 @@ const ruleCount = computed(() => {
 }
 
 /* 配置文件库：一份一行，当前那份换填充，其余保持中性 */
+/* 配置页：说明单独占一行，份数与当前项另起一行，避免挤进句子里 */
+.pane-block--config .block-line {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.pane-block--config .block-line .pane-desc {
+  flex: 1 1 100%;
+}
 .cfg-list {
   display: flex;
   flex-direction: column;
@@ -1699,7 +1931,6 @@ const ruleCount = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  cursor: pointer;
 }
 .cfg-head {
   display: flex;
@@ -1708,6 +1939,8 @@ const ruleCount = computed(() => {
   min-width: 0;
 }
 .cfg-head strong {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 13.5px;
   line-height: 20px;
   font-weight: 500;
@@ -1733,10 +1966,40 @@ const ruleCount = computed(() => {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 10px;
+}
+.cfg-actions :deep(.n-button) {
+  padding: 0;
 }
 .cfg-name-input {
   max-width: 220px;
+}
+/* 配置页：保存一排、列表一列、导入一块，三块之间统一 12px */
+.pane-block--config {
+  gap: 12px;
+}
+.cfg-save {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+.cfg-save-name {
+  flex: 1;
+  max-width: 320px;
+}
+.cfg-import {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--m3-outline-variant);
+}
+.cfg-subhead {
+  color: var(--m3-on-surface);
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 600;
 }
 .cfg-add {
   display: flex;

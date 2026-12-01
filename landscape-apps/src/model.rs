@@ -200,9 +200,15 @@ pub struct ImportedConfig {
     /// 导入时间，unix 秒；0 表示老数据没记
     #[serde(default)]
     pub imported_at: i64,
-    /// 来源：upload / paste；老数据为空
+    /// 来源：upload / paste / runtime；老数据为空
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source: String,
+    /// 覆写规则版本：0 表示还是原件（老数据），读进来时补一次覆写
+    #[serde(default)]
+    pub schema: u32,
+    /// 导入时做掉的覆写条数，界面上直接显示「已覆写 N 项」
+    #[serde(default)]
+    pub overwrite_count: u32,
 }
 
 /// mihomo 应用配置。这份结构就是「用户的选择」，落到

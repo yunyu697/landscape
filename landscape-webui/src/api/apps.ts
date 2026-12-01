@@ -117,6 +117,46 @@ export async function save_profile(
   return appsAxios.put(`/${kind}/profile`, profile);
 }
 
+export interface AppConfigText {
+  path: string | null;
+  content: string;
+  exists: boolean;
+  format?: string;
+}
+
+/// 读回当前生效的配置文件全文（「保存当前运行配置」与下载用）。
+export async function get_config(kind: AppKind): Promise<AppConfigText> {
+  return appsAxios.get(`/${kind}/config`);
+}
+
+export interface ImportResult {
+  id: string;
+  source_name: string;
+  source: string;
+  imported_at: number;
+  schema: number;
+  origin_path: string;
+  effective: string;
+  overrides: { field: string; action: string; reason: string }[];
+  warnings: string[];
+}
+
+/// 新建一份导入配置：原件留档，同时跑一次覆写，回传覆写件。
+export async function create_import(
+  kind: AppKind,
+  body: { name?: string; content: string; source?: string; normalize?: boolean },
+): Promise<ImportResult> {
+  return appsAxios.post(`/${kind}/imports`, body);
+}
+
+/// 读回原件（看 diff、下载用）；服务端不可逆删除，只读。
+export async function get_import_origin(
+  kind: AppKind,
+  id: string,
+): Promise<{ content: string; exists: boolean; path: string }> {
+  return appsAxios.get(`/${kind}/imports/${id}/origin`);
+}
+
 // ---------------------------------------------------------------- 运行态
 
 export interface AppRuntimeStatus {

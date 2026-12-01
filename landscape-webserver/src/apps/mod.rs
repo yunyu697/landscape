@@ -31,6 +31,9 @@ pub fn get_apps_paths() -> OpenApiRouter<LandscapeApp> {
         .routes(routes!(get_app_profile))
         .routes(routes!(save_app_profile))
         .routes(routes!(preview_app_profile))
+        .routes(routes!(app_config))
+        .routes(routes!(create_import))
+        .routes(routes!(import_origin))
         .routes(routes!(app_status))
         .routes(routes!(app_install))
         .routes(routes!(app_start))
@@ -47,6 +50,66 @@ fn app_dir(kind: &str) -> PathBuf {
 
 fn profile_file(kind: &str) -> PathBuf {
     app_dir(kind).join("profile.json")
+}
+
+/// 原件目录：每份导入配置的原样留档，只读，用来回看与重新覆写。
+fn origins_dir(kind: &str) -> PathBuf {
+    app_dir(kind).join("origins")
+}
+
+fn origin_file(kind: &str, id: &str) -> PathBuf {
+    origins_dir(kind).join(format!("{}.yaml", safe_id(id)))
+}
+
+/// 配置 id 会来自界面，落成文件名前先收紧到字母数字与短横线。
+fn safe_id(id: &str) -> String {
+    let cleaned: String = id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if cleaned.is_empty() {
+        "cfg".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// 老数据迁移：`schema == 0` 的条目还是原件，补一次覆写并留档原件。
+/// 幂等，只在真的改了东西时返回 true。
+fn migrate_imports(id: AppId, profile: &mut MihomoProfile) -> bool {
+    if id != AppId::Mihomo {
+        return false;
+    }
+    let mut changed = false;
+    for c in profile.imports.iter_mut() {
+        if c.schema != 0 || c.raw.trim().is_empty() {
+            continue;
+        }
+        let out = landscape_apps::import::normalize_mihomo(&c.raw);
+        if c.id.is_empty() {
+            c.id = format!("cfg-{}-legacy", now_secs());
+        }
+        if let Err(e) = std::fs::create_dir_all(origins_dir(id.key())) {
+            tracing::warn!("建不了原件目录：{e}");
+            continue;
+        }
+        if let Err(e) = std::fs::write(origin_file(id.key(), &c.id), &c.raw) {
+            tracing::warn!("原件没写下去：{e}");
+            continue;
+        }
+        c.raw = out.effective;
+        c.schema = out.schema;
+        c.overwrite_count = out.overrides.len() as u32;
+        changed = true;
+    }
+    changed
 }
 
 fn io_err<E: std::fmt::Display>(e: E) -> (StatusCode, String) {
@@ -175,7 +238,15 @@ async fn get_app_profile(Path(kind): Path<String>) -> ApiResult {
             _ => (serde_json::to_value(TailscaleProfile::default()).map_err(io_err)?, false),
         },
         _ => match raw.as_deref().map(|r| serde_json::from_str::<MihomoProfile>(r)) {
-            Some(Ok(p)) => {
+            Some(Ok(mut p)) => {
+                // 老库里的条目还是原件，这里补一次覆写并留档，再决定 ready
+                if migrate_imports(id, &mut p) {
+                    if let Ok(text) = serde_json::to_string_pretty(&p) {
+                        if let Err(e) = std::fs::write(profile_file(id.key()), text) {
+                            tracing::warn!("迁移后回写 profile 失败：{e}");
+                        }
+                    }
+                }
                 let ready = p.is_ready();
                 (serde_json::to_value(p).map_err(io_err)?, ready)
             }
@@ -258,9 +329,160 @@ async fn save_app_profile(
     apply_profile(id, body).map(Json)
 }
 
+/// 读回当前生效的配置文件全文：界面用来「保存当前运行配置」和下载。
+#[utoipa::path(
+    get,
+    path = "/{kind}/config",
+    tag = "Apps",
+    operation_id = "get_app_config",
+    params(("kind" = String, Path, description = "应用标识")),
+    responses((status = 200, description = "Success"))
+)]
+async fn app_config(Path(kind): Path<String>) -> ApiResult {
+    let id = resolve(&kind)?;
+    let (file, format) = match id {
+        AppId::Tailscale => return Ok(Json(serde_json::json!({ "path": null, "content": "", "exists": false }))),
+        AppId::Mihomo => ("config.yaml", "yaml"),
+        _ => ("config.json", "json"),
+    };
+    let path = app_dir(id.key()).join(file);
+    let content = std::fs::read_to_string(&path).unwrap_or_default();
+    Ok(Json(serde_json::json!({
+        "path": path,
+        "content": content,
+        "exists": !content.is_empty(),
+        "format": format,
+    })))
+}
+
+/// 新建一份导入配置：原件落盘留档，同时把覆写跑一次，回传可以直接用的覆写件。
+/// 之后切换 / 保存都直接用覆写件，不再每次重算。
+#[utoipa::path(
+    post,
+    path = "/{kind}/imports",
+    tag = "Apps",
+    operation_id = "create_app_import",
+    params(("kind" = String, Path, description = "应用标识")),
+    responses((status = 200, description = "Success"))
+)]
+async fn create_import(
+    Path(kind): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> ApiResult {
+    let id = resolve(&kind)?;
+    let raw = body
+        .get("content")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    if raw.trim().is_empty() {
+        return Err(bad_req("配置内容为空"));
+    }
+    let name = body
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "导入的配置".to_string());
+    let source = body
+        .get("source")
+        .and_then(|v| v.as_str())
+        .unwrap_or("upload")
+        .to_string();
+    // 运行态导出的 config.yaml 本身就是成品，不再走一遍覆写
+    let should_normalize = body
+        .get("normalize")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true)
+        && id == AppId::Mihomo;
+
+    let cfg_id = format!(
+        "cfg-{}-{:04x}",
+        now_secs(),
+        (raw.len() as u64 * 2654435761) % 0xffff
+    );
+
+    if std::fs::create_dir_all(origins_dir(id.key())).is_err() {
+        return Err(io_err("建原件目录失败".to_string()));
+    }
+    std::fs::write(origin_file(id.key(), &cfg_id), &raw).map_err(io_err)?;
+
+    let (effective, overrides, warnings, schema) = if should_normalize {
+        let out = landscape_apps::import::normalize_mihomo(&raw);
+        (
+            out.effective,
+            serde_json::to_value(out.overrides).map_err(io_err)?,
+            serde_json::to_value(out.warnings).map_err(io_err)?,
+            out.schema,
+        )
+    } else {
+        (raw.clone(), serde_json::json!([]), serde_json::json!([]), landscape_apps::import::IMPORT_SCHEMA)
+    };
+
+    Ok(Json(serde_json::json!({
+        "id": cfg_id,
+        "source_name": name,
+        "source": source,
+        "imported_at": now_secs(),
+        "schema": schema,
+        "origin_path": origin_file(id.key(), &cfg_id),
+        "effective": effective,
+        "overrides": overrides,
+        "warnings": warnings,
+    })))
+}
+
+/// 读回某份配置的原件：界面上看 diff、下载都走这里。
+#[utoipa::path(
+    get,
+    path = "/{kind}/imports/{cfg_id}/origin",
+    tag = "Apps",
+    operation_id = "get_app_import_origin",
+    params(("kind" = String, Path, description = "应用标识"), ("cfg_id" = String, Path, description = "配置标识")),
+    responses((status = 200, description = "Success"))
+)]
+async fn import_origin(Path((kind, cfg_id)): Path<(String, String)>) -> ApiResult {
+    let id = resolve(&kind)?;
+    let path = origin_file(id.key(), &cfg_id);
+    let content = std::fs::read_to_string(&path).unwrap_or_default();
+    Ok(Json(serde_json::json!({
+        "id": cfg_id,
+        "path": path,
+        "content": content,
+        "exists": !content.is_empty(),
+    })))
+}
+
 /// 保存 profile 并生成产物，供保存与「一键启用」共用。
-fn apply_profile(id: AppId, body: serde_json::Value) -> Result<serde_json::Value, (StatusCode, String)> {
-    let dir = app_dir(id.key());
+/// 配置从库里删掉后，把不再被引用的原件一并删掉；只留仍在用的那些。
+/// 不可逆，所以先把删掉的文件名打一条日志，方便事后追。
+fn sweep_origins(id: AppId, p: &MihomoProfile) -> Vec<std::path::PathBuf> {
+    let keep: std::collections::HashSet<String> = p
+        .imports
+        .iter()
+        .map(|c| format!("{}.yaml", safe_id(&c.id)))
+        .collect();
+    let dir = origins_dir(id.key());
+    let Ok(rd) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut removed = Vec::new();
+    for entry in rd.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if keep.contains(&name) {
+            continue;
+        }
+        if std::fs::remove_file(entry.path()).is_ok() {
+            removed.push(entry.path());
+        }
+    }
+    if !removed.is_empty() {
+        tracing::info!(?removed, "清理不再引用的原件");
+    }
+    removed
+}
+
+fn apply_profile(id: AppId, body: serde_json::Value) -> Result<serde_json::Value, (StatusCode, String)> {    let dir = app_dir(id.key());
     std::fs::create_dir_all(&dir).map_err(io_err)?;
 
     match id {
@@ -285,6 +507,7 @@ fn apply_profile(id: AppId, body: serde_json::Value) -> Result<serde_json::Value
                 serde_json::to_string_pretty(&p).map_err(io_err)?,
             )
             .map_err(io_err)?;
+            sweep_origins(id, &p);
 
             let (content, file) = if id == AppId::Mihomo {
                 (landscape_apps::compile_mihomo(&p).yaml, "config.yaml")

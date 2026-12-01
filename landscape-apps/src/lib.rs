@@ -11,6 +11,7 @@
 //! 由 Landscape 的数据面负责。
 
 pub mod compile;
+pub mod import;
 pub mod link;
 pub mod model;
 pub mod presets;

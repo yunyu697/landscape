@@ -410,7 +410,7 @@ fn expand(rule: &str) -> String {
 
 /// 把 YAML 顶层字段切成 (key, 原样正文)。
 /// 只处理顶层缩进为 0 的键，正文包含其下所有缩进行。
-fn split_top_level(raw: &str) -> Vec<(String, String)> {
+pub(crate) fn split_top_level(raw: &str) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     for line in raw.lines() {
         let trimmed_end = line.trim_end();
@@ -446,7 +446,7 @@ fn split_top_level(raw: &str) -> Vec<(String, String)> {
 
 /// 把一条导入规则里指向「Landscape 不存在的出口」的目标改写为自动选择组；
 /// 目标本身合法（内置动作、Landscape 自己的三个组、导入里带过来的节点名）时返回 None。
-fn remap_rule_target(rule: &str, imported_proxies: &[String]) -> Option<String> {
+pub(crate) fn remap_rule_target(rule: &str, imported_proxies: &[String]) -> Option<String> {
     let mut parts: Vec<&str> = rule.split(',').collect();
     // 常规规则是 `类型,匹配值,出口`；`MATCH,出口` 只有两段，出口落在下标 1 上。
     let target_idx = if parts.len() >= 3 {
@@ -470,7 +470,7 @@ fn remap_rule_target(rule: &str, imported_proxies: &[String]) -> Option<String> 
     Some(parts.join(","))
 }
 
-fn proxy_names(block: &str) -> Vec<String> {
+pub(crate) fn proxy_names(block: &str) -> Vec<String> {
     let mut names = vec![];
     for line in block.lines() {
         let t = line.trim();
@@ -598,6 +598,8 @@ mod tests {
                 raw: raw.into(),
                 imported_at: 0,
                 source: "upload".into(),
+                schema: 1,
+                overwrite_count: 0,
             }],
             active_import: Some("c1".into()),
             ..profile_with_provider()
@@ -623,6 +625,8 @@ mod tests {
                 raw: raw.into(),
                 imported_at: 0,
                 source: "upload".into(),
+                schema: 1,
+                overwrite_count: 0,
             }],
             active_import: Some("c1".into()),
             ..profile_with_provider()
@@ -648,6 +652,8 @@ mod tests {
                     raw: a.into(),
                     imported_at: 0,
                     source: "upload".into(),
+                    schema: 1,
+                    overwrite_count: 0,
                 },
                 crate::model::ImportedConfig {
                     id: "b".into(),
@@ -655,6 +661,8 @@ mod tests {
                     raw: b.into(),
                     imported_at: 0,
                     source: "upload".into(),
+                    schema: 1,
+                    overwrite_count: 0,
                 },
             ],
             active_import: Some("a".into()),
@@ -679,6 +687,8 @@ mod tests {
                 raw: "rules:\n  - DOMAIN-SUFFIX,legacy.example,DIRECT\n".into(),
                 imported_at: 0,
                 source: String::new(),
+                schema: 0,
+                overwrite_count: 0,
             }),
             ..profile_with_provider()
         };
