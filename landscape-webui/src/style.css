@@ -30,6 +30,21 @@ body {
   max-width: 100vw;
 }
 
+/* 数据表格不能撑破容器：naive 表格的宽度是内容驱动的，父级 flex 默认
+   min-width:auto 时会跟着内容一起变宽，于是表格既越出视口、又因为
+   「容器 = 表格宽」而拿不到横向滚动。 */
+.n-data-table {
+  max-width: 100%;
+}
+
+@media (max-width: 1240px) {
+  .n-flex,
+  .n-tab-pane,
+  .n-tabs-pane-wrapper {
+    min-width: 0;
+  }
+}
+
 /* Place the overlay scrollbar in the drawer padding, alongside the cards. */
 .n-scrollbar.drawer-scroll-gutter {
   --drawer-scroll-gutter: 16px;

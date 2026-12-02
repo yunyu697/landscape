@@ -54,16 +54,19 @@ const wan_columns = computed<DataTableColumns<WanRouteEntry>>(() => [
   {
     title: t("route_status.iface"),
     key: "iface_name",
+    minWidth: 90,
     render: (row) => row.info.iface_name,
   },
   {
     title: t("route_status.iface_ip"),
     key: "iface_ip",
+    minWidth: 140,
     render: (row) => row.info.iface_ip,
   },
   {
     title: t("route_status.gateway_ip"),
     key: "gateway_ip",
+    minWidth: 140,
     render: (row) => row.info.gateway_ip,
   },
   {
@@ -128,16 +131,19 @@ const lan_v4_columns = computed<DataTableColumns<Ipv4LanRouteEntry>>(() => [
   {
     title: t("route_status.iface"),
     key: "iface_name",
+    minWidth: 90,
     render: (row) => row.info.iface_name,
   },
   {
     title: t("route_status.subnet"),
     key: "subnet",
+    minWidth: 150,
     render: (row) => `${row.info.iface_ip}/${row.info.prefix}`,
   },
   {
     title: t("route_status.mode"),
     key: "mode",
+    minWidth: 140,
     render: (row) => mode_label(row.info.mode),
   },
 ]);
@@ -146,21 +152,25 @@ const lan_v6_columns = computed<DataTableColumns<Ipv6LanRouteEntry>>(() => [
   {
     title: t("route_status.iface"),
     key: "iface_name",
+    minWidth: 90,
     render: (row) => row.key.iface_name,
   },
   {
     title: t("route_status.subnet"),
     key: "subnet",
+    minWidth: 170,
     render: (row) => `${row.key.subnet}/${row.key.prefix_len}`,
   },
   {
     title: t("route_status.iface_ip"),
     key: "iface_ip",
+    minWidth: 140,
     render: (row) => row.info.iface_ip,
   },
   {
     title: t("route_status.mode"),
     key: "mode",
+    minWidth: 140,
     render: (row) => mode_label(row.info.mode),
   },
 ]);
@@ -194,6 +204,7 @@ onMounted(refresh);
           <n-data-table
             :columns="wan_columns"
             :data="status.ipv4_wan"
+            :scroll-x="940"
             :bordered="false"
             size="small"
           >
@@ -207,6 +218,7 @@ onMounted(refresh);
           <n-data-table
             :columns="wan_columns"
             :data="status.ipv6_wan"
+            :scroll-x="940"
             :bordered="false"
             size="small"
           >
@@ -224,6 +236,7 @@ onMounted(refresh);
           <n-data-table
             :columns="lan_v4_columns"
             :data="status.ipv4_lan"
+            :scroll-x="520"
             :bordered="false"
             size="small"
           >
@@ -237,6 +250,7 @@ onMounted(refresh);
           <n-data-table
             :columns="lan_v6_columns"
             :data="status.ipv6_lan"
+            :scroll-x="540"
             :bordered="false"
             size="small"
           >
@@ -251,10 +265,9 @@ onMounted(refresh);
 </template>
 
 <style scoped>
-
-
 .table-empty :deep(.n-empty__description) {
-  max-width: 520px;
+  /* 窄屏下 520px 会把 n-empty 撑出容器，连带表格容器横向溢出 */
+  max-width: min(520px, 100%);
   margin: 0 auto;
 }
 </style>
