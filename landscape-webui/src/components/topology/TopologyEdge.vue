@@ -36,7 +36,8 @@ const geometry = computed(() => {
 </script>
 
 <template>
-  <g class="topo-edge" :class="{ 'is-dimmed': props.class?.includes('is-dimmed') }">
+  <!-- 淡化由 vue-flow 外层 .vue-flow__edge.is-dimmed 承担；选中态读 EdgeProps.selected -->
+  <g class="topo-edge" :class="{ 'is-selected': props.selected }">
     <line
       v-if="geometry.straight"
       :x1="geometry.x1"
@@ -67,7 +68,6 @@ const geometry = computed(() => {
   stroke-width: 2;
   stroke-dasharray: none;
 }
-.topo-edge.is-dimmed { opacity: .35; }
 @keyframes topo-dash { to { stroke-dashoffset: -12; } }
 @media (prefers-reduced-motion: reduce) {
   .topo-edge__line { animation: none; }

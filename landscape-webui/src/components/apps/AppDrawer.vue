@@ -954,7 +954,7 @@ const ruleCount = computed(() => {
               <div class="runtime-state">
                 <strong>{{ stateText }}</strong>
                 <span class="runtime-meta">
-                  <span v-if="versionShort" :title="status?.version">{{ versionShort }}</span>
+                  <span v-if="versionShort" :title="status?.version ?? undefined">{{ versionShort }}</span>
                   <span v-if="status?.listen">{{ t("apps.drawer.listening", { addr: status.listen }) }}</span>
                 </span>
               </div>
@@ -1001,7 +1001,7 @@ const ruleCount = computed(() => {
               {{ t("apps.drawer.tab_basic") }}
             </button>
             <button
-              v-if="catalog.spec.scenes.length"
+              v-if="(catalog?.spec.scenes ?? []).length"
               id="seg-scene"
               role="tab"
               class="seg__item"
@@ -1095,7 +1095,7 @@ const ruleCount = computed(() => {
           </section>
 
           <section
-            v-if="catalog.spec.scenes.length"
+            v-if="(catalog?.spec.scenes ?? []).length"
             v-show="showPane('scene')"
             class="pane"
             role="tabpanel"
@@ -1107,7 +1107,7 @@ const ruleCount = computed(() => {
             </header>
             <p class="pane-desc">{{ t("apps.drawer.scene_desc") }}</p>
               <n-grid cols="1 560:2" :x-gap="12" :y-gap="12">
-                <n-grid-item v-for="s in catalog.spec.scenes" :key="s.id">
+                <n-grid-item v-for="s in catalog?.spec.scenes ?? []" :key="s.id">
                   <div
                     class="scene-card"
                     :class="{ active: profile.scene === s.id }"
@@ -1153,13 +1153,13 @@ const ruleCount = computed(() => {
                   <div class="block-line">
                     <p class="pane-desc">{{ t("apps.drawer.rules_desc") }}</p>
                     <span class="block-meta">
-                      {{ t("apps.drawer.rules_count", { on: (profile.rule_sets ?? []).length, total: catalog.rule_sets.length }) }}
+                      {{ t("apps.drawer.rules_count", { on: (profile.rule_sets ?? []).length, total: (catalog?.rule_sets ?? []).length }) }}
                     </span>
                   </div>
                   <div class="section-body">
                     <div class="option-grid">
                       <div
-                        v-for="rs in catalog.rule_sets"
+                        v-for="rs in catalog?.rule_sets ?? []"
                         :key="rs.id"
                         class="option-card"
                         :class="{ 'is-on': ruleSetChecked(rs.id) }"
@@ -1193,7 +1193,7 @@ const ruleCount = computed(() => {
                   <div class="section-body">
                     <div class="option-grid">
                       <div
-                        v-for="f in catalog.fixes"
+                        v-for="f in catalog?.fixes ?? []"
                         :key="f.id"
                         class="option-card"
                         :class="{ 'is-on': fixChecked(f.id) }"
@@ -1231,7 +1231,7 @@ const ruleCount = computed(() => {
                           class="pack-name"
                         />
                         <n-switch v-model:value="pack.enabled" size="small" />
-                        <n-button size="tiny" quaternary @click="removePack(pi)">{{ t("apps.drawer.delete") }}</n-button>
+                        <n-button size="tiny" quaternary @click="removePack(Number(pi))">{{ t("apps.drawer.delete") }}</n-button>
                       </div>
 
                       <div class="pack-target">
@@ -1243,15 +1243,15 @@ const ruleCount = computed(() => {
                           :options="targets"
                           clearable
                           :placeholder="t('apps.drawer.target_auto')"
-                          @update:value="(v: string | null) => setPackTarget(pi, v)"
+                          @update:value="(v: string | null) => setPackTarget(Number(pi), v)"
                         />
                         <span class="row-hint">
-                          {{ t("apps.drawer.pack_default_hint") }}<template v-if="overriddenCount(pi)">{{ t("apps.drawer.pack_default_overridden", { n: overriddenCount(pi) }) }}</template>
+                          {{ t("apps.drawer.pack_default_hint") }}<template v-if="overriddenCount(Number(pi))">{{ t("apps.drawer.pack_default_overridden", { n: overriddenCount(Number(pi)) }) }}</template>
                         </span>
                       </div>
 
                       <div
-                        v-for="(count, name) in packState(pi).unknown"
+                        v-for="(count, name) in packState(Number(pi)).unknown"
                         :key="name"
                         class="unknown-row"
                       >
@@ -1265,7 +1265,7 @@ const ruleCount = computed(() => {
                           class="row-select"
                           :options="targets"
                           :placeholder="t('apps.drawer.pick_target')"
-                          @update:value="(v: string) => resolveUnknown(pi, String(name), v)"
+                          @update:value="(v: string) => resolveUnknown(Number(pi), String(name), v)"
                         />
                       </div>
 
@@ -1285,32 +1285,32 @@ const ruleCount = computed(() => {
                           clearable
                           :placeholder="t('apps.drawer.follow_pack')"
                         />
-                        <n-button size="tiny" quaternary @click="removeRule(pi, ri)">{{ t("apps.drawer.remove_rule") }}</n-button>
+                        <n-button size="tiny" quaternary @click="removeRule(Number(pi), Number(ri))">{{ t("apps.drawer.remove_rule") }}</n-button>
                       </div>
 
                       <div class="pack-actions">
-                        <n-button size="small" dashed @click="addRuleToPack(pi)">{{ t("apps.drawer.add_rule") }}</n-button>
+                        <n-button size="small" dashed @click="addRuleToPack(Number(pi))">{{ t("apps.drawer.add_rule") }}</n-button>
                         <n-button
                           size="small"
                           dashed
-                          @click="packState(pi).paste = !packState(pi).paste"
+                          @click="packState(Number(pi)).paste = !packState(Number(pi)).paste"
                         >
                           {{ t("apps.drawer.paste_many") }}
                         </n-button>
                       </div>
 
-                      <div v-if="packState(pi).paste" class="pack-paste">
+                      <div v-if="packState(Number(pi)).paste" class="pack-paste">
                         <n-input
-                          v-model:value="packState(pi).text"
+                          v-model:value="packState(Number(pi)).text"
                           type="textarea"
                           :autosize="{ minRows: 5, maxRows: 12 }"
                           :placeholder="t('apps.drawer.paste_rules_placeholder')"
                         />
                         <n-flex justify="end" :size="8">
-                          <n-button size="small" text @click="packState(pi).paste = false">
+                          <n-button size="small" text @click="packState(Number(pi)).paste = false">
                             {{ t("apps.drawer.cancel") }}
                           </n-button>
-                          <n-button size="small" type="primary" @click="applyPaste(pi)">
+                          <n-button size="small" type="primary" @click="applyPaste(Number(pi))">
                             {{ t("apps.drawer.parse_add") }}
                           </n-button>
                         </n-flex>
