@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onBeforeUnmount, onMounted, ref } from "vue";
 import { do_login } from "@/api/auth";
 import type { LoginInfo } from "@landscape-router/types/api/schemas";
 import { useRouter, useRoute } from "vue-router";
@@ -9,8 +9,8 @@ import CopyRight from "@/components/CopyRight.vue";
 import { LANDSCAPE_TOKEN_KEY } from "@/lib/common";
 import { useFrontEndStore } from "@/stores/front_end_config";
 import { useI18n } from "vue-i18n";
-import bgLight from "@/assets/login/topology-light.svg";
-import bgDark from "@/assets/login/topology-dark.svg";
+import { drawLoginBackdrop, stopLoginBackdrop } from "@/lib/loginBackdrop";
+import { useLoginBgStore } from "@/stores/login_bg";
 
 const { t } = useI18n();
 const login_info = ref<LoginInfo>({ username: "", password: "" });
@@ -19,6 +19,48 @@ const router = useRouter();
 const route = useRoute();
 const frontEndStore = useFrontEndStore();
 const message = useMessage();
+
+// ---- 背景 ----
+// 由 canvas 现场绘制，配色从 root 上的 --m3-* 现读，所以五套配色 × 亮暗都能跟着走，
+// 不需要预生成 10 份静态资源。绘制是一次性的，不进动画循环。
+const bgCanvas = ref<HTMLCanvasElement | null>(null);
+const bg = useLoginBgStore();
+let raf = 0;
+let retry = 0;
+let observer: MutationObserver | null = null;
+
+function paint() {
+  cancelAnimationFrame(raf);
+  raf = requestAnimationFrame(() => {
+    if (!bgCanvas.value) return;
+    // 首帧时主题变量可能还没挂上，短重试几次即可
+    if (!drawLoginBackdrop(bgCanvas.value, bg.cfg) && retry < 4) {
+      retry += 1;
+      window.setTimeout(paint, 120);
+    }
+  });
+}
+
+onMounted(() => {
+  paint();
+  // 先按本地缓存画，拿到后端存的摆法再重画一次：两帧同构图，切过去不闪
+  bg.load().then(() => paint());
+  window.addEventListener("resize", paint);
+  // 切主题（data-m3 / data-m3-scheme）时重绘；applyM3Vars 在同一个 watchEffect 里先写完变量
+  observer = new MutationObserver(paint);
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-m3", "data-m3-scheme"],
+  });
+});
+
+onBeforeUnmount(() => {
+  cancelAnimationFrame(raf);
+  stopLoginBackdrop();
+  window.removeEventListener("resize", paint);
+  observer?.disconnect();
+  observer = null;
+});
 
 async function login() {
   localStorage.removeItem(LANDSCAPE_TOKEN_KEY);
@@ -40,17 +82,10 @@ async function login() {
 
 <template>
   <div class="login-page">
-    <!-- 背景：一张几何线框。圆点与细直线连成一张网，从左侧密处铺开、
-         向右逐渐稀疏没入暗场，正好是这张面板在做的事——把一张网收敛到一个入口。
-         矢量绘制，随主题走两套配色，缩放不糊。 -->
-    <div
-      class="login-bg lg-bg"
-      aria-hidden="true"
-      :style="{
-        '--bg-light': `url(${bgLight})`,
-        '--bg-dark': `url(${bgDark})`,
-      }"
-    ></div>
+    <!-- 背景：等轴测立方体群。右密左疏，从实心块墙沿一条走廊散成雾点，远处带景深虚化。
+         用 canvas 现场画而不是贴图，是因为配色必须跟着 M3 主题走：五套配色 × 亮暗，
+         全部从 --m3-* 变量现取，切主题只重绘一次。 -->
+    <canvas ref="bgCanvas" class="login-bg lg-bg" aria-hidden="true"></canvas>
 
     <header class="login-chrome login-head">
       <n-flex align="center">Landscape</n-flex>
@@ -100,17 +135,11 @@ async function login() {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background-image: var(--bg-light);
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-}
-/* 竖屏：cover 从 1.78 的横图里裁出中间一条，节点最密的左侧会跑出画面，
-   所以把取景往左推，保证密集的网络结构还在可见范围内 */
-@media (max-aspect-ratio: 3/4) {
-  .login-bg {
-    background-position: 22% center;
-  }
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* 画布还没画上来时露出的一层底，和画布底色同一个 surface，不会闪白 */
+  background: var(--m3-surface);
 }
 
 .login-card {
@@ -147,9 +176,6 @@ async function login() {
      :global(html[data-m3="dark"]) .xxx 在本项目的构建链上不会产出规则，
      暗色样式会整条失效（踩过一次，表现为深色文字压白卡看不清）。 -->
 <style>
-html[data-m3="dark"] .lg-bg {
-  background-image: var(--bg-dark) !important;
-}
 .lg-card {
   background-color: rgba(255, 255, 255, 0.86) !important;
   border: 1px solid rgba(255, 255, 255, 0.72);

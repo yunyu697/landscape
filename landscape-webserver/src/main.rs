@@ -251,6 +251,8 @@ async fn run_system(
     let api_route = Router::new()
         .nest("/v1", v1_route)
         .nest("/ws", ws_route)
+        // 登录页拿不到 token 时也要能读到背景配置，只有这一条读取是公开的
+        .route("/login-bg", get(prefs::get_login_bg_public))
         .nest("/auth", auth::get_auth_route(auth_share))
         .merge(Scalar::with_url("/docs", openapi).custom_html(
             r#"<!doctype html>

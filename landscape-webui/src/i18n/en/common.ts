@@ -61,6 +61,8 @@ export default {
   switch_current: "Switch current",
   privacy_mode: "Privacy Mode",
   privacy_mode_desc: "Sensitive fields like IP and MAC will be hidden.",
+  privacy_mode_hint:
+    "Click to toggle Privacy Mode: when it is on, most IP and MAC details are hidden.",
   select_geo_name: "Select Geo name",
   filter_key: "Filter key",
   filter_attr: "Filter attr",
@@ -114,4 +116,46 @@ export default {
   load_error: "Failed to load. Please refresh and retry.",
 
   topology_divider: "Network topology",
+
+  main_nav: "Main navigation",
+  collapse_nav: "Collapse navigation",
+  expand_nav: "Expand navigation",
+  close_nav: "Close navigation",
+
+  theme: {
+    title: "Theme",
+    appearance: "Appearance",
+    light: "Light",
+    dark: "Dark",
+    system: "System",
+    scheme: "Color scheme",
+    login_bg: "Login background",
+    saving: "Saving…",
+    density: "Amount",
+    speed: "Speed",
+    still: "Still",
+    lines: "Links",
+    glow: "Glow",
+  },
+  scheme: {
+    blue: "Fairway Blue",
+    pine: "Pine",
+    indigo: "Indigo",
+    amber: "Amber",
+    violet: "Violet",
+  },
+  login_bg_mode: {
+    network: "Network",
+    constellation: "Constellation",
+    aurora: "Soft glow",
+    grid: "Grid",
+    off: "Off",
+  },
+  login_bg_hint: {
+    network: "Sparse dots linked to their neighbours, closest to the original",
+    constellation: "Smaller and more dots with shorter links, like a night sky",
+    aurora: "A few slowly drifting glows, no lines",
+    grid: "A very faint dot lattice drifting slowly",
+    off: "Solid colour only, nothing is drawn",
+  },
 };

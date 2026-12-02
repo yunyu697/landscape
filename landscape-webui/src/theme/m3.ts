@@ -31,12 +31,18 @@ export interface M3Palette {
   error: string;
 }
 
-export const M3_SCHEMES: { id: M3SchemeId; name: string; swatch: string }[] = [
-  { id: "blue", name: "航道蓝", swatch: "#316483" },
-  { id: "pine", name: "松绿", swatch: "#296A55" },
-  { id: "indigo", name: "靛青", swatch: "#535C8C" },
-  { id: "amber", name: "琥珀", swatch: "#8A5100" },
-  { id: "violet", name: "紫罗兰", swatch: "#6750A4" },
+// nameKey 走 i18n，name 只在没有 i18n 上下文时（比如导出图片）兜底用
+export const M3_SCHEMES: {
+  id: M3SchemeId;
+  name: string;
+  nameKey: string;
+  swatch: string;
+}[] = [
+  { id: "blue", name: "航道蓝", nameKey: "common.scheme.blue", swatch: "#316483" },
+  { id: "pine", name: "松绿", nameKey: "common.scheme.pine", swatch: "#296A55" },
+  { id: "indigo", name: "靛青", nameKey: "common.scheme.indigo", swatch: "#535C8C" },
+  { id: "amber", name: "琥珀", nameKey: "common.scheme.amber", swatch: "#8A5100" },
+  { id: "violet", name: "紫罗兰", nameKey: "common.scheme.violet", swatch: "#6750A4" },
 ];
 
 export const DEFAULT_M3_SCHEME: M3SchemeId = "blue";

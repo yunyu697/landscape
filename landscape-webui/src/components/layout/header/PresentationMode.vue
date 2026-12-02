@@ -14,7 +14,7 @@ const { t } = useI18n();
         circle
         class="header-action"
         :class="{ 'is-on': frontEndStore.presentation_mode }"
-        aria-label="隐私模式"
+        :aria-label="t('common.privacy_mode')"
         @click="
           frontEndStore.presentation_mode = !frontEndStore.presentation_mode
         "
@@ -28,18 +28,7 @@ const { t } = useI18n();
       </n-button>
     </template>
     <span>
-      {{ t("common.switch_current") }}
-      <n-button
-        style="cursor: default; pointer-events: none"
-        @click.stop="() => {}"
-        text
-        target="_blank"
-        type="primary"
-      >
-        {{ t("common.privacy_mode") }}
-      </n-button>
-      <br />
-      {{ t("common.privacy_mode_desc") }}
+      {{ t("common.privacy_mode_hint") }}
     </span>
   </n-popover>
 </template>

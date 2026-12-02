@@ -59,7 +59,99 @@ fn normalize_cards(v: &Value) -> Result<Vec<String>, String> {
 }
 
 pub fn get_prefs_paths() -> Router<LandscapeApp> {
-    Router::new().route("/overview", get(get_overview).put(put_overview))
+    Router::new()
+        .route("/overview", get(get_overview).put(put_overview))
+        .route("/login-bg", get(get_login_bg).put(put_login_bg))
+}
+
+// ---- 登录背景 ------------------------------------------------------------
+
+/// 登录页是未鉴权页面，它得先拿到这份配置才能画背景，所以同一个读取逻辑
+/// 既挂在鉴权层内（/api/v1/prefs/login-bg），也单独暴露一条公开只读路由
+/// （/api/login-bg，见 main.rs）。写入口只有鉴权的那一条。
+const LOGIN_BG_MODES: [&str; 5] = ["network", "constellation", "aurora", "grid", "off"];
+
+fn login_bg_default() -> Value {
+    json!({
+        "mode": "network",
+        "density": 1.0,
+        "speed": 1.0,
+        "lines": 1.0,
+        "glow": 1.0,
+    })
+}
+
+fn num_or(v: &Value, key: &str, def: f64, lo: f64, hi: f64) -> f64 {
+    v.get(key)
+        .and_then(|x| x.as_f64())
+        .map(|x| x.clamp(lo, hi))
+        .unwrap_or(def)
+}
+
+/// 只挡明显越界的值（未知 mode、离谱的数字），具体渲染由前端决定。
+/// 这样以后前端加样式不用改后端，旧值也不会让登录页崩。
+fn normalize_login_bg(v: &Value) -> Result<Value, String> {
+    let obj = v.as_object().ok_or_else(|| "login_bg 必须是对象".to_string())?;
+    let mode = obj
+        .get("mode")
+        .and_then(|x| x.as_str())
+        .unwrap_or("network");
+    if !LOGIN_BG_MODES.contains(&mode) {
+        return Err(format!("未知的登录背景样式：{mode}"));
+    }
+    Ok(json!({
+        "mode": mode,
+        "density": num_or(v, "density", 1.0, 0.3, 2.0),
+        "speed": num_or(v, "speed", 1.0, 0.0, 2.0),
+        "lines": num_or(v, "lines", 1.0, 0.0, 1.6),
+        "glow": num_or(v, "glow", 1.0, 0.0, 2.0),
+    }))
+}
+
+fn read_login_bg() -> Value {
+    read_all()
+        .get("login_bg")
+        .cloned()
+        .map(|v| normalize_login_bg(&v).unwrap_or_else(|_| login_bg_default()))
+        .unwrap_or_else(login_bg_default)
+}
+
+/// 公开路由用：不鉴权，只读。
+pub async fn get_login_bg_public() -> Json<Value> {
+    Json(json!({ "login_bg": read_login_bg() }))
+}
+
+async fn get_login_bg() -> ApiResult {
+    Ok(Json(json!({ "login_bg": read_login_bg() })))
+}
+
+async fn put_login_bg(Json(body): Json<Value>) -> ApiResult {
+    let raw = body.get("login_bg").unwrap_or(&Value::Null);
+    let cfg = normalize_login_bg(raw).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+
+    let mut all = read_all();
+    if !all.is_object() {
+        all = json!({});
+    }
+    all["login_bg"] = cfg.clone();
+
+    let text = serde_json::to_string_pretty(&all).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("序列化偏好失败：{e}"),
+        )
+    })?;
+    let path = prefs_file();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Err(e) = std::fs::write(&path, text) {
+        return Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("写偏好失败：{e}"),
+        ));
+    }
+    Ok(Json(json!({ "login_bg": cfg, "saved": true })))
 }
 
 /// 读概览卡片的摆法。没存过时 `cards` 为 null，前端据此保留自己的默认值。
