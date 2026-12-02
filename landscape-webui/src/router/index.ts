@@ -169,7 +169,7 @@ const inner_zone: Array<RouteRecordRaw> = [
   },
   {
     path: "/:pathMatch(.*)*",
-    name: "NotFound",
+    name: "routes.not-found",
     component: NotFound,
   },
 ];

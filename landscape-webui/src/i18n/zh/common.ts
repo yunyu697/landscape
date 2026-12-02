@@ -7,7 +7,6 @@ export default {
   sample_pending: "等待读数",
   sample_failed: "采样失败",
   loading: "正在加载…",
-  no_data: "暂无数据",
   retry: "重试",
   auto_refresh: "自动刷新",
   refresh_paused: "刷新失败，已暂停",

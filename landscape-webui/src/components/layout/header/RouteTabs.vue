@@ -6,7 +6,7 @@ import { navigation, type NavigationItem } from "@/router/navigation";
 
 const router = useRouter();
 const route = useRoute();
-const { t } = useI18n();
+const { t, te } = useI18n();
 
 /** 概览永远只有这两页：系统概览是一张可增减卡片的画布，拓扑自己占满一屏 */
 const OVERVIEW_TABS = [
@@ -32,7 +32,12 @@ const page_parent = computed(() => {
   return t(group.name);
 });
 
-const page_title = computed(() => t(String(route.name)) || "Dashboard");
+/* t() returns the key itself when a translation is missing, so a route name
+   without a matching entry used to print the raw key in the title bar. */
+const page_title = computed(() => {
+  const key = String(route.name);
+  return te(key) ? t(key) : "Dashboard";
+});
 </script>
 
 <template>
@@ -51,7 +56,7 @@ const page_title = computed(() => t(String(route.name)) || "Dashboard");
         :aria-current="tab.path === route.path ? 'page' : undefined"
         @click="router.push(tab.path)"
       >
-        <span>{{ t(tab.name) || "Dashboard" }}</span>
+        <span>{{ te(tab.name) ? t(tab.name) : "Dashboard" }}</span>
       </button>
     </div>
   </div>

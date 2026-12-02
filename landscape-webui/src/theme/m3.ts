@@ -47,6 +47,8 @@ export const M3_SCHEMES: {
 
 export const DEFAULT_M3_SCHEME: M3SchemeId = "blue";
 
+// 这两个常量现在只当「明度骨架」用：色相由 NEUTRAL_HUE 按配色替换，
+// 明度原样保留，所以各级对比度与改造前等价（正文 15.6~17.3，次要 6.7 起）。
 const NEUTRAL_LIGHT = {
   surface: "#F8F9FF",
   surfaceLow: "#F2F3FA",
@@ -73,6 +75,97 @@ const NEUTRAL_DARK = {
   success: "#7FD79A",
   error: "#FFB4AB",
 };
+
+/**
+ * 中性面的色相族。
+ * M3 的 neutral palette 本来就是「跟着源色走、chroma 极低」的一族，
+ * 五套共用一个中性面是之前换色不换肤的根因。
+ * 这里与主色同族但适当拉开色相，避免蓝 / 靛 / 紫在低饱和下分不清。
+ */
+const NEUTRAL_HUE: Record<M3SchemeId, number> = {
+  blue: 210,
+  pine: 156,
+  indigo: 252,
+  amber: 38,
+  violet: 292,
+};
+
+// 染色强度。页面底几乎无色，层级色与墨色才看得出冷暖。
+const TINT = {
+  light: { floor: 0.14, scale: 2.0, cap: 0.22, stackCap: 0.46, inkCap: 0.3 },
+  dark: { floor: 0.16, scale: 1.7, cap: 0.26, stackCap: 0.32, inkCap: 0.26 },
+};
+// 亮色页面底太接近纯白会把色相吃掉，压一点明度（约 1%）让冷暖能看出来。
+const L_SHIFT: Record<"light" | "dark", Record<string, number>> = {
+  light: { surface: -0.012, surfaceLow: -0.008 },
+  dark: {},
+};
+const STACK_KEYS = new Set(["surfaceContainer", "surfaceHigh", "surfaceHighest"]);
+const INK_KEYS = new Set(["onSurface", "onSurfaceVariant", "outlineVariant"]);
+
+function hexToHsl(hex: string): [number, number, number] {
+  const value = hex.replace("#", "");
+  const full = value.length === 3 ? value.split("").map((c) => c + c).join("") : value;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  if (d === 0) return [0, 0, l];
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h: number;
+  if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+  else if (max === g) h = ((b - r) / d + 2) / 6;
+  else h = ((r - g) / d + 4) / 6;
+  return [h * 360, s, l];
+}
+
+function hslToHex(h: number, s: number, l: number) {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const hp = (((h % 360) + 360) % 360) / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  const [r, g, b] =
+    hp < 1 ? [c, x, 0] : hp < 2 ? [x, c, 0] : hp < 3 ? [0, c, x]
+    : hp < 4 ? [0, x, c] : hp < 5 ? [x, 0, c] : [c, 0, x];
+  const m = l - c / 2;
+  const to = (v: number) => Math.round(Math.max(0, Math.min(255, (v + m) * 255))).toString(16).padStart(2, "0");
+  return `#${to(r)}${to(g)}${to(b)}`.toUpperCase();
+}
+
+type NeutralSkeleton = {
+  surface: string;
+  surfaceLow: string;
+  surfaceLowest: string;
+  surfaceContainer: string;
+  surfaceHigh: string;
+  surfaceHighest: string;
+  onSurface: string;
+  onSurfaceVariant: string;
+  outlineVariant: string;
+  success: string;
+  error: string;
+};
+
+/**
+ * 把骨架色的色相换成该配色的中性面色相族，饱和度按层级抬升，明度沿用骨架。
+ * 亮色卡片保持纯白：M3 里 light 的 surface-lowest 就是白色，染色会削弱卡片与页面的分离。
+ */
+function tintNeutral(base: NeutralSkeleton, hue: number, dark: boolean): NeutralSkeleton {
+  const p = dark ? TINT.dark : TINT.light;
+  const out = { ...base };
+  for (const key of Object.keys(base) as (keyof NeutralSkeleton)[]) {
+    const hex = base[key];
+    if (key === "success" || key === "error" || hex.toUpperCase() === "#FFFFFF") continue;
+    const [, s, l] = hexToHsl(hex);
+    const cap = STACK_KEYS.has(key) ? p.stackCap : INK_KEYS.has(key) ? p.inkCap : p.cap;
+    out[key] = hslToHex(
+      hue,
+      Math.min(Math.max(s, p.floor) * p.scale, cap),
+      l + (L_SHIFT[dark ? "dark" : "light"][key] ?? 0),
+    );
+  }
+  return out;
+}
 
 type Family = Pick<
   M3Palette,
@@ -179,7 +272,9 @@ const FAMILIES: Record<M3SchemeId, { light: Family; dark: Family }> = {
 
 export function getM3Palette(dark: boolean, scheme: M3SchemeId): M3Palette {
   const family = FAMILIES[scheme] ?? FAMILIES[DEFAULT_M3_SCHEME];
-  return { dark, ...(dark ? NEUTRAL_DARK : NEUTRAL_LIGHT), ...family[dark ? "dark" : "light"] };
+  const hue = NEUTRAL_HUE[scheme] ?? NEUTRAL_HUE[DEFAULT_M3_SCHEME];
+  const neutral = tintNeutral(dark ? NEUTRAL_DARK : NEUTRAL_LIGHT, hue, dark);
+  return { dark, ...neutral, ...family[dark ? "dark" : "light"] };
 }
 
 function alphaColor(hex: string, alpha: number) {

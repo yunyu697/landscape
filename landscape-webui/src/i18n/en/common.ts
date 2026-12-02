@@ -7,7 +7,6 @@ export default {
   sample_pending: "Waiting for data",
   sample_failed: "Sample failed",
   loading: "Loading…",
-  no_data: "No data",
   retry: "Retry",
   auto_refresh: "Auto-refresh",
   refresh_paused: "Refresh failed · paused",

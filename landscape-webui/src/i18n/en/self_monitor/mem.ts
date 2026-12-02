@@ -64,7 +64,6 @@ export default {
   custom_range: "Custom range",
   zero_fill_tip:
     "Missing minutes are filled with zeros (no data is displayed as zero usage).",
-  no_data: "No data",
   chart: {
     zoom: "Zoom",
     zoom_back: "Zoom back",

@@ -44,4 +44,6 @@ export default {
   certs: "证书管理",
   gateway: "服务网关",
   about: "关于",
+  unavailable: "页面不可用",
+  "not-found": "页面不存在",
 };

@@ -44,4 +44,6 @@ export default {
   certs: "Certificates",
   gateway: "Service Gateway",
   about: "About",
+  unavailable: "Page unavailable",
+  "not-found": "Page not found",
 };
