@@ -13,11 +13,6 @@ const languageOptions = [
   { label: "English", value: "en" },
 ];
 
-const themeOptions = [
-  { label: t("config.dark_mode"), value: "dark" },
-  { label: t("config.light_mode"), value: "light" },
-];
-
 const timezoneOptions = (Intl as any)
   .supportedValuesOf("timeZone")
   .map((tz: string) => ({
@@ -40,7 +35,7 @@ async function handleSave() {
 </script>
 
 <template>
-  <n-card :title="t('config.ui_title')" segmented id="ui-config">
+  <n-card :title="t('config.ui_title')" id="ui-config">
     <template #header-extra>
       <n-button type="primary" @click="handleSave">
         {{ t("config.save_ui") }}
@@ -52,15 +47,6 @@ async function handleSave() {
         <n-select
           v-model:value="prefStore.language"
           :options="languageOptions"
-          style="max-width: 300px"
-        />
-      </n-form-item>
-      <n-form-item :label="t('config.theme')">
-        <n-select
-          v-model:value="prefStore.theme"
-          :options="themeOptions"
-          disabled
-          :placeholder="t('config.theme_placeholder')"
           style="max-width: 300px"
         />
       </n-form-item>

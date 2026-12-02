@@ -12,6 +12,7 @@ import {
   DnsRound,
   HubFilled,
   HubRound,
+  InfoRound,
   QueryStatsFilled,
   QueryStatsRound,
   RouterFilled,
@@ -135,22 +136,24 @@ export const navigation: NavigationItem[] = [
     iconActive: AppsFilled,
   },
   {
+    // 指标只留两个入口：DNS 指标、连接。连接的实时/历史/网卡/源/目的
+    // 由页面顶部的 switcher 切，不再在侧栏重复列一遍。
     name: "routes.metric-group",
     icon: QueryStatsRound,
     iconActive: QueryStatsFilled,
     children: [
       { name: "routes.dns-metric" },
-      { name: "routes.self-monitor-memory", hideWhenUnavailable: true },
       { name: "routes.connect-live" },
-      { name: "routes.connect-iface" },
-      { name: "routes.connect-src" },
-      { name: "routes.connect-dst" },
-      { name: "routes.connect-history" },
     ],
   },
   {
     name: "routes.config",
     icon: SettingsRound,
     iconActive: SettingsFilled,
+  },
+  {
+    // 以前只能从页脚版权行进，主导航里完全找不到。
+    name: "routes.about",
+    icon: InfoRound,
   },
 ];

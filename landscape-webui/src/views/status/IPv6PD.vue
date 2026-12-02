@@ -53,7 +53,11 @@ async function get_info() {
         </n-grid-item>
       </n-grid>
     </n-flex>
-    <n-empty style="flex: 1" v-else></n-empty
+    <n-empty
+      v-else
+      style="flex: 1"
+      :description="t('network.ipv6pd_empty')"
+    ></n-empty
   ></n-flex>
 
   <!-- {{ infos }} -->

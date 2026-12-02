@@ -115,6 +115,29 @@ html[data-m3="dark"] { color-scheme: dark; }
   color: var(--m3-on-surface-variant); text-align: center; flex: 0 0 auto;
 }
 
+/* 窄屏：同一套 rail DOM 滑出成抽屉，不再另做一份 n-menu */
+.rail-scrim {
+  position: fixed; inset: 0; z-index: 1999;
+  background: color-mix(in srgb, #000 38%, transparent);
+  opacity: 0; pointer-events: none;
+  transition: opacity .2s ease;
+}
+.rail-scrim.show { opacity: 1; pointer-events: auto; }
+.m3-rail.is-mobile {
+  position: fixed; top: 0; left: 0; bottom: 0;
+  width: 280px; max-width: 86vw; flex: none; height: 100vh;
+  transform: translateX(-102%);
+  transition: transform .24s cubic-bezier(.2, 0, 0, 1);
+  z-index: 2000;
+  box-shadow: 0 12px 40px color-mix(in srgb, #000 28%, transparent);
+  padding-top: calc(12px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+}
+.m3-rail.is-mobile.is-expanded {
+  width: 280px; max-width: 86vw; flex: none;
+}
+.m3-rail.is-mobile.is-open { transform: none; }
+
 /* M3 top app bar + access tabs */
 .app-header {
   height: 56px !important;

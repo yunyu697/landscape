@@ -179,4 +179,6 @@ export default {
     redirect_flow_id: "Redirect Flow ID",
     default_ali: "Aliyun",
   },
+  redirect_empty:
+    "No redirect rules yet. Use Create in the top-left to add one: matching domains get rewritten to a chosen flow or upstream, and it doubles as ad blocking.",
 };

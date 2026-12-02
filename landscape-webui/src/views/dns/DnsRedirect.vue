@@ -45,7 +45,7 @@ const show_edit_modal = ref(false);
         </n-grid>
         <n-empty
           v-else-if="!loading"
-          :description="t('common.no_data')"
+          :description="t('dns.redirect_empty')"
           class="list-empty"
         />
       </div>

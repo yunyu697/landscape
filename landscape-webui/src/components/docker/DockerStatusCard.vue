@@ -30,10 +30,21 @@ const status_text = computed(() => {
   if (dockerStatus.docker_status.t === "stop") {
     return t("docker.docker_status.stopped");
   }
+  // 服务在跑、但拿不到容器列表（没有 docker CLI 或 socket 权限）时，不能再写「运行中」，
+  // 否则同一行里「运行中」和「客户端不可用」互相打脸。
+  if (dockerStatus.container_error) {
+    return t("docker.docker_status.client_only");
+  }
   return t("docker.docker_status.running", {
     count: dockerStatus.container_summarys.length,
   });
 });
+
+const dot_color = computed(() =>
+  dockerStatus.container_error
+    ? themeVars.value.warningColor
+    : get_service_status_color(dockerStatus.docker_status, themeVars),
+);
 
 async function start() {
   await start_docker_service();
@@ -49,7 +60,7 @@ async function stop() {
   >
     <template #header>
       <n-icon
-        :color="get_service_status_color(dockerStatus.docker_status, themeVars)"
+        :color="dot_color"
         size="16"
       >
         <DotMark />
@@ -92,9 +103,6 @@ async function stop() {
         style="min-height: 32px; flex-wrap: wrap"
       >
         <n-text depth="3">{{ status_text }}</n-text>
-        <n-text v-if="dockerStatus.container_error" type="warning">
-          {{ t("docker.docker_status.container_error") }}
-        </n-text>
       </n-flex>
     </n-spin>
     <!-- <template #footer> #footer </template>

@@ -68,7 +68,7 @@ async function handleSubmit() {
 </script>
 
 <template>
-  <n-card :title="t('config.password_title')" segmented id="password-config">
+  <n-card :title="t('config.password_title')" id="password-config">
     <n-form label-placement="left" label-width="140">
       <n-form-item :label="t('config.current_password')">
         <n-input

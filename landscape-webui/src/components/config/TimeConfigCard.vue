@@ -27,7 +27,7 @@ async function save() {
 </script>
 
 <template>
-  <n-card :title="t('config.time_title')" segmented id="time-config">
+  <n-card :title="t('config.time_title')" id="time-config">
     <template #header-extra>
       <n-button
         type="primary"

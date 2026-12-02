@@ -1,5 +1,5 @@
 export default {
-  "docker.client_unavailable": "Docker 服务不可用",
+  "docker.client_unavailable": "Docker 客户端不可用（服务可能已启动，但缺少 CLI 或 socket 权限）",
   "docker.create_failed": "创建容器失败",
   "docker.start_failed": "启动容器失败",
   "docker.stop_failed": "停止容器失败",

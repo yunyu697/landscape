@@ -28,7 +28,6 @@ async function handleSaveLanHostname() {
 <template>
   <n-card
     :title="t('config.lan_hostname_title')"
-    segmented
     id="lan-hostname-config"
   >
     <template #header-extra>

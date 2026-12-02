@@ -46,6 +46,7 @@ export default {
     failed: "Docker 服务异常，请查看系统日志",
     running: "Docker 服务运行中",
     container_error: "容器列表加载失败，Docker 客户端当前不可用",
+    client_only: "Docker 服务已启动，但客户端不可用（缺少 CLI 或 socket 权限）",
   },
   docker_image: {
     history_tasks: "历史任务",

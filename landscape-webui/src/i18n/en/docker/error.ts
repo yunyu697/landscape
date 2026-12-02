@@ -1,5 +1,5 @@
 export default {
-  "docker.client_unavailable": "Docker service is not available",
+  "docker.client_unavailable": "Docker client unavailable (the service may be running, but the CLI or socket permission is missing)",
   "docker.create_failed": "Failed to create container",
   "docker.start_failed": "Failed to start container",
   "docker.stop_failed": "Failed to stop container",

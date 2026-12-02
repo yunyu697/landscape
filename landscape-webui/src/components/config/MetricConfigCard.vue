@@ -57,7 +57,6 @@ async function handleSaveMetric() {
 <template>
   <n-card
     :title="t('config.' + kind + '_metric_title')"
-    segmented
     :id="kind + '-metric-config'"
   >
     <template #header-extra>

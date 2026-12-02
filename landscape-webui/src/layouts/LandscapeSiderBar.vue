@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, h, onMounted, ref, type Component, type VNodeChild } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useWindowSize } from "@vueuse/core";
 import { ChevronLeftRound, ChevronRightRound } from "@vicons/material";
-import { NIcon, type MenuOption } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import CopyRight from "@/components/CopyRight.vue";
@@ -11,17 +10,20 @@ import { useCapabilityStore } from "@/stores/capability";
 import { useAppsCatalog } from "@/stores/apps_catalog";
 import { navigation, withApps, type NavigationItem } from "@/router/navigation";
 
+const props = defineProps<{ mobile: boolean }>();
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
 const capabilityStore = useCapabilityStore();
 const appsCatalog = useAppsCatalog();
-defineProps<{ mobile: boolean }>();
 const open = defineModel<boolean>("open", { default: false });
 const { width: window_width } = useWindowSize();
 const is_wide = computed(() => window_width.value >= 1280);
 const expanded = ref(false);
-const show_full = computed(() => is_wide.value || expanded.value);
+// 移动端复用同一份 rail DOM：抽屉打开时按展开态渲染，关掉就滑出屏幕。
+const show_full = computed(
+  () => is_wide.value || expanded.value || props.mobile,
+);
 
 /** 应用组的孩子是动态的：启用了谁就多挂谁，应用管理固定在最后 */
 const nav = computed(() => withApps(navigation, appsCatalog.enabledKinds));
@@ -32,30 +34,6 @@ function isAvailable(item: NavigationItem): boolean {
   return typeof capability !== "string" || capabilityStore.HAS(capability);
 }
 
-function buildMenu(items: NavigationItem[]): MenuOption[] {
-  return items.flatMap(({ name, icon, children, hideWhenUnavailable }): MenuOption[] => {
-    const options = children ? buildMenu(children) : undefined;
-    const capability = children
-      ? undefined
-      : router.resolve({ name }).meta.capability;
-    const disabled =
-      typeof capability === "string" && !capabilityStore.HAS(capability);
-    if (disabled && hideWhenUnavailable) return [];
-    return [
-      {
-        key: name,
-        label: t(name),
-        icon: icon
-          ? (() => h(NIcon, null, { default: () => h(icon as any) }) as any)
-          : undefined,
-        children: options,
-        disabled: options ? options.every((child) => child.disabled) : disabled,
-      },
-    ];
-  });
-}
-
-const menuOptions = computed(() => buildMenu(nav.value));
 const railGroups = computed(() =>
   nav.value
     .filter((item) => isAvailable(item))
@@ -97,22 +75,23 @@ function handleGroup(group: NavigationItem) {
 </script>
 
 <template>
-  <n-drawer v-if="mobile" v-model:show="open" placement="left" :width="280">
-    <n-drawer-content
-      :title="t('common.navigation')"
-      closable
-      :body-content-style="{ padding: 0 }"
-    >
-      <n-menu :options="menuOptions" :value="activeMenu" @update:value="openRoute" />
-      <template #footer><CopyRight :icon="true" /></template>
-    </n-drawer-content>
-  </n-drawer>
+  <div
+    v-if="mobile"
+    class="rail-scrim"
+    :class="{ show: open }"
+    aria-hidden="true"
+    @click="open = false"
+  />
 
   <nav
-    v-else
     class="m3-rail"
-    :class="{ 'is-expanded': show_full }"
-    aria-label="主导航"
+    :class="{
+      'is-expanded': show_full,
+      'is-mobile': mobile,
+      'is-open': mobile && open,
+    }"
+    :inert="mobile && !open"
+    :aria-label="t('common.main_nav')"
   >
     <div class="rail-head">
       <div class="rail-logo" aria-hidden="true"><LandscapeMark /></div>
@@ -121,15 +100,26 @@ function handleGroup(group: NavigationItem) {
         <span>Router Console</span>
       </div>
       <button
-        v-if="!is_wide"
+        v-if="!is_wide && !mobile"
         class="rail-toggle"
-        :aria-label="show_full ? '收起导航' : '展开导航'"
-        :title="show_full ? '收起导航' : '展开导航'"
+        :aria-label="show_full ? t('common.collapse_nav') : t('common.expand_nav')"
+        :title="show_full ? t('common.collapse_nav') : t('common.expand_nav')"
         @click="expanded = !expanded"
       >
         <n-icon :size="20">
           <ChevronLeftRound v-if="show_full" />
           <ChevronRightRound v-else />
+        </n-icon>
+      </button>
+      <button
+        v-if="mobile"
+        class="rail-toggle"
+        :aria-label="t('common.close_nav')"
+        :title="t('common.close_nav')"
+        @click="open = false"
+      >
+        <n-icon :size="20">
+          <ChevronLeftRound />
         </n-icon>
       </button>
     </div>
@@ -174,6 +164,9 @@ function handleGroup(group: NavigationItem) {
       </div>
     </div>
 
-    <div v-if="show_full" class="rail-foot">Landscape Router</div>
+    <div v-if="show_full" class="rail-foot">
+      <CopyRight v-if="mobile" :icon="true" />
+      <template v-else>Landscape Router</template>
+    </div>
   </nav>
 </template>

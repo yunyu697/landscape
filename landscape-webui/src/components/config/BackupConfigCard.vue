@@ -43,7 +43,7 @@ async function import_file() {
 </script>
 
 <template>
-  <n-card :title="t('config.backup_title')" segmented id="backup-config">
+  <n-card :title="t('config.backup_title')" id="backup-config">
     <n-p>
       {{ t("config.backup_desc") }}
     </n-p>

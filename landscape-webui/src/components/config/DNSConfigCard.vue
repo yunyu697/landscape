@@ -43,7 +43,7 @@ async function saveBlock(save: () => Promise<void>) {
 
 <template>
   <n-space vertical size="large">
-    <n-card :title="t('config.dns_title')" segmented id="dns-config">
+    <n-card :title="t('config.dns_title')" id="dns-config">
       <template #header-extra>
         <n-button
           type="primary"
@@ -98,7 +98,7 @@ async function saveBlock(save: () => Promise<void>) {
       </n-form>
       <n-text depth="3">{{ t("config.dns_transports") }}</n-text>
     </n-card>
-    <n-card :title="t('config.doh_title')" segmented id="doh-config">
+    <n-card :title="t('config.doh_title')" id="doh-config">
       <template #header-extra>
         <n-button
           type="primary"

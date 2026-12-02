@@ -75,4 +75,6 @@ export default {
       "Nothing to probe: add at least one target or enable gateway probing",
     save_failed: "Save failed",
   },
+  ipv6pd_empty:
+    "No IPv6 PD prefix delegated by the upstream yet. This needs an ISP that supports prefix delegation and DHCPv6-PD enabled on the WAN interface.",
 };

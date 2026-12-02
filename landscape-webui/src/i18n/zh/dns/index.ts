@@ -173,4 +173,6 @@ export default {
     redirect_flow_id: "重定向的流 ID",
     default_ali: "阿里",
   },
+  redirect_empty:
+    "还没有重定向规则。点左上角「创建」可以新增一条：匹配的域名会被改写到指定流或上游，也能用来拦截广告域名。",
 };
