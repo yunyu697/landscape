@@ -618,8 +618,14 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 760px) {
+  /* 390 下 1fr 只有 134px，节点名 "trojan-tcp-reality-vl4g0pp5" 需 165px 被 ellipsis 裁 21px；
+     延迟列 78→60（"123 ms" 实测 52）、连接列 56→44（多为 1–2 位）、gap 10→8，1fr 回到 188。
+     见 LS-34。 */
   .nodes {
-    --cols: minmax(0, 1fr) 78px 56px;
+    --cols: minmax(0, 1fr) 60px 44px;
+  }
+  .nodes .tr {
+    gap: 8px;
   }
   .nodes .th > :nth-child(2),
   .nodes .tr > :nth-child(2),
@@ -643,6 +649,19 @@ onBeforeUnmount(() => {
   .egress__group > .cell-main {
     grid-column: 1 / -1;
     order: 2;
+  }
+}
+
+/* ≤480：三列下 1fr 只有 168px，最长节点名 "trojan-tcp-reality-vl4g0pp5" 需 191px，
+   仍被裁 23px。再收一列——连接数（第 5 格，多为 1–2 位）在手机上信息量最低，
+   让位给节点名后 1fr = 220px。见 LS-34。 */
+@media (max-width: 480px) {
+  .nodes {
+    --cols: minmax(0, 1fr) 60px;
+  }
+  .nodes .th > :nth-child(5),
+  .nodes .tr > :nth-child(5) {
+    display: none;
   }
 }
 </style>
