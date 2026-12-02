@@ -10,6 +10,7 @@ import type { AppInsight, InsightConnection, InsightNode } from "@/api/apps";
 import { get_insight, run_speedtest } from "@/api/apps";
 import { check_domain } from "@/api/dns_service";
 import DnsQueryRecords from "@/components/dns/DnsQueryRecords.vue";
+import { catDnsNote } from "@/data/catalog-i18n";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -258,7 +259,7 @@ onBeforeUnmount(() => {
             <p class="dns__head">
               {{ data.dns?.mihomo_enabled ? t("apps.mihomo_insight.dns_on") : t("apps.mihomo_insight.dns_off") }}
             </p>
-            <p class="muted dns__note">{{ data.dns?.note }}</p>
+            <p class="muted dns__note">{{ catDnsNote(data.dns?.note ?? "") }}</p>
           </div>
         </div>
         <div class="probe">

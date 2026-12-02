@@ -23,6 +23,13 @@ import {
   type EnableStep,
   type TailscalePlanResult,
 } from "@/api/apps";
+import {
+  catSummary as catSummaryOf,
+  catProbe as catProbeOf,
+  catScene,
+  catRuleSet,
+  catFix,
+} from "@/data/catalog-i18n";
 
 const props = defineProps<{
   show: boolean;
@@ -35,6 +42,10 @@ const props = defineProps<{
 const emit = defineEmits<{ (e: "update:show", v: boolean): void; (e: "saved"): void }>();
 
 const { t } = useI18n();
+
+// 后端 catalog 的业务文案（简介/场景/规则集/修复/探测项）走翻译层，未命中回退原文
+const catSummary = (fb: string) => catSummaryOf(props.kind, fb);
+const catProbe = (key: string, fb: string) => catProbeOf(props.kind, key, fb);
 
 const visible = computed({
   get: () => props.show,
@@ -963,7 +974,7 @@ const ruleCount = computed(() => {
 
             <div v-if="probes.length" class="status-grid">
               <div v-for="p in probes" :key="p.key" class="status-item" :class="p.ok ? 'ok' : 'bad'">
-                <strong>{{ p.label }}</strong>
+                <strong>{{ catProbe(p.key, p.label) }}</strong>
                 <span>{{ p.detail }}</span>
               </div>
             </div>
@@ -1017,7 +1028,7 @@ const ruleCount = computed(() => {
               <h2>{{ isProxy ? t("apps.drawer.basic_title_proxy") : t("apps.drawer.basic_title") }}</h2>
               <span class="pane-meta">{{ isProxy ? t("apps.drawer.basic_meta_proxy") : t("apps.drawer.basic_meta") }}</span>
             </header>
-            <p class="pane-desc">{{ catalog.spec.summary }}</p>
+            <p class="pane-desc">{{ catSummary(catalog.spec.summary) }}</p>
 
               <template v-if="isProxy">
                 <div
@@ -1102,8 +1113,8 @@ const ruleCount = computed(() => {
                     :class="{ active: profile.scene === s.id }"
                     @click="profile.scene = s.id"
                   >
-                    <strong>{{ s.name }}</strong>
-                    <span>{{ s.desc }}</span>
+                    <strong>{{ catScene(s.id, "name", s.name) }}</strong>
+                    <span>{{ catScene(s.id, "desc", s.desc) }}</span>
                   </div>
                 </n-grid-item>
               </n-grid>
@@ -1155,10 +1166,10 @@ const ruleCount = computed(() => {
                         @click="toggleRuleSet(rs.id, !ruleSetChecked(rs.id))"
                       >
                         <div class="option-head">
-                          <strong>{{ rs.name }}</strong>
+                          <strong>{{ catRuleSet(rs.id, "name", rs.name) }}</strong>
                           <span v-if="ruleSetChecked(rs.id)" class="option-check">✓</span>
                         </div>
-                        <span class="option-note">{{ rs.note }}</span>
+                        <span class="option-note">{{ catRuleSet(rs.id, "note", rs.note) }}</span>
                         <div v-if="ruleSetChecked(rs.id)" class="option-foot" @click.stop>
                           <n-tag v-if="ruleSetTarget(rs.id) === null" size="tiny" round>{{ t("apps.drawer.recommended") }}</n-tag>
                           <n-select
@@ -1189,10 +1200,10 @@ const ruleCount = computed(() => {
                         @click="toggleFix(f.id, !fixChecked(f.id))"
                       >
                         <div class="option-head">
-                          <strong>{{ f.name }}</strong>
+                          <strong>{{ catFix(f.id, "name", f.name) }}</strong>
                           <span v-if="fixChecked(f.id)" class="option-check">✓</span>
                         </div>
-                        <span class="option-note">{{ f.symptom }}</span>
+                        <span class="option-note">{{ catFix(f.id, "symptom", f.symptom) }}</span>
                       </div>
                     </div>
                   </div>

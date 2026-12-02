@@ -14,6 +14,7 @@ import {
 import { orderApps } from "@/lib/apps/order";
 import { useAppsCatalog } from "@/stores/apps_catalog";
 import AppDrawer from "@/components/apps/AppDrawer.vue";
+import { catSummary, catProbe } from "@/data/catalog-i18n";
 
 const { t } = useI18n();
 const message = useMessage();
@@ -227,7 +228,7 @@ onMounted(reload);
             </span>
           </template>
 
-          <p class="app-description">{{ app.summary }}</p>
+          <p class="app-description">{{ catSummary(app.kind, app.summary) }}</p>
 
           <div class="app-meta">
             <span class="app-meta-label">{{ t("apps.version") }}</span>
@@ -237,7 +238,7 @@ onMounted(reload);
           </div>
 
           <n-flex :size="6" class="app-probes" v-if="app.probes?.length">
-            <span v-for="p in app.probes" :key="p.key" class="app-chip">{{ p.label }}</span>
+            <span v-for="p in app.probes" :key="p.key" class="app-chip">{{ catProbe(app.kind, p.key, p.label) }}</span>
           </n-flex>
 
           <div class="app-foot">
