@@ -212,6 +212,69 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
+/* Touch targets. WCAG 2.5.8 asks for 24x24, the project targets 32x32. Small
+   controls keep their visual size and the layout rhythm; only the hit area
+   grows, through a transparent pseudo-element, so nothing reflows. */
+.n-button,
+.mh-more,
+.geo-rule-link,
+.service-pill {
+  position: relative;
+}
+.n-button::after,
+.mh-more::after,
+.geo-rule-link::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 32px);
+  height: max(100%, 32px);
+  transform: translate(-50%, -50%);
+  border-radius: inherit;
+}
+/* Service pills sit in a 6px flex gap: a 32px layer would cover its neighbours,
+   24px clears AA and still fits the rhythm. */
+.service-pill::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 24px);
+  height: max(100%, 24px);
+  transform: translate(-50%, -50%);
+  border-radius: inherit;
+}
+/* Anchor titles are the entries of the settings sidebar; they get a real 32px
+   row instead of a floating layer, so the rail rhythm matches the buttons. */
+.n-anchor-link__title {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+/* Number spinners sit flush against each other with no gap, so a floating layer
+   can never clear AA there (the two would cover each other). Widen the buttons
+   themselves to 24px instead; the field is 200px wide and absorbs it. */
+.n-input-number .n-button {
+  width: 24px !important;
+  min-width: 24px;
+}
+/* Row action buttons in the connection tables are 26x28 and flush, so their
+   measured hit area came out at 23x29. Give them the same floating layer; the
+   neighbour caps the width at one grid step, which still clears 24. */
+.actions :is(a, button) {
+  position: relative;
+}
+.actions :is(a, button)::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 32px);
+  height: max(100%, 32px);
+  transform: translate(-50%, -50%);
+}
+
 /* PWA / 刘海屏安全区 */
 @media (max-width: 768px) {
   .app-header {
