@@ -298,6 +298,30 @@ function removeCard(id: CardId) {
   height: 100%;
   border-radius: inherit;
 }
+/* compact 是固定三列骨架，窄屏每列不到 120px：标签会逐字竖排、节点名被截成
+   「vless-t...」。必须写在这条 .overview.compact 之后，靠顺序而不是特异性取胜。 */
+@container (max-width: 899px) {
+  .overview.compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* 2×2 刚好装下「系统信息 + CPU + 内存 + DNS」，不再让系统信息独占一行 */
+  .overview.compact > .overview-slot:first-child {
+    grid-column: auto;
+  }
+  /* 第 5 张起是列表型应用卡，跨满整行，免得右边空出半屏 */
+  .overview.compact > .overview-slot:nth-child(n + 5) {
+    grid-column: 1 / -1;
+  }
+}
+@container (max-width: 599px) {
+  .overview.compact {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .compact :deep(.n-card + .n-card) {
+    border-inline-start: 0;
+    border-top: 1px solid v-bind("theme.dividerColor");
+  }
+}
 @media (max-width: 700px) {
   .dashboard {
     padding: 16px;
