@@ -49,10 +49,28 @@ function logout() {
   frontEndStore.INSERT_USERNAME("");
   router.push("/login");
 }
+
+// Anchor jumps alone do not move focus when the target is a layout wrapper, so
+// make the target programmatically focusable and focus it explicitly.
+function focusRegion(id: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+  el.focus({ preventScroll: false });
+}
 </script>
 
 <template>
   <div style="flex: 1">
+    <a class="skip-link" href="#main-content" @click.prevent="focusRegion('main-content')">{{
+      t("common.skip_to_content")
+    }}</a>
+    <a
+      class="skip-link"
+      href="#primary-navigation"
+      @click.prevent="focusRegion('primary-navigation')"
+      >{{ t("common.skip_to_nav") }}</a
+    >
     <n-layout position="absolute" has-sider>
       <LandscapeSiderBar :mobile="mobile" v-model:open="menuOpen" />
       <n-layout>
@@ -125,6 +143,8 @@ function logout() {
             class="layout-content"
             content-style="flex:1; display: flex; height: 100%;"
             content-class="main-body"
+            id="main-content"
+            tabindex="-1"
           >
             <RouterView :key="route.name" />
           </n-layout>
@@ -172,5 +192,34 @@ function logout() {
   .layout-content {
     padding: 0 8px;
   }
+}
+
+/* Skip links stay off-screen until focused. When focused they dock to the top
+   centre — clear of the rail brand on the left and the header actions on the
+   right — so the first Tab of the page offers a way past the 40-odd rail
+   items without covering either. */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 4000;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--m3-surface);
+  color: var(--m3-on-surface);
+  font-size: 13px;
+  font-weight: 550;
+  text-decoration: none;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 12px;
+  outline: 2px solid var(--m3-primary);
+  outline-offset: 2px;
 }
 </style>

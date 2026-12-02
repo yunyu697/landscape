@@ -85,6 +85,8 @@ function handleGroup(group: NavigationItem) {
 
   <nav
     class="m3-rail"
+    id="primary-navigation"
+    tabindex="-1"
     :class="{
       'is-expanded': show_full,
       'is-mobile': mobile,
@@ -155,6 +157,11 @@ function handleGroup(group: NavigationItem) {
             :key="child.name"
             class="rail-child"
             :class="{ on: String(route.meta.activeMenu ?? route.name) === child.name }"
+            :aria-current="
+              String(route.meta.activeMenu ?? route.name) === child.name
+                ? 'page'
+                : undefined
+            "
             @click="openRoute(child.name)"
           >
             <span class="rail-child__dot" />
