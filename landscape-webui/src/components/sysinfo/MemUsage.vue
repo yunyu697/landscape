@@ -64,6 +64,7 @@ const getUsageColor = (percentage: number) => {
                 quaternary
                 circle
                 size="tiny"
+                :aria-label="t('self_monitor.mem.title')"
                 @click="router.push('/self-monitor/memory')"
               >
                 <template #icon>

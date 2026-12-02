@@ -2,5 +2,6 @@ export default {
   title: "无线服务配置",
   config: "配置",
   hostapd_config: "hostapd 配置",
+  switch_mode: "切换 Wi-Fi 模式",
   change_mode_confirm: "确定切换模式吗",
 };

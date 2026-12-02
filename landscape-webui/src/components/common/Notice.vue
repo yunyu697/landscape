@@ -1,8 +1,10 @@
 <script lang="ts" setup>
 import { HelpFilled } from "@vicons/carbon";
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import { useThemeVars } from "naive-ui";
 
+const { t } = useI18n();
 const props = withDefaults(defineProps<{ warn?: boolean }>(), { warn: false });
 
 const themeVars = useThemeVars();
@@ -15,7 +17,7 @@ const iconColor = computed(() =>
     <slot></slot>
     <n-popover trigger="hover">
       <template #trigger>
-        <n-button text>
+        <n-button text :aria-label="t('common.help')">
           <template #icon>
             <n-icon :color="iconColor"><HelpFilled /></n-icon>
           </template>

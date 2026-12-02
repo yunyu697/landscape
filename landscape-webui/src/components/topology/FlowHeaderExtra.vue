@@ -49,6 +49,16 @@ function toggle_down_devices() {
     </n-float-button>
     <n-float-button
       data-testid="topology-toggle-down"
+      :aria-label="
+        ifaceNodeStore.hide_down_dev
+          ? t('topology.show_down_devices')
+          : t('topology.hide_down_devices')
+      "
+      :title="
+        ifaceNodeStore.hide_down_dev
+          ? t('topology.show_down_devices')
+          : t('topology.hide_down_devices')
+      "
       @click="toggle_down_devices"
     >
       <n-icon :size="20">
@@ -58,6 +68,16 @@ function toggle_down_devices() {
     </n-float-button>
     <n-float-button
       data-testid="topology-toggle-lock"
+      :aria-label="
+        ifaceNodeStore.view_locked
+          ? t('topology.unlock_view')
+          : t('topology.lock_view')
+      "
+      :title="
+        ifaceNodeStore.view_locked
+          ? t('topology.unlock_view')
+          : t('topology.lock_view')
+      "
       @click="ifaceNodeStore.TOGGLE_VIEW_LOCK"
     >
       <n-icon :size="20">

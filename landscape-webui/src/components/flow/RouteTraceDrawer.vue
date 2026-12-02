@@ -386,7 +386,11 @@ function actionTagType(
         <n-card size="small" :title="t('flow.trace.step1_title')">
           <n-flex vertical :size="8">
             <n-flex :wrap="false" align="center">
-              <n-button size="small" @click="selectMode = !selectMode">
+              <n-button
+                size="small"
+                :aria-label="t('flow.trace.toggle_source_mode')"
+                @click="selectMode = !selectMode"
+              >
                 <template #icon>
                   <n-icon><ChangeCatalog /></n-icon>
                 </template>

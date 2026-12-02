@@ -187,7 +187,12 @@ watch(
           placement="bottom-end"
         >
           <template #trigger>
-            <n-button quaternary circle size="small">
+            <n-button
+              quaternary
+              circle
+              size="small"
+              :aria-label="t('common.settings')"
+            >
               <template #icon>
                 <n-icon :component="Settings" />
               </template>

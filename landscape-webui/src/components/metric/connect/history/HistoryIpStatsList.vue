@@ -83,6 +83,7 @@ const columns = computed(() => [
                     onMouseleave: (e: MouseEvent) => {
                       (e.currentTarget as HTMLElement).style.opacity = "0.6";
                     },
+                    "aria-label": t("metric.connect.tip.search_ip"),
                     onClick: () => emit("search:ip", row.ip),
                   },
                   {

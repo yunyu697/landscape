@@ -97,7 +97,7 @@ const status = computed(() => {
             <span>{{ t("lan_ipv6.prefix_info.ip_preferred_time") }}</span>
             <n-popover trigger="hover">
               <template #trigger>
-                <n-button text size="tiny">
+                <n-button text size="tiny" :aria-label="t('common.help')">
                   <template #icon>
                     <n-icon :size="14"><HelpFilled /></n-icon>
                   </template>
@@ -120,7 +120,7 @@ const status = computed(() => {
             <span>{{ t("lan_ipv6.prefix_info.ip_valid_time") }}</span>
             <n-popover trigger="hover">
               <template #trigger>
-                <n-button text size="tiny">
+                <n-button text size="tiny" :aria-label="t('common.help')">
                   <template #icon>
                     <n-icon :size="14"><HelpFilled /></n-icon>
                   </template>
@@ -140,7 +140,7 @@ const status = computed(() => {
             <span>{{ t("lan_ipv6.prefix_info.last_update") }}</span>
             <n-popover trigger="hover">
               <template #trigger>
-                <n-button text size="tiny">
+                <n-button text size="tiny" :aria-label="t('common.help')">
                   <template #icon>
                     <n-icon :size="14"><HelpFilled /></n-icon>
                   </template>

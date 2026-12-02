@@ -31,6 +31,7 @@ export default {
   trace: {
     title: "分流追踪",
     step1_title: "第一步：匹配源客户端",
+    toggle_source_mode: "切换来源填写方式",
     step2_title: "第二步：查询目标",
     select_device_placeholder: "选择已登记设备",
     src_ipv4_optional: "源 IPv4 (可选)",

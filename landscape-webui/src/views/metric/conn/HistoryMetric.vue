@@ -292,6 +292,7 @@ onMounted(() => {
                 quaternary
                 circle
                 size="tiny"
+                :aria-label="t('common.refresh')"
                 @click="metricStore.UPDATE_GLOBAL_HISTORY_STATS(true)"
                 :loading="metricStore.globalStatsLoading"
               >

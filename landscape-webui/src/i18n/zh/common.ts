@@ -118,6 +118,9 @@ export default {
   expand_nav: "展开导航",
   close_nav: "关闭导航",
   skip_to_content: "跳到主要内容",
+  settings: "设置",
+  switch_type: "切换类型",
+  help: "说明",
   skip_to_nav: "跳到主导航",
 
   theme: {

@@ -195,6 +195,23 @@ html[data-m3="dark"] { color-scheme: dark; }
 }
 .n-button { border: 0 !important; }
 
+/* Focus visibility. The M3 token reset drops naive-ui's inset focus ring, so a
+   keyboard user tabbing onto an icon-only control got no visual feedback at all
+   (measured: outline-style none, box-shadow none while :focus-visible matched).
+   One global ring here; per-view rules that need a tighter offset still win by
+   specificity. */
+.n-button:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--m3-primary);
+  outline-offset: 2px;
+}
+/* Select keeps its focus on the inner label div, which has no ring of its own. */
+.n-base-selection:has(:focus-visible) {
+  outline: 2px solid var(--m3-primary);
+  outline-offset: 2px;
+}
+
 /* PWA / 刘海屏安全区 */
 @media (max-width: 768px) {
   .app-header {

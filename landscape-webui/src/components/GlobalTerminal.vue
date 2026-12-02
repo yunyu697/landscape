@@ -247,6 +247,12 @@ function onResizeMove(event: PointerEvent) {
       <n-button
         circle
         class="float-btn"
+        :aria-label="
+          ptyStore.isOpen ? t('terminal.close_panel') : t('terminal.open_panel')
+        "
+        :title="
+          ptyStore.isOpen ? t('terminal.close_panel') : t('terminal.open_panel')
+        "
         :type="buttonType"
         :class="{ 'breathing-btn': ptyStore.hasUnread }"
         @click="toggleDrawer"
@@ -315,7 +321,14 @@ function onResizeMove(event: PointerEvent) {
               placement="bottom-end"
             >
               <template #trigger>
-                <n-button strong secondary type="default" size="tiny" circle>
+                <n-button
+                  strong
+                  secondary
+                  type="default"
+                  size="tiny"
+                  circle
+                  :aria-label="t('common.settings')"
+                >
                   <template #icon
                     ><n-icon :component="SettingsOutline"
                   /></template>
@@ -464,7 +477,14 @@ function onResizeMove(event: PointerEvent) {
             placement="bottom-end"
           >
             <template #trigger>
-              <n-button strong secondary type="default" size="tiny" circle>
+              <n-button
+                  strong
+                  secondary
+                  type="default"
+                  size="tiny"
+                  circle
+                  :aria-label="t('common.settings')"
+                >
                 <template #icon
                   ><n-icon :component="SettingsOutline"
                 /></template>

@@ -122,6 +122,9 @@ export default {
   expand_nav: "Expand navigation",
   close_nav: "Close navigation",
   skip_to_content: "Skip to main content",
+  settings: "Settings",
+  switch_type: "Switch type",
+  help: "Help",
   skip_to_nav: "Skip to navigation",
 
   theme: {

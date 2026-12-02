@@ -238,6 +238,7 @@ const node_style = computed(() => ({
                     type="error"
                     :focusable="false"
                     data-testid="topology-node-delete-pppd"
+                    :aria-label="t('common.delete')"
                     @click.stop
                   >
                     <template #icon>
@@ -254,6 +255,7 @@ const node_style = computed(() => ({
                 size="tiny"
                 :focusable="false"
                 data-testid="topology-node-edit-pppd"
+                :aria-label="t('topology.node.edit_pppd')"
                 @click.stop="show_pppd_edit_modal = true"
               >
                 <template #icon>
@@ -267,6 +269,7 @@ const node_style = computed(() => ({
                 size="tiny"
                 :focusable="false"
                 data-testid="topology-node-open-pppd"
+                :aria-label="t('topology.node.create_pppd')"
                 @click.stop="show_pppd_create_modal = true"
               >
                 <template #icon>
