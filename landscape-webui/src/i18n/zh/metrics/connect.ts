@@ -141,6 +141,5 @@ export default {
     reset_zoom: "重置缩放",
   },
   ip_stats: {
-    query_ip_ownership: "查询目标 IP 归属",
-  },
+    },
 };

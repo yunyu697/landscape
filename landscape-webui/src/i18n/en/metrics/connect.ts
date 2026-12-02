@@ -141,6 +141,5 @@ export default {
     reset_zoom: "Reset Zoom",
   },
   ip_stats: {
-    query_ip_ownership: "Query IP ownership",
-  },
+    },
 };

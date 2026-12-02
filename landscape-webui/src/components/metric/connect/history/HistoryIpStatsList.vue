@@ -3,7 +3,6 @@ import { h, computed } from "vue";
 import { formatSize, formatCount } from "@/lib/util";
 import { useThemeVars, NTooltip, NIcon, NButton } from "naive-ui";
 import { Search } from "@vicons/carbon";
-import { GlobeSearch24Regular } from "@vicons/fluent";
 import type {
   IpHistoryStat,
   ConnectSortKey,
@@ -61,44 +60,6 @@ const columns = computed(() => [
           ]),
           props.showGeoLookup
             ? h(GeoRuleLink, { target: { ip: row.ip } })
-            : null,
-          props.showGeoLookup
-            ? h(
-                NTooltip,
-                { trigger: "hover", placement: "right" },
-                {
-                  trigger: () =>
-                    h(
-                      NButton,
-                      {
-                        text: true,
-                        tag: "a",
-                        href: `https://edge-geo.y8955.workers.dev/${row.ip}`,
-                        target: "_blank",
-                        style: {
-                          fontSize: "16px",
-                          color: themeVars.value.warningColor,
-                          opacity: 0.6,
-                          display: "flex",
-                          transition: "opacity 0.2s",
-                        },
-                        onMouseenter: (e: MouseEvent) => {
-                          (e.currentTarget as HTMLElement).style.opacity = "1";
-                        },
-                        onMouseleave: (e: MouseEvent) => {
-                          (e.currentTarget as HTMLElement).style.opacity =
-                            "0.6";
-                        },
-                      },
-                      {
-                        icon: () =>
-                          h(NIcon, { component: GlobeSearch24Regular }),
-                      },
-                    ),
-                  default: () =>
-                    t("metric.connect.ip_stats.query_ip_ownership"),
-                },
-              )
             : null,
           h(
             NTooltip,

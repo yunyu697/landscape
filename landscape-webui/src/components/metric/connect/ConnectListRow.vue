@@ -14,7 +14,6 @@ import {
   Flash,
   Search,
 } from "@vicons/carbon";
-import { GlobeSearch24Regular } from "@vicons/fluent";
 import type {
   ConnectHistoryStatus,
   ConnectRealtimeStatus,
@@ -250,17 +249,6 @@ function switchView() {
         <GeoRuleLink :target="{ ip: item.dst_ip }">
           <span v-if="mobile">GeoIP</span>
         </GeoRuleLink>
-        <a
-          :href="`https://edge-geo.y8955.workers.dev/${item.dst_ip}`"
-          target="_blank"
-          rel="noopener noreferrer"
-          :title="$t('metric.connect.ip_stats.query_ip_ownership')"
-          :aria-label="$t('metric.connect.ip_stats.query_ip_ownership')"
-        >
-          <n-icon :component="GlobeSearch24Regular" /><span v-if="mobile">{{
-            $t("metric.connect.lookup")
-          }}</span>
-        </a>
         <button
           type="button"
           @click="emit('filter')"
