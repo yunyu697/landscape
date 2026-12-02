@@ -19,11 +19,11 @@ const { t } = useI18n();
 const message = useMessage();
 const catalog = useAppsCatalog();
 
-const fallback: AppSummary[] = [
+const fallback = computed<AppSummary[]>(() => [
   {
     kind: "mihomo",
     name: "mihomo",
-    summary: "接管需要走代理的流量。Landscape 负责把流量送进来，你只需要给它一个出口。",
+    summary: t("apps.summary_proxy"),
     configured: false,
     ready: false,
     enabled: false,
@@ -34,7 +34,7 @@ const fallback: AppSummary[] = [
   {
     kind: "sing-box",
     name: "sing-box",
-    summary: "接管需要走代理的流量。Landscape 负责把流量送进来，你只需要给它一个出口。",
+    summary: t("apps.summary_proxy"),
     configured: false,
     ready: false,
     enabled: false,
@@ -45,7 +45,7 @@ const fallback: AppSummary[] = [
   {
     kind: "tailscale",
     name: "Tailscale",
-    summary: "把设备连成一张私有网，不需要公网 IP，也不需要配端口映射。",
+    summary: t("apps.summary_mesh"),
     configured: false,
     ready: false,
     enabled: false,
@@ -53,9 +53,9 @@ const fallback: AppSummary[] = [
     minimal: [],
     probes: [],
   },
-];
+]);
 
-const apps = ref<AppSummary[]>(fallback);
+const apps = ref<AppSummary[]>(fallback.value);
 // 顺序规则固定在 lib/apps/order：英文按首字母、中文按拼音，中文排在英文之后。
 const ordered = computed(() => orderApps(apps.value));
 
@@ -216,7 +216,7 @@ onMounted(reload);
               </n-avatar>
               <div class="app-title">
                 <strong>{{ app.name }}</strong>
-                <span>应用</span>
+                <span>{{ t("apps.title") }}</span>
               </div>
             </n-flex>
           </template>
@@ -230,7 +230,7 @@ onMounted(reload);
           <p class="app-description">{{ app.summary }}</p>
 
           <div class="app-meta">
-            <span class="app-meta-label">版本</span>
+            <span class="app-meta-label">{{ t("apps.version") }}</span>
             <span class="app-meta-value" :title="app.version ?? ''">
               {{ app.version ? shortVersion(app.version) : t("apps.default_off") }}
             </span>
@@ -306,10 +306,10 @@ onMounted(reload);
             <li v-for="item in impactItems" :key="`${item.source}-${item.id}`">
               <span class="impact-src">{{
                 item.source === "static_nat4"
-                  ? "静态 NAT"
+                  ? t("apps.src_static_nat")
                   : item.source === "flow"
                     ? "FLOW"
-                    : "目的 IP 规则"
+                    : t("apps.src_dst_ip_rule")
               }}</span>
               <span class="impact-label">{{ item.label }}</span>
             </li>

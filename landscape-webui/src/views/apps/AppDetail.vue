@@ -140,7 +140,7 @@ refresh();
         <span v-if="status?.version" class="app-head__meta" :title="status.version">
           {{ (status.version.match(/\bv?\d+\.\d+\.\d+\b/) ?? [status.version])[0] }}
         </span>
-        <span v-if="status?.listen" class="app-head__meta">监听 {{ status.listen }}</span>
+        <span v-if="status?.listen" class="app-head__meta">{{ t("apps.drawer.listening", { addr: status.listen }) }}</span>
       </div>
       <div class="app-head__act">
         <n-button

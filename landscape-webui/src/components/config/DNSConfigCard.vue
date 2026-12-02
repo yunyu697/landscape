@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useDnsConfigStore } from "@/stores/dns_config";
-import { ref } from "vue";
+import { computed, ref } from "vue";
+import { useMediaQuery } from "@vueuse/core";
 import type { FormInst, FormRules } from "naive-ui";
 import { useMessage } from "naive-ui";
 import { useI18n } from "vue-i18n";
@@ -8,6 +9,10 @@ import { useI18n } from "vue-i18n";
 const dnsStore = useDnsConfigStore();
 const message = useMessage();
 const { t } = useI18n();
+
+// 窄屏 label 放不下就换到输入框上方：120px 固定宽度会把长标签挤成三行
+const narrow = useMediaQuery("(max-width: 560px)");
+const labelPlacement = computed(() => (narrow.value ? "top" : "left"));
 
 const formRef = ref<FormInst | null>(null);
 const rules: FormRules = {
@@ -57,7 +62,7 @@ async function saveBlock(save: () => Promise<void>) {
       <n-form
         :model="dnsStore.cache"
         :disabled="dnsStore.cache.hash === null || dnsStore.cache.saving"
-        label-placement="left"
+        :label-placement="labelPlacement"
         label-width="120"
       >
         <n-form-item :label="t('config.cache_capacity')">
@@ -114,7 +119,7 @@ async function saveBlock(save: () => Promise<void>) {
         :model="dnsStore.doh"
         :rules="rules"
         :disabled="dnsStore.doh.hash === null || dnsStore.doh.saving"
-        label-placement="left"
+        :label-placement="labelPlacement"
         label-width="120"
       >
         <n-form-item :label="t('config.doh_listen_port')" path="listenPort">

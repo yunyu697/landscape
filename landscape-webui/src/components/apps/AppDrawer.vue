@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { NDrawer, NDrawerContent } from "naive-ui";
 import {
   create_import,
@@ -33,6 +34,8 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ (e: "update:show", v: boolean): void; (e: "saved"): void }>();
 
+const { t } = useI18n();
+
 const visible = computed({
   get: () => props.show,
   set: (v: boolean) => emit("update:show", v),
@@ -59,7 +62,11 @@ const isProxy = computed(() => props.kind !== "tailscale");
 
 // 状态本身信息量大：版本串里只有版本号有用，其余塞进 title
 const stateText = computed(() =>
-  status.value?.active ? "运行中" : status.value?.installed ? "已安装·未运行" : "未安装",
+  status.value?.active
+    ? t("apps.state_running")
+    : status.value?.installed
+      ? t("apps.drawer.state_installed_stopped")
+      : t("apps.state_absent"),
 );
 const stateTone = computed(() =>
   status.value?.active ? "is-live" : status.value?.installed ? "is-idle" : "is-off",
@@ -70,38 +77,38 @@ const versionShort = computed(() => {
   return hit ? hit[0] : raw;
 });
 
-const targets = [
-  { label: "自动选择", value: "auto" },
-  { label: "代理", value: "proxy" },
-  { label: "流媒体", value: "media" },
-  { label: "AI 服务", value: "ai" },
-  { label: "直连", value: "direct" },
-  { label: "拦截", value: "reject" },
-];
+const targets = computed(() => [
+  { label: t("apps.drawer.target_auto"), value: "auto" },
+  { label: t("apps.drawer.target_proxy"), value: "proxy" },
+  { label: t("apps.drawer.target_media"), value: "media" },
+  { label: t("apps.drawer.target_ai"), value: "ai" },
+  { label: t("apps.drawer.target_direct"), value: "direct" },
+  { label: t("apps.drawer.target_reject"), value: "reject" },
+]);
 
 function targetLabel(v?: string | null) {
-  return targets.find((t) => t.value === v)?.label ?? "自动选择";
+  return targets.value.find((x) => x.value === v)?.label ?? t("apps.drawer.target_auto");
 }
 
-const kindOptions = [
-  { label: "域名后缀", value: "domain_suffix" },
-  { label: "完整域名", value: "domain" },
-  { label: "关键字", value: "domain_keyword" },
-  { label: "IP 网段", value: "ip_cidr" },
-  { label: "站点库", value: "geosite" },
-  { label: "IP 库", value: "geoip" },
-];
+const kindOptions = computed(() => [
+  { label: t("apps.drawer.match_domain_suffix"), value: "domain_suffix" },
+  { label: t("apps.drawer.match_domain"), value: "domain" },
+  { label: t("apps.drawer.match_domain_keyword"), value: "domain_keyword" },
+  { label: t("apps.drawer.match_ip_cidr"), value: "ip_cidr" },
+  { label: t("apps.drawer.match_geosite"), value: "geosite" },
+  { label: t("apps.drawer.match_geoip"), value: "geoip" },
+]);
 
 // 高级里的四件事各自独立成段，用同一排小标签切换。
 // 顺序按「先选规则，再管配置」：规则集 → 修复 → 规则包 → 配置。
 // 导入不是平级分区，它只是「配置」里的一种来源，跟保存、切换并列。
 type SubId = "rules" | "fixes" | "packs" | "config";
-const subs: { id: SubId; label: string }[] = [
-  { id: "rules", label: "规则集" },
-  { id: "fixes", label: "修复" },
-  { id: "packs", label: "规则包" },
-  { id: "config", label: "配置" },
-];
+const subs = computed<{ id: SubId; label: string }[]>(() => [
+  { id: "rules", label: t("apps.drawer.sub_rules") },
+  { id: "fixes", label: t("apps.drawer.sub_fixes") },
+  { id: "packs", label: t("apps.drawer.sub_packs") },
+  { id: "config", label: t("apps.drawer.sub_config") },
+]);
 const sub = ref<SubId>("rules");
 
 // 应用页的分区比抽屉页签更细：一个分区可能要几段抽屉内容拼起来。
@@ -121,10 +128,13 @@ function showSub(id: SubId): boolean {
 
 // 影响面只在抬头写一次，不再用一排 chip 占掉一整块
 const impactSummary = computed(() => {
-  if (!isProxy.value) return "登录后自动回读状态";
+  if (!isProxy.value) return t("apps.drawer.status_after_login");
   const rs = (profile.rule_sets ?? []).length;
   const fx = (profile.fixes ?? []).length;
-  return `${rs} 个规则集 · ${fx} 项修复 · ${ruleCount.value ? `${ruleCount.value} 条规则` : "条数待预览"}`;
+  const count = ruleCount.value
+    ? t("apps.drawer.impact_count", { n: ruleCount.value })
+    : t("apps.drawer.impact_pending");
+  return t("apps.drawer.impact", { rules: rs, fixes: fx, count });
 });
 
 /// 分段控件：左右键可切，不用鼠标也能走完
@@ -144,7 +154,7 @@ function onSegKey(e: KeyboardEvent) {
 function onSubKey(e: KeyboardEvent) {
   if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
   e.preventDefault();
-  const next = stepSeg(subs, sub.value, e.key === "ArrowRight" ? 1 : -1) as SubId;
+  const next = stepSeg(subs.value, sub.value, e.key === "ArrowRight" ? 1 : -1) as SubId;
   sub.value = next;
   (document.getElementById(`sub-${next}`) as HTMLElement | null)?.focus();
 }
@@ -169,7 +179,7 @@ function importSize(raw?: string) {
   return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 }
 function importDate(ts?: number) {
-  if (!ts) return "早前导入";
+  if (!ts) return t("apps.drawer.early_import");
   const d = new Date(ts * 1000);
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
@@ -203,12 +213,14 @@ async function addImport(name: string, raw: string, source: string, normalize = 
       profile.active_import = list[list.length - 1].id;
     }
     if (r.overrides?.length) {
-      window.$message?.success(`已导入并覆写 ${r.overrides.length} 项（原件已留档）`);
+      window.$message?.success(
+        t("apps.drawer.msg_imported_overridden", { n: r.overrides.length }),
+      );
     } else {
-      window.$message?.success("已导入（原件已留档）");
+      window.$message?.success(t("apps.drawer.msg_imported"));
     }
   } catch (e: any) {
-    window.$message?.error(e?.response?.data ?? e?.message ?? "导入失败");
+    window.$message?.error(e?.response?.data ?? e?.message ?? t("apps.drawer.msg_import_failed"));
   }
 }
 function setActiveImport(id: string) {
@@ -233,11 +245,16 @@ async function removeImport(id: string) {
   const idx = list.findIndex((c) => c.id === id);
   if (idx < 0) return;
   if (profile.active_import === id) {
-    window.$message?.warning("正在用的配置不能直接删，先切到别的再删");
+    window.$message?.warning(t("apps.drawer.msg_active_delete_blocked"));
     return;
   }
   list.splice(idx, 1);
-  await persistLibrary(`已删除「${hit?.source_name || "配置"}」，原件一并删除`, "删除失败");
+  await persistLibrary(
+    t("apps.drawer.msg_deleted", {
+      name: hit?.source_name || t("apps.drawer.config_word"),
+    }),
+    t("apps.drawer.msg_delete_failed"),
+  );
 }
 
 async function commitRename() {
@@ -246,14 +263,17 @@ async function commitRename() {
   editingId.value = "";
   const hit = importList().find((c) => c.id === id);
   if (!hit) return;
-  const name = String(hit.source_name ?? "").trim() || "未命名配置";
+  const name = String(hit.source_name ?? "").trim() || t("apps.drawer.unnamed_config");
   hit.source_name = name;
-  await persistLibrary(`已重命名为「${name}」`, "重命名失败");
+  await persistLibrary(
+    t("apps.drawer.msg_renamed", { name }),
+    t("apps.drawer.msg_rename_failed"),
+  );
 }
 function addPasted() {
   const text = pasteText.value.trim();
   if (!text) return;
-  addImport("粘贴的配置", text, "paste");
+  addImport(t("apps.drawer.paste_config_name"), text, "paste");
   pasteText.value = "";
   pasteOpen.value = false;
 }
@@ -265,15 +285,15 @@ const originText = ref("");
 const originLoading = ref(false);
 
 async function openOrigin(c: any) {
-  originName.value = c.source_name || "未命名配置";
+  originName.value = c.source_name || t("apps.drawer.unnamed_config");
   originText.value = "";
   originOpen.value = true;
   originLoading.value = true;
   try {
     const r = await get_import_origin(props.kind, c.id);
-    originText.value = r?.exists ? r.content : "（这份还没有留下原件：它是更早版本导入的，或者是运行态导出的）";
+    originText.value = r?.exists ? r.content : t("apps.drawer.origin_empty");
   } catch (e: any) {
-    originText.value = `取原件失败：${e?.message ?? ""}`;
+    originText.value = t("apps.drawer.origin_read_failed", { msg: e?.message ?? "" });
   } finally {
     originLoading.value = false;
   }
@@ -297,7 +317,10 @@ const switching = ref("");
 function defaultSaveName() {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, "0");
-  return `运行配置 ${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return t("apps.drawer.runtime_config_name", {
+    md: `${p(d.getMonth() + 1)}-${p(d.getDate())}`,
+    hm: `${p(d.getHours())}:${p(d.getMinutes())}`,
+  });
 }
 function openSave() {
   saveName.value = defaultSaveName();
@@ -311,14 +334,16 @@ async function saveRunning() {
   try {
     const r = await get_config(props.kind);
     if (!r?.content?.trim()) {
-      window.$message?.warning("还没有生成过配置文件，先保存并生效一次");
+      window.$message?.warning(t("apps.drawer.msg_no_config_yet"));
       return;
     }
     // 运行态配置本身就是成品，不再走一遍覆写
     await addImport(name, r.content, "runtime", false);
     saveOpen.value = false;
   } catch (e: any) {
-    window.$message?.error(e?.response?.data ?? e?.message ?? "读取运行配置失败");
+    window.$message?.error(
+      e?.response?.data ?? e?.message ?? t("apps.drawer.msg_read_runtime_failed"),
+    );
   } finally {
     busy.value = false;
   }
@@ -330,7 +355,7 @@ async function switchTo(c: any) {
   switching.value = c.id;
   profile.active_import = c.id;
   try {
-    await runEnable(c.source_name || "未命名配置");
+    await runEnable(c.source_name || t("apps.drawer.unnamed_config"));
   } finally {
     switching.value = "";
   }
@@ -399,8 +424,8 @@ const KIND_MAP: Record<string, string> = {
 };
 
 function mapTarget(raw: string): string | null {
-  const t = raw.trim();
-  return TARGET_ALIAS[t] ?? TARGET_ALIAS[t.toUpperCase()] ?? null;
+  const s = raw.trim();
+  return TARGET_ALIAS[s] ?? TARGET_ALIAS[s.toUpperCase()] ?? null;
 }
 
 /// 解析多行规则：能认的直接成条目，认不出的策略名聚合成组，交给用户点一次
@@ -484,11 +509,11 @@ async function load() {
       }
       // 配置文件库：老版本只有单份 imported，读进来时补成一条，用户看到的还是同一份
       const legacy = p.imported?.raw?.trim()
-        ? [{ id: "cfg-legacy", source_name: p.imported.source_name || "原来的配置", raw: p.imported.raw, imported_at: 0, source: "legacy" }]
+        ? [{ id: "cfg-legacy", source_name: p.imported.source_name || t("apps.drawer.legacy_config"), raw: p.imported.raw, imported_at: 0, source: "legacy" }]
         : [];
       profile.imports = (Array.isArray(p.imports) ? p.imports : []).map((c: any, i: number) => ({
         id: c.id || `cfg-${i + 1}`,
-        source_name: c.source_name || `配置 ${i + 1}`,
+        source_name: c.source_name || t("apps.drawer.config_n", { n: i + 1 }),
         raw: String(c.raw ?? ""),
         imported_at: Number(c.imported_at ?? 0),
         source: c.source || "",
@@ -503,7 +528,7 @@ async function load() {
           : profile.imports[0]?.id ?? "";
     }
   } catch (e: any) {
-    window.$message?.error(e?.response?.data ?? e?.message ?? "加载应用信息失败");
+    window.$message?.error(e?.response?.data ?? e?.message ?? t("apps.drawer.msg_load_failed"));
   } finally {
     loading.value = false;
   }
@@ -552,7 +577,7 @@ function buildPayload() {
       .filter((c) => String(c.raw ?? "").trim())
       .map((c) => ({
         id: c.id,
-        source_name: String(c.source_name ?? "").trim() || "未命名配置",
+        source_name: String(c.source_name ?? "").trim() || t("apps.drawer.unnamed_config"),
         raw: c.raw,
         imported_at: Number(c.imported_at ?? 0),
         source: c.source ?? "",
@@ -567,7 +592,7 @@ function buildPayload() {
     profile.imported = null;
     // 规则包落盘：包级出口是持久字段；规则出口留空表示跟随本包
     profile.custom_rule_sets = (profile.custom_rule_sets ?? []).map((p: any) => ({
-      name: String(p.name ?? "").trim() || "未命名规则包",
+      name: String(p.name ?? "").trim() || t("apps.drawer.unnamed_pack"),
       enabled: p.enabled !== false,
       target: p.target ?? null,
       rules: (p.rules ?? [])
@@ -612,7 +637,7 @@ async function runPreview() {
       result.value = r as CompileResult;
     }
   } catch (e: any) {
-    window.$message?.error(e?.response?.data ?? e?.message ?? "预览失败");
+    window.$message?.error(e?.response?.data ?? e?.message ?? t("apps.drawer.msg_preview_failed"));
   } finally {
     busy.value = false;
   }
@@ -627,13 +652,13 @@ async function runSave() {
     } else {
       result.value = r as CompileResult;
     }
-    window.$message?.success("已保存并生成配置");
+    window.$message?.success(t("apps.drawer.msg_saved"));
     emit("saved");
   } catch (e: any) {
     // 后端的拒绝理由（比如"新配置没通过内核校验，已保留上一份可运行的"）在 response.data 里，
     // 只取 e.message 会退化成 "Request failed with status code 400"。
     const detail = typeof e?.response?.data === "string" ? e.response.data : e?.message;
-    window.$message?.error(detail ?? "保存失败");
+    window.$message?.error(detail ?? t("apps.drawer.msg_save_failed"));
   } finally {
     busy.value = false;
   }
@@ -664,15 +689,18 @@ async function runEnable(switchLabel?: string) {
     status.value = r.status ?? status.value;
     if (r.compile) applyCompile(r.compile);
     const bad = steps.value.filter((x) => !x.ok);
-    if (bad.length) window.$message?.warning(`「${bad[0].name}」没通过，看下面的清单`);
+    if (bad.length)
+      window.$message?.warning(t("apps.drawer.msg_check_failed", { name: bad[0].name }));
     else
       window.$message?.success(
-        switchLabel ? `已切换到「${switchLabel}」，还没启动` : "已启用，去它的页面点启动",
+        switchLabel
+          ? t("apps.drawer.msg_enabled_switch", { name: switchLabel })
+          : t("apps.drawer.msg_enabled"),
       );
     emit("saved");
   } catch (e: any) {
     const detail = typeof e?.response?.data === "string" ? e.response.data : e?.message;
-    window.$message?.error(detail ?? "启用失败");
+    window.$message?.error(detail ?? t("apps.drawer.msg_enable_failed"));
     refreshStatus();
   } finally {
     enabling.value = false;
@@ -684,7 +712,7 @@ async function runProbe() {
   try {
     probes.value = await run_probes(props.kind);
   } catch (e: any) {
-    window.$message?.error(e?.response?.data ?? e?.message ?? "探测失败");
+    window.$message?.error(e?.response?.data ?? e?.message ?? t("apps.drawer.msg_probe_failed"));
   } finally {
     probing.value = false;
   }
@@ -693,10 +721,10 @@ async function runProbe() {
 async function doStop() {
   try {
     await stop_app(props.kind);
-    window.$message?.success("已停止");
+    window.$message?.success(t("apps.drawer.msg_stopped"));
     await refreshStatus();
   } catch (e: any) {
-    window.$message?.error(e?.response?.data ?? e?.message ?? "停止失败");
+    window.$message?.error(e?.response?.data ?? e?.message ?? t("apps.drawer.msg_stop_failed"));
   }
 }
 
@@ -704,9 +732,9 @@ async function doLogs() {
   showLogs.value = !showLogs.value;
   if (!showLogs.value) return;
   try {
-    logsText.value = (await get_logs(props.kind, 120)) || "（还没有日志）";
+    logsText.value = (await get_logs(props.kind, 120)) || t("apps.drawer.msg_no_logs");
   } catch {
-    logsText.value = "取日志失败";
+    logsText.value = t("apps.drawer.msg_logs_failed");
   }
 }
 
@@ -770,7 +798,11 @@ function packs(): any[] {
 }
 
 function addPack() {
-  packs().push({ name: `规则包 ${packs().length + 1}`, enabled: true, rules: [] });
+  packs().push({
+    name: t("apps.drawer.pack_default_name", { n: packs().length + 1 }),
+    enabled: true,
+    rules: [],
+  });
 }
 
 function removePack(index: number) {
@@ -811,7 +843,7 @@ function applyPaste(index: number) {
   const pack = packs()[index];
   const parsed = parseRuleText(st.text);
   if (!parsed.rules.length && !parsed.unsupported) {
-    window.$message?.warning("没解析出规则，检查一下格式");
+    window.$message?.warning(t("apps.drawer.msg_no_rules_parsed"));
     return;
   }
   pack.rules.push(...parsed.rules);
@@ -821,11 +853,11 @@ function applyPaste(index: number) {
   st.paste = false;
   const names = Object.keys(parsed.unknown);
   if (parsed.unsupported) {
-    window.$message?.warning(`有 ${parsed.unsupported} 行不是支持的规则类型，已跳过`);
+    window.$message?.warning(t("apps.drawer.msg_unsupported", { n: parsed.unsupported }));
   } else if (names.length) {
-    window.$message?.warning(`有 ${names.length} 个策略名不认识，需要你点一次`);
+    window.$message?.warning(t("apps.drawer.msg_unknown_policies", { n: names.length }));
   } else {
-    window.$message?.success(`已加入 ${parsed.rules.length} 条规则`);
+    window.$message?.success(t("apps.drawer.msg_rules_added", { n: parsed.rules.length }));
   }
 }
 
@@ -853,7 +885,7 @@ function pickFile() {
 async function readFile(file: File) {
   const text = await file.text();
   if (!text.trim()) {
-    window.$message?.warning(`${file.name} 是空文件`);
+    window.$message?.warning(t("apps.drawer.msg_empty_file", { name: file.name }));
     return;
   }
   addImport(file.name, text, "upload");
@@ -899,7 +931,7 @@ const ruleCount = computed(() => {
       <template v-if="!inline" #header>
         <n-flex align="center" :size="10">
           <strong>{{ catalog?.spec.name ?? kind }}</strong>
-          <span class="app-help">{{ result?.ready || plan?.ready ? "已配置" : "未配置" }}</span>
+          <span class="app-help">{{ result?.ready || plan?.ready ? t("apps.drawer.configured") : t("apps.drawer.unconfigured") }}</span>
         </n-flex>
       </template>
 
@@ -912,13 +944,13 @@ const ruleCount = computed(() => {
                 <strong>{{ stateText }}</strong>
                 <span class="runtime-meta">
                   <span v-if="versionShort" :title="status?.version">{{ versionShort }}</span>
-                  <span v-if="status?.listen">监听 {{ status.listen }}</span>
+                  <span v-if="status?.listen">{{ t("apps.drawer.listening", { addr: status.listen }) }}</span>
                 </span>
               </div>
               <n-flex :size="6">
-                <n-button size="small" :loading="probing" @click="runProbe">探测</n-button>
-                <n-button size="small" @click="doLogs">日志</n-button>
-                <n-button size="small" :disabled="!status?.active" @click="doStop">停止</n-button>
+                <n-button size="small" :loading="probing" @click="runProbe">{{ t("apps.drawer.probe") }}</n-button>
+                <n-button size="small" @click="doLogs">{{ t("apps.drawer.logs") }}</n-button>
+                <n-button size="small" :disabled="!status?.active" @click="doStop">{{ t("apps.stop") }}</n-button>
               </n-flex>
             </div>
 
@@ -940,7 +972,13 @@ const ruleCount = computed(() => {
           </div>
 
           <!-- 分段控件：容器一层填充，选中段自身成胶囊；与全站按钮同一套形状 -->
-          <nav v-if="!inline" class="seg" role="tablist" aria-label="配置分区" @keydown="onSegKey">
+          <nav
+            v-if="!inline"
+            class="seg"
+            role="tablist"
+            :aria-label="t('apps.drawer.aria_segments')"
+            @keydown="onSegKey"
+          >
             <button
               id="seg-basic"
               role="tab"
@@ -949,7 +987,7 @@ const ruleCount = computed(() => {
               :tabindex="tab === 'basic' ? 0 : -1"
               @click="tab = 'basic'"
             >
-              基础
+              {{ t("apps.drawer.tab_basic") }}
             </button>
             <button
               v-if="catalog.spec.scenes.length"
@@ -960,7 +998,7 @@ const ruleCount = computed(() => {
               :tabindex="tab === 'scene' ? 0 : -1"
               @click="tab = 'scene'"
             >
-              场景
+              {{ t("apps.drawer.tab_scene") }}
             </button>
             <button
               id="seg-advanced"
@@ -970,32 +1008,36 @@ const ruleCount = computed(() => {
               :tabindex="tab === 'advanced' ? 0 : -1"
               @click="tab = 'advanced'"
             >
-              高级
+              {{ t("apps.drawer.tab_advanced") }}
             </button>
           </nav>
 
           <section v-show="showPane('basic')" class="pane" role="tabpanel" aria-labelledby="seg-basic">
             <header class="pane-head">
-              <h2>{{ isProxy ? "接入方式" : "接入" }}</h2>
-              <span class="pane-meta">{{ isProxy ? "只需要一项" : "留空则首次启用时给登录链接" }}</span>
+              <h2>{{ isProxy ? t("apps.drawer.basic_title_proxy") : t("apps.drawer.basic_title") }}</h2>
+              <span class="pane-meta">{{ isProxy ? t("apps.drawer.basic_meta_proxy") : t("apps.drawer.basic_meta") }}</span>
             </header>
             <p class="pane-desc">{{ catalog.spec.summary }}</p>
 
               <template v-if="isProxy">
-                <div class="seg seg--inline app-mode" role="group" aria-label="接入来源">
+                <div
+                  class="seg seg--inline app-mode"
+                  role="group"
+                  :aria-label="t('apps.drawer.aria_source')"
+                >
                   <button
                     class="seg__item"
                     :aria-pressed="profile.sub_mode !== 'nodes'"
                     @click="profile.sub_mode = 'provider'"
                   >
-                    订阅链接
+                    {{ t("apps.drawer.src_subscription") }}
                   </button>
                   <button
                     class="seg__item"
                     :aria-pressed="profile.sub_mode === 'nodes'"
                     @click="profile.sub_mode = 'nodes'"
                   >
-                    节点链接
+                    {{ t("apps.drawer.src_nodes") }}
                   </button>
                 </div>
                 <n-input
@@ -1009,30 +1051,30 @@ const ruleCount = computed(() => {
                   v-model:value="profile.node_text"
                   type="textarea"
                   :autosize="{ minRows: 4, maxRows: 10 }"
-                  placeholder="一行一个：ss://… / trojan://… / vless://… / hysteria2://…"
+                  :placeholder="t('apps.drawer.nodes_placeholder')"
                 />
                 <p class="app-help">
-                  只需要这一项。DNS、路由、TUN、防火墙都由 Landscape 负责，不需要在这里配置。
+                  {{ t("apps.drawer.proxy_only_note") }}
                 </p>
               </template>
 
               <template v-else>
                 <n-flex vertical :size="12">
                   <div>
-                    <div class="app-label">授权 Key</div>
+                    <div class="app-label">{{ t("apps.drawer.auth_key") }}</div>
                     <n-input
                       v-model:value="profile.auth_key"
                       type="password"
                       show-password-on="click"
-                      placeholder="tskey-auth-…（留空则首次启用时给登录链接）"
+                      :placeholder="t('apps.drawer.auth_key_placeholder')"
                       clearable
                     />
                   </div>
                   <n-flex align="center" justify="space-between" class="app-row">
                     <div>
-                      <div class="app-label">接受对端子网路由</div>
+                      <div class="app-label">{{ t("apps.drawer.accept_routes") }}</div>
                       <div class="app-help">
-                        开启后对端网段会进入本机路由表，可能与现有局域网冲突。
+                        {{ t("apps.drawer.accept_routes_note") }}
                       </div>
                     </div>
                     <n-switch v-model:value="profile.accept_routes" />
@@ -1049,10 +1091,10 @@ const ruleCount = computed(() => {
             aria-labelledby="seg-scene"
           >
             <header class="pane-head">
-              <h2>分流场景</h2>
-              <span class="pane-meta">选一个即可</span>
+              <h2>{{ t("apps.drawer.scene_title") }}</h2>
+              <span class="pane-meta">{{ t("apps.drawer.scene_meta") }}</span>
             </header>
-            <p class="pane-desc">场景决定默认的分流倾向，选一个就行，不需要自己写规则。</p>
+            <p class="pane-desc">{{ t("apps.drawer.scene_desc") }}</p>
               <n-grid cols="1 560:2" :x-gap="12" :y-gap="12">
                 <n-grid-item v-for="s in catalog.spec.scenes" :key="s.id">
                   <div
@@ -1074,12 +1116,12 @@ const ruleCount = computed(() => {
             aria-labelledby="seg-advanced"
           >
               <div v-if="isProxy" class="stack">
-                <p class="pane-desc">仅保存只入库；保存并生效会写盘并重载，运行中的会重启一次。</p>
+                <p class="pane-desc">{{ t("apps.drawer.advanced_note") }}</p>
                 <nav
                   v-if="!inline"
                   class="seg seg--sub"
                   role="tablist"
-                  aria-label="高级分区"
+                  :aria-label="t('apps.drawer.aria_advanced')"
                   @keydown="onSubKey"
                 >
                   <button
@@ -1098,9 +1140,9 @@ const ruleCount = computed(() => {
 
                 <section v-show="showSub('rules')" class="pane-block" role="tabpanel">
                   <div class="block-line">
-                    <p class="pane-desc">勾选需要的规则集；每一组都能单独选出口，不选就用推荐值。</p>
+                    <p class="pane-desc">{{ t("apps.drawer.rules_desc") }}</p>
                     <span class="block-meta">
-                      {{ (profile.rule_sets ?? []).length }} / {{ catalog.rule_sets.length }} 已启用
+                      {{ t("apps.drawer.rules_count", { on: (profile.rule_sets ?? []).length, total: catalog.rule_sets.length }) }}
                     </span>
                   </div>
                   <div class="section-body">
@@ -1118,7 +1160,7 @@ const ruleCount = computed(() => {
                         </div>
                         <span class="option-note">{{ rs.note }}</span>
                         <div v-if="ruleSetChecked(rs.id)" class="option-foot" @click.stop>
-                          <n-tag v-if="ruleSetTarget(rs.id) === null" size="tiny" round>推荐</n-tag>
+                          <n-tag v-if="ruleSetTarget(rs.id) === null" size="tiny" round>{{ t("apps.drawer.recommended") }}</n-tag>
                           <n-select
                             size="small"
                             class="option-select"
@@ -1134,8 +1176,8 @@ const ruleCount = computed(() => {
 
                 <section v-show="showSub('fixes')" class="pane-block" role="tabpanel">
                   <div class="block-line">
-                    <p class="pane-desc">症状对得上就勾上，不用管规则怎么写。</p>
-                    <span class="block-meta">{{ (profile.fixes ?? []).length }} 项已启用</span>
+                    <p class="pane-desc">{{ t("apps.drawer.fixes_desc") }}</p>
+                    <span class="block-meta">{{ t("apps.drawer.fixes_count", { n: (profile.fixes ?? []).length }) }}</span>
                   </div>
                   <div class="section-body">
                     <div class="option-grid">
@@ -1159,9 +1201,9 @@ const ruleCount = computed(() => {
                 <section v-show="showSub('packs')" class="pane-block" role="tabpanel">
                   <div class="block-line">
                     <p class="pane-desc">
-                      把一组规则存成一张卡片，比如几条 Mediafire 规则存成「Mediafire」，以后勾一下就用。
+                      {{ t("apps.drawer.packs_desc") }}
                     </p>
-                    <span class="block-meta">{{ (profile.custom_rule_sets ?? []).length }} 个</span>
+                    <span class="block-meta">{{ t("apps.drawer.packs_count", { n: (profile.custom_rule_sets ?? []).length }) }}</span>
                   </div>
                   <div class="section-body">
 
@@ -1174,26 +1216,26 @@ const ruleCount = computed(() => {
                         <n-input
                           v-model:value="pack.name"
                           size="small"
-                          placeholder="规则包名称"
+                          :placeholder="t('apps.drawer.pack_name_placeholder')"
                           class="pack-name"
                         />
                         <n-switch v-model:value="pack.enabled" size="small" />
-                        <n-button size="tiny" quaternary @click="removePack(pi)">删除</n-button>
+                        <n-button size="tiny" quaternary @click="removePack(pi)">{{ t("apps.drawer.delete") }}</n-button>
                       </div>
 
                       <div class="pack-target">
-                        <span class="row-hint">本包默认出口</span>
+                        <span class="row-hint">{{ t("apps.drawer.pack_default_target") }}</span>
                         <n-select
                           size="small"
                           class="row-select"
                           :value="packTarget(pack)"
                           :options="targets"
                           clearable
-                          placeholder="自动选择"
+                          :placeholder="t('apps.drawer.target_auto')"
                           @update:value="(v: string | null) => setPackTarget(pi, v)"
                         />
                         <span class="row-hint">
-                          没单独设出口的规则都用它<template v-if="overriddenCount(pi)">（{{ overriddenCount(pi) }} 条已单独指定，不受影响）</template>
+                          {{ t("apps.drawer.pack_default_hint") }}<template v-if="overriddenCount(pi)">{{ t("apps.drawer.pack_default_overridden", { n: overriddenCount(pi) }) }}</template>
                         </span>
                       </div>
 
@@ -1203,15 +1245,15 @@ const ruleCount = computed(() => {
                         class="unknown-row"
                       >
                         <div class="unknown-text">
-                          <span>未识别策略</span>
+                          <span>{{ t("apps.drawer.unknown_strategy") }}</span>
                           <code>{{ name }}</code>
-                          <span>· {{ count }} 条</span>
+                          <span>{{ t("apps.drawer.unknown_count", { n: count }) }}</span>
                         </div>
                         <n-select
                           size="small"
                           class="row-select"
                           :options="targets"
-                          placeholder="选一个出口"
+                          :placeholder="t('apps.drawer.pick_target')"
                           @update:value="(v: string) => resolveUnknown(pi, String(name), v)"
                         />
                       </div>
@@ -1230,19 +1272,19 @@ const ruleCount = computed(() => {
                           v-model:value="r.target"
                           :options="targets"
                           clearable
-                          placeholder="跟随本包"
+                          :placeholder="t('apps.drawer.follow_pack')"
                         />
-                        <n-button size="tiny" quaternary @click="removeRule(pi, ri)">删</n-button>
+                        <n-button size="tiny" quaternary @click="removeRule(pi, ri)">{{ t("apps.drawer.remove_rule") }}</n-button>
                       </div>
 
                       <div class="pack-actions">
-                        <n-button size="small" dashed @click="addRuleToPack(pi)">+ 一条规则</n-button>
+                        <n-button size="small" dashed @click="addRuleToPack(pi)">{{ t("apps.drawer.add_rule") }}</n-button>
                         <n-button
                           size="small"
                           dashed
                           @click="packState(pi).paste = !packState(pi).paste"
                         >
-                          粘贴多条
+                          {{ t("apps.drawer.paste_many") }}
                         </n-button>
                       </div>
 
@@ -1251,22 +1293,22 @@ const ruleCount = computed(() => {
                           v-model:value="packState(pi).text"
                           type="textarea"
                           :autosize="{ minRows: 5, maxRows: 12 }"
-                          placeholder="一行一条，例如 DOMAIN-SUFFIX,mediafire.com,DIRECT"
+                          :placeholder="t('apps.drawer.paste_rules_placeholder')"
                         />
                         <n-flex justify="end" :size="8">
                           <n-button size="small" text @click="packState(pi).paste = false">
-                            取消
+                            {{ t("apps.drawer.cancel") }}
                           </n-button>
                           <n-button size="small" type="primary" @click="applyPaste(pi)">
-                            解析并加入
+                            {{ t("apps.drawer.parse_add") }}
                           </n-button>
                         </n-flex>
                       </div>
                     </div>
 
-                    <n-button size="small" dashed block @click="addPack">+ 新建规则包</n-button>
+                    <n-button size="small" dashed block @click="addPack">{{ t("apps.drawer.new_pack") }}</n-button>
                     <p v-if="pendingCount()" class="row-warn">
-                      还有 {{ pendingCount() }} 条规则没定出口：有包级出口就跟随包，否则按「代理」处理。
+                      {{ t("apps.drawer.pending_warn", { n: pendingCount() }) }}
                     </p>
                   </div>
                 </section>
@@ -1274,10 +1316,10 @@ const ruleCount = computed(() => {
                 <section v-show="showSub('config')" class="pane-block pane-block--config" role="tabpanel">
                   <div class="block-line">
                     <p class="pane-desc">
-                      这里管的是「哪个配置文件在跑」：保存当前运行配置，或者在已保存的几份之间切换。
+                      {{ t("apps.drawer.config_desc") }}
                     </p>
                     <span class="block-meta">
-                      {{ importList().length }} 份<template v-if="activeImport"> · 当前 {{ activeImport.source_name }}</template>
+                      {{ t("apps.drawer.config_count", { n: importList().length }) }}<template v-if="activeImport">{{ t("apps.drawer.config_current", { name: activeImport.source_name }) }}</template>
                     </span>
                   </div>
 
@@ -1287,17 +1329,17 @@ const ruleCount = computed(() => {
                         v-model:value="saveName"
                         size="small"
                         class="cfg-save-name"
-                        placeholder="给这份配置起个名字"
+                        :placeholder="t('apps.drawer.config_name_placeholder')"
                         @keyup.enter="saveRunning"
                       />
-                      <n-button size="small" text @click="saveOpen = false">取消</n-button>
-                      <n-button size="small" type="primary" :loading="busy" @click="saveRunning">保存</n-button>
+                      <n-button size="small" text @click="saveOpen = false">{{ t("apps.drawer.cancel") }}</n-button>
+                      <n-button size="small" type="primary" :loading="busy" @click="saveRunning">{{ t("apps.drawer.save") }}</n-button>
                     </template>
                     <template v-else>
                       <n-button size="small" secondary :loading="busy" @click="openSave">
-                        保存当前运行配置
+                        {{ t("apps.drawer.save_running") }}
                       </n-button>
-                      <span class="app-help">读回磁盘上正在生效的那份，存进下面的列表。</span>
+                      <span class="app-help">{{ t("apps.drawer.save_running_note") }}</span>
                     </template>
                   </div>
 
@@ -1318,13 +1360,13 @@ const ruleCount = computed(() => {
                             @keyup.enter="commitRename"
                             @blur="commitRename"
                           />
-                          <strong v-else>{{ c.source_name || "未命名配置" }}</strong>
-                          <span v-if="c.id === profile.active_import" class="cfg-badge">当前</span>
+                          <strong v-else>{{ c.source_name || t("apps.drawer.unnamed_config") }}</strong>
+                          <span v-if="c.id === profile.active_import" class="cfg-badge">{{ t("apps.drawer.current") }}</span>
                         </div>
                         <span class="cfg-meta">
-                          {{ importLineCount(c.raw) }} 行 · {{ importSize(c.raw) }} · {{ importDate(c.imported_at) }}
-                          <template v-if="c.overwrite_count"> · 已覆写 {{ c.overwrite_count }} 项</template>
-                          <template v-else-if="c.source === 'runtime'"> · 运行态导出</template>
+                          {{ t("apps.drawer.lines", { n: importLineCount(c.raw) }) }} · {{ importSize(c.raw) }} · {{ importDate(c.imported_at) }}
+                          <template v-if="c.overwrite_count">{{ t("apps.drawer.overwritten", { n: c.overwrite_count }) }}</template>
+                          <template v-else-if="c.source === 'runtime'">{{ t("apps.drawer.runtime_export") }}</template>
                         </span>
                       </div>
                       <div class="cfg-actions">
@@ -1335,11 +1377,11 @@ const ruleCount = computed(() => {
                           :loading="switching === c.id"
                           @click.stop="switchTo(c)"
                         >
-                          切换
+                          {{ t("apps.drawer.switch_to") }}
                         </n-button>
-                        <n-button size="tiny" text @click.stop="downloadImport(c)">下载</n-button>
-                        <n-button size="tiny" text @click.stop="openOrigin(c)">原件</n-button>
-                        <n-button size="tiny" text @click.stop="editingId = c.id">重命名</n-button>
+                        <n-button size="tiny" text @click.stop="downloadImport(c)">{{ t("apps.drawer.download") }}</n-button>
+                        <n-button size="tiny" text @click.stop="openOrigin(c)">{{ t("apps.drawer.origin") }}</n-button>
+                        <n-button size="tiny" text @click.stop="editingId = c.id">{{ t("apps.drawer.rename") }}</n-button>
                         <n-popconfirm @positive-click="removeImport(c.id)">
                           <template #trigger>
                             <n-button
@@ -1348,18 +1390,18 @@ const ruleCount = computed(() => {
                               :disabled="c.id === profile.active_import"
                               @click.stop
                             >
-                              删除
+                              {{ t("apps.drawer.delete") }}
                             </n-button>
                           </template>
-                          删除后原件一并删掉，不可恢复。确定删「{{ c.source_name || "未命名配置" }}」？
+                          {{ t("apps.drawer.delete_confirm", { name: c.source_name || t("apps.drawer.unnamed_config") }) }}
                         </n-popconfirm>
                       </div>
                     </div>
                   </div>
-                  <p v-else class="app-help">还没有保存过配置。先保存当前运行配置，或者从下面导入一份。</p>
+                  <p v-else class="app-help">{{ t("apps.drawer.no_config") }}</p>
 
                   <div class="cfg-import">
-                    <div class="cfg-subhead">导入</div>
+                    <div class="cfg-subhead">{{ t("apps.drawer.import_section") }}</div>
                     <div
                       class="drop-zone"
                       :class="{ 'is-drag': dragging }"
@@ -1368,8 +1410,8 @@ const ruleCount = computed(() => {
                       @drop.prevent="onDrop"
                       @click="pickFile"
                     >
-                      <strong>拖入配置文件</strong>
-                      <span class="app-help">可一次选多个（.yaml / .yml / .conf / .txt / .json）</span>
+                      <strong>{{ t("apps.drawer.drop_title") }}</strong>
+                      <span class="app-help">{{ t("apps.drawer.drop_note") }}</span>
                     </div>
                     <input
                       ref="fileInput"
@@ -1380,18 +1422,18 @@ const ruleCount = computed(() => {
                       @change="onFilePick"
                     />
                     <n-button size="small" text @click="pasteOpen = !pasteOpen">
-                      {{ pasteOpen ? "收起粘贴框" : "也可以直接粘贴内容" }}
+                      {{ pasteOpen ? t("apps.drawer.collapse_paste") : t("apps.drawer.paste_content") }}
                     </n-button>
                     <template v-if="pasteOpen">
                       <n-input
                         v-model:value="pasteText"
                         type="textarea"
                         :autosize="{ minRows: 5, maxRows: 12 }"
-                        placeholder="粘贴 Clash / mihomo 配置文件内容"
+                        :placeholder="t('apps.drawer.paste_config_placeholder')"
                       />
                       <n-flex justify="end">
                         <n-button size="small" :disabled="!pasteText.trim()" @click="addPasted">
-                          加入配置列表
+                          {{ t("apps.drawer.add_to_list") }}
                         </n-button>
                       </n-flex>
                     </template>
@@ -1400,15 +1442,15 @@ const ruleCount = computed(() => {
               </div>
 
               <section v-else class="pane-block pane-block--flat">
-                <div class="app-label">对外宣告的子网</div>
+                <div class="app-label">{{ t("apps.drawer.subnet_label") }}</div>
                 <n-input
                   v-model:value="profile.subnet_text"
                   type="textarea"
                   :autosize="{ minRows: 2, maxRows: 6 }"
-                  placeholder="一行一个，例如 192.168.10.0/24"
+                  :placeholder="t('apps.drawer.subnet_placeholder')"
                 />
-                <div class="app-label" style="margin-top: 12px">出口节点</div>
-                <n-input v-model:value="profile.exit_node" placeholder="留空表示不启用" clearable />
+                <div class="app-label" style="margin-top: 12px">{{ t("apps.drawer.exit_node") }}</div>
+                <n-input v-model:value="profile.exit_node" :placeholder="t('apps.drawer.exit_node_placeholder')" clearable />
                 <n-flex
                   justify="space-between"
                   align="center"
@@ -1416,13 +1458,13 @@ const ruleCount = computed(() => {
                   style="margin-top: 12px"
                 >
                   <div>
-                    <div class="app-label">允许 Tailscale 接管 DNS</div>
-                    <div class="app-help">会与 Landscape 的 DNS 抢 53 端口，默认关闭。</div>
+                    <div class="app-label">{{ t("apps.drawer.accept_dns") }}</div>
+                    <div class="app-help">{{ t("apps.drawer.accept_dns_note") }}</div>
                   </div>
                   <n-switch v-model:value="profile.accept_dns" />
                 </n-flex>
                 <n-flex justify="space-between" align="center" class="app-row">
-                  <div class="app-label">允许通过 Tailscale 登录 SSH</div>
+                  <div class="app-label">{{ t("apps.drawer.ssh_login") }}</div>
                   <n-switch v-model:value="profile.ssh" />
                 </n-flex>
               </section>
@@ -1430,9 +1472,9 @@ const ruleCount = computed(() => {
 
           <div v-if="result" class="result-block">
             <n-flex align="center" :size="8" class="result-head">
-              <strong>编译结果</strong>
-              <n-tag size="small">{{ result.total_rules }} 条规则</n-tag>
-              <n-tag size="small" v-if="result.proxy_count">{{ result.proxy_count }} 个出口</n-tag>
+              <strong>{{ t("apps.drawer.compiled") }}</strong>
+              <n-tag size="small">{{ t("apps.drawer.result_rules", { n: result.total_rules }) }}</n-tag>
+              <n-tag size="small" v-if="result.proxy_count">{{ t("apps.drawer.result_exits", { n: result.proxy_count }) }}</n-tag>
             </n-flex>
             <n-flex :size="6" class="layer-list">
               <n-tag v-for="l in result.layers" :key="l.name" size="small" round>
@@ -1449,19 +1491,19 @@ const ruleCount = computed(() => {
               {{ w }}
             </n-alert>
             <div v-if="result.overrides?.length" class="override-list">
-              <div class="app-label">被覆写的设置</div>
+              <div class="app-label">{{ t("apps.drawer.overrides") }}</div>
               <div v-for="(o, i) in result.overrides" :key="i" class="override-row">
                 <code>{{ o.field }}</code>
                 <n-tag size="tiny">{{ o.action }}</n-tag>
                 <span>{{ o.reason }}</span>
               </div>
             </div>
-            <div v-if="result.config_path" class="app-help">已写入 {{ result.config_path }}</div>
+            <div v-if="result.config_path" class="app-help">{{ t("apps.drawer.written_to", { path: result.config_path }) }}</div>
           </div>
 
           <div v-if="plan" class="result-block">
             <div class="result-head">
-              <strong>将执行的命令</strong>
+              <strong>{{ t("apps.drawer.commands") }}</strong>
             </div>
             <div v-for="(c, i) in plan.commands" :key="i" class="cmd-row">
               <code>{{ c.program }} {{ c.args.join(" ") }}</code>
@@ -1488,13 +1530,13 @@ const ruleCount = computed(() => {
         class="drawer-foot drawer-foot--inline"
       >
         <span class="foot-hint">
-          {{ sub === "config" ? "配置库的增删改会立刻写入，不用再点保存" : impactSummary }}
+          {{ sub === "config" ? t("apps.drawer.foot_config_saved") : impactSummary }}
         </span>
         <n-flex v-if="sub !== 'config'" :size="8">
-          <n-button size="small" quaternary :loading="busy" @click="runPreview">预览</n-button>
-          <n-button size="small" :loading="busy" @click="runSave">仅保存</n-button>
+          <n-button size="small" quaternary :loading="busy" @click="runPreview">{{ t("apps.drawer.preview") }}</n-button>
+          <n-button size="small" :loading="busy" @click="runSave">{{ t("apps.drawer.save_only") }}</n-button>
           <n-button size="small" type="primary" :loading="enabling" @click="runEnable">
-            保存并生效
+            {{ t("apps.drawer.save_apply") }}
           </n-button>
         </n-flex>
       </n-flex>
@@ -1502,13 +1544,13 @@ const ruleCount = computed(() => {
       <template v-if="!inline" #footer>
         <n-flex justify="space-between" align="center" class="drawer-foot">
           <span class="foot-hint">
-            {{ sub === "config" ? "配置库的增删改会立刻写入，不用再点保存" : impactSummary }}
+            {{ sub === "config" ? t("apps.drawer.foot_config_saved") : impactSummary }}
           </span>
           <n-flex v-if="sub !== 'config'" :size="8">
-            <n-button quaternary :loading="busy" @click="runPreview">预览</n-button>
-            <n-button :loading="busy" @click="runSave">仅保存</n-button>
+            <n-button quaternary :loading="busy" @click="runPreview">{{ t("apps.drawer.preview") }}</n-button>
+            <n-button :loading="busy" @click="runSave">{{ t("apps.drawer.save_only") }}</n-button>
             <n-button type="primary" :loading="enabling" @click="runEnable">
-              保存并生效
+              {{ t("apps.drawer.save_apply") }}
             </n-button>
           </n-flex>
         </n-flex>
@@ -1519,13 +1561,13 @@ const ruleCount = computed(() => {
   <n-modal
     v-model:show="originOpen"
     preset="card"
-    :title="`原件 · ${originName}`"
+    :title="t('apps.drawer.origin_title', { name: originName })"
     class="origin-modal"
     style="width: min(720px, 92vw)"
   >
     <div class="origin-body">
       <p class="app-help">
-        导入当时的原始文件，只读。运行用的是覆写件，原件只用来核对与重新导入。
+        {{ t("apps.drawer.origin_note") }}
       </p>
       <n-input
         :value="originText"
@@ -1533,14 +1575,14 @@ const ruleCount = computed(() => {
         readonly
         :autosize="{ minRows: 12, maxRows: 22 }"
         :loading="originLoading"
-        placeholder="加载中…"
+        :placeholder="t('apps.drawer.loading')"
       />
     </div>
     <template #footer>
       <n-flex justify="end" :size="8">
-        <n-button size="small" @click="originOpen = false">关闭</n-button>
+        <n-button size="small" @click="originOpen = false">{{ t("apps.drawer.close") }}</n-button>
         <n-button size="small" :disabled="!originText.trim()" @click="downloadOrigin">
-          下载原件
+          {{ t("apps.drawer.download_origin") }}
         </n-button>
       </n-flex>
     </template>
