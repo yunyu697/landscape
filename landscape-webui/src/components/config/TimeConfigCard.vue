@@ -40,7 +40,7 @@ async function save() {
     </template>
     <n-form
       label-placement="left"
-      label-width="160"
+      label-width="140"
       :disabled="!store.loaded || store.saving"
     >
       <n-form-item :label="t('config.time_enabled')">

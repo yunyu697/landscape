@@ -144,8 +144,10 @@ onMounted(async () => {
   min-width: 0; /* 防止内容撑破 flex 容器 */
 }
 
+/* 236 = 目录最长项 "DNS over HTTPS（DoH）"（文本实测 179px）+ 链接内距 28 + 目录内距 16
+   + 13px 余量；220 时该项被 ellipsis 吃掉 3px（176/179）。见 LS-32。 */
 .side-nav {
-  width: 220px;
+  width: 236px;
   flex-shrink: 0;
   position: sticky;
   top: 24px;
