@@ -463,3 +463,35 @@ html[data-m3="dark"] { color-scheme: dark; }
   background-color: transparent !important;
   border-top-color: color-mix(in srgb, var(--m3-on-surface) 10%, transparent);
 }
+
+/* Empty states are a one-line explanation: keep the stock graphic small and
+   quiet, and render the copy in the secondary text colour so it stays legible
+   on both light and dark surfaces. Page-level max-width is left to the owning
+   view. */
+.n-empty .n-empty__icon {
+  opacity: 0.55;
+  transform: scale(0.85);
+}
+
+.n-empty .n-empty__description {
+  margin-top: 4px;
+  color: var(--m3-on-surface-variant);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+/* Inside a table the empty row is a continuation of the header, not a
+   standalone illustration: drop the graphic and tighten the block so the
+   table still reads as one unit. */
+.n-data-table .n-empty {
+  padding: 16px 0;
+}
+
+.n-data-table .n-empty .n-empty__icon {
+  display: none;
+}
+
+.n-empty .n-empty__extra {
+  margin-top: 12px;
+}
+

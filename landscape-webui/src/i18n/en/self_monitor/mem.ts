@@ -70,4 +70,8 @@ export default {
     zoom_back: "Zoom back",
     reset_zoom: "Reset",
   },
+  live_empty:
+    "No live samples yet. Once self-monitoring is on, memory is sampled every second and the curve appears within a few seconds.",
+  history_empty:
+    "No memory records in this range. Self-monitoring may have been off, or nothing was sampled during that period.",
 };

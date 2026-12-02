@@ -53,7 +53,7 @@ const show_edit_modal = ref(false);
         />
         <n-empty
           v-else-if="!loading"
-          :description="t('common.no_data')"
+          :description="t('firewall.static_mapping_v6_empty')"
           class="mapping-empty"
         />
       </div>
@@ -76,5 +76,10 @@ const show_edit_modal = ref(false);
   display: grid;
   place-items: center;
   padding: 48px 0;
+}
+
+.mapping-empty :deep(.n-empty__description) {
+  max-width: 520px;
+  margin: 0 auto;
 }
 </style>

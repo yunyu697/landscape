@@ -22,4 +22,12 @@ export default {
   mode_reachable: "Directly Reachable",
   mode_wan_reachable: "WAN Reachable",
   mode_next_hop: "Next Hop {ip}",
+  empty_ipv4_wan:
+    "No IPv4 upstream routes. They appear once a WAN interface gets an address and installs a default route.",
+  empty_ipv6_wan:
+    "No IPv6 upstream routes. They appear once the upstream hands out an IPv6 prefix.",
+  empty_ipv4_lan:
+    "No IPv4 LAN routes. They appear once a subnet is assigned to the local network.",
+  empty_ipv6_lan:
+    "No IPv6 LAN routes. They appear once a PD prefix is assigned to the LAN.",
 };

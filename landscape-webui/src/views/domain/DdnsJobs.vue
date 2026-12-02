@@ -811,7 +811,11 @@ onMounted(async () => {
         :data="items"
         :bordered="false"
         :single-line="false"
-      />
+      >
+        <template #empty>
+          <n-empty size="small" class="table-empty" :description="t('ddns.job_empty')" />
+        </template>
+      </n-data-table>
       <div v-else class="list-loading-placeholder" />
       </n-spin>
     </div>
@@ -1050,6 +1054,13 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+
+
+.table-empty :deep(.n-empty__description) {
+  max-width: 520px;
+  margin: 0 auto;
+}
+
 .ddns-detail-table-wrapper {
   overflow-x: auto;
 }

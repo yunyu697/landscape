@@ -89,5 +89,7 @@ export default {
 
   // Card
   no_rules: "暂无网关规则",
+  rules_empty:
+    "还没有网关规则。新建一条后，按域名（或 SNI）把请求转发到指定上游，就能把内部服务暴露到某个端口。",
   add_domain: "添加域名",
 };

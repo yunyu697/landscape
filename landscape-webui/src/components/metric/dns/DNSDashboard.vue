@@ -325,7 +325,7 @@ defineExpose({ refresh: loadSummary, failed });
         <n-empty
           v-else-if="!list.data?.length"
           size="small"
-          :description="t('metric.dns.dash.no_data')"
+          :description="t('metric.dns.dash.list_empty')"
         />
         <ol v-else>
           <li v-for="item in list.data" :key="item.name">
@@ -523,6 +523,10 @@ defineExpose({ refresh: loadSummary, failed });
 }
 .ranking-panel :deep(.n-empty) {
   padding: 28px 0;
+}
+.ranking-panel :deep(.n-empty__description) {
+  margin: 0 auto;
+  font-size: 12px;
 }
 .ranking-note {
   display: block;

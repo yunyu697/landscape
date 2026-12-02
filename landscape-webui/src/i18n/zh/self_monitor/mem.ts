@@ -68,4 +68,8 @@ export default {
     zoom_back: "缩放回退",
     reset_zoom: "还原",
   },
+  live_empty:
+    "还没有实时采样。自监控开启后每秒采集一次内存，等几秒就会出现曲线。",
+  history_empty:
+    "这个时间范围内没有内存记录。自监控当时可能没开启，或那段时间没有采样。",
 };

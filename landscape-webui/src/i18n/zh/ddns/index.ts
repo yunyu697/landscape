@@ -63,4 +63,6 @@ export default {
     "支持填写泛域名记录，例如 *.example.com。创建时可一次填写多个域名，每行会创建一个独立 DDNS 任务。",
   zone_records_hint:
     "一个 DDNS 任务对应一个顶级域名，例如 example.com。子记录请填写相对名称：root 表示根域名，home 表示 home.example.com，* 表示泛域名。保存时会自动把 root 转成 {'@'}。相同子记录不能重复。",
+  job_empty:
+    "还没有 DDNS 任务。新建一个任务后，它会把 WAN 或指定设备当前的公网地址自动同步到你的域名记录。",
 };

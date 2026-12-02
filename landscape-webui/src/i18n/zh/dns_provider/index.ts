@@ -9,4 +9,6 @@ export default {
   provider_profile: "服务商配置",
   provider_profile_required: "请选择 DNS 服务商配置",
   provider_validation_failed: "DNS 服务商凭据校验失败",
+  profile_empty:
+    "还没有 DNS 服务商配置。添加一个（Cloudflare、阿里云、DNSPod 等）并填好凭据后，签发证书和 DDNS 才能自动写入 TXT / A 记录。",
 };

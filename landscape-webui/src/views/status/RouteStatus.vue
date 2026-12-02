@@ -196,7 +196,11 @@ onMounted(refresh);
             :data="status.ipv4_wan"
             :bordered="false"
             size="small"
-          />
+          >
+            <template #empty>
+              <n-empty size="small" class="table-empty" :description="t('route_status.empty_ipv4_wan')" />
+            </template>
+          </n-data-table>
           <n-h3 prefix="bar" style="margin: 4px 0">
             {{ t("route_status.ipv6_wan") }}
           </n-h3>
@@ -205,7 +209,11 @@ onMounted(refresh);
             :data="status.ipv6_wan"
             :bordered="false"
             size="small"
-          />
+          >
+            <template #empty>
+              <n-empty size="small" class="table-empty" :description="t('route_status.empty_ipv6_wan')" />
+            </template>
+          </n-data-table>
         </n-flex>
       </n-tab-pane>
       <n-tab-pane name="lan" :tab="t('route_status.tab_lan')">
@@ -218,7 +226,11 @@ onMounted(refresh);
             :data="status.ipv4_lan"
             :bordered="false"
             size="small"
-          />
+          >
+            <template #empty>
+              <n-empty size="small" class="table-empty" :description="t('route_status.empty_ipv4_lan')" />
+            </template>
+          </n-data-table>
           <n-h3 prefix="bar" style="margin: 4px 0">
             {{ t("route_status.ipv6_lan") }}
           </n-h3>
@@ -227,9 +239,22 @@ onMounted(refresh);
             :data="status.ipv6_lan"
             :bordered="false"
             size="small"
-          />
+          >
+            <template #empty>
+              <n-empty size="small" class="table-empty" :description="t('route_status.empty_ipv6_lan')" />
+            </template>
+          </n-data-table>
         </n-flex>
       </n-tab-pane>
     </n-tabs>
   </n-flex>
 </template>
+
+<style scoped>
+
+
+.table-empty :deep(.n-empty__description) {
+  max-width: 520px;
+  margin: 0 auto;
+}
+</style>

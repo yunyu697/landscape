@@ -83,6 +83,7 @@ export default {
     top_blocked: "Top Blocked",
     latency_subtitle: "Avg latency (min 3 samples)",
     no_data: "No Data",
+    list_empty: "No queries in the last 5 minutes",
     from_samples: "From {count} samples",
     rules: "Domain Rules",
     ip_rules: "IP Rules",

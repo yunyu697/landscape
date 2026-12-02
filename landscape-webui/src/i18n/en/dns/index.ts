@@ -181,4 +181,6 @@ export default {
   },
   redirect_empty:
     "No redirect rules yet. Use Create in the top-left to add one: matching domains get rewritten to a chosen flow or upstream, and it doubles as ad blocking.",
+  upstream_empty:
+    "No upstream DNS servers yet. Add one (e.g. 223.5.5.5, tls://1.1.1.1 or a DoH URL) so the router has somewhere to forward queries.",
 };

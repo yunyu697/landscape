@@ -81,6 +81,7 @@ export default {
     top_blocked: "热门拦截",
     latency_subtitle: "平均延迟 (最少 3 个样本)",
     no_data: "无数据",
+    list_empty: "近 5 分钟没有查询",
     from_samples: "来自 {count} 个样本",
     rules: "域名规则",
     ip_rules: "IP 规则",
