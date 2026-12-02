@@ -25,8 +25,8 @@ function toggle_down_devices() {
 <template>
   <n-float-button-group
     shape="square"
-    :left="20"
-    :top="20"
+    :left="12"
+    :top="10"
     class="topology-tools"
     position="absolute"
     style="z-index: 6"
@@ -90,13 +90,21 @@ function toggle_down_devices() {
 </template>
 
 <style scoped>
-@media (max-width: 768px) {
-  .topology-tools {
-    flex-direction: row;
-  }
-  .topology-tools :deep(.n-float-button:not(:last-child)) {
-    border-bottom: 0;
-    border-inline-end: 1px solid var(--n-button-border-color);
-  }
+/* 竖排时高度 4×40≈160，正好压在左上角第一个节点的卡片上（连节点名和流量都被盖住）。
+   改成贴顶横排后只占顶部一条，并且容器空白处不拦截点击，
+   这样即使某个节点边缘被压到，也不会出现「点在 pill 上却点到工具栏」的情况。 */
+.topology-tools {
+  flex-direction: row;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.topology-tools :deep(.n-float-button) {
+  border-radius: 14px;
+  pointer-events: auto;
+}
+
+.topology-tools :deep(.n-float-button:not(:last-child)) {
+  border-bottom: 0;
 }
 </style>

@@ -38,8 +38,6 @@ const renderCountdown: CountdownProps["render"] = ({
     )}:${String(seconds).padStart(2, "0")}`;
   } else if (minutes !== 0) {
     return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-  } else if (minutes !== 0) {
-    return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
   } else if (seconds != 0) {
     return `${String(seconds).padStart(2, "0")}`;
   } else {

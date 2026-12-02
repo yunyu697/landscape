@@ -21,8 +21,10 @@ const frontEndStore = useFrontEndStore();
 const message = useMessage();
 
 // ---- 背景 ----
-// 由 canvas 现场绘制，配色从 root 上的 --m3-* 现读，所以五套配色 × 亮暗都能跟着走，
-// 不需要预生成 10 份静态资源。绘制是一次性的，不进动画循环。
+// 由 canvas 逐帧绘制（lib/loginBackdrop.ts 里的 requestAnimationFrame 循环），
+// 配色从 root 上的 --m3-* 现读，所以五套配色 × 亮暗都能跟着走，
+// 不需要预生成 10 份静态资源。首帧主题变量可能还没挂上，paint() 会短重试几次；
+// 组件卸载时 stopLoginBackdrop() 停掉循环。
 const bgCanvas = ref<HTMLCanvasElement | null>(null);
 const bg = useLoginBgStore();
 let raf = 0;
