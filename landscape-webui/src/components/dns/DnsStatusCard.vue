@@ -156,7 +156,7 @@ defineExpose({ refresh: loadSummary });
           <n-statistic>
             <template #label>
               <n-flex align="center" :size="4">
-                {{ t("metric.dns.dash.cache_hit_rate") }}
+                {{ t("metric.dns.dash.cache_hit_rate_short") }}
                 <n-tooltip trigger="hover" :width="240">
                   <template #trigger>
                     <n-icon size="14" depth="3" style="cursor: help">
@@ -215,9 +215,12 @@ defineExpose({ refresh: loadSummary });
                 ) ?? "-"
               }}%
             </n-tooltip>
-            <n-text v-else depth="3" class="no-data-text">{{
-              t("metric.dns.dash.no_data")
-            }}</n-text>
+            <n-tooltip v-else trigger="hover" :width="240">
+              <template #trigger>
+                <span class="stat-empty">—</span>
+              </template>
+              {{ t("metric.dns.dash.cache_hit_na_tip") }}
+            </n-tooltip>
           </n-statistic>
         </n-gi>
 
@@ -286,11 +289,18 @@ defineExpose({ refresh: loadSummary });
 </template>
 
 <style scoped>
+:deep(.n-statistic__label) {
+  white-space: nowrap;
+}
 .query-label {
   display: block;
   font-size: 12px;
 }
 .no-data-text {
   font-size: 11px;
+}
+.stat-empty {
+  cursor: help;
+  opacity: 0.38;
 }
 </style>

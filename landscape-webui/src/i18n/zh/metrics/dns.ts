@@ -60,6 +60,7 @@ export default {
     latency_distribution: "上游查询延迟分布",
     total_queries: "总查询量",
     cache_hit_rate: "缓存命中率",
+    cache_hit_rate_short: "命中率",
     block_rate: "拦截率",
     query_latency: "查询延迟",
     nxdomain: "域名不存在",
@@ -88,6 +89,8 @@ export default {
     latency_tip:
       "延迟统计仅包含需要上游解析的请求，已排除本地规则、缓存命中、拦截、过滤及错误。",
     cache_hit_tip: "命中率基于有效查询（排除拦截、过滤及错误）。",
+    cache_hit_na_tip:
+      "还没有有效查询，命中率无法计算；有解析请求后这里会出现数值。",
   },
   tip: {
     lookup_geosite: "查看 {domain} 的 GeoSite 归属",
