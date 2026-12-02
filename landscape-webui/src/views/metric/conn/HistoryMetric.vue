@@ -412,7 +412,15 @@ onMounted(() => {
       </n-button-group>
     </n-flex>
 
-    <n-grid v-if="hasResult" x-gap="12" :cols="5" style="margin-bottom: 12px">
+    <!-- 5 列固定骨架在 390 宽下每列只剩 60px：「本页下载包数」会逐字竖排、
+         数字被拆成 "18 .5 4 M B"。按视口降列。 -->
+    <n-grid
+      v-if="hasResult"
+      x-gap="12"
+      y-gap="12"
+      cols="1 520:2 900:5"
+      style="margin-bottom: 12px"
+    >
       <n-gi>
         <n-card
           size="small"
