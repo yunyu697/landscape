@@ -91,6 +91,8 @@ export default {
     cache_hit_tip: "命中率基于有效查询（排除拦截、过滤及错误）。",
     cache_hit_na_tip:
       "还没有有效查询，命中率无法计算；有解析请求后这里会出现数值。",
+    latency_na_tip:
+      "没有需要上游解析的请求（零流量或全部命中缓存），延迟无法计算。",
   },
   tip: {
     lookup_geosite: "查看 {domain} 的 GeoSite 归属",

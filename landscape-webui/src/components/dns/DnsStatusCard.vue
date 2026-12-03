@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, watch } from "vue";
+import { ref, computed, onMounted, watch } from "vue";
 import SampleStatus from "@/components/sysinfo/SampleStatus.vue";
 import { dnsLatencyStats } from "@/components/metric/dns/latencyStats";
 import { useI18n } from "vue-i18n";
@@ -27,6 +27,18 @@ const props = defineProps<{
 }>();
 
 const summary = ref<DnsLightweightSummaryResponse | null>(null);
+// 延迟统计只覆盖"要走上游解析"的查询；零流量或全命中缓存时后端回 0.0，
+// 直接显示成 "0.0 ms" 会被读成"延迟极低"，改显示 —（与命中率同口径，LS-38）。
+const latencyEmpty = computed(() => {
+  const s = summary.value;
+  if (!s) return true;
+  if (s.total_effective_queries === 0) return true;
+  return s.total_queries > 0 && s.cache_hit_count >= s.total_queries;
+});
+// 拦截率的基数是总查询量，零查询时 0/0 不能被算成 "0.0%"。
+const blockEmpty = computed(
+  () => !summary.value || summary.value.total_queries === 0,
+);
 const loading = ref(true);
 const failed = ref(false);
 const updatedAt = ref<number>();
@@ -227,8 +239,16 @@ defineExpose({ refresh: loadSummary });
         <!-- Block Rate -->
         <n-gi>
           <n-statistic :label="t('metric.dns.dash.block_rate')">
-            <template #suffix>%</template>
+            <!-- 零基数时 0/0 会算成 0%，与命中率同口径改 —（LS-38）。 -->
+            <template v-if="!blockEmpty" #suffix>%</template>
+            <n-tooltip v-if="blockEmpty" trigger="hover" :width="260">
+              <template #trigger>
+                <span class="stat-empty">—</span>
+              </template>
+              {{ t("metric.dns.dash.latency_na_tip") }}
+            </n-tooltip>
             <n-number-animation
+              v-else
               :from="0"
               :to="calculatePercent(summary?.block_count || 0)"
               :precision="1"
@@ -272,7 +292,14 @@ defineExpose({ refresh: loadSummary });
               style="font-size: 14px"
               :style="{ color: themeVars[stat.color] }"
             >
+              <n-tooltip v-if="latencyEmpty" trigger="hover" :width="260">
+                <template #trigger>
+                  <span class="stat-empty">—</span>
+                </template>
+                {{ t("metric.dns.dash.latency_na_tip") }}
+              </n-tooltip>
               <n-number-animation
+                v-else
                 :from="0"
                 :to="summary?.[stat.field] ?? 0"
                 :precision="1"

@@ -22,6 +22,14 @@ const props = defineProps<{
 }>();
 
 const summary = ref<DnsSummaryResponse | null>(null);
+// 与概览 DNS 卡同口径（LS-38）：零流量或全命中缓存时后端延迟字段回 0.0，
+// 显示 "0.0" 会被读成"延迟极低"，改为 —。
+const latencyEmpty = computed(() => {
+  const s = summary.value;
+  if (!s) return true;
+  if (s.total_effective_queries === 0) return true;
+  return s.total_queries > 0 && s.cache_hit_count >= s.total_queries;
+});
 const loading = ref(true);
 const { t } = useI18n();
 const themeVars = useThemeVars();
@@ -227,7 +235,9 @@ defineExpose({ refresh: loadSummary, failed });
       <div class="summary-stat stat-blocks">
         <span class="stat-label">{{ t("metric.dns.dash.block_rate") }}</span>
         <strong class="stat-value">{{
-          summary ? calculatePercent(summary.block_count) + "%" : "—"
+          summary && summary.total_queries > 0
+            ? calculatePercent(summary.block_count) + "%"
+            : "—"
         }}</strong>
         <div class="details">
           <span
@@ -243,7 +253,7 @@ defineExpose({ refresh: loadSummary, failed });
         <div class="latency-stats">
           <div v-for="stat in dnsLatencyStats" :key="stat.field">
             <strong :style="{ color: themeVars[stat.color] }">{{
-              summary?.[stat.field]?.toFixed(1) ?? "—"
+              latencyEmpty ? "—" : (summary?.[stat.field]?.toFixed(1) ?? "—")
             }}</strong>
             <span>{{ t(stat.label) }}</span>
           </div>

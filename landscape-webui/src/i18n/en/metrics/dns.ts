@@ -94,6 +94,8 @@ export default {
       "Hit rate is based on effective queries (excluding blocks, filters, and errors).",
     cache_hit_na_tip:
       "No effective queries yet, so the hit rate cannot be calculated. It will appear once DNS requests come in.",
+    latency_na_tip:
+      "No requests needed upstream resolution yet (no traffic, or all served from cache), so latency cannot be calculated.",
   },
   tip: {
     lookup_geosite: "Find GeoSites for {domain}",
