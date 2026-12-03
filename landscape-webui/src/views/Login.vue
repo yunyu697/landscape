@@ -177,6 +177,33 @@ function back_to_password() {
         :title="t('common.login')"
         style="width: min(400px, calc(100vw - 32px))"
       >
+        <!-- 重置 2FA 的唯一入口：卡片右上角一个问号，只在第二步出现。
+             不放任何常驻文案，点开才在输入框下方展开步骤。 -->
+        <template #header-extra>
+          <button
+            v-if="step === 'totp'"
+            type="button"
+            class="totp-help-entry"
+            :class="{ open: showLostHelp }"
+            :aria-expanded="showLostHelp"
+            aria-controls="totp-lost-help"
+            :aria-label="t('config.totp_lost_title')"
+            :title="t('config.totp_lost_title')"
+            @click="showLostHelp = !showLostHelp"
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.4" />
+              <path
+                d="M6.2 6.3a1.9 1.9 0 1 1 2.55 1.78c-.42.15-.65.47-.65.9v.2"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.4"
+                stroke-linecap="round"
+              />
+              <circle cx="8" cy="11.5" r="0.8" fill="currentColor" />
+            </svg>
+          </button>
+        </template>
         <n-form v-if="step === 'password'">
           <n-form-item-row :label="t('common.username')">
             <n-input v-model:value="login_info.username" />
@@ -207,17 +234,6 @@ function back_to_password() {
             />
           </n-form-item-row>
           <div class="totp-hint">{{ t("config.totp_login_hint") }}</div>
-          <!-- 唯一的重置入口：一行链接，点开才给步骤。不放常驻说明，否则登录页会被运维文案占满。 -->
-          <button
-            type="button"
-            class="totp-lost-toggle"
-            :aria-expanded="showLostHelp"
-            aria-controls="totp-lost-help"
-            @click="showLostHelp = !showLostHelp"
-          >
-            <span>{{ t("config.totp_lost_title") }}</span>
-            <span class="totp-lost-arrow" :class="{ open: showLostHelp }" aria-hidden="true">›</span>
-          </button>
           <n-collapse-transition :show="showLostHelp">
             <div id="totp-lost-help" class="totp-lost">
               <p>{{ t("config.totp_lost_desc") }}</p>
@@ -324,49 +340,35 @@ function back_to_password() {
   color: var(--m3-on-surface-variant);
 }
 
-/* 单行悬挂入口：默认只有这一行，点开才展开步骤，避免登录页常驻运维文案 */
-.totp-lost-toggle {
-  display: flex;
+/* 右上角问号：收起态页面上只有这一个小图标，不占文案行 */
+.totp-help-entry {
+  display: inline-flex;
   align-items: center;
-  gap: 2px;
-  width: 100%;
-  margin: -4px 0 12px;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   padding: 0;
+  margin: -3px -4px -3px 0;
   border: 0;
+  border-radius: 999px;
   background: none;
-  font-family: inherit;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--m3-primary);
-  text-align: left;
+  color: var(--m3-on-surface-variant);
   cursor: pointer;
-  /* 颜色一条线索在暗色下与上一条提示太接近，补下划线做第二线索（可读性判据要求 ≥2 条） */
-  font-weight: 500;
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
-  text-decoration-color: color-mix(in srgb, var(--m3-primary) 55%, transparent);
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
 }
-.totp-lost-toggle:hover {
-  text-decoration-color: currentColor;
+.totp-help-entry:hover,
+.totp-help-entry.open {
+  color: var(--m3-primary);
+  background: var(--m3-surface-high);
 }
-.totp-lost-toggle:focus-visible {
+.totp-help-entry:focus-visible {
   outline: 2px solid var(--m3-primary);
-  outline-offset: 3px;
-  border-radius: 4px;
-}
-.totp-lost-arrow {
-  display: inline-block;
-  font-size: 14px;
-  line-height: 1;
-  transform: translateY(-0.5px);
-  transition: transform 0.15s ease;
-}
-.totp-lost-arrow.open {
-  transform: translateY(-0.5px) rotate(90deg);
+  outline-offset: 2px;
 }
 .totp-lost {
-  margin: 0 0 12px;
+  margin: -6px 0 12px;
   font-size: 12px;
   line-height: 18px;
   color: var(--m3-on-surface-variant);
