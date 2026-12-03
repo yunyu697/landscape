@@ -29,11 +29,13 @@ const busy = ref(false);
 
 const summary = computed(() => catalog.apps.find((a) => a.kind === props.kind));
 
-/** 四态：跑没跑 → 启用没 → 装过没 */
+/** 四态：跑没跑 → 装没装 → 启用没。二进制不在就是未安装，配置留着也不算装上了 */
+const installed = computed(() => status.value?.installed ?? summary.value?.installed ?? false);
 const phase = computed(() => {
   if (status.value?.active) return "running";
+  if (!installed.value) return "absent";
   if (summary.value?.enabled) return "enabled";
-  return summary.value?.installed ? "stopped" : "absent";
+  return "stopped";
 });
 const running = computed(() => phase.value === "running");
 

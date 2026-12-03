@@ -80,15 +80,19 @@ const accents: Record<string, { initial: string; color: string }> = {
 };
 
 /**
- * 四态。运行态压过一切；没启用时用「装过没有」区分停用和从没来过。
+ * 四态。运行态压过一切；再看装没装、启用没。
+ * 判定只认二进制：装过才有「已启用 / 已停用」，配置留着不算装上了——显示未安装。
  * ready 只影响提示，不单独成为一个态——启用但配置缺字段仍然是「已启用 · 未运行」。
  */
 type Phase = "running" | "enabled" | "stopped" | "absent";
 function phaseOf(app: AppSummary): Phase {
   if (app.running) return "running";
+  if (!app.installed) return "absent";
   if (app.enabled) return "enabled";
-  return app.installed || app.configured ? "stopped" : "absent";
+  return "stopped";
 }
+/** 装过或配过就有东西可看可删：详情能读配置，卸载能清残留 */
+const hasFootprint = (app: AppSummary) => !!(app.installed || app.configured);
 const phaseLabel = (p: Phase) => t(`apps.state_${p}`);
 const phaseClass = (p: Phase) => `is-${p}`;
 
@@ -283,7 +287,7 @@ onMounted(reload);
             </n-button>
 
             <n-button
-              v-if="phaseOf(app) !== 'absent'"
+              v-if="hasFootprint(app)"
               size="small"
               class="app-btn app-btn--quiet"
               @click="openDetail(app.kind)"
@@ -292,7 +296,7 @@ onMounted(reload);
             </n-button>
 
             <n-button
-              v-if="phaseOf(app) !== 'absent'"
+              v-if="hasFootprint(app)"
               size="small"
               class="app-btn app-btn--danger"
               text
@@ -536,6 +540,8 @@ onMounted(reload);
 .app-btn--danger {
   margin-left: auto;
   padding-inline: 6px;
+  /* text 型没有高度，给回 28px 才能和左边的按钮共用一条基线 */
+  height: 28px;
 }
 .uninstall-body {
   display: flex;
