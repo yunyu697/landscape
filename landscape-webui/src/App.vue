@@ -7,9 +7,11 @@ import { usePreferredDark } from "@vueuse/core";
 import { usePreferenceStore } from "@/stores/preference";
 import Env from "@/components/Env.vue";
 import { applyM3Vars, getM3Palette, m3ThemeOverrides } from "@/theme/m3";
+import { useHScrollIndicator } from "@/composables/useHScrollIndicator";
 
 const prefStore = usePreferenceStore();
 const { t } = useI18n();
+useHScrollIndicator();
 const routeReady = ref(false);
 // Pinia setup-store 在当前 TS/重复 Vue 类型环境下会被推断成 Ref，运行时已解包
 const pref = prefStore as any;
