@@ -16,6 +16,7 @@ export default {
   act_enable: "Enable",
   act_disable: "Disable",
   act_reenable: "Re-enable",
+  act_detail: "Details",
   act_uninstall: "Uninstall",
   disable_title: "Disable {name}?",
   disable_body:

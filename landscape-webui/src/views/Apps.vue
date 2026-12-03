@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useMessage } from "naive-ui";
+import { useRouter } from "vue-router";
 import {
   disable_app,
   get_app_impact,
@@ -15,9 +16,11 @@ import { orderApps } from "@/lib/apps/order";
 import { useAppsCatalog } from "@/stores/apps_catalog";
 import AppDrawer from "@/components/apps/AppDrawer.vue";
 import { catSummary, catProbe } from "@/data/catalog-i18n";
+import { APP_ROUTE } from "@/router/navigation";
 
 const { t } = useI18n();
 const message = useMessage();
+const router = useRouter();
 const catalog = useAppsCatalog();
 
 const fallback = computed<AppSummary[]>(() => [
@@ -104,6 +107,12 @@ async function reload() {
 function configure(kind: string) {
   current.value = kind as AppKind;
   open.value = true;
+}
+
+/** 详情页（启停、信息面、日志）以前只能手输 URL 才到得了，从卡片补一个入口。 */
+function openDetail(kind: string) {
+  const name = APP_ROUTE[kind];
+  if (name) router.push({ name });
 }
 
 // 停用与卸载要过一次确认；重新启用是安全的，直接做。
@@ -271,6 +280,15 @@ onMounted(reload);
               @click="askDisable(app)"
             >
               {{ t("apps.act_disable") }}
+            </n-button>
+
+            <n-button
+              v-if="phaseOf(app) !== 'absent'"
+              size="small"
+              class="app-btn app-btn--quiet"
+              @click="openDetail(app.kind)"
+            >
+              {{ t("apps.act_detail") }}
             </n-button>
 
             <n-button
