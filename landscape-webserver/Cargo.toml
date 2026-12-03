@@ -31,6 +31,9 @@ colored = { workspace = true }
 jsonwebtoken = { workspace = true }
 once_cell = { workspace = true }
 subtle = { workspace = true }
+hmac = { workspace = true }
+sha1 = { workspace = true }
+sha2 = { workspace = true }
 
 tokio = { workspace = true, features = ["full"] }
 clap = { workspace = true }

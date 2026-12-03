@@ -17,6 +17,7 @@ import { useCapabilityStore } from "@/stores/capability";
 import MetricConfigCard from "@/components/config/MetricConfigCard.vue";
 import BackupConfigCard from "@/components/config/BackupConfigCard.vue";
 import PasswordConfigCard from "@/components/config/PasswordConfigCard.vue";
+import TwoFactorConfigCard from "@/components/config/TwoFactorConfigCard.vue";
 
 const { t } = useI18n();
 const prefStore = usePreferenceStore();
@@ -76,6 +77,7 @@ onMounted(async () => {
           <MetricConfigCard kind="dns" />
           <SelfMonitorConfigCard v-if="capabilities.HAS('mem_track')" />
           <PasswordConfigCard />
+          <TwoFactorConfigCard />
           <BackupConfigCard />
           <div style="height: 400px"></div>
         </n-space>
@@ -116,6 +118,10 @@ onMounted(async () => {
           <n-anchor-link
             :title="t('config.password_title')"
             href="#password-config"
+          />
+          <n-anchor-link
+            :title="t('config.totp_title')"
+            href="#totp-config"
           />
           <n-anchor-link
             :title="t('config.backup_title')"

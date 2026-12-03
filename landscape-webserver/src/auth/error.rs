@@ -29,4 +29,24 @@ pub enum AuthError {
     #[error("Token creation failed: {0}")]
     #[api_error(id = "auth.token_creation_failed", status = 500)]
     JwtCreationFailed(#[from] jsonwebtoken::errors::Error),
+
+    #[error("Invalid two-factor code")]
+    #[api_error(id = "auth.invalid_totp", status = 401)]
+    InvalidTotpCode,
+
+    #[error("Invalid password")]
+    #[api_error(id = "auth.invalid_password", status = 401)]
+    InvalidPassword,
+
+    #[error("Two-factor setup expired, start again")]
+    #[api_error(id = "auth.totp_setup_expired", status = 400)]
+    TotpSetupExpired,
+
+    #[error("Two-factor authentication is already enabled")]
+    #[api_error(id = "auth.totp_already_enabled", status = 409)]
+    TotpAlreadyEnabled,
+
+    #[error("Failed to write the two-factor secret")]
+    #[api_error(id = "auth.totp_store_failed", status = 500)]
+    TotpStoreFailed,
 }

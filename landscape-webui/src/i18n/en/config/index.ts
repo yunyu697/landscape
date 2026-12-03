@@ -5,6 +5,7 @@ import metric from "./metric/index";
 import password from "./password";
 import selfMonitor from "./self_monitor";
 import time from "./time";
+import totp from "./totp";
 import ui from "./ui";
 
 export default {
@@ -30,5 +31,6 @@ export default {
   ...password,
   ...selfMonitor,
   ...time,
+  ...totp,
   ...ui,
 };

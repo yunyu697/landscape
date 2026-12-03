@@ -9,11 +9,18 @@ import CopyRight from "@/components/CopyRight.vue";
 import { LANDSCAPE_TOKEN_KEY } from "@/lib/common";
 import { useFrontEndStore } from "@/stores/front_end_config";
 import { useI18n } from "vue-i18n";
+import { api_error_text } from "@/lib/error_text";
 import { drawLoginBackdrop, stopLoginBackdrop } from "@/lib/loginBackdrop";
 import { useLoginBgStore } from "@/stores/login_bg";
 
 const { t } = useI18n();
 const login_info = ref<LoginInfo>({ username: "", password: "" });
+
+// 两步验证：密码通过后如果开了 2FA，后端只给一个 5 分钟有效的 challenge，不带 token。
+const step = ref<"password" | "totp">("password");
+const challenge = ref("");
+const code = ref("");
+const pending = ref(false);
 
 const router = useRouter();
 const route = useRoute();
@@ -64,12 +71,14 @@ onBeforeUnmount(() => {
   observer = null;
 });
 
-async function login() {
-  localStorage.removeItem(LANDSCAPE_TOKEN_KEY);
-  let result = await do_login(login_info.value);
-  if (result.success) {
-    localStorage.setItem(LANDSCAPE_TOKEN_KEY, result.token);
-  }
+const codeRef = ref<any>(null);
+
+function error_text(e: any): string {
+  return api_error_text(e, t("config.totp_login_failed"));
+}
+
+async function enter(token: string) {
+  localStorage.setItem(LANDSCAPE_TOKEN_KEY, token);
   frontEndStore.INSERT_USERNAME(login_info.value.username);
   let redirect = (history.state?.redirect as string) || "/";
   if (redirect === "/login") {
@@ -79,6 +88,71 @@ async function login() {
     path: redirect,
   });
   message.success(t("config.welcome", { username: login_info.value.username }));
+}
+
+/** 第一步：账号密码。开了 2FA 时后端不回 token，只回一个 5 分钟的 challenge。 */
+async function login() {
+  if (pending.value) return;
+  pending.value = true;
+  localStorage.removeItem(LANDSCAPE_TOKEN_KEY);
+  try {
+    const result = await do_login({
+      username: login_info.value.username,
+      password: login_info.value.password,
+    });
+    if (result?.need_totp) {
+      step.value = "totp";
+      challenge.value = result.challenge ?? "";
+      code.value = "";
+      return;
+    }
+    if (result?.success && result.token) {
+      await enter(result.token);
+    } else {
+      message.error(t("config.totp_login_failed"));
+    }
+  } catch (e: any) {
+    message.error(error_text(e));
+  } finally {
+    pending.value = false;
+  }
+}
+
+/** 第二步：challenge + 动态码（或一张恢复码）。 */
+async function verify() {
+  const value = code.value.trim();
+  if (!value || pending.value) return;
+  pending.value = true;
+  try {
+    const result = await do_login({
+      username: login_info.value.username,
+      password: "",
+      challenge: challenge.value,
+      code: value,
+    });
+    if (result?.success && result.token) {
+      await enter(result.token);
+    } else {
+      message.error(t("config.totp_login_failed"));
+      code.value = "";
+    }
+  } catch (e: any) {
+    message.error(error_text(e));
+    code.value = "";
+    // challenge 过期就只能从密码重新来一遍
+    if (e?.error_id === "auth.invalid_token") {
+      step.value = "password";
+      challenge.value = "";
+    }
+  } finally {
+    pending.value = false;
+  }
+}
+
+function back_to_password() {
+  step.value = "password";
+  challenge.value = "";
+  code.value = "";
 }
 </script>
 
@@ -99,7 +173,7 @@ async function login() {
         :title="t('common.login')"
         style="width: min(400px, calc(100vw - 32px))"
       >
-        <n-form>
+        <n-form v-if="step === 'password'">
           <n-form-item-row :label="t('common.username')">
             <n-input v-model:value="login_info.username" />
           </n-form-item-row>
@@ -112,9 +186,49 @@ async function login() {
             />
           </n-form-item-row>
         </n-form>
-        <n-button type="primary" block strong @click="login">
+        <n-form v-else>
+          <n-form-item-row :label="t('config.totp_code')">
+            <n-input
+              ref="codeRef"
+              v-model:value="code"
+              class="totp-input"
+              maxlength="9"
+              :placeholder="t('config.totp_code_placeholder')"
+              :input-props="{
+                inputmode: 'numeric',
+                autocomplete: 'one-time-code',
+                'aria-label': t('config.totp_code'),
+              }"
+              @keyup.enter="verify()"
+            />
+          </n-form-item-row>
+          <div class="totp-hint">{{ t("config.totp_login_hint") }}</div>
+        </n-form>
+        <n-button
+          v-if="step === 'password'"
+          type="primary"
+          block
+          strong
+          :loading="pending"
+          @click="login"
+        >
           {{ t("common.login") }}
         </n-button>
+        <n-flex v-else vertical :size="4">
+          <n-button
+            type="primary"
+            block
+            strong
+            :loading="pending"
+            :disabled="!code.trim()"
+            @click="verify"
+          >
+            {{ t("config.totp_login_verify") }}
+          </n-button>
+          <n-button text block :disabled="pending" @click="back_to_password">
+            {{ t("config.totp_login_back") }}
+          </n-button>
+        </n-flex>
       </n-card>
     </main>
 
@@ -171,6 +285,19 @@ async function login() {
 .login-foot {
   flex: 0 0 24px;
   height: 24px;
+}
+.totp-input :deep(input) {
+  font-family: var(--m3-font-mono, ui-monospace, monospace);
+  font-size: 20px;
+  letter-spacing: 0.28em;
+  text-align: center;
+  padding-left: 0.28em;
+}
+.totp-hint {
+  margin: -4px 0 14px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--m3-on-surface-variant);
 }
 </style>
 

@@ -12,4 +12,9 @@ export default {
     "新密码不符合复杂度要求（≥8位，含大小写字母和数字）",
   "auth.password_mismatch": "新密码与确认密码不一致",
   "auth.password_same_as_old": "新密码不能与旧密码相同",
+  "auth.invalid_totp": "动态码不正确",
+  "auth.invalid_password": "密码不正确",
+  "auth.totp_setup_expired": "二维码已过期，请重新开始",
+  "auth.totp_already_enabled": "两步验证已开启",
+  "auth.totp_store_failed": "保存两步验证密钥失败",
 };
