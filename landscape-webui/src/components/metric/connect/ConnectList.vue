@@ -103,7 +103,11 @@ function openChart(item: T) {
 </script>
 
 <template>
-  <div class="connection-list">
+  <div class="connection-list" data-hscroll>
+    <!-- 横向滚动交给内层普通容器，thumb 由 composables/useHScrollIndicator.ts
+         按同一口径自绘：原生细滚动条是 overlay，静止时不显示（实测占位 0）。
+         见 LS-35 / LS-36。 -->
+    <div class="conn-scroll" data-hscroll-scroller>
     <div
       v-if="cards"
       class="connection-cards"
@@ -231,6 +235,8 @@ function openChart(item: T) {
         </template>
       </n-virtual-list>
     </div>
+    </div>
+    <i class="conn-thumb" data-hscroll-thumb aria-hidden="true"></i>
     <n-empty
       v-if="showEmpty"
       class="list-empty"
@@ -249,12 +255,41 @@ function openChart(item: T) {
 </template>
 
 <style scoped>
+/* 横向滚动载体挪到内层，thumb 才能在它上面覆盖（LS-36）。
+   外层留 8px 底部空白，thumb 落在空白里，与虚拟列表裁出的半行文字之间留 3px。 */
 .connection-list {
   flex: 1;
   min-height: 0;
   min-width: 0;
-  overflow-x: auto;
   position: relative;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 8px;
+  box-sizing: border-box;
+}
+.conn-scroll {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-x: auto;
+}
+/* 这里底下是半透明卡片色而非表底纯色：0.5 只有 2.55–2.86:1、0.6 是 3.07–3.49 仍贴线，
+   取 0.7（实测 3.4–4.1）。 */
+.conn-thumb {
+  position: absolute;
+  left: 0;
+  bottom: 2px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--m3-on-surface);
+  opacity: 0.7;
+  pointer-events: none;
+  width: var(--ls-thumb-w, 0px);
+  transform: translateX(var(--ls-thumb-x, 0px));
+  transition: opacity 0.15s ease;
+}
+.connection-list:hover .conn-thumb {
+  opacity: 0.85;
 }
 .connection-cards,
 .connection-table {
@@ -266,7 +301,8 @@ function openChart(item: T) {
   height: 100%;
 }
 .connection-table {
-  min-width: 970px;
+  /* 源地址列最窄要装下 18 字符 IP:端口（118px），扣掉方向图标与 gap 后基数取 150px（LS-37）。 */
+  min-width: 988px;
 }
 .sort-controls {
   display: flex;
@@ -294,7 +330,7 @@ function openChart(item: T) {
 .connection-table :deep(.connection-line) {
   display: grid;
   grid-template-columns:
-    100px 86px minmax(132px, 1fr) minmax(132px, 1fr)
+    100px 86px minmax(150px, 1fr) minmax(132px, 1fr)
     minmax(100px, 0.45fr) 100px 100px 130px;
   align-items: center;
   gap: 10px;

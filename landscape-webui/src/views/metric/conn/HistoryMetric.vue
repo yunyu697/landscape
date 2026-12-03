@@ -247,7 +247,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <n-flex vertical :wrap="false" style="flex: 1; overflow: hidden">
+  <n-flex vertical :wrap="false" class="history-page" style="flex: 1; overflow: hidden">
     <!-- History global summary -->
     <n-card
       size="small"
@@ -508,3 +508,21 @@ onMounted(() => {
     />
   </n-flex>
 </template>
+
+<style scoped>
+/* 390 下统计卡（5 张竖排）与筛选器已占满一屏，根容器原本 overflow:hidden，
+   连接表格被 flex 压到 0 高且无法滚动查看——整张表看不见（实测 listH=0、
+   tableH=0，而内容宽 1002 仍在）。与 LiveMetric 的 .live-page 对齐：窄屏允许
+   纵向滚动、子项不收缩，并给表格一个可用下限。见 LS-36。 */
+@media (max-width: 768px) {
+  .history-page {
+    overflow-y: auto !important;
+  }
+  .history-page > * {
+    flex-shrink: 0;
+  }
+  .history-page :deep(.connection-list) {
+    min-height: 240px;
+  }
+}
+</style>

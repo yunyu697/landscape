@@ -32,6 +32,26 @@ function sync(container: HTMLElement) {
   rail.dataset.lsThumb = "true";
 }
 
+/**
+ * 自己写的滚动容器（没有 naive 的 rail），宿主打 `data-hscroll`，
+ * 内部 `data-hscroll-scroller` 是真正滚动的元素、`data-hscroll-thumb` 是覆盖层里的 thumb。
+ * 连接历史的 `.connection-list` 走这条（LS-36）。
+ */
+function syncHybrid(host: HTMLElement) {
+  const scroller = host.querySelector<HTMLElement>("[data-hscroll-scroller]");
+  const thumb = host.querySelector<HTMLElement>("[data-hscroll-thumb]");
+  if (!scroller || !thumb) return;
+  const max = scroller.scrollWidth - scroller.clientWidth;
+  if (max <= 2) {
+    thumb.style.setProperty("--ls-thumb-w", "0px");
+    return;
+  }
+  const w = Math.max(28, Math.round((scroller.clientWidth / scroller.scrollWidth) * scroller.clientWidth));
+  const x = Math.round((scroller.scrollLeft / max) * (scroller.clientWidth - w));
+  thumb.style.setProperty("--ls-thumb-w", `${w}px`);
+  thumb.style.setProperty("--ls-thumb-x", `${x}px`);
+}
+
 export function useHScrollIndicator() {
   let raf = 0;
   let timer = 0;
@@ -41,6 +61,7 @@ export function useHScrollIndicator() {
 
   const scan = () => {
     document.querySelectorAll<HTMLElement>(".n-scrollbar-container").forEach(sync);
+    document.querySelectorAll<HTMLElement>("[data-hscroll]").forEach(syncHybrid);
   };
   const schedule = () => {
     cancelAnimationFrame(raf);
@@ -53,11 +74,22 @@ export function useHScrollIndicator() {
       document.querySelectorAll<HTMLElement>(".n-scrollbar-container").forEach((el) => {
         ro.observe(el);
       });
+      document.querySelectorAll<HTMLElement>("[data-hscroll-scroller]").forEach((el) => {
+        ro.observe(el);
+      });
     }, 200);
   };
   const onScroll = (e: Event) => {
     const t = e.target as HTMLElement | null;
-    if (t?.classList?.contains("n-scrollbar-container")) sync(t);
+    if (!t) return;
+    if (t.classList?.contains("n-scrollbar-container")) {
+      sync(t);
+      return;
+    }
+    if (t.hasAttribute?.("data-hscroll-scroller")) {
+      const host = t.closest<HTMLElement>("[data-hscroll]");
+      if (host) syncHybrid(host);
+    }
   };
 
   let mo: MutationObserver | null = null;
