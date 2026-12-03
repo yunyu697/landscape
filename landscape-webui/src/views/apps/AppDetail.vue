@@ -29,11 +29,11 @@ const busy = ref(false);
 
 const summary = computed(() => catalog.apps.find((a) => a.kind === props.kind));
 
-/** 四态：跑没跑 → 装没装 → 启用没。二进制不在就是未安装，配置留着也不算装上了 */
+/** 五态：跑没跑 → 装没装（没装再看有没有残留配置）→ 启用没 */
 const installed = computed(() => status.value?.installed ?? summary.value?.installed ?? false);
 const phase = computed(() => {
   if (status.value?.active) return "running";
-  if (!installed.value) return "absent";
+  if (!installed.value) return summary.value?.configured ? "residual" : "absent";
   if (summary.value?.enabled) return "enabled";
   return "stopped";
 });
@@ -149,7 +149,7 @@ refresh();
           size="small"
           class="app-act"
           :type="running ? 'default' : 'primary'"
-          :disabled="phase === 'absent'"
+          :disabled="phase === 'absent' || phase === 'residual'"
           :loading="busy"
           @click="toggle"
         >
@@ -252,6 +252,10 @@ refresh();
 .app-head__chip.is-enabled {
   background: color-mix(in srgb, #b26a00 16%, var(--m3-surface-lowest));
   color: #7a4a00;
+}
+/* 只剩一份配置：与列表页同一个记号，加一圈细边 */
+.app-head__chip.is-residual {
+  box-shadow: inset 0 0 0 1px var(--m3-outline-variant);
 }
 .app-head__meta {
   color: var(--m3-on-surface-variant);

@@ -80,19 +80,18 @@ const accents: Record<string, { initial: string; color: string }> = {
 };
 
 /**
- * 四态。运行态压过一切；再看装没装、启用没。
- * 判定只认二进制：装过才有「已启用 / 已停用」，配置留着不算装上了——显示未安装。
+ * 五态。运行态压过一切；再看装没装、启用没。
+ * 判定只认二进制：装过才有「已启用 / 已停用」；没装时按有没有配置文件分成两种——
+ * 「未安装」什么都没有，「未安装 · 已配置」是只剩一份配置，单独给一个只清配置的入口。
  * ready 只影响提示，不单独成为一个态——启用但配置缺字段仍然是「已启用 · 未运行」。
  */
-type Phase = "running" | "enabled" | "stopped" | "absent";
+type Phase = "running" | "enabled" | "stopped" | "residual" | "absent";
 function phaseOf(app: AppSummary): Phase {
   if (app.running) return "running";
-  if (!app.installed) return "absent";
+  if (!app.installed) return app.configured ? "residual" : "absent";
   if (app.enabled) return "enabled";
   return "stopped";
 }
-/** 装过或配过就有东西可看可删：详情能读配置，卸载能清残留 */
-const hasFootprint = (app: AppSummary) => !!(app.installed || app.configured);
 const phaseLabel = (p: Phase) => t(`apps.state_${p}`);
 const phaseClass = (p: Phase) => `is-${p}`;
 
@@ -119,8 +118,8 @@ function openDetail(kind: string) {
   if (name) router.push({ name });
 }
 
-// 停用与卸载要过一次确认；重新启用是安全的，直接做。
-const confirmKind = ref<"disable" | "uninstall" | null>(null);
+// 停用、卸载、清残留配置都要过一次确认；重新启用是安全的，直接做。
+const confirmKind = ref<"disable" | "uninstall" | "purge" | null>(null);
 const confirmApp = ref<AppSummary | null>(null);
 /** 停用前先问后端「谁正指着它」，把会一起置灰的东西摆出来。 */
 const impact = ref<AppImpact | null>(null);
@@ -139,6 +138,12 @@ async function askDisable(app: AppSummary) {
 function askUninstall(app: AppSummary) {
   confirmApp.value = app;
   confirmKind.value = "uninstall";
+  impact.value = null;
+}
+/** 没装、但留着一份配置：只清这份残留，不叫「卸载」——没有可卸的东西 */
+function askPurge(app: AppSummary) {
+  confirmApp.value = app;
+  confirmKind.value = "purge";
   impact.value = null;
 }
 function closeConfirm() {
@@ -190,6 +195,9 @@ const doReenable = (app: AppSummary) =>
   );
 const doUninstall = (app: AppSummary) =>
   run(app.kind, () => uninstall_app(app.kind as AppKind), t("apps.uninstalled_ok"));
+/** 走的还是卸载接口：它删的就是应用自己的目录（配置、原件、state），本来没有二进制 */
+const doPurge = (app: AppSummary) =>
+  run(app.kind, () => uninstall_app(app.kind as AppKind), t("apps.purged_ok"));
 
 onMounted(reload);
 </script>
@@ -256,7 +264,7 @@ onMounted(reload);
 
           <div class="app-foot">
             <n-button
-              v-if="phaseOf(app) === 'absent'"
+              v-if="phaseOf(app) === 'absent' || phaseOf(app) === 'residual'"
               size="small"
               class="app-btn"
               type="primary"
@@ -287,7 +295,7 @@ onMounted(reload);
             </n-button>
 
             <n-button
-              v-if="hasFootprint(app)"
+              v-if="app.installed"
               size="small"
               class="app-btn app-btn--quiet"
               @click="openDetail(app.kind)"
@@ -295,8 +303,20 @@ onMounted(reload);
               {{ t("apps.act_detail") }}
             </n-button>
 
+            <!-- 没装、只剩一份配置：给的是「清除配置」，不是「卸载」 -->
             <n-button
-              v-if="hasFootprint(app)"
+              v-if="phaseOf(app) === 'residual'"
+              size="small"
+              class="app-btn app-btn--danger"
+              text
+              type="error"
+              @click="askPurge(app)"
+            >
+              {{ t("apps.act_purge") }}
+            </n-button>
+
+            <n-button
+              v-if="app.installed"
               size="small"
               class="app-btn app-btn--danger"
               text
@@ -386,6 +406,37 @@ onMounted(reload);
             @click="confirmApp && doUninstall(confirmApp)"
           >
             {{ t("apps.uninstall_ok") }}
+          </n-button>
+        </n-flex>
+      </template>
+    </n-modal>
+
+    <!-- 清除残留配置：说清「没装、只删配置」，不借用卸载的措辞 -->
+    <n-modal
+      :show="confirmKind === 'purge'"
+      preset="card"
+      class="uninstall-modal"
+      :title="t('apps.purge_title', { name: confirmApp?.name ?? '' })"
+      :bordered="false"
+      @update:show="closeConfirm"
+    >
+      <div class="uninstall-body">
+        <p class="uninstall-line uninstall-line--warn">{{ t("apps.purge_will") }}</p>
+        <p class="uninstall-line uninstall-line--gone">{{ t("apps.purge_keep") }}</p>
+      </div>
+      <template #footer>
+        <n-flex justify="end" :size="8">
+          <n-button size="small" class="app-btn" @click="closeConfirm">
+            {{ t("apps.cancel") }}
+          </n-button>
+          <n-button
+            size="small"
+            class="app-btn"
+            type="error"
+            :loading="!!confirmApp && pending[confirmApp.kind]"
+            @click="confirmApp && doPurge(confirmApp)"
+          >
+            {{ t("apps.purge_ok") }}
           </n-button>
         </n-flex>
       </template>
@@ -496,6 +547,12 @@ onMounted(reload);
 .app-state-chip.is-absent {
   background: var(--m3-surface-container);
   color: var(--m3-on-surface-variant);
+}
+/* 只剩一份配置：底色与「未安装」同族，加一圈细边表示「有个壳留着」 */
+.app-state-chip.is-residual {
+  background: var(--m3-surface-container);
+  color: var(--m3-on-surface-variant);
+  box-shadow: inset 0 0 0 1px var(--m3-outline-variant);
 }
 .app-meta {
   display: flex;
