@@ -36,7 +36,19 @@ const nodes = computed(() => {
 });
 const groups = computed(() => data.value?.groups ?? []);
 const connections = computed(() => data.value?.connections ?? []);
-const aliveCount = computed(() => nodes.value.filter((n) => n.alive).length);
+/// 分母只算真正的出口节点（后端已把策略组和 DIRECT 滤掉）。
+const okCount = computed(() => nodes.value.filter((n) => n.delay != null).length);
+
+/// 上次检查超过这个秒数就当“没测过”：url-test 是 300 秒一轮，两轮没结果就是没在测。
+const FRESH_SECS = 600;
+
+/// 三态，别把「没测过」和「测了不通」混成一个词。
+function delay_state(node: InsightNode): "ok" | "down" | "none" {
+  if (node.delay != null) return "ok";
+  const at = node.tested_at;
+  if (node.last_failed && at != null && Math.floor(now.value / 1000) - at <= FRESH_SECS) return "down";
+  return "none";
+}
 
 function fmt_bytes(bytes: number): string {
   if (!bytes) return "0";
@@ -66,17 +78,20 @@ function fmt_time(ts?: number): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
 }
 
-function delay_class(delay: number | null, alive: boolean): string {
-  if (!alive) return "chip chip--off";
-  if (delay == null) return "chip chip--none";
+function delay_class(node: InsightNode): string {
+  const st = delay_state(node);
+  if (st === "down") return "chip chip--off";
+  if (st === "none") return "chip chip--none";
+  const delay = node.delay ?? 0;
   if (delay < 200) return "chip chip--good";
   if (delay < 500) return "chip chip--mid";
   return "chip chip--bad";
 }
 
 function delay_text(node: InsightNode): string {
-  if (!node.alive) return t("apps.mihomo_insight.unreachable");
-  if (node.delay == null) return t("apps.mihomo_insight.untested");
+  const st = delay_state(node);
+  if (st === "down") return t("apps.mihomo_insight.unreachable");
+  if (st === "none") return t("apps.mihomo_insight.untested");
   return `${node.delay} ms`;
 }
 
@@ -193,7 +208,7 @@ onBeforeUnmount(() => {
       <section class="card">
         <header class="card__head">
           <h2 class="card__title">{{ t("apps.mihomo_insight.nodes") }}</h2>
-          <span class="card__sub">{{ t("apps.mihomo_insight.nodes_sub", { alive: aliveCount, total: nodes.length }) }}</span>
+          <span class="card__sub">{{ t("apps.mihomo_insight.nodes_sub", { ok: okCount, total: nodes.length }) }}</span>
           <n-button size="small" secondary :loading="testing" @click="speedtest">
             <template #icon><n-icon :component="SpeedometerOutline" /></template>
             {{ t("apps.mihomo_insight.speedtest") }}
@@ -213,7 +228,7 @@ onBeforeUnmount(() => {
               <em v-if="node.name === data.selected" class="tag">{{ t("apps.mihomo_insight.egress_tag") }}</em>
             </span>
             <span class="muted">{{ node.type }}</span>
-            <span><i :class="delay_class(node.delay, node.alive)">{{ delay_text(node) }}</i></span>
+            <span><i :class="delay_class(node)">{{ delay_text(node) }}</i></span>
             <span class="muted num-flow">
               ↑{{ fmt_bytes(node.upload) }} ↓{{ fmt_bytes(node.download) }}
             </span>

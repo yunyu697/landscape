@@ -268,6 +268,10 @@ export interface InsightNode {
   type: string;
   alive: boolean;
   delay: number | null;
+  /// 上一次健康检查的时间（epoch 秒）；从没测过是 null。
+  tested_at: number | null;
+  /// 上一次检查是失败（超时/拒绝），和“没测过”不是一回事。
+  last_failed: boolean;
   upload: number;
   download: number;
   connections: number;

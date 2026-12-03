@@ -65,7 +65,7 @@ export default {
     inactive: "mihomo 没在运行",
     open_apps: "去应用页启动",
     nodes: "可用节点",
-    nodes_sub: "{alive} / {total} 个可连",
+    nodes_sub: "{total} 个出口 · {ok} 个测通",
     nodes_empty: "还没有节点。回到设置填订阅，或者粘贴节点链接。",
     speedtest: "测全部",
     speedtest_done: "测速完成",

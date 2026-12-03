@@ -63,10 +63,61 @@ async fn ctrl_get(path: &str) -> Result<Value, String> {
     serde_json::from_slice(&out.stdout).map_err(|e| format!("{path} 不是 JSON：{e}"))
 }
 
-/// 从 `/proxies` 里取某节点的最后一次延迟，没有历史就是没测过。
-fn last_delay(proxies: &Value, name: &str) -> Option<i64> {
-    let hist = proxies.get(name)?.get("history")?.as_array()?;
-    hist.last()?.get("delay")?.as_i64()
+/// 一次健康检查的结果：通了给延迟，没通只留时间。
+///
+/// 内核的 `alive` 只是“上一次检查的结论”，它不会自己变旧；把陈旧的失败当
+/// 成“现在不可连”，界面就会把一个 274ms 的节点报死。所以这里把「延迟」「上次
+/// 检查的时刻」「这次是不是失败」三件事分开给，由界面按新鲜度决定怎么说。
+struct LastTest {
+    delay: Option<i64>,
+    at: Option<i64>,
+    failed: bool,
+}
+
+fn last_test(proxies: &Value, name: &str) -> LastTest {
+    let last = proxies
+        .get(name)
+        .and_then(|p| p.get("history"))
+        .and_then(|h| h.as_array())
+        .and_then(|h| h.last());
+    let Some(last) = last else {
+        return LastTest {
+            delay: None,
+            at: None,
+            failed: false,
+        };
+    };
+    let raw = last.get("delay").and_then(|x| x.as_i64()).unwrap_or(0);
+    let at = last
+        .get("time")
+        .and_then(|x| x.as_str())
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|d| d.timestamp());
+    LastTest {
+        delay: (raw > 0).then_some(raw),
+        at,
+        failed: raw <= 0,
+    }
+}
+
+/// 只有真正承载流量的出口才叫「节点」。策略组和内建出口不是节点，混进列表会把
+/// 「3 个出口里几个能用」变成「5 个条目里几个 alive」，分母永远读不出含义。
+fn is_egress_node(kind: &str) -> bool {
+    !matches!(
+        kind,
+        "" | "Direct"
+            | "Reject"
+            | "RejectDrop"
+            | "Compatible"
+            | "Pass"
+            | "PassRule"
+            | "Selector"
+            | "URLTest"
+            | "Fallback"
+            | "LoadBalance"
+            | "Relay"
+            | "Dns"
+    )
 }
 
 fn str_of<'a>(v: &'a Value, key: &str) -> &'a str {
@@ -275,19 +326,28 @@ pub async fn snapshot(id: AppId) -> Value {
 
     let nodes: Vec<Value> = node_names
         .iter()
-        .filter(|n| !proxies.get(*n).map(|v| v.is_null()).unwrap_or(true))
-        .map(|n| {
-            let o = proxies.get(n).unwrap_or(&empty);
+        .filter_map(|n| {
+            let o = proxies.get(n)?;
+            if o.is_null() {
+                return None;
+            }
+            let kind = str_of(o, "type");
+            if !is_egress_node(kind) {
+                return None;
+            }
             let (up, down, cnt) = by_node.get(n).copied().unwrap_or((0, 0, 0));
-            json!({
+            let t = last_test(proxies, n);
+            Some(json!({
                 "name": n,
-                "type": str_of(o, "type"),
+                "type": kind,
                 "alive": o.get("alive").and_then(|x| x.as_bool()).unwrap_or(true),
-                "delay": last_delay(proxies, n),
+                "delay": t.delay,
+                "tested_at": t.at,
+                "last_failed": t.failed,
                 "upload": up,
                 "download": down,
                 "connections": cnt,
-            })
+            }))
         })
         .collect();
 

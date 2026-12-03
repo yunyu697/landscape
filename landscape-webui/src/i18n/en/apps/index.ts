@@ -71,7 +71,7 @@ export default {
     inactive: "mihomo is not running",
     open_apps: "Start it on the app page",
     nodes: "Available nodes",
-    nodes_sub: "{alive} of {total} reachable",
+    nodes_sub: "{total} exits · {ok} reachable",
     nodes_empty: "No nodes yet. Add a subscription or paste node links in Settings.",
     speedtest: "Test all",
     speedtest_done: "Speed test finished",
