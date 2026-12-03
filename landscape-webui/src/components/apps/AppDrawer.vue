@@ -477,6 +477,7 @@ function resetProxyProfile() {
     imports: [],
     active_import: "",
     imported: null,
+    tun_enabled: false,
   });
 }
 
@@ -623,6 +624,7 @@ function buildPayload() {
       custom_rule_sets: profile.custom_rule_sets,
       imports: profile.imports,
       active_import: profile.active_import,
+      tun_enabled: !!profile.tun_enabled,
     };
   }
   return {
@@ -1067,6 +1069,13 @@ const ruleCount = computed(() => {
                 <p class="app-help">
                   {{ t("apps.drawer.proxy_only_note") }}
                 </p>
+                <n-flex align="center" justify="space-between" class="app-row">
+                  <div>
+                    <div class="app-label">{{ t("apps.drawer.tun_label") }}</div>
+                    <div class="app-help">{{ t("apps.drawer.tun_note") }}</div>
+                  </div>
+                  <n-switch v-model:value="profile.tun_enabled" />
+                </n-flex>
               </template>
 
               <template v-else>

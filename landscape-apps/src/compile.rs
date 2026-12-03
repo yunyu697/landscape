@@ -150,9 +150,6 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
                 proxies_block = format!("proxies:\n{items}");
             }
         }
-        Subscription::None => {
-            warnings.push("还没有提供订阅链接或节点，代理不会生效。".to_string());
-        }
     }
 
     // ---- 用户上传的配置 ----
@@ -432,7 +429,17 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
             profile.controller_secret.trim()
         ));
     }
-    yaml.push_str("tun:\n  enable: false\n");
+    // mixed-port 只监听回环，同网段的设备默认走不到它。开 TUN 是唯一的「让局域网
+    // 也能用」路径，但这里刻意不写 `auto-route`：一旦让内核自己接管整机路由，
+    // 连到这台机器的远程管理连接也会被一起劫进代理，掉了就再也连不上。
+    // 网卡建好之后，由 Landscape 的流量规则决定哪些流量进这张网卡。
+    if profile.tun_enabled {
+        yaml.push_str(
+            "tun:\n  enable: true\n  stack: gvisor\n  device: landscape-tun\n  auto-route: false\n  auto-detect-interface: false\n",
+        );
+    } else {
+        yaml.push_str("tun:\n  enable: false\n");
+    }
     yaml.push_str("dns:\n  enable: false\n");
     yaml.push_str(
         "sniffer:\n  enable: true\n  force-dns-mapping: true\n  parse-pure-ip: true\n  sniff:\n    HTTP:\n      ports: [80, 8080-8880]\n      override-destination: true\n    TLS:\n      ports: [443, 8443]\n    QUIC:\n      ports: [443]\n      override-destination: true\n",
@@ -646,6 +653,22 @@ mod tests {
         assert!(out.yaml.contains("dns:\n  enable: false"));
         assert!(out.yaml.contains("external-controller: 127.0.0.1:9095"));
         assert!(!out.yaml.contains("0.0.0.0:9090"));
+    }
+
+    #[test]
+    fn tun_is_off_by_default_and_never_hijacks_routes() {
+        let out = compile_mihomo(&profile_with_provider());
+        assert!(out.yaml.contains("tun:\n  enable: false"));
+
+        let p = MihomoProfile {
+            tun_enabled: true,
+            ..profile_with_provider()
+        };
+        let out = compile_mihomo(&p);
+        assert!(out.yaml.contains("tun:\n  enable: true"));
+        assert!(out.yaml.contains("device: landscape-tun"));
+        // auto-route 会让内核接管整机路由，远程连接会一起被劫走，必须保持关闭。
+        assert!(out.yaml.contains("auto-route: false"));
     }
 
     #[test]

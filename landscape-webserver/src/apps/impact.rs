@@ -34,8 +34,11 @@ struct Endpoints {
 
 fn endpoints(id: AppId) -> Endpoints {
     match id {
-        // mixed-port 与 external-controller 都只听回环；tun 固定关闭，所以没有网卡。
-        AppId::Mihomo => Endpoints { ports: &[7891, 9095], ifaces: &[] },
+        // mixed-port 与 external-controller 都只听回环。tun 默认关闭；一旦用户在
+        // profile 里打开，mihomo 会建出 landscape-tun，此时若某条流量规则把它当
+        // 出口，这条规则就变成对 mihomo 的硬依赖——停用应用必须一起收回来。
+        // 这里按「永远可能建」登记网卡名，宁可多算一条引用，也不漏掉硬依赖。
+        AppId::Mihomo => Endpoints { ports: &[7891, 9095], ifaces: &["landscape-tun"] },
         AppId::SingBox => Endpoints { ports: &[7892], ifaces: &[] },
         // tailscaled 会起一张 tailscale0；Landscape 若把它当出口就是硬依赖。
         AppId::Tailscale => Endpoints { ports: &[41641], ifaces: &["tailscale0"] },

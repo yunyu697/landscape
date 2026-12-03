@@ -240,6 +240,12 @@ pub struct MihomoProfile {
     /// 首次保存配置时由 webserver 生成，面板读配置里的同一份去带鉴权头。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub controller_secret: String,
+    /// 开一张 TUN 网卡给局域网用。默认关闭：mixed-port 只监听回环，同一网段的
+    /// 设备默认根本走不到它，这不是「配置漏了」而是范围如此。
+    /// 打开后由 Landscape 的流量规则把局域网流量接到这张网卡；这里刻意不写
+    /// `auto-route`，避免 mihomo 自己接管整机路由、把远程管理连接一起劫走。
+    #[serde(default)]
+    pub tun_enabled: bool,
 }
 
 impl Default for MihomoProfile {
@@ -254,6 +260,7 @@ impl Default for MihomoProfile {
             active_import: None,
             imported: None,
             controller_secret: String::new(),
+            tun_enabled: false,
         }
     }
 }
