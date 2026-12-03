@@ -34,6 +34,11 @@ export default {
 
   totp_login_title: "两步验证",
   totp_login_hint: "输入验证器 App 中的 6 位动态码，也可以粘贴一张恢复码。",
+  totp_lost_title: "验证器丢了，恢复码也没留？",
+  totp_lost_desc:
+    "用 SSH 以 root 登录面板所在的机器，执行下面这条命令清掉两步验证配置：",
+  totp_lost_after:
+    "不用重启，回到本页刷新后即可用账号密码登录。数据目录改过的话，把路径换成实际的 totp.json。",
   totp_login_verify: "验证",
   totp_login_back: "返回",
   totp_login_failed: "验证码不正确",

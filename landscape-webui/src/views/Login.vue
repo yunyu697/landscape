@@ -4,7 +4,6 @@ import { do_login } from "@/api/auth";
 import type { LoginInfo } from "@landscape-router/types/api/schemas";
 import { useRouter, useRoute } from "vue-router";
 import { useMessage } from "naive-ui";
-
 import CopyRight from "@/components/CopyRight.vue";
 import { LANDSCAPE_TOKEN_KEY } from "@/lib/common";
 import { useFrontEndStore } from "@/stores/front_end_config";
@@ -26,6 +25,10 @@ const router = useRouter();
 const route = useRoute();
 const frontEndStore = useFrontEndStore();
 const message = useMessage();
+
+// 验证器丢了又没有恢复码时的自救入口。默认收起：登录页要保持干净，
+// 只在用户真的被卡在这一步时才展开（这一步也是唯一会被卡住的地方）。
+const showLostHelp = ref(false);
 
 // ---- 背景 ----
 // 由 canvas 逐帧绘制（lib/loginBackdrop.ts 里的 requestAnimationFrame 循环），
@@ -153,6 +156,7 @@ function back_to_password() {
   step.value = "password";
   challenge.value = "";
   code.value = "";
+  showLostHelp.value = false;
 }
 </script>
 
@@ -203,6 +207,24 @@ function back_to_password() {
             />
           </n-form-item-row>
           <div class="totp-hint">{{ t("config.totp_login_hint") }}</div>
+          <!-- 唯一的重置入口：一行链接，点开才给步骤。不放常驻说明，否则登录页会被运维文案占满。 -->
+          <button
+            type="button"
+            class="totp-lost-toggle"
+            :aria-expanded="showLostHelp"
+            aria-controls="totp-lost-help"
+            @click="showLostHelp = !showLostHelp"
+          >
+            <span>{{ t("config.totp_lost_title") }}</span>
+            <span class="totp-lost-arrow" :class="{ open: showLostHelp }" aria-hidden="true">›</span>
+          </button>
+          <n-collapse-transition :show="showLostHelp">
+            <div id="totp-lost-help" class="totp-lost">
+              <p>{{ t("config.totp_lost_desc") }}</p>
+              <code class="totp-lost-cmd">rm -f /root/.landscape-router/totp.json</code>
+              <p>{{ t("config.totp_lost_after") }}</p>
+            </div>
+          </n-collapse-transition>
         </n-form>
         <n-button
           v-if="step === 'password'"
@@ -278,9 +300,11 @@ function back_to_password() {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
-  align-items: center;
+  /* safe：展开说明后卡片比视口高时，顶部不会被裁掉（居中改为可滚动） */
+  align-items: safe center;
   justify-content: center;
   padding: 16px;
+  overflow-y: auto;
 }
 .login-foot {
   flex: 0 0 24px;
@@ -298,6 +322,74 @@ function back_to_password() {
   font-size: 12px;
   line-height: 18px;
   color: var(--m3-on-surface-variant);
+}
+
+/* 单行悬挂入口：默认只有这一行，点开才展开步骤，避免登录页常驻运维文案 */
+.totp-lost-toggle {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  margin: -4px 0 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--m3-primary);
+  text-align: left;
+  cursor: pointer;
+  /* 颜色一条线索在暗色下与上一条提示太接近，补下划线做第二线索（可读性判据要求 ≥2 条） */
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--m3-primary) 55%, transparent);
+}
+.totp-lost-toggle:hover {
+  text-decoration-color: currentColor;
+}
+.totp-lost-toggle:focus-visible {
+  outline: 2px solid var(--m3-primary);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.totp-lost-arrow {
+  display: inline-block;
+  font-size: 14px;
+  line-height: 1;
+  transform: translateY(-0.5px);
+  transition: transform 0.15s ease;
+}
+.totp-lost-arrow.open {
+  transform: translateY(-0.5px) rotate(90deg);
+}
+.totp-lost {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--m3-on-surface-variant);
+}
+.totp-lost p {
+  margin: 0 0 6px;
+}
+.totp-lost p:last-child {
+  margin-bottom: 0;
+}
+.totp-lost-cmd {
+  display: block;
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--m3-surface-high);
+  color: var(--m3-on-surface);
+  font-family: var(--m3-font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow-x: auto;
+  user-select: all;
 }
 </style>
 

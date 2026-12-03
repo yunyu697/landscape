@@ -36,6 +36,11 @@ export default {
   totp_login_title: "Two-factor authentication",
   totp_login_hint:
     "Enter the 6-digit code from your authenticator app, or paste a recovery code.",
+  totp_lost_title: "Lost the authenticator and your recovery codes?",
+  totp_lost_desc:
+    "Over SSH as root on the machine that runs the panel, run this to clear the two-factor settings:",
+  totp_lost_after:
+    "No restart needed — reload this page and sign in with your password. If you moved the data directory, use that totp.json path instead.",
   totp_login_verify: "Verify",
   totp_login_back: "Back",
   totp_login_failed: "Invalid verification code",
