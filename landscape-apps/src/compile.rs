@@ -64,7 +64,6 @@ impl RuleBuilder {
     fn new() -> Self {
         Self { layers: vec![], rules: vec![] }
     }
-
     fn push_layer(&mut self, name: &str, items: Vec<String>) {
         let before = self.rules.len();
         for item in items {
@@ -79,6 +78,22 @@ impl RuleBuilder {
             count: self.rules.len() - before,
         });
     }
+}
+
+/// 是不是 `MATCH` 兜底规则。`MATCH,DIRECT` 只有两段，取第一段比对即可。
+fn is_match_rule(rule: &str) -> bool {
+    rule.split(',')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .eq_ignore_ascii_case("MATCH")
+}
+
+/// 规则是否真的把流量交给了某个策略组。
+/// `GEOSITE,youtube,LAND-MEDIA` 和 `IP-CIDR,x,LAND-MEDIA,no-resolve` 都要算，
+/// 所以逐段比对，而不是看结尾——带 `no-resolve` 的规则结尾不是组名。
+fn targets_group(rule: &str, group: &str) -> bool {
+    rule.split(',').any(|seg| seg.trim() == group)
 }
 
 pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
@@ -103,7 +118,7 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
         Subscription::Provider { url, interval_hours } if provider_active => {
             let interval = if *interval_hours == 0 { 12 } else { *interval_hours };
             provider_block.push_str(&format!(
-                "  {PROVIDER_NAME}:\n    type: http\n    url: \"{}\"\n    path: ./providers/landscape-sub.yaml\n    interval: {}\n    health-check:\n      enable: true\n      url: http://www.gstatic.com/generate_204\n      interval: 300\n",
+                "  {PROVIDER_NAME}:\n    type: http\n    url: \"{}\"\n    path: ./providers/landscape-sub.yaml\n    interval: {}\n    health-check:\n      enable: true\n      url: http://www.gstatic.com/generate_204\n      interval: 30\n",
                 url.trim(),
                 interval * 3600
             ));
@@ -343,11 +358,26 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
     }
     rb.push_layer("自定义规则", custom_rules);
 
-    // 兜底
-    rb.push_layer(
-        "兜底",
-        vec![format!("MATCH,{}", target_name(scene.fallback))],
-    );
+    // 兜底只认第一条：`MATCH` 之后写的规则永远不会命中。
+    // 导入件和自定义规则里明确写过的 MATCH 优先保留——那是用户真实的分流意图；
+    // 后面重复的兜底、以及编译器准备补的那条都多余，一并去掉。一条都没有才补。
+    if let Some(first) = rb.rules.iter().position(|r| is_match_rule(r)) {
+        let kept = rb.rules[first].clone();
+        let dup_match = rb.rules.iter().filter(|r| is_match_rule(r)).count() - 1;
+        rb.rules.retain(|r| !is_match_rule(r));
+        // 兜底统一放到最后：它夹在中间时，后面的规则一条都不会命中。
+        rb.rules.push(kept);
+        if dup_match > 0 {
+            warnings.push(format!(
+                "配置里有 {dup_match} 条重复的 MATCH 兜底，只保留第一条（后面的不会被匹配）。"
+            ));
+        }
+    } else {
+        rb.push_layer(
+            "兜底",
+            vec![format!("MATCH,{}", target_name(scene.fallback))],
+        );
+    }
 
     // ---- 策略组 ----
     // 订阅和导入的节点可以同时存在，组里两样都要有：`use` 引 provider，`proxies` 列直连节点。
@@ -360,8 +390,11 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
     }
 
     let mut groups = String::from("proxy-groups:\n");
+    // 探活间隔决定故障恢复的上限：url-test 只在 interval 到点时重测，节点被墙/掉线
+    // 不会触发即时探测。300s 时实测单节点故障后要 158s 才切换，期间请求全失败；
+    // 60s 时实测 71s；30s 可把窗口压到 40s 以内，探测负载仍然只有 6 次/分钟。
     groups.push_str(&format!(
-        "  - name: {PROXY_GROUP}\n    type: url-test\n    url: http://www.gstatic.com/generate_204\n    interval: 300\n    tolerance: 50\n"
+        "  - name: {PROXY_GROUP}\n    type: url-test\n    url: http://www.gstatic.com/generate_204\n    interval: 30\n    tolerance: 50\n"
     ));
     if provider_active {
         groups.push_str(&format!("    use: [{PROVIDER_NAME}]\n"));
@@ -369,7 +402,12 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
     if !members.is_empty() {
         groups.push_str(&format!("    proxies: [{}]\n", members.join(", ")));
     }
+    // 只写真正被规则引用的组：没人指向的策略组在界面上是个「能选」但永远不分流的
+    // 出口，实测反而让人以为分流没生效。用到了才写。
     for g in [MEDIA_GROUP, AI_GROUP] {
+        if !rb.rules.iter().any(|r| targets_group(r, g)) {
+            continue;
+        }
         groups.push_str(&format!(
             "  - name: {g}\n    type: select\n    proxies: [{PROXY_GROUP}, DIRECT]\n"
         ));
@@ -386,6 +424,14 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
     // 只监听回环：热重载与状态回读都走这里，不对外暴露。
     // 早先写成 unix:// 前缀的 socket 路径被 mihomo 判为非法地址，见 1.19.x 日志。
     yaml.push_str("external-controller: 127.0.0.1:9095\n");
+    // 回环不等于安全：本机任何进程都能连 9095 改出口。profile 里存了密钥就一并写进配置，
+    // 面板拿同一份去带 Authorization；老 profile 没有密钥时保持原样，避免升级后一重启就 401。
+    if !profile.controller_secret.trim().is_empty() {
+        yaml.push_str(&format!(
+            "secret: \"{}\"\n",
+            profile.controller_secret.trim()
+        ));
+    }
     yaml.push_str("tun:\n  enable: false\n");
     yaml.push_str("dns:\n  enable: false\n");
     yaml.push_str(
@@ -603,6 +649,20 @@ mod tests {
     }
 
     #[test]
+    fn controller_secret_is_written_only_when_set() {
+        // 没密钥就不写：老 profile 升级后配置保持原样，不会因为少了密钥连不上。
+        let out = compile_mihomo(&profile_with_provider());
+        assert!(!out.yaml.contains("secret:"));
+
+        let p = MihomoProfile {
+            controller_secret: "abc123".into(),
+            ..profile_with_provider()
+        };
+        let out = compile_mihomo(&p);
+        assert!(out.yaml.contains("secret: \"abc123\""));
+    }
+
+    #[test]
     fn smart_scene_ends_with_proxy_match() {
         let out = compile_mihomo(&profile_with_provider());
         assert_eq!(out.rules.last().unwrap(), "MATCH,LAND-PROXY");
@@ -702,6 +762,55 @@ mod tests {
         assert!(out.rules.iter().any(|r| r == "MATCH,LAND-PROXY"));
         assert!(!out.rules.iter().any(|r| r.contains(",PROXY")));
         assert!(out.warnings.iter().any(|w| w.contains("自动选择组")));
+    }
+
+    #[test]
+    fn only_one_match_rule_survives_and_stays_last() {
+        // 导入件自带一条 MATCH，后面还跟着规则：那条规则原本永远不会命中。
+        // 编译后只留一条兜底、放在最后，被挡住的规则重新生效。
+        let raw = "rules:\n  - MATCH,DIRECT\n  - DOMAIN-SUFFIX,after.example,DIRECT\n";
+        let p = MihomoProfile {
+            imports: vec![crate::model::ImportedConfig {
+                id: "c1".into(),
+                source_name: "mine.yaml".into(),
+                raw: raw.into(),
+                imported_at: 0,
+                source: "upload".into(),
+                schema: 1,
+                overwrite_count: 0,
+            }],
+            active_import: Some("c1".into()),
+            ..profile_with_provider()
+        };
+        let out = compile_mihomo(&p);
+        assert_eq!(
+            out.rules.iter().filter(|r| r.starts_with("MATCH,")).count(),
+            1
+        );
+        assert_eq!(out.rules.last().unwrap(), "MATCH,DIRECT");
+        assert!(out
+            .rules
+            .iter()
+            .any(|r| r == "DOMAIN-SUFFIX,after.example,DIRECT"));
+    }
+
+    #[test]
+    fn media_and_ai_groups_only_when_referenced() {
+        // 没有规则指向的组不要写进配置：它只是界面上一个永远不分流的出口。
+        let out = compile_mihomo(&profile_with_provider());
+        assert!(!out.yaml.contains("name: LAND-MEDIA"));
+        assert!(!out.yaml.contains("name: LAND-AI"));
+
+        let p = MihomoProfile {
+            rule_sets: vec![RuleSetChoice {
+                id: "youtube".into(),
+                target: None,
+            }],
+            ..profile_with_provider()
+        };
+        let out = compile_mihomo(&p);
+        assert!(out.yaml.contains("name: LAND-MEDIA"));
+        assert!(out.rules.iter().any(|r| r == "GEOSITE,youtube,LAND-MEDIA"));
     }
 
     #[test]

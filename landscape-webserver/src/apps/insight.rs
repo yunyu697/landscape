@@ -43,12 +43,27 @@ fn enc(s: &str) -> String {
     out
 }
 
+/// 控制器密钥写在生效配置里（`compile.rs` 生成的那一行）。这里每次现读，不做缓存：
+/// 改完配置会重启内核并可能换密钥，缓存一份旧的会让整页一直 401。
+fn controller_secret(id: AppId) -> Option<String> {
+    let path = super::app_dir(id.key()).join("config.yaml");
+    let text = std::fs::read_to_string(path).ok()?;
+    text.lines().find_map(|line| {
+        let v = line.strip_prefix("secret:")?.trim().trim_matches('"').trim();
+        (!v.is_empty()).then(|| v.to_string())
+    })
+}
+
 /// 控制器是 HTTP，但只走回环，用 curl 比引一个客户端库省事，也便于设短超时。
-async fn ctrl_get(path: &str) -> Result<Value, String> {
+async fn ctrl_get(id: AppId, path: &str) -> Result<Value, String> {
     let url = format!("http://{CTRL}{path}");
-    let fut = Command::new("curl")
-        .args(["-s", "-S", "-m", "3", &url])
-        .output();
+    let mut cmd = Command::new("curl");
+    cmd.args(["-s", "-S", "-m", "3"]);
+    if let Some(secret) = controller_secret(id) {
+        let header = format!("Authorization: Bearer {secret}");
+        cmd.args(["-H", header.as_str()]);
+    }
+    let fut = cmd.arg(&url).output();
     let out = tokio::time::timeout(Duration::from_secs(5), fut)
         .await
         .map_err(|_| format!("{path} 超时"))?
@@ -177,9 +192,9 @@ pub async fn snapshot(id: AppId) -> Value {
     }
 
     let (cfg, px, conns) = tokio::join!(
-        ctrl_get("/configs"),
-        ctrl_get("/proxies"),
-        ctrl_get("/connections"),
+        ctrl_get(id, "/configs"),
+        ctrl_get(id, "/proxies"),
+        ctrl_get(id, "/connections"),
     );
 
     let mut errors: Vec<String> = vec![];
@@ -406,7 +421,7 @@ pub async fn speedtest(id: AppId) -> Value {
                 "/proxies/{}/delay?timeout=5000&url=http%3A%2F%2Fwww.gstatic.com%2Fgenerate_204",
                 enc(&name)
             );
-            let delay = match ctrl_get(&path).await {
+            let delay = match ctrl_get(id, &path).await {
                 Ok(v) => v.get("delay").and_then(|x| x.as_i64()),
                 Err(_) => None,
             };

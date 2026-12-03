@@ -548,8 +548,20 @@ async fn apply_profile(
             Ok(v)
         }
         _ => {
-            let p: MihomoProfile =
+            let mut p: MihomoProfile =
                 serde_json::from_value(body).map_err(|e| bad_req(e.to_string()))?;
+            if id == AppId::Mihomo && p.controller_secret.trim().is_empty() {
+                // 这个字段不进表单，界面保存时不会带回来。照空值生成新的，会在每次保存后
+                // 换掉密钥，内核一重启面板的第一条请求就是 401。先继承旧值，真的没有才生成。
+                let inherited = std::fs::read_to_string(profile_file(id.key()))
+                    .ok()
+                    .and_then(|t| serde_json::from_str::<MihomoProfile>(&t).ok())
+                    .map(|old| old.controller_secret)
+                    .filter(|s| !s.trim().is_empty());
+                p.controller_secret = inherited.unwrap_or_else(|| {
+                    uuid::Uuid::new_v4().simple().to_string()
+                });
+            }
             std::fs::write(
                 profile_file(id.key()),
                 serde_json::to_string_pretty(&p).map_err(io_err)?,

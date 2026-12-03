@@ -235,6 +235,11 @@ pub struct MihomoProfile {
     /// 老字段：升级前只有一份配置的情况，新写入不再产生
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imported: Option<ImportedConfig>,
+    /// 控制器密钥。`external-controller` 只监听回环，但回环对**本机所有进程**开放，
+    /// 没有密钥时任何一个本地进程都能 `PUT /proxies/...` 换掉出口。
+    /// 首次保存配置时由 webserver 生成，面板读配置里的同一份去带鉴权头。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub controller_secret: String,
 }
 
 impl Default for MihomoProfile {
@@ -248,6 +253,7 @@ impl Default for MihomoProfile {
             imports: vec![],
             active_import: None,
             imported: None,
+            controller_secret: String::new(),
         }
     }
 }
