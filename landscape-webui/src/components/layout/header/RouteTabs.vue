@@ -15,11 +15,15 @@ const OVERVIEW_TABS = [
 ];
 const OVERVIEW_NAMES = OVERVIEW_TABS.map((tab) => tab.name);
 
+/** 与侧栏同一口径：连接的子视图共用 activeMenu，标题栏也要按它归组，
+ *  否则 /metrics/conn/{history,iface,src,dst} 会掉父级只显示一级标题。 */
+const activeMenu = computed(() => String(route.meta.activeMenu ?? route.name));
+
 const currentGroup = computed<NavigationItem | undefined>(() =>
   navigation.find(
     (group) =>
-      group.name === route.name ||
-      group.children?.some((child) => child.name === route.name),
+      group.name === activeMenu.value ||
+      group.children?.some((child) => child.name === activeMenu.value),
   ),
 );
 
@@ -28,7 +32,8 @@ const isOverview = computed(() => OVERVIEW_NAMES.includes(String(route.name)));
 const page_parent = computed(() => {
   const group = currentGroup.value;
   if (!group || group.name === "routes.dashboard") return undefined;
-  if (!group.children?.some((child) => child.name === route.name)) return undefined;
+  if (!group.children?.some((child) => child.name === activeMenu.value))
+    return undefined;
   return t(group.name);
 });
 

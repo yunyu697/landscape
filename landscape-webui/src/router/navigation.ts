@@ -134,6 +134,15 @@ export const navigation: NavigationItem[] = [
     name: "routes.apps",
     icon: AppsRound,
     iconActive: AppsFilled,
+    // 静态占位：侧栏的真实孩子由 withApps 按「已启用的应用」生成。
+    // 标题栏（RouteTabs）读的是这份静态表，缺了 children 就判不出
+    // 「应用 › xxx」这层父子，所以这里必须列全。
+    children: [
+      { name: "routes.app-mihomo" },
+      { name: "routes.app-singbox" },
+      { name: "routes.app-tailscale" },
+      { name: "routes.apps-manage" },
+    ],
   },
   {
     // 指标只留两个入口：DNS 指标、连接。连接的实时/历史/网卡/源/目的
