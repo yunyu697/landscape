@@ -8,12 +8,13 @@
 
 pub mod impact;
 pub mod insight;
+pub mod kernel;
 pub mod runtime;
 pub mod tun_link;
 
 use std::path::PathBuf;
 
-use axum::extract::Path;
+use axum::extract::{Path, Query};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
@@ -52,6 +53,9 @@ pub fn get_apps_paths() -> OpenApiRouter<LandscapeApp> {
         .routes(routes!(app_insight))
         .routes(routes!(app_insight_speedtest))
         .routes(routes!(app_tun_link))
+        .routes(routes!(app_kernel))
+        .routes(routes!(app_kernel_upgrade))
+        .routes(routes!(app_kernel_upgrade_status))
 }
 
 fn app_dir(kind: &str) -> PathBuf {
@@ -912,4 +916,69 @@ async fn app_insight(Path(kind): Path<String>) -> ApiResult {
 async fn app_insight_speedtest(Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
     Ok(Json(insight::speedtest(id).await))
+}
+
+// ---------------------------------------------------------------- 内核版本
+
+#[derive(serde::Deserialize)]
+struct KernelQuery {
+    /// 用户主动点「检查更新」时带上，绕过 10 分钟缓存重查上游
+    refresh: Option<bool>,
+}
+
+/// 内核版本：本机装的是什么、上游稳定版/预览版各是什么、有没有更新。
+#[utoipa::path(
+    get,
+    path = "/{kind}/kernel",
+    tag = "Apps",
+    operation_id = "get_app_kernel",
+    params(("kind" = String, Path, description = "应用标识")),
+    responses((status = 200, description = "Success"))
+)]
+async fn app_kernel(Path(kind): Path<String>, Query(q): Query<KernelQuery>) -> ApiResult {
+    let id = resolve(&kind)?;
+    Ok(Json(kernel::info(id, q.refresh.unwrap_or(false)).await))
+}
+
+#[derive(serde::Deserialize, Default)]
+struct KernelUpgradeBody {
+    /// stable（默认）/ preview
+    channel: Option<String>,
+    /// 同版本也重装一遍，用于修复怀疑损坏的内核
+    force: Option<bool>,
+}
+
+/// 开始升级内核。下载与替换在后台跑，这里立刻返回作业快照，界面轮询进度。
+#[utoipa::path(
+    post,
+    path = "/{kind}/kernel/upgrade",
+    tag = "Apps",
+    operation_id = "start_app_kernel_upgrade",
+    params(("kind" = String, Path, description = "应用标识")),
+    responses((status = 200, description = "Success"))
+)]
+async fn app_kernel_upgrade(
+    Path(kind): Path<String>,
+    body: Option<Json<KernelUpgradeBody>>,
+) -> ApiResult {
+    let id = resolve(&kind)?;
+    let body = body.map(|Json(b)| b).unwrap_or_default();
+    let ch = kernel::Channel::parse(body.channel.as_deref().unwrap_or("stable")).map_err(bad_req)?;
+    kernel::start_upgrade(id, ch, body.force.unwrap_or(false))
+        .map(Json)
+        .map_err(bad_req)
+}
+
+/// 升级作业的当前状态（阶段、进度、选中的镜像、结果、断流时长）。
+#[utoipa::path(
+    get,
+    path = "/{kind}/kernel/upgrade",
+    tag = "Apps",
+    operation_id = "get_app_kernel_upgrade",
+    params(("kind" = String, Path, description = "应用标识")),
+    responses((status = 200, description = "Success"))
+)]
+async fn app_kernel_upgrade_status(Path(kind): Path<String>) -> ApiResult {
+    let id = resolve(&kind)?;
+    Ok(Json(kernel::job_snapshot(id)))
 }

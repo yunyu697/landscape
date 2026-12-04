@@ -5,12 +5,18 @@ import { useMessage } from "naive-ui";
 import { useRoute, useRouter } from "vue-router";
 
 import {
+  get_kernel,
+  get_kernel_upgrade,
   get_logs,
   get_status,
   start_app,
+  start_kernel_upgrade,
   stop_app,
   type AppKind,
   type AppRuntimeStatus,
+  type KernelChannel,
+  type KernelInfo,
+  type KernelJob,
 } from "@/api/apps";
 import { useAppsCatalog } from "@/stores/apps_catalog";
 import AppDrawer from "@/components/apps/AppDrawer.vue";
@@ -99,6 +105,127 @@ async function toggle() {
   }
 }
 
+// ---------------------------------------------------------------- 内核版本
+
+const kernelOpen = ref(false);
+const kernelInfo = ref<KernelInfo | null>(null);
+const kernelBusy = ref(false);
+const kernelChannel = ref<KernelChannel>("stable");
+const kernelJob = ref<KernelJob | null>(null);
+let kernelTimer: ReturnType<typeof setInterval> | undefined;
+let kernelNotified = 0;
+
+const kernelRunning = computed(() => kernelJob.value?.running ?? false);
+const kernelProgress = computed(() => Math.max(0, Math.min(100, kernelJob.value?.progress ?? 0)));
+const kernelSupported = computed(() => kernelInfo.value?.supported !== false);
+
+const channels = computed(() => [
+  { id: "stable" as KernelChannel, rel: kernelInfo.value?.stable },
+  { id: "preview" as KernelChannel, rel: kernelInfo.value?.preview },
+]);
+
+const stageText = computed(() => {
+  const j = kernelJob.value;
+  if (!j) return "";
+  return t(`apps.kernel.stage_${j.stage || "queued"}`);
+});
+
+/** 后端给的版本是整行 banner（`Mihomo Meta v1.19.34 linux amd64…`），界面只留号。 */
+function shortVersion(s?: string | null) {
+  if (!s) return "";
+  return (s.match(/\bv?\d+\.\d+\.\d+[-\w.]*/) ?? [s])[0];
+}
+
+function fmtBytes(n?: number | null) {
+  if (n == null || n <= 0) return "—";
+  const mb = n / 1048576;
+  return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(n / 1024)} KB`;
+}
+
+function fmtBps(n?: number | null) {
+  if (!n || n <= 0) return "—";
+  return `${(n / 1048576).toFixed(1)} MB/s`;
+}
+
+function fmtDate(s?: string) {
+  if (!s) return "";
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString();
+}
+
+function stopKernelPoll() {
+  if (kernelTimer) {
+    clearInterval(kernelTimer);
+    kernelTimer = undefined;
+  }
+}
+
+function startKernelPoll() {
+  stopKernelPoll();
+  kernelTimer = setInterval(async () => {
+    try {
+      const job = await get_kernel_upgrade(props.kind);
+      kernelJob.value = job;
+      if (!job.running && job.finished_at && job.finished_at !== kernelNotified) {
+        kernelNotified = job.finished_at;
+        stopKernelPoll();
+        if (job.ok) {
+          message.success(t("apps.kernel.toast_ok", { v: shortVersion(job.to) || "—" }));
+          await refresh();
+          await loadKernel(false);
+        } else {
+          message.error(t("apps.kernel.toast_fail"));
+        }
+      }
+    } catch {
+      // 轮询失败不打扰用户，下一次再来
+    }
+  }, 800);
+}
+
+async function loadKernel(refreshUpstream = false) {
+  kernelBusy.value = true;
+  try {
+    kernelInfo.value = await get_kernel(props.kind, refreshUpstream);
+    if (!kernelInfo.value.preview || kernelInfo.value.preview.error) {
+      if (kernelChannel.value === "preview") kernelChannel.value = "stable";
+    }
+  } catch (e: any) {
+    message.error(String(e?.response?.data ?? e?.message ?? e));
+  } finally {
+    kernelBusy.value = false;
+  }
+}
+
+async function openKernel() {
+  kernelOpen.value = true;
+  await loadKernel(false);
+  try {
+    kernelJob.value = await get_kernel_upgrade(props.kind);
+    if (kernelJob.value.running) startKernelPoll();
+  } catch {
+    kernelJob.value = null;
+  }
+}
+
+async function doUpgrade(force = false) {
+  kernelBusy.value = true;
+  try {
+    kernelJob.value = await start_kernel_upgrade(props.kind, kernelChannel.value, force);
+    kernelNotified = 0;
+    startKernelPoll();
+  } catch (e: any) {
+    const msg = e?.response?.data ?? e?.message ?? String(e);
+    message.error(typeof msg === "string" ? msg : JSON.stringify(msg));
+  } finally {
+    kernelBusy.value = false;
+  }
+}
+
+watch(kernelOpen, (on) => {
+  if (!on) stopKernelPoll();
+});
+
 // ---------------------------------------------------------------- 日志
 const logText = ref("");
 const follow = ref(true);
@@ -145,6 +272,15 @@ refresh();
         <span v-if="status?.listen" class="app-head__meta">{{ t("apps.drawer.listening", { addr: status.listen }) }}</span>
       </div>
       <div class="app-head__act">
+        <n-button
+          v-if="kind !== 'tailscale'"
+          size="small"
+          quaternary
+          class="app-act"
+          @click="openKernel"
+        >
+          {{ t("apps.kernel.entry") }}
+        </n-button>
         <n-button
           size="small"
           class="app-act"
@@ -203,6 +339,123 @@ refresh();
         <p v-else class="panel-empty">{{ t("apps.log_empty") }}</p>
       </section>
     </div>
+
+    <!-- 内核版本：查上游 → 选通道 → 下载校验 → 换内核 -->
+    <n-modal
+      v-model:show="kernelOpen"
+      preset="card"
+      class="kh-modal"
+      :title="t('apps.kernel.title')"
+      :bordered="false"
+      :style="{ width: '560px', maxWidth: '94vw' }"
+    >
+      <p v-if="kernelInfo && !kernelSupported" class="kh-empty">{{ kernelInfo.reason }}</p>
+
+      <template v-else>
+        <div class="kh-rows">
+          <div class="kh-row">
+            <span class="kh-k">{{ t("apps.kernel.current") }}</span>
+            <span class="kh-v">
+              {{ shortVersion(kernelInfo?.installed.version) || t("apps.kernel.none") }}
+            </span>
+          </div>
+          <div v-for="c in channels" :key="c.id" class="kh-row">
+            <span class="kh-k">{{ t(`apps.kernel.ch_${c.id}`) }}</span>
+            <span class="kh-v">
+              <template v-if="c.rel && !c.rel.error">
+                <span>{{ c.rel.version || "—" }}</span>
+                <em v-if="c.rel.newer" class="kh-badge">{{ t("apps.kernel.newer") }}</em>
+                <span class="kh-dim">
+                  {{ fmtDate(c.rel.published_at) }}
+                  <template v-if="c.rel.size"> · {{ fmtBytes(c.rel.size) }}</template>
+                </span>
+              </template>
+              <span v-else class="kh-dim">{{ t("apps.kernel.query_failed") }}</span>
+            </span>
+          </div>
+        </div>
+
+        <div class="kh-pick">
+          <n-radio-group v-model:value="kernelChannel" size="small" :disabled="kernelRunning">
+            <n-radio value="stable">{{ t("apps.kernel.ch_stable") }}</n-radio>
+            <n-radio value="preview" :disabled="!kernelInfo?.preview || !!kernelInfo.preview.error">
+              {{ t("apps.kernel.ch_preview") }}
+            </n-radio>
+          </n-radio-group>
+          <span class="kh-dim">{{ t("apps.kernel.hint") }}</span>
+        </div>
+
+        <div v-if="kernelJob && (kernelJob.running || kernelJob.finished_at)" class="kh-job">
+          <n-progress
+            type="line"
+            :percentage="kernelProgress"
+            :height="6"
+            :show-indicator="false"
+            :status="kernelJob.ok === false ? 'error' : 'default'"
+          />
+          <div class="kh-job__line">
+            <span>{{ stageText }}</span>
+            <span v-if="kernelRunning && kernelJob.mirror" class="kh-dim">{{ kernelJob.mirror }}</span>
+            <span v-if="kernelRunning && kernelJob.bytes" class="kh-dim">
+              {{ fmtBytes(kernelJob.bytes) }}
+            </span>
+          </div>
+
+          <p v-if="!kernelJob.running && kernelJob.ok === true" class="kh-ok">
+            <template v-if="shortVersion(kernelJob.from) === shortVersion(kernelJob.to)">
+              {{ t("apps.kernel.already", { v: shortVersion(kernelJob.to) || "—" }) }}
+            </template>
+            <template v-else>
+              {{
+                t("apps.kernel.done", {
+                  from: shortVersion(kernelJob.from) || "—",
+                  to: shortVersion(kernelJob.to) || "—",
+                  ms: kernelJob.downtime_ms ?? 0,
+                })
+              }}
+            </template>
+          </p>
+          <pre v-if="kernelJob.error" class="kh-err">{{ kernelJob.error }}</pre>
+
+          <details v-if="kernelJob.mirrors && kernelJob.mirrors.length" class="kh-mirrors">
+            <summary>
+              {{
+                t("apps.kernel.mirrors", {
+                  ok: kernelJob.mirrors.filter((m) => m.ok).length,
+                  n: kernelJob.mirrors.length,
+                })
+              }}
+            </summary>
+            <ul>
+              <li v-for="m in kernelJob.mirrors" :key="m.name">
+                <span class="kh-m" :class="{ 'is-bad': !m.ok }">{{ m.name }}</span>
+                <span class="kh-dim">
+                  {{ m.ok ? fmtBps(m.bps) : t("apps.kernel.mirror_down") }}
+                </span>
+              </li>
+            </ul>
+          </details>
+        </div>
+
+        <div class="kh-acts">
+          <n-button size="small" quaternary :loading="kernelBusy" :disabled="kernelRunning" @click="loadKernel(true)">
+            {{ t("apps.kernel.recheck") }}
+          </n-button>
+          <n-button size="small" :disabled="kernelRunning || !kernelInfo?.installed.version" @click="doUpgrade(true)">
+            {{ t("apps.kernel.reinstall") }}
+          </n-button>
+          <n-button
+            size="small"
+            type="primary"
+            :loading="kernelBusy || kernelRunning"
+            :disabled="!kernelSupported"
+            @click="doUpgrade(false)"
+          >
+            {{ kernelRunning ? t("apps.kernel.working") : t("apps.kernel.start") }}
+          </n-button>
+        </div>
+      </template>
+    </n-modal>
   </div>
 </template>
 
@@ -263,6 +516,117 @@ refresh();
 }
 .app-act {
   border-radius: 12px;
+}
+
+/* ---- 内核版本弹窗 ---- */
+.kh-rows {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.kh-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 13px;
+}
+.kh-k {
+  flex: 0 0 72px;
+  color: var(--m3-on-surface-variant);
+}
+.kh-v {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.kh-dim {
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+}
+.kh-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-style: normal;
+  background: color-mix(in srgb, var(--m3-primary) 14%, var(--m3-surface-lowest));
+  color: var(--m3-primary);
+}
+.kh-pick {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--m3-outline-variant);
+}
+.kh-job {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--m3-radius-control);
+  background: var(--m3-surface-high);
+}
+.kh-job__line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+.kh-ok {
+  margin: 0;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--m3-success, #2f9e44) 80%, #000);
+}
+.kh-err {
+  margin: 0;
+  max-height: 168px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #b3261e 8%, var(--m3-surface-lowest));
+  color: #b3261e;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.kh-mirrors {
+  font-size: 12px;
+}
+.kh-mirrors summary {
+  cursor: pointer;
+  color: var(--m3-on-surface-variant);
+}
+.kh-mirrors ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.kh-mirrors li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.kh-m.is-bad {
+  text-decoration: line-through;
+  color: var(--m3-on-surface-variant);
+}
+.kh-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 16px;
+}
+.kh-empty {
+  margin: 0;
+  padding: 24px 0;
+  text-align: center;
+  color: var(--m3-on-surface-variant);
+  font-size: 13px;
 }
 /* M3 primary tabs：下划线指示条，不用胶囊——胶囊留给抽屉里的分段控件 */
 .tabs {

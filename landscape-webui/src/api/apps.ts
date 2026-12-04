@@ -350,3 +350,81 @@ export async function run_speedtest(
 ): Promise<{ ok: boolean; reason?: string; results: { name: string; delay: number | null }[] }> {
   return appsAxios.post(`/${kind}/insight/speedtest`, null, { timeout: 60000 });
 }
+
+// ---------------------------------------------------------------- 内核版本
+
+/** 更新通道：稳定版 / 预览版（预发布）。 */
+export type KernelChannel = "stable" | "preview";
+
+export interface KernelRelease {
+  tag?: string;
+  version?: string;
+  published_at?: string;
+  prerelease?: boolean;
+  size?: number | null;
+  asset?: string | null;
+  /** 比本机装的新（或通道不同），界面据此标「有更新」 */
+  newer?: boolean;
+  error?: string;
+}
+
+export interface KernelMirrorScore {
+  name: string;
+  ok: boolean;
+  http: number;
+  bytes: number;
+  ms: number;
+  bps: number;
+}
+
+export interface KernelJob {
+  running: boolean;
+  ok: boolean | null;
+  /** queued / resolving / probing / downloading / verifying / installing / done / failed */
+  stage: string;
+  progress: number;
+  message: string;
+  channel: string;
+  from: string | null;
+  to: string | null;
+  mirror: string | null;
+  mirrors: KernelMirrorScore[];
+  bytes: number | null;
+  sha256: string | null;
+  started_at: number;
+  finished_at: number | null;
+  /** 停服到重新开始监听之间的毫秒数 */
+  downtime_ms: number | null;
+  error: string | null;
+}
+
+export interface KernelInfo {
+  kind: AppKind;
+  supported?: boolean;
+  reason?: string;
+  installed: { version: string | null; binary: string; size: number | null };
+  stable?: KernelRelease;
+  preview?: KernelRelease;
+  job?: KernelJob;
+}
+
+/** `refresh` 用于用户主动点「检查更新」：绕过后端 10 分钟缓存重查上游。 */
+export async function get_kernel(kind: AppKind, refresh = false): Promise<KernelInfo> {
+  return appsAxios.get(`/${kind}/kernel`, {
+    params: refresh ? { refresh: true } : undefined,
+    timeout: 120000,
+  });
+}
+
+/** 起一次升级。后端立刻返回作业快照，真正干活在后台，进度靠轮询。 */
+export async function start_kernel_upgrade(
+  kind: AppKind,
+  channel: KernelChannel,
+  force = false,
+): Promise<KernelJob> {
+  return appsAxios.post(`/${kind}/kernel/upgrade`, { channel, force });
+}
+
+export async function get_kernel_upgrade(kind: AppKind): Promise<KernelJob> {
+  return appsAxios.get(`/${kind}/kernel/upgrade`);
+}

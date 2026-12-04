@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use landscape_apps::runtime::{self as rt, Archive, RuntimeSpec};
+use landscape_apps::runtime::{self as rt, RuntimeSpec};
 use landscape_apps::AppId;
 use landscape_common::args::LAND_HOME_PATH;
 use serde_json::json;
@@ -21,11 +21,11 @@ pub fn app_dir(id: AppId) -> PathBuf {
     LAND_HOME_PATH.join("apps").join(id.key())
 }
 
-fn bin_dir(id: AppId) -> PathBuf {
+pub(crate) fn bin_dir(id: AppId) -> PathBuf {
     app_dir(id).join("bin")
 }
 
-fn bin_path(id: AppId) -> PathBuf {
+pub(crate) fn bin_path(id: AppId) -> PathBuf {
     bin_dir(id).join(spec(id).binary)
 }
 
@@ -68,7 +68,7 @@ pub async fn validate_config(id: AppId, config: &std::path::Path) -> Option<Stri
 
 // ---------------------------------------------------------------- 命令执行
 
-async fn run_timeout(
+pub(crate) async fn run_timeout(
     program: &str,
     args: &[&str],
     secs: u64,
@@ -90,7 +90,7 @@ async fn run(program: &str, args: &[&str]) -> Result<(i32, String, String), Stri
 }
 
 /// 走 shell 的分支只用于解压这类固定字符串，路径全部由服务端拼，不拼用户输入。
-async fn sh(script: &str) -> Result<(i32, String, String), String> {
+pub(crate) async fn sh(script: &str) -> Result<(i32, String, String), String> {
     let fut = Command::new("sh").arg("-c").arg(script).output();
     let out = tokio::time::timeout(Duration::from_secs(180), fut)
         .await
@@ -105,9 +105,11 @@ async fn sh(script: &str) -> Result<(i32, String, String), String> {
 
 // ---------------------------------------------------------------- 安装
 
-/// 已装就跳过；没装就按官方来源下载并解出可执行文件。
+/// 已装就跳过；没装就走各自的正规来路装一份。
+///
+/// GitHub 那两个交给 `kernel`：它会自动测速挑镜像、装完校验，
+/// 因为这台机器上 GitHub 直连经常不通（实测有整分钟拿不到一个字节的时候）。
 pub async fn ensure_binary(id: AppId) -> Result<serde_json::Value, String> {
-    let s = spec(id);
     let bin = bin_path(id);
     if bin.exists() {
         return Ok(json!({
@@ -117,44 +119,26 @@ pub async fn ensure_binary(id: AppId) -> Result<serde_json::Value, String> {
             "version": binary_version(id).await,
         }));
     }
+    match id {
+        AppId::Tailscale => install_tailscale(id).await,
+        _ => super::kernel::install_latest(id).await,
+    }
+}
+
+/// Tailscale 不走 GitHub，单独一条：从官方稳定版目录页里挑最新的 amd64 包。
+async fn install_tailscale(id: AppId) -> Result<serde_json::Value, String> {
+    let s = spec(id);
+    let bin = bin_path(id);
     std::fs::create_dir_all(bin_dir(id)).map_err(|e| format!("创建目录失败：{e}"))?;
     let tmp = std::env::temp_dir().join(format!("landscape-app-{}", id.key()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).map_err(|e| format!("创建临时目录失败：{e}"))?;
 
-    let builtin_arch = std::env::consts::ARCH;
-    let (pkg_file, url, archive) = match id {
-        AppId::Tailscale => {
-            let html = curl_text("https://pkgs.tailscale.com/stable/", 30).await?;
-            let (ver, url) = rt::pick_tailscale_tarball(&html, builtin_arch)
-                .ok_or_else(|| "Tailscale 下载页里没找到可用的 linux 包".to_string())?;
-            let file = tmp.join(format!("tailscale_{ver}.tgz"));
-            (file, url, Archive::TarGz)
-        }
-        _ => {
-            let repo = s.github_repo.ok_or_else(|| "缺少下载来源".to_string())?;
-            let api = format!("https://api.github.com/repos/{repo}/releases/latest");
-            let body = curl_text(&api, 30).await?;
-            let v: serde_json::Value =
-                serde_json::from_str(&body).map_err(|e| format!("解析 release 失败：{e}"))?;
-            let assets: Vec<(String, String)> = v["assets"]
-                .as_array()
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|a| {
-                            Some((
-                                a["name"].as_str()?.to_string(),
-                                a["browser_download_url"].as_str()?.to_string(),
-                            ))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let (url, name, kind) = rt::pick_github_asset(id, builtin_arch, &assets)
-                .ok_or_else(|| format!("release 里没有匹配 {builtin_arch} 的包"))?;
-            (tmp.join(name), url, kind)
-        }
-    };
+    let arch = std::env::consts::ARCH;
+    let html = curl_text("https://pkgs.tailscale.com/stable/", 30).await?;
+    let (ver, url) = rt::pick_tailscale_tarball(&html, arch)
+        .ok_or_else(|| "Tailscale 下载页里没找到可用的 linux 包".to_string())?;
+    let pkg_file = tmp.join(format!("tailscale_{ver}.tgz"));
 
     let dest = pkg_file.to_string_lossy().to_string();
     let (code, _, err) = run_timeout("curl", &["-L", "--fail", "-s", "-S", "-o", &dest, &url], 300)
@@ -164,25 +148,18 @@ pub async fn ensure_binary(id: AppId) -> Result<serde_json::Value, String> {
     }
 
     let bin_s = bin.to_string_lossy().to_string();
-    let pkg_s = pkg_file.to_string_lossy().to_string();
-    let script = match archive {
-        Archive::Gz => format!("gzip -dc '{pkg_s}' > '{bin_s}' && chmod +x '{bin_s}'"),
-        Archive::Raw => format!("cp '{pkg_s}' '{bin_s}' && chmod +x '{bin_s}'"),
-        Archive::TarGz => {
-            let dir_s = tmp.to_string_lossy().to_string();
-            let mut extra = String::new();
-            if let Some(e) = s.extra_binary {
-                let e_path = bin_dir(id).join(e).to_string_lossy().to_string();
-                extra = format!(
-                    " && cp \"$(find '{dir_s}' -type f -name '{e}' -print -quit)\" '{e_path}' && chmod +x '{e_path}'"
-                );
-            }
-            format!(
-                "tar -xzf '{pkg_s}' -C '{dir_s}' && cp \"$(find '{dir_s}' -type f -name '{binary}' -print -quit)\" '{bin_s}' && chmod +x '{bin_s}'{extra}",
-                binary = s.binary
-            )
-        }
-    };
+    let mut script = format!(
+        "tar -xzf '{dest}' -C '{tmp}' && cp \"$(find '{tmp}' -type f -name '{binary}' -print -quit)\" '{bin_s}' && chmod +x '{bin_s}'",
+        tmp = tmp.to_string_lossy(),
+        binary = s.binary
+    );
+    if let Some(e) = s.extra_binary {
+        let e_path = bin_dir(id).join(e).to_string_lossy().to_string();
+        script.push_str(&format!(
+            " && cp \"$(find '{}' -type f -name '{e}' -print -quit)\" '{e_path}' && chmod +x '{e_path}'",
+            tmp.to_string_lossy()
+        ));
+    }
     let (code, _, err) = sh(&script).await?;
     if code != 0 || !bin.exists() {
         return Err(format!("解包失败：{}", err.trim()));
@@ -198,7 +175,7 @@ pub async fn ensure_binary(id: AppId) -> Result<serde_json::Value, String> {
     }))
 }
 
-async fn curl_text(url: &str, secs: u64) -> Result<String, String> {
+pub(crate) async fn curl_text(url: &str, secs: u64) -> Result<String, String> {
     let (code, out, err) =
         run_timeout("curl", &["-L", "-s", "-S", "-m", &secs.to_string(), url], secs + 5).await?;
     if code != 0 {
@@ -207,7 +184,7 @@ async fn curl_text(url: &str, secs: u64) -> Result<String, String> {
     Ok(out)
 }
 
-async fn binary_version(id: AppId) -> Option<String> {
+pub(crate) async fn binary_version(id: AppId) -> Option<String> {
     let bin = bin_path(id).to_string_lossy().to_string();
     let args: &[&str] = match id {
         AppId::Mihomo => &["-v"],
@@ -223,12 +200,24 @@ async fn binary_version(id: AppId) -> Option<String> {
 
 // ---------------------------------------------------------------- 状态
 
-async fn tcp_ok(host: &str, port: u16) -> bool {
+pub(crate) async fn tcp_ok(host: &str, port: u16) -> bool {
     let addr = format!("{host}:{port}");
     matches!(
         tokio::time::timeout(Duration::from_millis(1200), tokio::net::TcpStream::connect(&addr)).await,
         Ok(Ok(_))
     )
+}
+
+/// 同步版端口探测。镜像测速要在组装候选列表时当场判断，那里不在 async 上下文里。
+pub(crate) fn tcp_ok_blocking(host: &str, port: u16) -> bool {
+    use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+    let Ok(mut addrs) = (host, port).to_socket_addrs() else {
+        return false;
+    };
+    let Some(addr): Option<SocketAddr> = addrs.next() else {
+        return false;
+    };
+    TcpStream::connect_timeout(&addr, Duration::from_millis(600)).is_ok()
 }
 
 pub async fn status(id: AppId) -> serde_json::Value {
@@ -261,7 +250,7 @@ pub async fn status(id: AppId) -> serde_json::Value {
 }
 
 /// 端口起来之前不算启动成功，最多等 `secs` 秒。
-async fn wait_listening(id: AppId, secs: u64) -> bool {
+pub(crate) async fn wait_listening(id: AppId, secs: u64) -> bool {
     let Some((h, p)) = spec(id).listen else {
         tokio::time::sleep(Duration::from_secs(2)).await;
         return true;
