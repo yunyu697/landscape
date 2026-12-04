@@ -14,7 +14,8 @@ pub mod tun_link;
 
 use std::path::PathBuf;
 
-use axum::extract::{Path, Query};
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path, Query};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
@@ -29,7 +30,15 @@ use crate::LandscapeApp;
 
 type ApiResult = Result<Json<serde_json::Value>, (StatusCode, String)>;
 
+/// 上传内核包的体积上限。mihomo 的 gz 约 22MB，给到 64MB 留足余量。
+const KERNEL_UPLOAD_LIMIT: usize = 64 * 1024 * 1024;
+
 pub fn get_apps_paths() -> OpenApiRouter<LandscapeApp> {
+    // 传内核包是 20MB 级的原始 body，单独放宽这一个路由的限制，别动全局。
+    let kernel_upload = OpenApiRouter::new()
+        .routes(routes!(app_kernel_upload))
+        .layer(DefaultBodyLimit::max(KERNEL_UPLOAD_LIMIT));
+
     OpenApiRouter::new()
         .routes(routes!(list_apps))
         .routes(routes!(get_app_catalog))
@@ -56,6 +65,8 @@ pub fn get_apps_paths() -> OpenApiRouter<LandscapeApp> {
         .routes(routes!(app_kernel))
         .routes(routes!(app_kernel_upgrade))
         .routes(routes!(app_kernel_upgrade_status))
+        .routes(routes!(app_kernel_rollback))
+        .merge(kernel_upload)
 }
 
 fn app_dir(kind: &str) -> PathBuf {
@@ -634,7 +645,28 @@ async fn app_status(Path(kind): Path<String>) -> ApiResult {
     Ok(Json(runtime::status(id).await))
 }
 
-/// 下载并安装应用本体（幂等，已装则跳过）。
+/// 查询串里的布尔：`?force=1` 和 `?force=true` 都得认。
+/// axum 的 bool 反序列化遇到 `1` 直接 400，前端和 curl 偏偏最常写 `1`。
+fn de_bool_lenient<'de, D>(d: D) -> Result<Option<bool>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::Deserialize as _;
+    let raw = Option::<String>::deserialize(d)?;
+    Ok(raw.map(|s| {
+        let t = s.trim().to_ascii_lowercase();
+        t == "1" || t == "true" || t == "yes" || t == "on"
+    }))
+}
+
+/// 下载并安装应用本体（幂等：已装且能跑就跳过）。
+#[derive(serde::Deserialize, Default)]
+struct InstallQuery {
+    /// 不管现有文件好坏都重下一次，用于修复怀疑损坏的内核
+    #[serde(default, deserialize_with = "de_bool_lenient")]
+    force: Option<bool>,
+}
+
 #[utoipa::path(
     post,
     path = "/{kind}/install",
@@ -643,9 +675,11 @@ async fn app_status(Path(kind): Path<String>) -> ApiResult {
     params(("kind" = String, Path, description = "应用标识")),
     responses((status = 200, description = "Success"))
 )]
-async fn app_install(Path(kind): Path<String>) -> ApiResult {
+async fn app_install(Path(kind): Path<String>, Query(q): Query<InstallQuery>) -> ApiResult {
     let id = resolve(&kind)?;
-    let v = runtime::ensure_binary(id).await.map_err(io_err)?;
+    let v = runtime::ensure_binary(id, q.force.unwrap_or(false))
+        .await
+        .map_err(io_err)?;
     Ok(Json(v))
 }
 
@@ -981,4 +1015,58 @@ async fn app_kernel_upgrade(
 async fn app_kernel_upgrade_status(Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
     Ok(Json(kernel::job_snapshot(id)))
+}
+
+/// 回滚到上一份内核备份。和升级走同一套「备份 → 替换 → 出口闸门」，
+/// 所以回滚本身失败时还能再回滚回去。
+#[utoipa::path(
+    post,
+    path = "/{kind}/kernel/rollback",
+    tag = "Apps",
+    operation_id = "rollback_app_kernel",
+    params(("kind" = String, Path, description = "应用标识")),
+    responses((status = 200, description = "Success"))
+)]
+async fn app_kernel_rollback(Path(kind): Path<String>) -> ApiResult {
+    let id = resolve(&kind)?;
+    kernel::start_rollback(id).map(Json).map_err(bad_req)
+}
+
+#[derive(serde::Deserialize, Default)]
+struct KernelUploadQuery {
+    /// 原始文件名，用来判断是 .gz 还是 .tar.gz
+    filename: Option<String>,
+    /// 可选：客户端算好的 sha256，带上就逐字节核对
+    sha256: Option<String>,
+    /// 同版本也装一遍
+    #[serde(default, deserialize_with = "de_bool_lenient")]
+    force: Option<bool>,
+}
+
+/// 离线安装：把本地内核包直接传上来（外网全挂时的最后一条路）。
+/// body 是文件原始字节，不是 multipart。
+#[utoipa::path(
+    post,
+    path = "/{kind}/kernel/upload",
+    tag = "Apps",
+    operation_id = "upload_app_kernel",
+    params(("kind" = String, Path, description = "应用标识")),
+    responses((status = 200, description = "Success"))
+)]
+async fn app_kernel_upload(
+    Path(kind): Path<String>,
+    Query(q): Query<KernelUploadQuery>,
+    body: Bytes,
+) -> ApiResult {
+    let id = resolve(&kind)?;
+    let sha = q.sha256.filter(|s| s.len() == 64);
+    kernel::start_upload(
+        id,
+        body.to_vec(),
+        q.filename.unwrap_or_default(),
+        sha,
+        q.force.unwrap_or(false),
+    )
+    .map(Json)
+    .map_err(bad_req)
 }

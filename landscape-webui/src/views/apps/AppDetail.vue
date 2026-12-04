@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useMessage } from "naive-ui";
+import { useDialog, useMessage } from "naive-ui";
 import { useRoute, useRouter } from "vue-router";
 
 import {
@@ -10,10 +10,13 @@ import {
   get_logs,
   get_status,
   start_app,
+  start_kernel_rollback,
   start_kernel_upgrade,
   stop_app,
+  upload_kernel,
   type AppKind,
   type AppRuntimeStatus,
+  type KernelBackup,
   type KernelChannel,
   type KernelInfo,
   type KernelJob,
@@ -28,6 +31,7 @@ const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const message = useMessage();
+const dialog = useDialog();
 const catalog = useAppsCatalog();
 
 const status = ref<AppRuntimeStatus | null>(null);
@@ -118,6 +122,11 @@ let kernelNotified = 0;
 const kernelRunning = computed(() => kernelJob.value?.running ?? false);
 const kernelProgress = computed(() => Math.max(0, Math.min(100, kernelJob.value?.progress ?? 0)));
 const kernelSupported = computed(() => kernelInfo.value?.supported !== false);
+const kernelBackups = computed<KernelBackup[]>(() => kernelInfo.value?.backups ?? []);
+/** 装的是预发布版：界面上要给一条「切回稳定版」的正路，不能只靠用户自己想。 */
+const kernelIsPreview = computed(() =>
+  /(alpha|beta|rc|dev|preview|nightly)/i.test(kernelInfo.value?.installed.version ?? ""),
+);
 
 const channels = computed(() => [
   { id: "stable" as KernelChannel, rel: kernelInfo.value?.stable },
@@ -152,6 +161,21 @@ function fmtDate(s?: string) {
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString();
 }
+
+/** 后端给的是 epoch 秒。 */
+function fmtSecs(n?: number | null) {
+  if (!n) return "";
+  return new Date(n * 1000).toLocaleDateString();
+}
+
+const egressBeforeText = computed(() => {
+  const v = kernelJob.value?.egress_before;
+  return v == null ? "—" : v ? t("apps.kernel.egress_ok") : t("apps.kernel.egress_fail");
+});
+const egressAfterText = computed(() => {
+  const v = kernelJob.value?.egress_after;
+  return v == null ? "—" : v ? t("apps.kernel.egress_ok") : t("apps.kernel.egress_fail");
+});
 
 function stopKernelPoll() {
   if (kernelTimer) {
@@ -215,6 +239,77 @@ async function doUpgrade(force = false) {
     kernelNotified = 0;
     startKernelPoll();
   } catch (e: any) {
+    const msg = e?.response?.data ?? e?.message ?? String(e);
+    message.error(typeof msg === "string" ? msg : JSON.stringify(msg));
+  } finally {
+    kernelBusy.value = false;
+  }
+}
+
+/** 回滚：后端会先把当前这份再备份一份，所以来回都能走。 */
+function doRollback(b: KernelBackup) {
+  dialog.warning({
+    title: t("apps.kernel.rollback_confirm_title"),
+    content: t("apps.kernel.rollback_confirm", {
+      v: shortVersion(b.version) || b.file,
+    }),
+    positiveText: t("apps.kernel.rollback_btn"),
+    negativeText: t("common.cancel"),
+    onPositiveClick: async () => {
+      kernelBusy.value = true;
+      try {
+        kernelJob.value = await start_kernel_rollback(props.kind);
+        kernelNotified = 0;
+        startKernelPoll();
+      } catch (e: any) {
+        const msg = e?.response?.data ?? e?.message ?? String(e);
+        message.error(typeof msg === "string" ? msg : JSON.stringify(msg));
+      } finally {
+        kernelBusy.value = false;
+      }
+    },
+  });
+}
+
+/** 预发布版装上去后想回稳定版，走这条路，而不是让用户自己猜「重装」是不是回到稳定。 */
+function doSwitchStable() {
+  dialog.warning({
+    title: t("apps.kernel.switch_stable"),
+    content: t("apps.kernel.switch_stable_confirm"),
+    positiveText: t("apps.kernel.start"),
+    negativeText: t("common.cancel"),
+    onPositiveClick: () => {
+      kernelChannel.value = "stable";
+      return doUpgrade(true);
+    },
+  });
+}
+
+/** 本地算 sha256：让后端能逐字节核对，传坏了当场报错而不是装上去。 */
+async function sha256OfFile(f: File): Promise<string> {
+  const buf = await f.arrayBuffer();
+  const digest = await crypto.subtle.digest("SHA-256", buf);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/** 离线安装：外网全挂时把内核包传上来，走同一套校验 + 备份 + 出口闸门。 */
+async function doUpload({ file, onFinish, onError }: any) {
+  const raw: File | undefined = file?.file;
+  if (!raw) {
+    onError?.();
+    return;
+  }
+  kernelBusy.value = true;
+  try {
+    const sha = await sha256OfFile(raw);
+    kernelJob.value = await upload_kernel(props.kind, raw, { sha256: sha });
+    kernelNotified = 0;
+    startKernelPoll();
+    onFinish?.();
+  } catch (e: any) {
+    onError?.();
     const msg = e?.response?.data ?? e?.message ?? String(e);
     message.error(typeof msg === "string" ? msg : JSON.stringify(msg));
   } finally {
@@ -415,6 +510,15 @@ refresh();
               }}
             </template>
           </p>
+          <!-- 起来了 ≠ 能用：把出口闸门的实测结果摊开，不用用户自己去试能不能上网 -->
+          <p v-if="!kernelJob.running && kernelJob.ok === true" class="kh-dim">
+            {{
+              t("apps.kernel.egress", {
+                before: egressBeforeText,
+                after: egressAfterText,
+              })
+            }}
+          </p>
           <pre v-if="kernelJob.error" class="kh-err">{{ kernelJob.error }}</pre>
 
           <details v-if="kernelJob.mirrors && kernelJob.mirrors.length" class="kh-mirrors">
@@ -437,9 +541,42 @@ refresh();
           </details>
         </div>
 
+        <!-- 退路：旧内核备份 + 外网全挂时的本地上传 -->
+        <div class="kh-sec">
+          <div class="kh-sec__head">
+            <span class="kh-k">{{ t("apps.kernel.backups") }}</span>
+            <n-upload
+              :show-file-list="false"
+              :custom-request="doUpload"
+              :disabled="kernelRunning"
+              accept=".gz,.tgz,application/gzip"
+            >
+              <n-button size="tiny" quaternary :disabled="kernelRunning">
+                {{ t("apps.kernel.upload") }}
+              </n-button>
+            </n-upload>
+          </div>
+          <p class="kh-dim">{{ t("apps.kernel.upload_hint") }}</p>
+          <div v-if="kernelBackups.length" class="kh-mirrors">
+            <ul>
+              <li v-for="b in kernelBackups" :key="b.file">
+                <span class="kh-m">{{ shortVersion(b.version) || b.file }}</span>
+                <span class="kh-dim">{{ fmtBytes(b.size) }} · {{ fmtSecs(b.time) }}</span>
+                <n-button size="tiny" tertiary :disabled="kernelRunning" @click="doRollback(b)">
+                  {{ t("apps.kernel.rollback_btn") }}
+                </n-button>
+              </li>
+            </ul>
+          </div>
+          <p v-else class="kh-dim">{{ t("apps.kernel.rollback_none") }}</p>
+        </div>
+
         <div class="kh-acts">
           <n-button size="small" quaternary :loading="kernelBusy" :disabled="kernelRunning" @click="loadKernel(true)">
             {{ t("apps.kernel.recheck") }}
+          </n-button>
+          <n-button v-if="kernelIsPreview" size="small" :disabled="kernelRunning" @click="doSwitchStable">
+            {{ t("apps.kernel.switch_stable") }}
           </n-button>
           <n-button size="small" :disabled="kernelRunning || !kernelInfo?.installed.version" @click="doUpgrade(true)">
             {{ t("apps.kernel.reinstall") }}
@@ -620,6 +757,19 @@ refresh();
   justify-content: flex-end;
   gap: 8px;
   padding-top: 16px;
+}
+.kh-sec {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--m3-outline-variant);
+  display: grid;
+  gap: 6px;
+}
+.kh-sec__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 .kh-empty {
   margin: 0;

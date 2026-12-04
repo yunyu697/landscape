@@ -109,19 +109,25 @@ pub(crate) async fn sh(script: &str) -> Result<(i32, String, String), String> {
 ///
 /// GitHub 那两个交给 `kernel`：它会自动测速挑镜像、装完校验，
 /// 因为这台机器上 GitHub 直连经常不通（实测有整分钟拿不到一个字节的时候）。
-pub async fn ensure_binary(id: AppId) -> Result<serde_json::Value, String> {
+///
+/// 两条不同于「文件存在」的判据：
+/// - 文件在但跑不起来（被截断、架构不对）→ 当没装，重装一次。幂等不等于放着坏的不修。
+/// - `force` → 不管现有文件好坏都重下一次，用于用户怀疑内核被改坏。
+pub async fn ensure_binary(id: AppId, force: bool) -> Result<serde_json::Value, String> {
     let bin = bin_path(id);
-    if bin.exists() {
-        return Ok(json!({
-            "installed": true,
-            "skipped": true,
-            "binary": bin,
-            "version": binary_version(id).await,
-        }));
+    if !force && bin.is_file() {
+        if let Some(v) = binary_version(id).await {
+            return Ok(json!({
+                "installed": true,
+                "skipped": true,
+                "binary": bin,
+                "version": v,
+            }));
+        }
     }
     match id {
         AppId::Tailscale => install_tailscale(id).await,
-        _ => super::kernel::install_latest(id).await,
+        _ => super::kernel::install_latest(id, force).await,
     }
 }
 
@@ -223,7 +229,7 @@ pub(crate) fn tcp_ok_blocking(host: &str, port: u16) -> bool {
 pub async fn status(id: AppId) -> serde_json::Value {
     let s = spec(id);
     let bin = bin_path(id);
-    let installed = bin.exists();
+    let installed = bin.is_file();
     let (_, active_out, _) = run("systemctl", &["is-active", s.service])
         .await
         .unwrap_or((-1, String::new(), String::new()));
@@ -236,12 +242,15 @@ pub async fn status(id: AppId) -> serde_json::Value {
         Some((h, p)) => tcp_ok(h, p).await,
         None => false,
     };
+    let version = if installed { binary_version(id).await } else { None };
     json!({
         "kind": id.key(),
         "service": s.service,
         "installed": installed,
+        // 文件在 ≠ 能用：截断的内核也能 exists()，靠这个字段把「假已装」暴露出来
+        "binary_ok": version.is_some(),
         "binary": bin,
-        "version": if installed { binary_version(id).await } else { None },
+        "version": version,
         "active": active,
         "enabled": enabled,
         "listening": listening,
@@ -439,7 +448,7 @@ pub async fn probes(id: AppId) -> Vec<serde_json::Value> {
 /// 没跑过的应用不该出现在开机自启里。
 pub async fn activate(id: AppId) -> Result<serde_json::Value, String> {
     let mut steps = vec![];
-    let installed = ensure_binary(id).await?;
+    let installed = ensure_binary(id, false).await?;
     steps.push(json!({
         "name": "安装",
         "ok": true,

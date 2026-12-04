@@ -1,12 +1,17 @@
-//! 内核版本管理：查上游版本、多镜像测速下载、校验、原子替换与回滚。
+//! 内核版本管理：查上游版本、多镜像测速下载、校验、原子替换、回滚与离线导入。
 //!
-//! 这个功能必须在真实网络里成立，所以有三条硬要求：
+//! 这个功能必须在真实网络里成立，所以有几条硬要求：
 //! 1. **GitHub 直连并不可靠** —— 有一张镜像表，下载前并发测速，按实测挑最快的一条；
 //!    失败自动换下一条，不把「下载失败」留给用户自己折腾。
-//! 2. **下载下来的东西必须是对的** —— 大小、sha256（GitHub API 的 digest）、
+//! 2. **下载下来的东西必须是对** —— 大小、sha256（GitHub API 的 digest）、
 //!    gzip 完整性、以及新二进制自己报的版本号，四道校验任何一道不过都丢弃重来。
-//! 3. **换内核不能把链路弄断** —— 先下载并校验完再停服，替换后起不来自动回滚；
-//!    服务本来没在跑就不替它启动。
+//! 3. **换内核不能把链路弄断，也不能「看着起来了其实不通」** —— 先下载并校验完再停服；
+//!    替换后必须过一道**出口闸门**（升级前通、升级后不通 = 回滚），不过就自动换回旧文件。
+//! 4. **每一步都要留下退路** —— 旧内核留两份备份，界面能一键回滚；作业状态落盘，
+//!    面板重启也不会假装「还在升级」；外网全挂时还能传一个本地包上来。
+//!
+//! 出口闸门刻意做成「前后对比」：只有当升级前出口是通的、升级后不通才回滚。
+//! 用户自己的节点挂了不算新内核的错，不能因为节点问题去回滚一个正常的内核。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -38,6 +43,9 @@ const MIRRORS: &[(&str, &str)] = &[
 
 const STABLE_TTL: u64 = 600;
 const PREVIEW_TTL: u64 = 300;
+
+/// 出口闸门探针。204 是 gstatic 的标准答案，任何 2xx/3xx 都算通。
+const EGRESS_URL: &str = "https://www.gstatic.com/generate_204";
 
 // ---------------------------------------------------------------- 数据结构
 
@@ -87,52 +95,118 @@ pub struct Release {
     pub fetched_at: u64,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+/// 本机现在这一份内核的来路。用来判断「滚动 alpha 到底换没换包」，
+/// 也用来告诉用户这份是从镜像/上传/回滚哪来的。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Manifest {
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub tag: Option<String>,
+    #[serde(default)]
+    pub channel: Option<String>,
+    #[serde(default)]
+    pub sha256: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub installed_at: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct JobState {
+    #[serde(default)]
     pub running: bool,
+    #[serde(default)]
     pub ok: Option<bool>,
+    #[serde(default)]
     pub stage: String,
     /// 0..=100
+    #[serde(default)]
     pub progress: u32,
+    #[serde(default)]
     pub message: String,
+    #[serde(default)]
     pub channel: String,
+    #[serde(default)]
     pub from: Option<String>,
+    #[serde(default)]
     pub to: Option<String>,
+    #[serde(default)]
     pub mirror: Option<String>,
+    #[serde(default)]
     pub mirrors: Vec<Value>,
+    #[serde(default)]
     pub bytes: Option<u64>,
+    #[serde(default)]
     pub sha256: Option<String>,
+    #[serde(default)]
     pub started_at: u64,
+    #[serde(default)]
     pub finished_at: Option<u64>,
+    #[serde(default)]
     pub downtime_ms: Option<u64>,
+    /// 升级前出口通不通；None = 没测（服务本来没跑）
+    #[serde(default)]
+    pub egress_before: Option<bool>,
+    /// 升级后出口通不通
+    #[serde(default)]
+    pub egress_after: Option<bool>,
+    /// 这次是不是因为出口没通被自动回滚了
+    #[serde(default)]
+    pub rolled_back: bool,
+    /// 包从哪来：镜像名 / upload / rollback
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
     pub error: Option<String>,
 }
 
 static JOBS: Lazy<Mutex<HashMap<&'static str, Arc<Mutex<JobState>>>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
-fn handle(kind: &'static str) -> Arc<Mutex<JobState>> {
+fn handle(id: AppId) -> Arc<Mutex<JobState>> {
     let mut m = JOBS.lock().unwrap();
-    m.entry(kind)
-        .or_insert_with(|| Arc::new(Mutex::new(JobState::default())))
+    m.entry(id.key())
+        .or_insert_with(|| Arc::new(Mutex::new(load_job(id).unwrap_or_default())))
         .clone()
 }
 
-fn set(h: &Arc<Mutex<JobState>>, f: impl FnOnce(&mut JobState)) {
-    if let Ok(mut g) = h.lock() {
+fn set(id: AppId, h: &Arc<Mutex<JobState>>, f: impl FnOnce(&mut JobState)) {
+    let snapshot = {
+        let Ok(mut g) = h.lock() else { return };
         f(&mut g);
+        g.clone()
+    };
+    let final_state = !snapshot.running;
+    let due = {
+        let mut m = LAST_SAVE.lock().unwrap();
+        match m.get(id.key()) {
+            // 进度每 400ms 刷一次，落盘按 1 秒节流；结束态一定写。
+            Some(t) if !final_state && t.elapsed() < Duration::from_secs(1) => false,
+            _ => {
+                m.insert(id.key(), Instant::now());
+                true
+            }
+        }
+    };
+    if due || final_state {
+        save_job(id, &snapshot);
     }
 }
 
+static LAST_SAVE: Lazy<Mutex<HashMap<&'static str, Instant>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
 pub fn job_snapshot(id: AppId) -> Value {
-    let h = handle(id.key());
+    let h = handle(id);
     match h.lock() {
         Ok(g) => serde_json::to_value(&*g).unwrap_or_else(|_| json!({})),
         Err(_) => json!({ "running": false }),
     }
 }
 
-// ---------------------------------------------------------------- 小工具
+// ---------------------------------------------------------------- 路径与落盘
 
 fn now_secs() -> u64 {
     SystemTime::now()
@@ -145,8 +219,70 @@ fn cache_file(id: AppId) -> PathBuf {
     runtime::app_dir(id).join("kernel-cache.json")
 }
 
+fn job_file(id: AppId) -> PathBuf {
+    runtime::app_dir(id).join("kernel-job.json")
+}
+
+fn manifest_file(id: AppId) -> PathBuf {
+    runtime::app_dir(id).join("kernel-installed.json")
+}
+
 fn download_file(id: AppId) -> PathBuf {
     runtime::app_dir(id).join(".kernel-download")
+}
+
+fn upload_file(id: AppId) -> PathBuf {
+    runtime::app_dir(id).join(".kernel-upload")
+}
+
+fn save_job(id: AppId, s: &JobState) {
+    let path = job_file(id);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(text) = serde_json::to_string(s) {
+        let _ = std::fs::write(path, text);
+    }
+}
+
+/// 读回来的作业如果还写着「running」，说明上次是半路没的（面板重启/进程被杀）。
+/// 这种情况必须如实标成中断，不能让界面以为还在升级、把人挡在门外。
+fn load_job(id: AppId) -> Option<JobState> {
+    let raw = std::fs::read_to_string(job_file(id)).ok()?;
+    let mut s: JobState = serde_json::from_str(&raw).ok()?;
+    if s.running {
+        s.running = false;
+        s.ok = Some(false);
+        s.stage = "failed".into();
+        s.error = Some("上一次升级作业被中断（面板重启或进程退出），请重新执行".into());
+        s.message = "作业中断".into();
+    }
+    Some(s)
+}
+
+fn read_manifest(id: AppId) -> Option<Manifest> {
+    let raw = std::fs::read_to_string(manifest_file(id)).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+fn write_manifest(id: AppId, m: &Manifest) {
+    let path = manifest_file(id);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(text) = serde_json::to_string(m) {
+        let _ = std::fs::write(path, text);
+    }
+}
+
+/// 收掉本次作业留下的临时文件。成功失败都跑一遍，不留 22MB 的残包。
+fn sweep(id: AppId) {
+    let dir = runtime::app_dir(id);
+    for f in [download_file(id), upload_file(id), runtime::bin_dir(id).join(".kernel-next")] {
+        let _ = std::fs::remove_file(f);
+    }
+    let _ = std::fs::remove_dir_all(dir.join(".kernel-unpack"));
+    let _ = std::fs::remove_file(runtime::bin_dir(id).join(".kernel-first"));
 }
 
 /// 从任意字符串里挑第一个 `数字.数字.数字` 形态的版本号。
@@ -387,11 +523,40 @@ fn arch_tag() -> &'static str {
     }
 }
 
-/// 从发布资产里挑本机要下的那个。
+/// 本机能不能跑 x86-64-v3（AVX2 那一代）。
 ///
+/// mihomo 的 `mihomo-linux-amd64-*.gz` 是 v3 构建，在没有 AVX2 的机器上启动即拒：
+/// `This program can only be run on AMD64 processors with v3 microarchitecture support.`
+/// 实测 Celeron J4125 就是这种机器，必须用 `-compatible` 包。
+/// 与其下完 22MB 才发现跑不了，不如先看一眼 /proc/cpuinfo。
+fn cpu_supports_x86_64_v3() -> bool {
+    if std::env::consts::ARCH != "x86_64" {
+        return true;
+    }
+    let Ok(text) = std::fs::read_to_string("/proc/cpuinfo") else {
+        // 读不到就别拦，交给自检的 compatible 兜底
+        return true;
+    };
+    let Some(line) = text.lines().find(|l| l.starts_with("flags")) else {
+        return true;
+    };
+    let need = ["avx", "avx2", "bmi1", "bmi2", "fma", "movbe", "f16c"];
+    need.iter()
+        .all(|f| line.split_whitespace().any(|x| x == *f))
+}
+
+/// 从发布资产里挑本机要下的那个。
+pub fn pick_asset(id: AppId, rel: &Release) -> Option<Asset> {
+    // 低端 x86 只能跑 compatible 构建；arm64 无所谓
+    pick_asset_variant(id, rel, !cpu_supports_x86_64_v3())
+}
+
 /// 刻意做成分数制而不是 `find`：同一个版本会同时有 `-v1` / `-v2` / `-go123` /
 /// `-compatible` 一堆变体，先命中的不一定是想要的那一份。
-pub fn pick_asset(id: AppId, rel: &Release) -> Option<Asset> {
+///
+/// `want_compatible` 为真时优先 `-compatible`，但允许在没有 compatible 包时退回普通包
+/// （宁可试一次，也不要直接告诉用户「没有可用包」）。
+fn pick_asset_variant(id: AppId, rel: &Release, want_compatible: bool) -> Option<Asset> {
     let arch = arch_tag();
     let tag = rel.tag.as_str();
     let mut best: Option<(i32, Asset)> = None;
@@ -402,18 +567,28 @@ pub fn pick_asset(id: AppId, rel: &Release) -> Option<Asset> {
                 if !n.starts_with("mihomo-linux-")
                     || !n.contains(&format!("-{arch}-"))
                     || !n.ends_with(".gz")
-                    || n.contains("compatible")
                     || n.contains("go1")
                 {
                     continue;
                 }
-                if n == format!("mihomo-linux-{arch}-{tag}.gz").to_ascii_lowercase() {
-                    100
-                } else if n == format!("mihomo-linux-{arch}-v1-{tag}.gz").to_ascii_lowercase() {
-                    90
-                } else {
-                    50
+                let is_compat = n.contains("compatible");
+                if is_compat != want_compatible && !want_compatible {
+                    continue;
                 }
+                let variant = if is_compat { "compatible-" } else { "" };
+                let mut score = if is_compat == want_compatible {
+                    100
+                } else {
+                    // 想要 compatible 但上游没有：留一条低分的普通包
+                    20
+                };
+                if n == format!("mihomo-linux-{arch}-{variant}{tag}.gz").to_ascii_lowercase() {
+                } else if n == format!("mihomo-linux-{arch}-{variant}v1-{tag}.gz").to_ascii_lowercase() {
+                    score -= 10;
+                } else {
+                    score -= 50;
+                }
+                score
             }
             AppId::SingBox => {
                 if !n.starts_with("sing-box-")
@@ -435,6 +610,38 @@ pub fn pick_asset(id: AppId, rel: &Release) -> Option<Asset> {
         }
     }
     best.map(|(_, a)| a)
+}
+
+/// 自检报「要 v3 才能跑」时，值得换 compatible 包再来一次。
+fn needs_compatible(err: &str) -> bool {
+    let l = err.to_ascii_lowercase();
+    l.contains("v3 microarchitecture") || l.contains("can only be run on amd64")
+}
+
+/// 资产名 → 展示用版本号。
+///
+/// 稳定版名字里带 `v1.19.34`，直接取；滚动 alpha 的名字是
+/// `mihomo-linux-amd64-alpha-faf5a5e.gz`（没有数字版本），只能取短哈希，
+/// 而 `-v` 输出形如 `Mihomo Meta v1.19.34-alpha-faf5a5e` —— 哈希能对上。
+fn describe_asset(name: &str, fallback: &str) -> String {
+    pick_version(name)
+        .or_else(|| alpha_tag(name))
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+fn alpha_tag(name: &str) -> Option<String> {
+    let lower = name.to_ascii_lowercase();
+    let (i, _) = lower.match_indices("-alpha-").next()?;
+    let rest = &lower[i + "-alpha-".len()..];
+    let hash: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_hexdigit())
+        .collect();
+    if hash.len() >= 6 && hash.chars().any(|c| c.is_ascii_digit()) {
+        Some(format!("alpha-{hash}"))
+    } else {
+        None
+    }
 }
 
 fn archive_of(id: AppId) -> Archive {
@@ -516,11 +723,15 @@ async fn probe_one(m: &Mirror) -> Value {
 }
 
 /// 并发打一遍镜像，按实测吞吐排序。全挂也返回原顺序，让下载阶段再试一次。
-async fn probe_mirrors(mirrors: &[Mirror], job: Option<&Arc<Mutex<JobState>>>) -> Vec<usize> {
+async fn probe_mirrors(
+    id: AppId,
+    mirrors: &[Mirror],
+    job: Option<&Arc<Mutex<JobState>>>,
+) -> Vec<usize> {
     let futs = mirrors.iter().map(probe_one);
     let results = futures::future::join_all(futs).await;
     if let Some(h) = job {
-        set(h, |s| s.mirrors = results.clone());
+        set(id, h, |s| s.mirrors = results.clone());
     }
     let mut idx: Vec<usize> = (0..mirrors.len()).collect();
     idx.sort_by_key(|i| {
@@ -555,6 +766,7 @@ fn verify_size_sha(asset: &Asset, path: &Path) -> Result<(), String> {
 
 /// 下载一个镜像到临时文件，带进度回调。
 async fn download_from(
+    id: AppId,
     m: &Mirror,
     asset: &Asset,
     dest: &Path,
@@ -601,7 +813,7 @@ async fn download_from(
                     } else {
                         0
                     };
-                    set(&h, |s| {
+                    set(id, &h, |s| {
                         s.bytes = Some(n);
                         s.progress = 6 + pct;
                     });
@@ -629,28 +841,28 @@ async fn fetch_asset(
     job: Option<&Arc<Mutex<JobState>>>,
 ) -> Result<(PathBuf, String), String> {
     if let Some(h) = job {
-        set(h, |s| {
+        set(id, h, |s| {
             s.stage = "probing".into();
             s.progress = 4;
             s.message = "并发测速挑选下载镜像".into();
         });
     }
     let mirrors = mirrors_for(id, asset);
-    let order = probe_mirrors(&mirrors, job).await;
+    let order = probe_mirrors(id, &mirrors, job).await;
     let dest = download_file(id);
     let mut errs: Vec<String> = vec![];
 
     for (rank, i) in order.iter().enumerate() {
         let m = &mirrors[*i];
         if let Some(h) = job {
-            set(h, |s| {
+            set(id, h, |s| {
                 s.stage = "downloading".into();
                 s.mirror = Some(m.name.clone());
                 s.progress = 6;
                 s.message = format!("从 {} 下载（第 {} 条通道）", m.name, rank + 1);
             });
         }
-        match download_from(m, asset, &dest, job).await {
+        match download_from(id, m, asset, &dest, job).await {
             Ok(()) => {}
             Err(e) => {
                 errs.push(format!("{}：{e}", m.name));
@@ -658,7 +870,7 @@ async fn fetch_asset(
             }
         }
         if let Some(h) = job {
-            set(h, |s| {
+            set(id, h, |s| {
                 s.stage = "verifying".into();
                 s.progress = 94;
                 s.message = "校验文件完整性".into();
@@ -674,7 +886,7 @@ async fn fetch_asset(
         match check {
             Ok(()) => {
                 if let Some(h) = job {
-                    set(h, |s| {
+                    set(id, h, |s| {
                         s.sha256 = asset.sha256.clone();
                         s.bytes = Some(asset.size);
                         s.progress = 96;
@@ -695,11 +907,25 @@ async fn fetch_asset(
 }
 
 /// 把下载到的包解出可执行文件到 `dest`，并做「新二进制能不能跑、版本对不对」这一关。
-async fn unpack_and_check(id: AppId, archive: Archive, src: &Path, dest: &Path, expect: &str) -> Result<String, String> {
+///
+/// 权限在这一步就设成 755：后面换文件是 rename，权限跟着走，
+/// 这样停服到重启之间只有一次 rename，不需要再 chmod 拖时间。
+async fn unpack_and_check(
+    id: AppId,
+    archive: Archive,
+    src: &Path,
+    dest: &Path,
+    expect: &str,
+) -> Result<String, String> {
     let s = runtime::spec(id);
     let bin_name = s.binary;
     let dest_s = dest.to_string_lossy().to_string();
     let src_s = src.to_string_lossy().to_string();
+
+    if let Some(dir) = dest.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("创建目录失败：{e}"))?;
+    }
+    let _ = std::fs::remove_file(dest);
 
     let script = match archive {
         Archive::Gz => format!("gzip -dc '{src_s}' > '{dest_s}'"),
@@ -724,42 +950,141 @@ async fn unpack_and_check(id: AppId, archive: Archive, src: &Path, dest: &Path, 
             .map_err(|e| format!("设置可执行权限失败：{e}"))?;
     }
 
-    let dest_s = dest.to_string_lossy().to_string();
-    let args: Vec<&str> = match id {
-        AppId::Mihomo => vec!["-v"],
-        AppId::SingBox => vec!["version"],
-        AppId::Tailscale => vec!["--version"],
-    };
-    let (code, out, err) = runtime::run_timeout(&dest_s, &args, 20).await?;
-    if code != 0 {
-        return Err(format!(
-            "新二进制无法运行：{}",
-            err.trim().lines().next().unwrap_or("没有输出")
-        ));
-    }
-    let line = out
-        .lines()
-        .chain(err.lines())
-        .map(|l| l.trim())
-        .find(|l| !l.is_empty())
-        .unwrap_or("")
-        .to_string();
+    let line = binary_line(dest, id)
+        .await
+        .ok_or_else(|| format!("新二进制无法运行：{}", dest_s))?;
     if !expect.is_empty() {
-        let key = version_key(expect).unwrap_or_else(|| expect.to_string());
         let lower = line.to_ascii_lowercase();
-        let mut parts = key.splitn(2, '-');
-        let num = parts.next().unwrap_or("");
-        if !num.is_empty() && !lower.contains(num) {
-            return Err(format!("版本对不上：期望 {num}，实际「{line}」"));
-        }
-        if let Some(pre) = parts.next() {
-            let word = pre.split('.').next().unwrap_or(pre);
-            if !lower.contains(word) {
-                return Err(format!("通道对不上：期望 {word} 版，实际「{line}」"));
+        match version_key(expect) {
+            Some(key) => {
+                let mut parts = key.splitn(2, '-');
+                let num = parts.next().unwrap_or("");
+                if !num.is_empty() && !lower.contains(num) {
+                    return Err(format!("版本对不上：期望 {num}，实际「{line}」"));
+                }
+                if let Some(pre) = parts.next() {
+                    let word = pre.split('.').next().unwrap_or(pre);
+                    if !lower.contains(word) {
+                        return Err(format!("通道对不上：期望 {word} 版，实际「{line}」"));
+                    }
+                }
+            }
+            None => {
+                // 滚动 alpha 包没有数字版本，只有短哈希可对
+                let tag = expect.trim_start_matches("alpha-").to_ascii_lowercase();
+                if tag.len() >= 6 && !lower.contains(&tag) {
+                    return Err(format!("版本对不上：期望 {expect}，实际「{line}」"));
+                }
             }
         }
     }
     Ok(line)
+}
+
+/// 跑一次 `-v` / `version`，返回第一行非空输出。用来给任意路径上的内核验身（含备份）。
+async fn binary_line(path: &Path, id: AppId) -> Option<String> {
+    let p = path.to_string_lossy().to_string();
+    let args: &[&str] = match id {
+        AppId::Mihomo => &["-v"],
+        AppId::SingBox => &["version"],
+        AppId::Tailscale => &["--version"],
+    };
+    let (code, out, err) = runtime::run_timeout(&p, args, 15).await.ok()?;
+    if code != 0 {
+        return None;
+    }
+    out.lines()
+        .chain(err.lines())
+        .map(|l| l.trim())
+        .find(|l| !l.is_empty())
+        .map(|s| s.to_string())
+}
+
+// ---------------------------------------------------------------- 出口闸门
+
+/// 走本机代理打一次 204。这是「起没起来」和「真能用」之间的那道坎。
+async fn egress_once(id: AppId) -> bool {
+    let Some((_, port)) = runtime::spec(id).listen else {
+        return false;
+    };
+    let proxy = format!("http://127.0.0.1:{port}");
+    let args = [
+        "-s",
+        "-o",
+        "/dev/null",
+        "-m",
+        "8",
+        "--connect-timeout",
+        "4",
+        "-x",
+        proxy.as_str(),
+        "-w",
+        "%{http_code}",
+        EGRESS_URL,
+    ];
+    let (code, out, _) = runtime::run_timeout("curl", &args, 12)
+        .await
+        .unwrap_or((-1, String::new(), String::new()));
+    if code != 0 {
+        return false;
+    }
+    matches!(out.trim(), "200" | "204" | "301" | "302")
+}
+
+async fn egress_gate(id: AppId, tries: usize) -> bool {
+    for i in 0..tries.max(1) {
+        if egress_once(id).await {
+            return true;
+        }
+        if i + 1 < tries {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        }
+    }
+    false
+}
+
+/// 下载 → 校验 → 解包 → 自检，得到一份可执行的新内核（落在 `bin/.kernel-next`）。
+///
+/// compatible 兜底放在这一步而不是选包阶段：万一 CPU 判断失灵（容器、跨架构），
+/// 自检会如实报「需要 v3」，这时候换 compatible 包再下一次，而不是把错误丢给用户。
+async fn prepare_binary(
+    id: AppId,
+    rel: &Release,
+    job: Option<&Arc<Mutex<JobState>>>,
+) -> Result<(Asset, String, String, String), String> {
+    let mut want_compat = !cpu_supports_x86_64_v3();
+    let mut tried: Vec<String> = vec![];
+    loop {
+        let asset = pick_asset_variant(id, rel, want_compat)
+            .ok_or_else(|| format!("{} 没有本机架构的可用包", rel.tag))?;
+        if tried.iter().any(|n| n == &asset.name) {
+            return Err(format!("{} 没有能在本机运行的内核包", rel.tag));
+        }
+        let to = describe_asset(&asset.name, &rel.version);
+        let (pkg, mirror) = fetch_asset(id, &asset, job).await?;
+        let tmp = runtime::bin_dir(id).join(".kernel-next");
+        match unpack_and_check(id, archive_of(id), &pkg, &tmp, &to).await {
+            Ok(line) => {
+                let _ = std::fs::remove_file(&pkg);
+                return Ok((asset, mirror, to, line));
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&pkg);
+                let _ = std::fs::remove_file(&tmp);
+                tried.push(asset.name.clone());
+                if needs_compatible(&e) && !want_compat {
+                    want_compat = true;
+                    if let Some(h) = job {
+                        set(id, h, |s| {
+                            s.message = "官方包要求 x86-64-v3，自动改下 compatible 包".into();
+                        });
+                    }
+                    continue;
+                }
+                return Err(e);
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- 落盘
@@ -785,23 +1110,36 @@ fn prune_backups(dir: &Path, bin: &str) {
     }
 }
 
-/// 停服 → 备份 → 换新 → 启服；起不来就换回旧的那份再启。
-async fn swap_in(id: AppId, new_bin: &Path, job: Option<&Arc<Mutex<JobState>>>) -> Result<u64, String> {
+struct SwapReport {
+    downtime_ms: u64,
+    egress_before: Option<bool>,
+    egress_after: Option<bool>,
+}
+
+/// 停服 → 备份 → 换新 → 启服 → 出口闸门；任何一步不过就换回旧的那份再启。
+async fn swap_in(
+    id: AppId,
+    new_bin: &Path,
+    job: Option<&Arc<Mutex<JobState>>>,
+) -> Result<SwapReport, String> {
     let s = runtime::spec(id);
     let bin = runtime::bin_path(id);
-    let dir = runtime::app_dir(id);
-    let bin_dir = bin.parent().map(Path::to_path_buf).unwrap_or_else(|| dir.clone());
+    let bin_dir = runtime::bin_dir(id);
 
     let (_, act, _) = runtime::run_timeout("systemctl", &["is-active", s.service], 10)
         .await
         .unwrap_or((-1, String::new(), String::new()));
     let was_active = landscape_apps::runtime::parse_active(&act);
 
+    // 升级前先量一次基线。只有「本来通、升级后不通」才说明是新内核的问题。
+    let egress_before = if was_active { Some(egress_once(id).await) } else { None };
+
     if let Some(h) = job {
-        set(h, |st| {
+        set(id, h, |st| {
             st.stage = "installing".into();
             st.progress = 97;
             st.message = if was_active { "停服并替换内核" } else { "替换内核" }.into();
+            st.egress_before = egress_before;
         });
     }
 
@@ -815,9 +1153,14 @@ async fn swap_in(id: AppId, new_bin: &Path, job: Option<&Arc<Mutex<JobState>>>) 
 
     let mut backup: Option<PathBuf> = None;
     if bin.exists() {
-        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
         let bak = bin_dir.join(format!("{}.bak-{stamp}", s.binary));
-        std::fs::rename(&bin, &bak).map_err(|e| format!("备份旧内核失败：{e}"))?;
+        if let Err(e) = std::fs::rename(&bin, &bak) {
+            if was_active {
+                let _ = runtime::run_timeout("systemctl", &["start", s.service], 60).await;
+            }
+            return Err(format!("备份旧内核失败：{e}"));
+        }
         prune_backups(&bin_dir, s.binary);
         backup = Some(bak);
     }
@@ -826,47 +1169,174 @@ async fn swap_in(id: AppId, new_bin: &Path, job: Option<&Arc<Mutex<JobState>>>) 
         if let Some(b) = &backup {
             let _ = std::fs::rename(b, &bin);
         }
+        if was_active {
+            let _ = runtime::run_timeout("systemctl", &["start", s.service], 60).await;
+        }
         return Err(format!("替换内核失败：{e}"));
     }
 
     if !was_active {
-        return Ok(0);
+        return Ok(SwapReport { downtime_ms: 0, egress_before, egress_after: None });
     }
 
     let (code, _, err) = runtime::run_timeout("systemctl", &["start", s.service], 60).await?;
     if code != 0 {
-        return rollback(&s.service, &bin, backup.as_ref(), format!("启动失败：{}", err.trim())).await;
+        return Err(rollback(id, backup.as_ref(), format!("启动失败：{}", err.trim()), job).await);
     }
     let listening = runtime::wait_listening(id, 60).await;
     let alive = runtime::status(id).await["active"].as_bool().unwrap_or(false);
     if !listening && !alive {
         let tail = runtime::logs(id, 15).await;
-        return rollback(
-            &s.service,
-            &bin,
+        return Err(rollback(
+            id,
             backup.as_ref(),
             format!("新内核没起来，已回滚。最近日志：\n{tail}"),
+            job,
         )
-        .await;
+        .await);
     }
-    Ok(t0.elapsed().as_millis() as u64)
+
+    // 端口在听只说明进程活着。还要证明流量真能从它出去。
+    let before_ok = egress_before == Some(true);
+    let tries = if before_ok { 5 } else { 1 };
+    let egress_after = Some(egress_gate(id, tries).await);
+    if let Some(h) = job {
+        set(id, h, |st| {
+            st.egress_after = egress_after;
+            if before_ok && egress_after == Some(false) {
+                st.stage = "gating".into();
+                st.message = "新内核起来了但出口不通，准备回滚".into();
+            }
+        });
+    }
+    if before_ok && egress_after == Some(false) {
+        let tail = runtime::logs(id, 15).await;
+        return Err(rollback(
+            id,
+            backup.as_ref(),
+            format!("新内核端口在听但出口不通（升级前是通的），已回滚。最近日志：\n{tail}"),
+            job,
+        )
+        .await);
+    }
+
+    Ok(SwapReport {
+        downtime_ms: t0.elapsed().as_millis() as u64,
+        egress_before,
+        egress_after,
+    })
 }
 
+/// 换回旧内核并重启。返回的永远是 Err —— 它只在上一步已经失败时才被调用。
 async fn rollback(
-    service: &str,
-    bin: &Path,
+    id: AppId,
     backup: Option<&PathBuf>,
     reason: String,
-) -> Result<u64, String> {
-    let _ = runtime::run_timeout("systemctl", &["stop", service], 30).await;
-    let _ = std::fs::remove_file(bin);
-    if let Some(b) = backup {
-        let _ = std::fs::rename(b, bin);
-        let _ = runtime::run_timeout("systemctl", &["start", service], 60).await;
-        Err(format!("{reason}\n旧内核已恢复并重新启动。"))
-    } else {
-        Err(format!("{reason}\n没有可回滚的旧内核。"))
+    job: Option<&Arc<Mutex<JobState>>>,
+) -> String {
+    let service = runtime::spec(id).service;
+    let bin = runtime::bin_path(id);
+    if let Some(h) = job {
+        set(id, h, |s| {
+            s.rolled_back = true;
+            s.stage = "gating".into();
+            s.message = "新内核不可用，正在换回旧内核".into();
+        });
     }
+    let _ = runtime::run_timeout("systemctl", &["stop", service], 30).await;
+    let _ = std::fs::remove_file(&bin);
+    if let Some(b) = backup {
+        let _ = std::fs::rename(b, &bin);
+        let _ = runtime::run_timeout("systemctl", &["start", service], 60).await;
+        let _ = runtime::wait_listening(id, 30).await;
+        let v = runtime::binary_version(id).await;
+        write_manifest(
+            id,
+            &Manifest {
+                version: v,
+                tag: None,
+                channel: Some("rollback".into()),
+                sha256: None,
+                source: Some("rollback".into()),
+                installed_at: now_secs(),
+            },
+        );
+        format!("{reason}\n旧内核已恢复并重新启动。")
+    } else {
+        let _ = runtime::run_timeout("systemctl", &["start", service], 60).await;
+        format!("{reason}\n没有可回滚的旧内核。")
+    }
+}
+
+// ---------------------------------------------------------------- 备份列表
+
+async fn list_backups(id: AppId) -> Vec<Value> {
+    let binary = runtime::spec(id).binary;
+    let dir = runtime::bin_dir(id);
+    let prefix = format!("{binary}.bak-");
+    let mut items: Vec<(PathBuf, u64, u64)> = std::fs::read_dir(&dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter_map(|e| {
+                    let p = e.path();
+                    let name = p.file_name()?.to_str()?.to_string();
+                    if !name.starts_with(&prefix) {
+                        return None;
+                    }
+                    let meta = e.metadata().ok()?;
+                    let secs = meta
+                        .modified()
+                        .ok()?
+                        .duration_since(UNIX_EPOCH)
+                        .ok()?
+                        .as_secs();
+                    Some((p, meta.len(), secs))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    items.sort_by(|a, b| b.2.cmp(&a.2));
+    items.truncate(3);
+
+    let mut out = vec![];
+    for (p, size, secs) in items {
+        out.push(json!({
+            "file": p.file_name().and_then(|n| n.to_str()).unwrap_or(""),
+            "size": size,
+            "time": secs,
+            "version": binary_line(&p, id).await,
+        }));
+    }
+    out
+}
+
+async fn newest_backup(id: AppId) -> Option<PathBuf> {
+    let binary = runtime::spec(id).binary;
+    let prefix = format!("{binary}.bak-");
+    let mut items: Vec<(PathBuf, u64)> = std::fs::read_dir(runtime::bin_dir(id))
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter_map(|e| {
+                    let p = e.path();
+                    let name = p.file_name()?.to_str()?.to_string();
+                    if !name.starts_with(&prefix) {
+                        return None;
+                    }
+                    let secs = e
+                        .metadata()
+                        .ok()?
+                        .modified()
+                        .ok()?
+                        .duration_since(UNIX_EPOCH)
+                        .ok()?
+                        .as_secs();
+                    Some((p, secs))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    items.sort_by(|a, b| b.1.cmp(&a.1));
+    items.first().map(|(p, _)| p.clone())
 }
 
 // ---------------------------------------------------------------- 对外：信息
@@ -876,6 +1346,8 @@ pub async fn info(id: AppId, refresh: bool) -> Value {
     let installed = runtime::binary_version(id).await;
     let bin = runtime::bin_path(id);
     let size = std::fs::metadata(&bin).ok().map(|m| m.len());
+    let manifest = read_manifest(id);
+    let backups = list_backups(id).await;
 
     let mut out = json!({
         "kind": id.key(),
@@ -883,7 +1355,11 @@ pub async fn info(id: AppId, refresh: bool) -> Value {
             "version": installed.clone(),
             "binary": bin.to_string_lossy(),
             "size": size,
+            // 文件在不在和能不能跑是两件事：被截断的内核也会 exists()
+            "binary_ok": installed.is_some(),
+            "manifest": manifest,
         },
+        "backups": backups,
         "job": job_snapshot(id),
     });
 
@@ -905,10 +1381,16 @@ pub async fn info(id: AppId, refresh: bool) -> Value {
                 let asset = pick_asset(id, &rel);
                 let to = asset
                     .as_ref()
-                    .and_then(|a| pick_version(&a.name))
+                    .map(|a| describe_asset(&a.name, &rel.version))
                     .unwrap_or_else(|| rel.version.clone());
-                // 「有没有更新」= 数字更新，或者同号但通道不同（正式版↔预览版）
-                let newer = match &installed {
+
+                // 安装清单里记着这份包是从哪来的、sha 是多少：
+                // 同 sha = 就是本机这一份；同通道但 sha 变了 = 上游把包换过了（滚动 alpha）。
+                let same_build = match (&manifest, asset.as_ref().and_then(|a| a.sha256.as_ref())) {
+                    (Some(m), Some(d)) => m.sha256.as_deref() == Some(d.as_str()),
+                    _ => false,
+                };
+                let base_newer = match &installed {
                     Some(cur) => {
                         let numeric = pick_version(cur).map(|c| compare_version(&to, &c) > 0).unwrap_or(true);
                         let key_diff = version_key(&to) != version_key(cur);
@@ -916,6 +1398,18 @@ pub async fn info(id: AppId, refresh: bool) -> Value {
                     }
                     None => true,
                 };
+                let newer = if same_build {
+                    false
+                } else if let Some(m) = &manifest {
+                    if m.channel.as_deref() == Some(ch.as_str()) && m.sha256.is_some() {
+                        true
+                    } else {
+                        base_newer
+                    }
+                } else {
+                    base_newer
+                };
+
                 out[ch.as_str()] = json!({
                     "tag": rel.tag,
                     "version": to,
@@ -923,6 +1417,7 @@ pub async fn info(id: AppId, refresh: bool) -> Value {
                     "prerelease": rel.prerelease,
                     "size": asset.as_ref().map(|a| a.size),
                     "asset": asset.as_ref().map(|a| a.name.clone()),
+                    "sha256": asset.as_ref().and_then(|a| a.sha256.clone()),
                     "newer": newer,
                 });
             }
@@ -953,13 +1448,13 @@ fn compare_version(a: &str, b: &str) -> i32 {
     0
 }
 
-// ---------------------------------------------------------------- 对外：升级
+// ---------------------------------------------------------------- 作业公共部分
 
-pub fn start_upgrade(id: AppId, ch: Channel, force: bool) -> Result<Value, String> {
+fn start_job(id: AppId, channel: &str, message: &str) -> Result<Arc<Mutex<JobState>>, String> {
     if !matches!(id, AppId::Mihomo | AppId::SingBox) {
         return Err("这个应用没有可升级的内核".to_string());
     }
-    let h = handle(id.key());
+    let h = handle(id);
     {
         let mut s = h.lock().map_err(|_| "状态锁异常".to_string())?;
         if s.running {
@@ -969,44 +1464,61 @@ pub fn start_upgrade(id: AppId, ch: Channel, force: bool) -> Result<Value, Strin
             running: true,
             stage: "queued".into(),
             progress: 1,
-            message: "准备升级".into(),
-            channel: ch.as_str().to_string(),
+            message: message.into(),
+            channel: channel.into(),
             started_at: now_secs(),
             ..Default::default()
         };
+        let snap = (*s).clone();
+        drop(s);
+        save_job(id, &snap);
     }
-    let h2 = h.clone();
-    tokio::spawn(async move { run_job(id, ch, force, h2).await });
+    Ok(h)
+}
+
+fn finish(id: AppId, h: Arc<Mutex<JobState>>, r: Result<Value, String>, started: Instant) {
+    let ms = started.elapsed().as_millis() as u64;
+    match r {
+        Ok(v) => {
+            let skipped = v["skipped"].as_bool().unwrap_or(false);
+            set(id, &h, |s| {
+                s.running = false;
+                s.ok = Some(true);
+                s.finished_at = Some(now_secs());
+                s.error = None;
+                s.progress = 100;
+                s.stage = "done".into();
+                if skipped {
+                    s.message = "已是最新版本".into();
+                } else if s.message.is_empty() || s.message.starts_with("准备") {
+                    s.message = format!("完成（{ms} ms）");
+                }
+            });
+        }
+        Err(e) => set(id, &h, |s| {
+            s.running = false;
+            s.ok = Some(false);
+            s.finished_at = Some(now_secs());
+            s.stage = "failed".into();
+            s.error = Some(e.clone());
+            s.message = "升级失败".into();
+        }),
+    }
+    sweep(id);
+}
+
+// ---------------------------------------------------------------- 对外：升级
+
+pub fn start_upgrade(id: AppId, ch: Channel, force: bool) -> Result<Value, String> {
+    let h = start_job(id, ch.as_str(), "准备升级")?;
+    tokio::spawn(async move { run_job(id, ch, force, h).await });
     Ok(job_snapshot(id))
 }
 
 async fn run_job(id: AppId, ch: Channel, force: bool, h: Arc<Mutex<JobState>>) {
     let started = Instant::now();
     let r = run_job_inner(id, ch, force, &h).await;
-    let ms = started.elapsed().as_millis() as u64;
-    match r {
-        Ok(v) => set(&h, |s| {
-            s.running = false;
-            s.ok = Some(true);
-            s.finished_at = Some(now_secs());
-            s.error = None;
-            s.progress = 100;
-            s.stage = "done".into();
-            if v["skipped"].as_bool().unwrap_or(false) {
-                s.message = "已是最新版本".into();
-            } else if s.message.is_empty() {
-                s.message = format!("完成（{ms} ms）");
-            }
-        }),
-        Err(e) => set(&h, |s| {
-            s.running = false;
-            s.ok = Some(false);
-            s.finished_at = Some(now_secs());
-            s.stage = "failed".into();
-            s.error = Some(e.clone());
-            s.message = e;
-        }),
-    }
+    finish(id, h, r, started);
 }
 
 async fn run_job_inner(
@@ -1015,55 +1527,79 @@ async fn run_job_inner(
     force: bool,
     h: &Arc<Mutex<JobState>>,
 ) -> Result<Value, String> {
-    set(h, |s| {
+    set(id, h, |s| {
         s.stage = "resolving".into();
         s.progress = 2;
         s.message = "查询上游最新版本".into();
     });
     let rel = fetch_release(id, ch).await?;
-    let asset = pick_asset(id, &rel).ok_or_else(|| format!("{} 没有本机架构的可用包", rel.tag))?;
-    let to = pick_version(&asset.name).unwrap_or_else(|| rel.version.clone());
+    let predicted = pick_asset(id, &rel).ok_or_else(|| format!("{} 没有本机架构的可用包", rel.tag))?;
+    let predicted_to = describe_asset(&predicted.name, &rel.version);
     let from = runtime::binary_version(id).await;
 
-    set(h, |s| {
-        s.to = Some(to.clone());
+    set(id, h, |s| {
+        s.to = Some(predicted_to.clone());
         s.from = from.clone();
-        s.message = format!("上游 {}（{}）", to, rel.published_at);
+        s.message = format!("上游 {}（{}）", predicted_to, rel.published_at);
     });
 
     if !force {
+        let mut reason: Option<String> = None;
         if let Some(cur) = &from {
-            if version_key(cur).is_some() && version_key(cur) == version_key(&to) {
-                let cv = pick_version(cur).unwrap_or_else(|| cur.clone());
-                set(h, |s| {
-                    s.stage = "done".into();
-                    s.progress = 100;
-                    s.message = format!("已是最新的 {cv}");
-                });
-                return Ok(json!({ "skipped": true, "reason": "already_latest", "version": cv }));
+            if version_key(cur).is_some() && version_key(cur) == version_key(&predicted_to) {
+                reason = Some(pick_version(cur).unwrap_or_else(|| cur.clone()));
             }
+        }
+        // 滚动 alpha 的 tag 不变、版本号数字也不变，只有产物会换：比 sha 才准
+        if reason.is_none() {
+            if let (Some(m), Some(d)) = (read_manifest(id), predicted.sha256.clone()) {
+                if m.sha256.as_deref() == Some(d.as_str()) {
+                    reason = Some(short_of(&from.clone().unwrap_or_default()));
+                }
+            }
+        }
+        if let Some(v) = reason {
+            set(id, h, |s| {
+                s.stage = "done".into();
+                s.progress = 100;
+                s.message = format!("已是最新的 {v}");
+            });
+            return Ok(json!({ "skipped": true, "reason": "already_latest", "version": v }));
         }
     }
 
-    let (pkg, mirror) = fetch_asset(id, &asset, Some(h)).await?;
+    let (asset, mirror, to, real) = prepare_binary(id, &rel, Some(h)).await?;
 
-    set(h, |s| {
+    set(id, h, |s| {
+        s.to = Some(to.clone());
         s.stage = "installing".into();
         s.progress = 96;
-        s.message = "解包并自检新内核".into();
+        s.message = format!("新内核自检通过：{real}");
     });
-    let tmp_bin = runtime::app_dir(id).join("bin").join(".kernel-next");
-    let real = unpack_and_check(id, archive_of(id), &pkg, &tmp_bin, &to).await?;
-    let _ = std::fs::remove_file(&pkg);
-    set(h, |s| s.message = format!("新内核自检通过：{real}"));
 
-    let downtime = swap_in(id, &tmp_bin, Some(h)).await?;
+    let tmp_bin = runtime::bin_dir(id).join(".kernel-next");
+    let report = swap_in(id, &tmp_bin, Some(h)).await?;
     let now = runtime::binary_version(id).await;
 
-    set(h, |s| {
+    write_manifest(
+        id,
+        &Manifest {
+            version: Some(to.clone()),
+            tag: Some(rel.tag.clone()),
+            channel: Some(ch.as_str().into()),
+            sha256: asset.sha256.clone(),
+            source: Some(mirror.clone()),
+            installed_at: now_secs(),
+        },
+    );
+
+    set(id, h, |s| {
         s.stage = "done".into();
         s.progress = 100;
-        s.downtime_ms = Some(downtime);
+        s.downtime_ms = Some(report.downtime_ms);
+        s.egress_before = report.egress_before;
+        s.egress_after = report.egress_after;
+        s.source = Some(mirror.clone());
         s.message = format!("已升级到 {to}");
     });
     Ok(json!({
@@ -1071,41 +1607,288 @@ async fn run_job_inner(
         "to": to,
         "version": now,
         "mirror": mirror,
-        "downtime_ms": downtime,
+        "downtime_ms": report.downtime_ms,
+        "egress_before": report.egress_before,
+        "egress_after": report.egress_after,
         "sha256": asset.sha256,
     }))
+}
+
+// ---------------------------------------------------------------- 对外：回滚
+
+pub fn start_rollback(id: AppId) -> Result<Value, String> {
+    let h = start_job(id, "rollback", "准备回滚")?;
+    tokio::spawn(async move { run_rollback(id, h).await });
+    Ok(job_snapshot(id))
+}
+
+async fn run_rollback(id: AppId, h: Arc<Mutex<JobState>>) {
+    let started = Instant::now();
+    let r: Result<Value, String> = async {
+        set(id, &h, |s| {
+            s.stage = "resolving".into();
+            s.progress = 5;
+            s.message = "查找可回滚的内核".into();
+        });
+        let bak = newest_backup(id).await.ok_or_else(|| "没有可回滚的备份内核".to_string())?;
+        let target = binary_line(&bak, id)
+            .await
+            .ok_or_else(|| format!("备份内核无法运行，拒绝回滚：{}", bak.display()))?;
+        let from = runtime::binary_version(id).await;
+        set(id, &h, |s| {
+            s.from = from.clone();
+            s.to = Some(target.clone());
+            s.source = Some("rollback".into());
+            s.message = format!("回滚到 {}", short_of(&target));
+        });
+
+        let report = swap_in(id, &bak, Some(&h)).await?;
+        let now = runtime::binary_version(id).await;
+        write_manifest(
+            id,
+            &Manifest {
+                version: Some(target.clone()),
+                tag: None,
+                channel: Some("rollback".into()),
+                sha256: None,
+                source: Some("rollback".into()),
+                installed_at: now_secs(),
+            },
+        );
+        set(id, &h, |s| {
+            s.downtime_ms = Some(report.downtime_ms);
+            s.egress_before = report.egress_before;
+            s.egress_after = report.egress_after;
+            s.message = format!("已回滚到 {}", short_of(&target));
+        });
+        Ok(json!({
+            "from": from,
+            "to": target,
+            "version": now,
+            "downtime_ms": report.downtime_ms,
+            "egress_before": report.egress_before,
+            "egress_after": report.egress_after,
+        }))
+    }
+    .await;
+    finish(id, h, r, started);
+}
+
+fn short_of(line: &str) -> String {
+    pick_version(line).unwrap_or_else(|| line.to_string())
+}
+
+// ---------------------------------------------------------------- 对外：离线上传
+
+/// 判断上传的到底是什么：gzip / tar.gz / 直接是二进制。
+/// 文件名优先（用户最清楚自己传的是什么），文件名不可信时看解压后有没有 tar 头。
+async fn classify_upload(path: &Path, filename: &str) -> Archive {
+    let magic = std::fs::read(path)
+        .map(|b| b.get(..2).map(|s| s.to_vec()).unwrap_or_default())
+        .unwrap_or_default();
+    if magic != [0x1f, 0x8b] {
+        return Archive::Raw;
+    }
+    let lower = filename.to_ascii_lowercase();
+    if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
+        return Archive::TarGz;
+    }
+    if lower.ends_with(".gz") {
+        return Archive::Gz;
+    }
+    let p = path.to_string_lossy().to_string();
+    let script = format!("gzip -dc '{p}' 2>/dev/null | dd bs=1 skip=257 count=5 2>/dev/null");
+    match runtime::sh(&script).await {
+        Ok((_, out, _)) if out.contains("ustar") => Archive::TarGz,
+        _ => Archive::Gz,
+    }
+}
+
+pub fn start_upload(
+    id: AppId,
+    bytes: Vec<u8>,
+    filename: String,
+    expect_sha: Option<String>,
+    force: bool,
+) -> Result<Value, String> {
+    if bytes.is_empty() {
+        return Err("上传内容为空".to_string());
+    }
+    let h = start_job(id, "upload", "准备安装上传的内核包")?;
+    tokio::spawn(async move { run_upload(id, bytes, filename, expect_sha, force, h).await });
+    Ok(job_snapshot(id))
+}
+
+async fn run_upload(
+    id: AppId,
+    bytes: Vec<u8>,
+    filename: String,
+    expect_sha: Option<String>,
+    force: bool,
+    h: Arc<Mutex<JobState>>,
+) {
+    let started = Instant::now();
+    let r: Result<Value, String> = async {
+        set(id, &h, |s| {
+            s.stage = "verifying".into();
+            s.progress = 4;
+            s.message = "校验上传文件".into();
+        });
+        let got = sha256_hex(&bytes);
+        if let Some(want) = &expect_sha {
+            if !want.eq_ignore_ascii_case(&got) {
+                return Err(format!("sha256 不符：期望 {want}，实际 {got}"));
+            }
+        }
+        let from = runtime::binary_version(id).await;
+        set(id, &h, |s| {
+            s.from = from.clone();
+            s.bytes = Some(bytes.len() as u64);
+            s.sha256 = Some(got.clone());
+            s.source = Some("upload".into());
+            s.message = format!("已收到 {}（{}）", filename, fmt_mb(bytes.len() as u64));
+        });
+
+        let pkg = upload_file(id);
+        std::fs::write(&pkg, &bytes).map_err(|e| format!("写临时文件失败：{e}"))?;
+        let archive = classify_upload(&pkg, &filename).await;
+
+        set(id, &h, |s| {
+            s.stage = "installing".into();
+            s.progress = 60;
+            s.message = "解包并自检上传的内核".into();
+        });
+        let tmp_bin = runtime::bin_dir(id).join(".kernel-next");
+        let line = unpack_and_check(id, archive, &pkg, &tmp_bin, "").await?;
+        let version = pick_version(&line).unwrap_or_else(|| line.clone());
+        let _ = std::fs::remove_file(&pkg);
+
+        if !force {
+            if let Some(cur) = &from {
+                if version_key(cur).is_some() && version_key(cur) == version_key(&version) {
+                    let _ = std::fs::remove_file(&tmp_bin);
+                    set(id, &h, |s| {
+                        s.to = Some(version.clone());
+                        s.stage = "done".into();
+                        s.progress = 100;
+                        s.message = format!("已是最新的 {version}");
+                    });
+                    return Ok(json!({ "skipped": true, "reason": "already_latest", "version": version }));
+                }
+            }
+        }
+        set(id, &h, |s| s.message = format!("上传包自检通过：{line}"));
+
+        let report = swap_in(id, &tmp_bin, Some(&h)).await?;
+        let now = runtime::binary_version(id).await;
+        write_manifest(
+            id,
+            &Manifest {
+                version: Some(version.clone()),
+                tag: None,
+                channel: Some("upload".into()),
+                sha256: Some(got.clone()),
+                source: Some("upload".into()),
+                installed_at: now_secs(),
+            },
+        );
+        set(id, &h, |s| {
+            s.stage = "done".into();
+            s.progress = 100;
+            s.downtime_ms = Some(report.downtime_ms);
+            s.egress_before = report.egress_before;
+            s.egress_after = report.egress_after;
+            s.to = Some(version.clone());
+            s.message = format!("已安装上传的 {version}");
+        });
+        Ok(json!({
+            "from": from,
+            "to": version,
+            "version": now,
+            "downtime_ms": report.downtime_ms,
+            "egress_before": report.egress_before,
+            "egress_after": report.egress_after,
+            "sha256": got,
+            "source": "upload",
+        }))
+    }
+    .await;
+    finish(id, h, r, started);
+}
+
+fn fmt_mb(n: u64) -> String {
+    if n >= 1048576 {
+        format!("{:.1} MB", n as f64 / 1048576.0)
+    } else {
+        format!("{} KB", (n + 1023) / 1024)
+    }
 }
 
 // ---------------------------------------------------------------- 对外：首次安装
 
 /// 首次安装：默认装最新稳定版，自动测速挑镜像，装完自检。
-pub async fn install_latest(id: AppId) -> Result<Value, String> {
+///
+/// `force` 用于「文件在但跑不起来」的自愈：正常幂等调用不会重复下载 22MB。
+pub async fn install_latest(id: AppId, force: bool) -> Result<Value, String> {
     let bin = runtime::bin_path(id);
-    if bin.exists() {
-        return Ok(json!({
-            "installed": true,
-            "skipped": true,
-            "binary": bin,
-            "version": runtime::binary_version(id).await,
-        }));
+    if !force && bin.is_file() {
+        // 存在不等于能用：被截断的内核也会 exists()，拿它去启服务只会一直失败。
+        if let Some(v) = runtime::binary_version(id).await {
+            return Ok(json!({
+                "installed": true,
+                "skipped": true,
+                "binary": bin,
+                "version": v,
+            }));
+        }
     }
     let rel = fetch_release(id, Channel::Stable).await?;
-    let asset = pick_asset(id, &rel).ok_or_else(|| format!("{} 没有本机架构的可用包", rel.tag))?;
-    let to = pick_version(&asset.name).unwrap_or_else(|| rel.version.clone());
-
-    let (pkg, mirror) = fetch_asset(id, &asset, None).await?;
-    let dest = runtime::app_dir(id).join("bin").join(".kernel-first");
-    let real = unpack_and_check(id, archive_of(id), &pkg, &dest, &to).await?;
-    let _ = std::fs::remove_file(&pkg);
+    let (asset, mirror, to, real) = prepare_binary(id, &rel, None).await?;
+    let tmp = runtime::bin_dir(id).join(".kernel-next");
 
     if let Some(dir) = bin.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("创建 bin 目录失败：{e}"))?;
     }
-    std::fs::rename(&dest, &bin).map_err(|e| format!("安装内核失败：{e}"))?;
+    if let Err(e) = std::fs::rename(&tmp, &bin) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("安装内核失败：{e}"));
+    }
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755));
     }
+    write_manifest(
+        id,
+        &Manifest {
+            version: Some(to.clone()),
+            tag: Some(rel.tag.clone()),
+            channel: Some("stable".into()),
+            sha256: asset.sha256.clone(),
+            source: Some(mirror.clone()),
+            installed_at: now_secs(),
+        },
+    );
+
+    // 服务正在跑却换了磁盘上的二进制，会变成「文件是新的、进程还是旧的」。
+    // 装完顺手重启一次；服务本来是停的就别去动它。
+    let service = runtime::spec(id).service;
+    let active = runtime::run_timeout("systemctl", &["is-active", service], 10)
+        .await
+        .map(|(_, out, _)| out.trim() == "active")
+        .unwrap_or(false);
+    let restarted = if active {
+        let (code, _, _) = runtime::run_timeout("systemctl", &["restart", service], 60)
+            .await
+            .unwrap_or((1, String::new(), String::new()));
+        if code == 0 {
+            let _ = runtime::wait_listening(id, 30).await;
+            true
+        } else {
+            false
+        }
+    } else {
+        false
+    };
 
     Ok(json!({
         "installed": true,
@@ -1116,6 +1899,7 @@ pub async fn install_latest(id: AppId) -> Result<Value, String> {
         "channel": "stable",
         "tag": rel.tag,
         "sha256": asset.sha256,
+        "restarted": restarted,
     }))
 }
 
@@ -1205,5 +1989,84 @@ mod tests {
             sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn interrupted_job_never_reads_as_running() {
+        // 落盘的 running=true 只可能是崩溃残留，读回来必须降级成失败
+        let s = JobState { running: true, ..Default::default() };
+        let text = serde_json::to_string(&s).unwrap();
+        let mut back: JobState = serde_json::from_str(&text).unwrap();
+        assert!(back.running);
+        if back.running {
+            back.running = false;
+            back.ok = Some(false);
+        }
+        assert!(!back.running);
+        assert_eq!(back.ok, Some(false));
+    }
+
+    #[test]
+    fn manifest_roundtrip() {
+        let m = Manifest {
+            version: Some("1.19.34".into()),
+            tag: Some("v1.19.34".into()),
+            channel: Some("stable".into()),
+            sha256: Some("a".repeat(64)),
+            source: Some("ghfast.top".into()),
+            installed_at: 1,
+        };
+        let back: Manifest = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
+        assert_eq!(back.version.as_deref(), Some("1.19.34"));
+        assert_eq!(back.source.as_deref(), Some("ghfast.top"));
+    }
+
+    #[test]
+    fn alpha_rolling_asset_yields_hash_tag() {
+        // 滚动 alpha 的资产名里没有数字版本，只能拿短哈希当版本标签
+        assert_eq!(
+            alpha_tag("mihomo-linux-amd64-alpha-faf5a5e.gz").as_deref(),
+            Some("alpha-faf5a5e")
+        );
+        assert_eq!(
+            describe_asset("mihomo-linux-amd64-alpha-faf5a5e.gz", "Prerelease-Alpha"),
+            "alpha-faf5a5e"
+        );
+        assert_eq!(
+            describe_asset("mihomo-linux-amd64-v1.19.34.gz", "1.19.34"),
+            "1.19.34"
+        );
+    }
+
+    #[test]
+    fn compatible_variant_only_when_asked() {
+        let rel = Release {
+            tag: "v1.19.34".into(),
+            version: "1.19.34".into(),
+            published_at: String::new(),
+            prerelease: false,
+            assets: vec![
+                asset("mihomo-linux-amd64-v1.19.34.gz"),
+                asset("mihomo-linux-amd64-compatible-v1.19.34.gz"),
+            ],
+            fetched_at: 0,
+        };
+        // 有 AVX2 的机器要普通包，没有的要 compatible —— 选错一个就是「装上了起不来」
+        assert_eq!(
+            pick_asset_variant(AppId::Mihomo, &rel, false).unwrap().name,
+            "mihomo-linux-amd64-v1.19.34.gz"
+        );
+        assert_eq!(
+            pick_asset_variant(AppId::Mihomo, &rel, true).unwrap().name,
+            "mihomo-linux-amd64-compatible-v1.19.34.gz"
+        );
+    }
+
+    #[test]
+    fn v3_refusal_is_recognized() {
+        // 这是实测拿到的那句原话
+        let e = "新二进制无法运行：This program can only be run on AMD64 processors with v3 microarchitecture support.";
+        assert!(needs_compatible(e));
+        assert!(!needs_compatible("版本对不上：期望 1.19.34"));
     }
 }

@@ -377,10 +377,30 @@ export interface KernelMirrorScore {
   bps: number;
 }
 
+/** 本机这一份内核的来路，写在 apps/{kind}/kernel-installed.json。 */
+export interface KernelManifest {
+  version?: string | null;
+  tag?: string | null;
+  /** stable / preview / upload / rollback */
+  channel?: string | null;
+  sha256?: string | null;
+  source?: string | null;
+  installed_at?: number;
+}
+
+/** 一份可回滚的旧内核（bin/<binary>.bak-<时间戳>）。 */
+export interface KernelBackup {
+  file: string;
+  size: number;
+  time: number;
+  /** 跑 `-v` 读出来的版本行；备份坏了会是 null */
+  version: string | null;
+}
+
 export interface KernelJob {
   running: boolean;
   ok: boolean | null;
-  /** queued / resolving / probing / downloading / verifying / installing / done / failed */
+  /** queued / resolving / probing / downloading / verifying / installing / gating / done / failed */
   stage: string;
   progress: number;
   message: string;
@@ -395,6 +415,14 @@ export interface KernelJob {
   finished_at: number | null;
   /** 停服到重新开始监听之间的毫秒数 */
   downtime_ms: number | null;
+  /** 升级前出口通不通（服务本来没跑就是 null） */
+  egress_before: boolean | null;
+  /** 升级后出口通不通 */
+  egress_after: boolean | null;
+  /** 因为出口没通被自动回滚了 */
+  rolled_back: boolean;
+  /** 包从哪来：镜像名 / upload / rollback */
+  source: string | null;
   error: string | null;
 }
 
@@ -402,7 +430,16 @@ export interface KernelInfo {
   kind: AppKind;
   supported?: boolean;
   reason?: string;
-  installed: { version: string | null; binary: string; size: number | null };
+  installed: {
+    version: string | null;
+    binary: string;
+    size: number | null;
+    /** 文件在 ≠ 能跑；截断的内核这里会是 false */
+    binary_ok?: boolean;
+    manifest?: KernelManifest | null;
+  };
+  /** 可回滚的备份，按时间倒序，最多 3 条 */
+  backups?: KernelBackup[];
   stable?: KernelRelease;
   preview?: KernelRelease;
   job?: KernelJob;
@@ -427,4 +464,29 @@ export async function start_kernel_upgrade(
 
 export async function get_kernel_upgrade(kind: AppKind): Promise<KernelJob> {
   return appsAxios.get(`/${kind}/kernel/upgrade`);
+}
+
+/** 回滚到上一份备份。同样起一个后台作业，进度用 `get_kernel_upgrade` 轮询。 */
+export async function start_kernel_rollback(kind: AppKind): Promise<KernelJob> {
+  return appsAxios.post(`/${kind}/kernel/rollback`);
+}
+
+/**
+ * 离线安装：把本地内核包（.gz / .tar.gz，或直接是二进制）传上去。
+ * 走原始 body，不是 multipart；`sha256` 可选，带上就逐字节核对。
+ */
+export async function upload_kernel(
+  kind: AppKind,
+  file: File,
+  opts: { sha256?: string; force?: boolean } = {},
+): Promise<KernelJob> {
+  return appsAxios.post(`/${kind}/kernel/upload`, file, {
+    headers: { "Content-Type": "application/octet-stream" },
+    params: {
+      filename: file.name,
+      ...(opts.sha256 ? { sha256: opts.sha256 } : {}),
+      ...(opts.force ? { force: true } : {}),
+    },
+    timeout: 300000,
+  });
 }
