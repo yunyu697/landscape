@@ -132,6 +132,7 @@ export default {
     query_failed: "查询失败",
     checking: "正在检查上游版本…",
     stale_hint: "上次数据",
+    age_now: "刚刚",
     refresh_error: "刷新失败：{msg}（下面是上次数据）",
     refresh_error_net: "上游不可达（GitHub 直连与加速镜像都没通）",
     hint: "下载时自动测速挑镜像，装完校验 sha256；升级后会实际打一次出口，不通就自动回滚。",

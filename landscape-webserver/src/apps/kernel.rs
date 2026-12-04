@@ -93,6 +93,11 @@ pub struct Release {
     pub assets: Vec<Asset>,
     #[serde(default)]
     pub fetched_at: u64,
+    /// 用户点了「重新检查」，把这份标成要重查。**不动 `fetched_at`**：
+    /// 那个时间要原样留给界面写「上次数据 · 52 分钟前」，归零就等于把
+    /// 唯一的判断依据删了（踩坑台账 diagnosis-traps「刷新把时间抹掉」）。
+    #[serde(default)]
+    pub expired: bool,
 }
 
 /// 本机现在这一份内核的来路。用来判断「滚动 alpha 到底换没换包」，
@@ -447,6 +452,7 @@ fn parse_release(v: &Value) -> Option<Release> {
         prerelease: v["prerelease"].as_bool().unwrap_or(false),
         assets,
         fetched_at: now_secs(),
+        expired: false,
     })
 }
 
@@ -473,7 +479,9 @@ fn write_cache(id: AppId, ch: Channel, rel: &Release) {
     }
 }
 
-/// 把缓存里每条的 `fetched_at` 归零：下次一定重查，但旧数据留着当退路。
+/// 把缓存里每条标成「要重查」：下次一定打上游，但旧数据留着当退路。
+/// **不要动 `fetched_at`**——界面靠它写「上次数据 · 52 分钟前」，
+/// 归零之后刷新一失败，时间就没了，用户没法判断这份旧数据还值不值得信。
 fn expire_cache(id: AppId) {
     let mut m = read_cache(id);
     if m.is_empty() {
@@ -481,7 +489,7 @@ fn expire_cache(id: AppId) {
     }
     for (_k, v) in m.iter_mut() {
         if let Some(o) = v.as_object_mut() {
-            o.insert("fetched_at".into(), json!(0));
+            o.insert("expired".into(), json!(true));
         }
     }
     let path = cache_file(id);
@@ -509,7 +517,7 @@ fn cached_release(id: AppId, ch: Channel) -> Option<(Release, bool)> {
         Channel::Stable => STABLE_TTL,
         Channel::Preview => PREVIEW_TTL,
     };
-    let fresh = now_secs().saturating_sub(rel.fetched_at) < ttl;
+    let fresh = !rel.expired && now_secs().saturating_sub(rel.fetched_at) < ttl;
     Some((rel, fresh))
 }
 
@@ -1513,6 +1521,9 @@ pub async fn info(id: AppId, refresh: bool) -> Value {
                     "newer": newer,
                     // 过期缓存：界面写「上次数据」，别冒充刚查到的
                     "stale": !fresh,
+                    // 这份数据是什么时候查到的（unix 秒）。界面用它写「上次数据 · 3 小时前」：
+                    // 只说"没刷新成功"还不够，用户要能判断这份旧数据还值不值得信。
+                    "fetched_at": rel.fetched_at,
                     // 刷新失败但还有旧值可用时，把原因一并交出去（不弹错误、不换掉数据）
                     "refresh_error": refresh_err,
                 });
@@ -2066,6 +2077,7 @@ mod tests {
                 asset("mihomo-windows-amd64-v1.19.34.zip"),
             ],
             fetched_at: 0,
+            expired: false,
         };
         let picked = pick_asset(AppId::Mihomo, &rel).expect("should pick");
         assert_eq!(picked.name, "mihomo-linux-amd64-v1.19.34.gz");
@@ -2080,6 +2092,7 @@ mod tests {
             prerelease: false,
             assets: vec![asset("mihomo-linux-arm64-v1.19.34.gz")],
             fetched_at: 0,
+            expired: false,
         };
         // 本机若是 amd64，就不该挑到 arm64 的包
         if arch_tag() == "amd64" {
@@ -2154,6 +2167,7 @@ mod tests {
                 asset("mihomo-linux-amd64-compatible-v1.19.34.gz"),
             ],
             fetched_at: 0,
+            expired: false,
         };
         // 有 AVX2 的机器要普通包，没有的要 compatible —— 选错一个就是「装上了起不来」
         assert_eq!(

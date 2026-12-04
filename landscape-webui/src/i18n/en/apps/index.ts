@@ -143,6 +143,7 @@ export default {
     query_failed: "Lookup failed",
     checking: "Checking upstream…",
     stale_hint: "cached",
+    age_now: "just now",
     refresh_error: "Refresh failed: {msg} (showing cached data)",
     refresh_error_net: "upstream unreachable (direct and mirrors both failed)",
     hint: "Mirrors are speed-tested before download and the file is verified by sha256. After the swap the egress is tested for real; if it fails, the old kernel is restored.",

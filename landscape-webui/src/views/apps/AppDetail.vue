@@ -27,7 +27,7 @@ import MihomoInsight from "@/views/apps/MihomoInsight.vue";
 
 const props = defineProps<{ kind: AppKind }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const message = useMessage();
@@ -184,6 +184,20 @@ function fmtDate(s?: string) {
 function fmtSecs(n?: number | null) {
   if (!n) return "";
   return new Date(n * 1000).toLocaleDateString();
+}
+
+/** 「上次数据 · 3 小时前」里的那段。缓存数据到底多旧决定了它还值不值得信，
+ *  只写「上次数据」用户没法判断。用 Intl 走当前语言，别自己拼中文。 */
+function fmtAge(n?: number | null) {
+  if (!n) return "";
+  const diff = Math.max(0, Math.floor(Date.now() / 1000 - n));
+  if (diff < 60) return t("apps.kernel.age_now");
+  const rtf = new Intl.RelativeTimeFormat(locale.value.startsWith("en") ? "en" : "zh-CN", {
+    numeric: "auto",
+  });
+  if (diff < 3600) return rtf.format(-Math.floor(diff / 60), "minute");
+  if (diff < 86400) return rtf.format(-Math.floor(diff / 3600), "hour");
+  return rtf.format(-Math.floor(diff / 86400), "day");
 }
 
 /** 作业收尾时间要带时分，不然分不清「刚才失败」还是「上次失败」。 */
@@ -525,7 +539,10 @@ refresh();
                   {{ fmtDate(c.rel.published_at) }}
                   <template v-if="c.rel.size"> · {{ fmtBytes(c.rel.size) }}</template>
                 </span>
-                <span v-if="c.rel.stale" class="kh-dim">{{ t("apps.kernel.stale_hint") }}</span>
+                <span v-if="c.rel.stale" class="kh-dim">
+                  {{ t("apps.kernel.stale_hint") }}
+                  <template v-if="fmtAge(c.rel.fetched_at)"> · {{ fmtAge(c.rel.fetched_at) }}</template>
+                </span>
                 <!-- 刷新失败但旧值还在：说出原因，别让「重新检查」看起来毫无反应 -->
                 <span v-if="c.rel.refresh_error" class="kh-dim kh-warn" :title="c.rel.refresh_error">
                   {{ t("apps.kernel.refresh_error", { msg: errText(c.rel.refresh_error) }) }}

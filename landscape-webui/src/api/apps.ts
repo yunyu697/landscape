@@ -367,6 +367,8 @@ export interface KernelRelease {
   newer?: boolean;
   /** 盘上的缓存已过期（不是刚查到的），界面要标「上次数据」 */
   stale?: boolean;
+  /** 这份数据是什么时候查到的（unix 秒），界面写「上次数据 · 3 小时前」 */
+  fetched_at?: number;
   /** 盘上连缓存都没有：后端没联网，等一次 refresh 才有结果 */
   pending?: boolean;
   /** 这次刷新失败的原因（数据仍是上次那份，界面不换掉它） */
