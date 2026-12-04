@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CheckChainDnsResult, CheckDomainParams } from "@landscape-router/types/api/schemas";
-import { CheckmarkCircleOutline, CloseCircleOutline, Refresh, Search, SpeedometerOutline } from "@vicons/ionicons5";
+import { AlertCircleOutline, CheckmarkCircleOutline, Refresh, Search, SpeedometerOutline } from "@vicons/ionicons5";
 import { useMessage } from "naive-ui";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -72,10 +72,37 @@ function fmt_since(start: string): string {
   return `${Math.floor(s / 86400)}d`;
 }
 
+/// 后端给的是 epoch **秒**（insight.rs 的 `now_secs()`）。当毫秒用会画成 1970 年，
+/// 界面上「更新于 02:59:57」就是这么来的——一个看着正常、其实完全错的时间。
+/// 顺手兼容秒/毫秒两种量级：1e11 秒是公元 5138 年，现实数据不可能超过。
 function fmt_time(ts?: number): string {
   if (!ts) return "—";
-  const d = new Date(ts);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
+  const ms = ts < 1e11 ? ts * 1000 : ts;
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return "—";
+  const p = (x: number) => String(x).padStart(2, "0");
+  const clock = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  // 只留时分秒的话，页面挂一夜再看就不知道是今天还是昨天的数据。
+  const today = new Date();
+  const sameDay =
+    d.getFullYear() === today.getFullYear() &&
+    d.getMonth() === today.getMonth() &&
+    d.getDate() === today.getDate();
+  return sameDay ? clock : `${p(d.getMonth() + 1)}-${p(d.getDate())} ${clock}`;
+}
+
+/// 后端 `version` 是整行启动 banner（带 go 版本和编译时间），
+/// 直接铺在状态栏里 390 宽会折成三行。只取 `v1.19.34`，原文留给 title。
+const short_version = computed(() => {
+  const raw = data.value?.version ?? "";
+  const m = raw.match(/v\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?/);
+  return m ? m[0] : raw;
+});
+
+/// 流量是 0 时别写「↑0 ↓0」——那是"没有流量"，不是"流量是零字节"，画成破折号更省眼。
+function fmt_flow(up: number, down: number): string {
+  if (!up && !down) return "—";
+  return `↑${fmt_bytes(up)} ↓${fmt_bytes(down)}`;
 }
 
 function delay_class(node: InsightNode): string {
@@ -194,9 +221,8 @@ onBeforeUnmount(() => {
           <span class="dot" aria-hidden="true" />
           {{ t("apps.mihomo_insight.running") }}
         </span>
-        <span v-if="data.version" class="bar__meta">{{ data.version }}</span>
+        <span v-if="data.version" class="bar__meta" :title="data.version">{{ short_version }}</span>
         <span v-if="data.mode" class="bar__meta">{{ data.mode }}</span>
-        <span v-if="data.listen" class="bar__meta mono">{{ data.listen }}</span>
         <span class="bar__spacer" />
         <span class="bar__meta">{{ t("apps.mihomo_insight.updated", { time: fmt_time(data.generated_at) }) }}</span>
         <n-button quaternary size="small" :loading="refreshing" :aria-label="t('common.refresh')" @click="load()">
@@ -223,14 +249,14 @@ onBeforeUnmount(() => {
             <span class="num">{{ t("apps.mihomo_insight.col_conns") }}</span>
           </div>
           <div v-for="node in nodes" :key="node.name" class="tr" role="row">
-            <span class="cell-main" :title="node.name">
+            <span class="cell-main" :title="`${node.name} · ${node.type}`">
               {{ node.name }}
               <em v-if="node.name === data.selected" class="tag">{{ t("apps.mihomo_insight.egress_tag") }}</em>
             </span>
             <span class="muted">{{ node.type }}</span>
             <span><i :class="delay_class(node)">{{ delay_text(node) }}</i></span>
             <span class="muted num-flow">
-              ↑{{ fmt_bytes(node.upload) }} ↓{{ fmt_bytes(node.download) }}
+              {{ fmt_flow(node.upload, node.download) }}
             </span>
             <span class="num muted">{{ node.connections }}</span>
           </div>
@@ -265,8 +291,10 @@ onBeforeUnmount(() => {
           <h2 class="card__title">{{ t("apps.mihomo_insight.dns") }}</h2>
         </header>
         <div class="dns__state">
+          <!-- 内核 DNS 开着是"要注意"，不是"坏了"：用 ⚠ 不用 ✕，
+               否则用户第一眼以为内核挂了，其实流量正常在跑。 -->
           <n-icon
-            :component="data.dns?.mihomo_enabled ? CloseCircleOutline : CheckmarkCircleOutline"
+            :component="data.dns?.mihomo_enabled ? AlertCircleOutline : CheckmarkCircleOutline"
             :class="['dns__icon', data.dns?.mihomo_enabled ? 'is-warn' : 'is-ok']"
             :size="18"
           />
@@ -319,7 +347,8 @@ onBeforeUnmount(() => {
       <section class="card">
         <header class="card__head">
           <h2 class="card__title">{{ t("apps.mihomo_insight.connections") }}</h2>
-          <span class="card__sub">{{ t("apps.mihomo_insight.connections_sub", { n: connections.length }) }}</span>
+          <span v-if="connections.length" class="card__sub">{{ t("apps.mihomo_insight.connections_sub", { n: connections.length }) }}</span>
+          <span v-else class="bar__spacer" />
         </header>
         <div v-if="connections.length" class="table conns">
           <div class="tr th" role="row">
@@ -336,7 +365,7 @@ onBeforeUnmount(() => {
             </span>
             <span class="muted cell-rule" :title="conn.rule">{{ conn.rule || "—" }}</span>
             <span class="cell-via" :title="conn.node">{{ conn.node || conn.target || "—" }}</span>
-            <span class="muted num-flow">↑{{ fmt_bytes(conn.upload) }} ↓{{ fmt_bytes(conn.download) }}</span>
+            <span class="muted num-flow">{{ fmt_flow(conn.upload, conn.download) }}</span>
             <span class="num muted">{{ fmt_since(conn.start) }}</span>
           </div>
         </div>
