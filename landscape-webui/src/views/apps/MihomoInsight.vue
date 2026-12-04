@@ -40,6 +40,34 @@ const other_groups = computed(() =>
   groups.value.filter((g) => g.name !== data.value?.selected_group),
 );
 const connections = computed(() => data.value?.connections ?? []);
+
+/// 连接一多（造一次压测就十几条）靠肉眼找很累：给一个域名过滤 + 排序。
+/// 后端已按 up+down 降序给过一次，这里重排是为了「切了就立刻有变化」，
+/// 也让「时长」这种后端没排过的口径能和流量并列选。
+const conn_q = ref("");
+const conn_sort = ref<"bytes" | "since" | "host">("bytes");
+const sort_options = computed(() => [
+  { label: t("apps.mihomo_insight.sort_bytes"), value: "bytes" },
+  { label: t("apps.mihomo_insight.sort_since"), value: "since" },
+  { label: t("apps.mihomo_insight.sort_host"), value: "host" },
+]);
+const visible_connections = computed(() => {
+  const q = conn_q.value.trim().toLowerCase();
+  const list = q
+    ? connections.value.filter(
+        (c) => (c.host ?? "").toLowerCase().includes(q) || (c.dest ?? "").toLowerCase().includes(q),
+      )
+    : [...connections.value];
+  if (conn_sort.value === "since") {
+    // 刚建立的排前面：排障时最先想知道的是「这条是不是刚开的」。
+    list.sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
+  } else if (conn_sort.value === "host") {
+    list.sort((a, b) => (a.host ?? "").localeCompare(b.host ?? ""));
+  } else {
+    list.sort((a, b) => b.upload + b.download - (a.upload + a.download));
+  }
+  return list;
+});
 /// 分母只算真正的出口节点（后端已把策略组和 DIRECT 滤掉）。
 const okCount = computed(() => nodes.value.filter((n) => n.delay != null).length);
 
@@ -344,10 +372,33 @@ onBeforeUnmount(() => {
 
       <!-- 4. 连接列表（出口节点并进这张卡：单独一张卡只有一行组，占一整张卡的面积） -->
       <section class="card">
-        <header class="card__head">
+        <header class="card__head card__head--conns">
           <h2 class="card__title">{{ t("apps.mihomo_insight.connections") }}</h2>
-          <span v-if="connections.length" class="card__sub">{{ t("apps.mihomo_insight.connections_sub", { n: connections.length }) }}</span>
+          <span v-if="connections.length" class="card__sub">
+            {{
+              conn_q.trim()
+                ? t("apps.mihomo_insight.conns_match", { n: visible_connections.length, total: connections.length })
+                : t("apps.mihomo_insight.connections_sub", { n: connections.length })
+            }}
+          </span>
           <span v-else class="bar__spacer" />
+          <div v-if="connections.length > 1" class="conn-tools">
+            <n-input
+              v-model:value="conn_q"
+              class="conn-tools__q"
+              size="small"
+              clearable
+              :placeholder="t('apps.mihomo_insight.filter_placeholder')"
+            >
+              <template #prefix><n-icon :component="Search" /></template>
+            </n-input>
+            <n-select
+              v-model:value="conn_sort"
+              class="conn-tools__sort"
+              size="small"
+              :options="sort_options"
+            />
+          </div>
         </header>
         <div class="egress">
           <span class="egress__label">{{ t("apps.mihomo_insight.egress_now") }}</span>
@@ -362,7 +413,7 @@ onBeforeUnmount(() => {
             {{ group.name }} · {{ group.now || "—" }}
           </span>
         </div>
-        <div v-if="connections.length" class="table conns">
+        <div v-if="visible_connections.length" class="table conns">
           <div class="tr th" role="row">
             <span>{{ t("apps.mihomo_insight.col_host") }}</span>
             <span>{{ t("apps.mihomo_insight.col_rule") }}</span>
@@ -370,7 +421,7 @@ onBeforeUnmount(() => {
             <span>{{ t("apps.mihomo_insight.col_flow") }}</span>
             <span class="num">{{ t("apps.mihomo_insight.col_since") }}</span>
           </div>
-          <div v-for="(conn, i) in connections" :key="`${conn.host}-${i}`" class="tr" role="row">
+          <div v-for="(conn, i) in visible_connections" :key="`${conn.host}-${i}`" class="tr" role="row">
             <span class="cell-main cell-host">
               <span class="cell-host__name" :title="conn.host">{{ conn.host || "—" }}</span>
               <span class="muted mono cell-host__dest">{{ conn.dest }}</span>
@@ -388,6 +439,7 @@ onBeforeUnmount(() => {
             <span class="num muted">{{ fmt_since(conn.start) }}</span>
           </div>
         </div>
+        <p v-else-if="connections.length" class="empty-line">{{ t("apps.mihomo_insight.conns_no_match") }}</p>
         <p v-else class="empty-line">{{ t("apps.mihomo_insight.connections_empty") }}</p>
       </section>
 
@@ -461,6 +513,20 @@ onBeforeUnmount(() => {
   color: var(--m3-on-surface-variant);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
+}
+
+/* 过滤 + 排序：放在连接卡标题行右侧，不另起一行工具条 */
+.conn-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+.conn-tools__q {
+  width: 190px;
+}
+.conn-tools__sort {
+  width: 104px;
 }
 
 .table {
@@ -675,6 +741,23 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 760px) {
+  /* 连接卡的标题行让工具换到第二行占满宽度：390 下标题+共N条+输入框+下拉塞不进一行 */
+  .card__head--conns {
+    flex-wrap: wrap;
+  }
+  .conn-tools {
+    width: 100%;
+    margin-inline-start: 0;
+  }
+  .conn-tools__q {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+  .conn-tools__sort {
+    width: 96px;
+    flex: none;
+  }
   /* 390 下 1fr 只有 134px，节点名 "trojan-tcp-reality-vl4g0pp5" 需 165px 被 ellipsis 裁 21px；
      延迟列 78→60（"123 ms" 实测 52）、连接列 56→44（多为 1–2 位）、gap 10→8，1fr 回到 188。
      见 LS-34。 */
