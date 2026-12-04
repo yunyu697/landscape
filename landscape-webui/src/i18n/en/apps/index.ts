@@ -172,7 +172,7 @@ export default {
       "Listens on 127.0.0.1:7891 only. Phones and TVs on the same LAN do not go through it by default — turn on the TUN device below and set it as the egress of a flow rule.",
     tun_label: "Create a TUN device for the LAN",
     tun_note:
-      "Creates landscape-tun without taking over host routes, so remote management stays reachable; whether LAN traffic enters is still decided by flow rules.",
+      "Creates landscape-tun without taking over host routes, so remote management stays reachable. Once the app starts, the device is registered as an egress link — pick it as the egress of a flow rule to send LAN traffic through the proxy.",
     auth_key: "Auth key",
     auth_key_placeholder: "tskey-auth-… (leave empty to get a login link on first enable)",
     accept_routes: "Accept peer subnet routes",

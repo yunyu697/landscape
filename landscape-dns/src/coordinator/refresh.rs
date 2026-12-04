@@ -1,6 +1,6 @@
 use std::{collections::HashSet, time::Instant};
 
-use landscape_common::dns::rule::DNSRuleConfig;
+use landscape_common::{config::DEFAULT_FLOW_ID, dns::rule::DNSRuleConfig};
 
 use super::{DnsConfigError, DnsCoordinator};
 use crate::server::{FlowDependencySelector, FlowRuntimeRefreshKind};
@@ -64,9 +64,22 @@ impl DnsCoordinator {
     async fn refresh_flow_with_rules(
         &self,
         flow_id: u32,
-        rules: Vec<DNSRuleConfig>,
+        mut rules: Vec<DNSRuleConfig>,
         kind: FlowRuntimeRefreshKind,
     ) -> Result<(), DnsConfigError> {
+        // 没配任何 DNS 规则的 flow 继承默认 flow 的规则。
+        //
+        // 不继承的话，`ResolveChain` 的 `find_match` 会落空，直接给该 flow 下的
+        // 所有查询回 `NoError` + 0 条记录 —— 客户端只要被划进任何一条分流规则
+        // （指定走某个 WAN、或者走 mihomo 的 TUN），域名就全部解析不出来，
+        // 而纯 IP 访问完全正常，非常难判。实测：同一个客户端加规则前
+        // `dig www.baidu.com` 正常，加规则后立刻变成空答案，删规则又恢复。
+        //
+        // 继承只补 resolve 规则，本 flow 自己的 redirect 规则照旧生效
+        // （`flow_bundle` 仍然按 `flow_id` 取 redirect）。
+        if flow_id != DEFAULT_FLOW_ID && rules.is_empty() {
+            rules = self.source.flow_rules(DEFAULT_FLOW_ID).await?;
+        }
         tracing::info!("refresh dns rule: flow_id: {flow_id}");
         let time = Instant::now();
         let bundle = self.source.flow_bundle(flow_id, rules).await?;

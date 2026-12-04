@@ -9,6 +9,7 @@
 pub mod impact;
 pub mod insight;
 pub mod runtime;
+pub mod tun_link;
 
 use std::path::PathBuf;
 
@@ -50,6 +51,7 @@ pub fn get_apps_paths() -> OpenApiRouter<LandscapeApp> {
         .routes(routes!(app_uninstall))
         .routes(routes!(app_insight))
         .routes(routes!(app_insight_speedtest))
+        .routes(routes!(app_tun_link))
 }
 
 fn app_dir(kind: &str) -> PathBuf {
@@ -93,6 +95,18 @@ fn set_enabled(kind: &str, enabled: bool) -> bool {
             false
         }
     }
+}
+
+/// 读 profile 里的 TUN 开关。只有 mihomo 有这个字段，其它应用一律 false。
+fn tun_enabled(id: AppId) -> bool {
+    if id != AppId::Mihomo {
+        return false;
+    }
+    std::fs::read_to_string(profile_file(id.key()))
+        .ok()
+        .and_then(|text| serde_json::from_str::<MihomoProfile>(&text).ok())
+        .map(|p| p.tun_enabled)
+        .unwrap_or(false)
 }
 
 /// 原件目录：每份导入配置的原样留档，只读，用来回看与重新覆写。
@@ -643,6 +657,14 @@ async fn app_install(Path(kind): Path<String>) -> ApiResult {
 async fn app_start(State(state): State<LandscapeApp>, Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
     let mut report = runtime::start(id).await.map_err(io_err)?;
+    // TUN 网卡是 mihomo 自己建的，起来之后才知道它在不在。登记成受管链路
+    // 之后，流量规则才能把它选成出口；登记失败不影响应用本身，但要如实说。
+    if id == AppId::Mihomo && tun_enabled(id) {
+        report["tun_link"] = match tun_link::register(&state).await {
+            Ok(ifindex) => serde_json::json!({ "registered": true, "ifindex": ifindex }),
+            Err(reason) => serde_json::json!({ "registered": false, "reason": reason }),
+        };
+    }
     // 端口真的起来了才回放停用时置灰的引用：进程没起来就恢复，等于把流量
     // 重新导进一个没人听的端口。启动失败时快照原样留着，下次启动再试。
     if report["listening"].as_bool().unwrap_or(false) || !is_proxy_app(id) {
@@ -664,9 +686,15 @@ async fn app_start(State(state): State<LandscapeApp>, Path(kind): Path<String>) 
     params(("kind" = String, Path, description = "应用标识")),
     responses((status = 200, description = "Success"))
 )]
-async fn app_stop(Path(kind): Path<String>) -> ApiResult {
+async fn app_stop(State(state): State<LandscapeApp>, Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
-    runtime::stop(id).await.map(Json).map_err(io_err)
+    let report = runtime::stop(id).await.map_err(io_err)?;
+    // 进程停了，TUN 网卡跟着没了。登记留着就是一条指向空气的出口，
+    // 规则还会往里导流量。
+    if id == AppId::Mihomo {
+        tun_link::unregister(&state).await;
+    }
+    Ok(Json(report))
 }
 
 /// 取消开机自启并停止。停之前先把指着它的数据面配置记快照并置灰。
@@ -683,6 +711,9 @@ async fn app_disable(State(state): State<LandscapeApp>, Path(kind): Path<String>
     // 顺序有意：先撤引用再停进程。反过来的话，规则还指着端口、端口已经空了。
     let impact = impact::quiesce(&state, id).await;
     let mut report = runtime::disable(id).await.map_err(io_err)?;
+    if id == AppId::Mihomo {
+        tun_link::unregister(&state).await;
+    }
     report["impact"] = impact;
     // 停用后配置全留，只把「在不在系统里」这个标记翻过去。写失败不影响停用本身，
     // 但要在返回里说清楚，否则界面会以为已经停用了。
@@ -740,6 +771,32 @@ async fn app_probes(Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
     let list = runtime::probes(id).await;
     Ok(Json(serde_json::json!({ "probes": list })))
+}
+
+/// 应用自带的出口网卡（目前只有 mihomo TUN）。
+///
+/// `available` 要求网卡真的在、并且 TUN 开关是开的：界面拿它决定要不要
+/// 在流量规则的出口候选里多出一行，避免给一个选了就不通的选项。
+#[utoipa::path(
+    get,
+    path = "/{kind}/tun-link",
+    tag = "Apps",
+    operation_id = "get_app_tun_link",
+    params(("kind" = String, Path, description = "应用标识")),
+    responses((status = 200, description = "Success"))
+)]
+async fn app_tun_link(Path(kind): Path<String>) -> ApiResult {
+    let id = resolve(&kind)?;
+    let available = id == AppId::Mihomo
+        && tun_enabled(id)
+        && landscape::get_iface_by_name(tun_link::MIHOMO_TUN_IFACE)
+            .await
+            .is_some();
+    Ok(Json(serde_json::json!({
+        "available": available,
+        "id": tun_link::MIHOMO_TUN_LINK_ID.to_string(),
+        "iface": tun_link::MIHOMO_TUN_IFACE,
+    })))
 }
 
 /// 启用：保存配置 → 编译 → 装上并登记，**不启动**。
@@ -816,9 +873,12 @@ async fn app_reenable(Path(kind): Path<String>) -> ApiResult {
     params(("kind" = String, Path, description = "应用标识")),
     responses((status = 200, description = "Success"))
 )]
-async fn app_uninstall(Path(kind): Path<String>) -> ApiResult {
+async fn app_uninstall(State(state): State<LandscapeApp>, Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
     let report = runtime::uninstall(id).await.map_err(io_err)?;
+    if id == AppId::Mihomo {
+        tun_link::unregister(&state).await;
+    }
     // 应用本体和配置都没了，留着这条「还有 N 条待恢复」的记录只会误导下一次判断。
     impact::drop_snapshot(id.key());
     Ok(Json(report))

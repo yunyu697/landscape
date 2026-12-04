@@ -388,5 +388,10 @@ pub(crate) async fn build_app(
         },
     };
 
+    // 面板自己重启时 mihomo 是独立单元、不会跟着重启：网卡还在，但路由槽是进程内
+    // 状态，丢了就会出现「规则指着 TUN、流量却没反应」。mihomo 自己重启还会重建
+    // 网卡、ifindex 跟着变，eBPF 只认数字。这活儿必须一直守着，不能只在启动时做一次。
+    tokio::spawn(crate::apps::tun_link::watch_loop(app.route_service.clone()));
+
     Ok(BootstrappedApp { app, auth: auth_share, ebpf_paths })
 }

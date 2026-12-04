@@ -159,7 +159,8 @@ export default {
     nodes_placeholder: "一行一个：ss://… / trojan://… / vless://… / hysteria2://…",
     proxy_only_note: "默认只监听本机 127.0.0.1:7891。同一局域网的手机、电视等设备不会自动经过它，需要开启下面的 TUN 网卡，并在流量规则里把这张网卡设为出口。",
     tun_label: "开 TUN 网卡给局域网用",
-    tun_note: "建出 landscape-tun，不接管本机路由，因此不会影响远程管理连接；局域网流量是否进来仍由流量规则决定。",
+    tun_note:
+      "建出 landscape-tun，不接管本机路由，因此不会影响远程管理连接。启动后会自动把它登记成一条出口链路，再去「流量规则」里把这张网卡设为出口，局域网设备才会真的走代理。",
     auth_key: "授权 Key",
     auth_key_placeholder: "tskey-auth-…（留空则首次启用时给登录链接）",
     accept_routes: "接受对端子网路由",

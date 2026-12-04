@@ -247,6 +247,22 @@ export async function run_probes(kind: AppKind): Promise<AppProbeResult[]> {
   return data.probes;
 }
 
+/** 应用自带的出口网卡（mihomo 的 TUN）。 */
+export interface AppTunLink {
+  available: boolean;
+  /** 流规则里引用它的 link_id（后端固定，不随启停变化） */
+  id: string;
+  iface: string;
+}
+
+/**
+ * 只有网卡真的在、TUN 开关也开着时 `available` 才为真。
+ * 界面据此决定要不要把这一项加进出口候选，避免给出一个选了就不通的选项。
+ */
+export async function get_tun_link(kind: AppKind): Promise<AppTunLink> {
+  return appsAxios.get(`/${kind}/tun-link`);
+}
+
 export async function enable_app(kind: AppKind, profile: any): Promise<EnableReport> {
   return appsAxios.post(`/${kind}/enable`, profile, { timeout: 600000 });
 }

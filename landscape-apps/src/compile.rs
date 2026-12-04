@@ -129,7 +129,15 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
             );
         }
         Subscription::None => {
-            warnings.push("还没有提供订阅链接或节点，代理不会生效。".to_string());
+            // 节点也可能全来自导入的配置文件。只看订阅会在这种情况下误报「没节点」，
+            // 而实际上 proxies 块是从导入件原样搬过来的，代理是通的。
+            let from_import = profile
+                .active_imported()
+                .map(|c| !proxy_names(&c.raw).is_empty())
+                .unwrap_or(false);
+            if !from_import {
+                warnings.push("还没有提供订阅链接或节点，代理不会生效。".to_string());
+            }
         }
         Subscription::Nodes { links } => {
             let mut items = String::new();
@@ -434,13 +442,26 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
     // 连到这台机器的远程管理连接也会被一起劫进代理，掉了就再也连不上。
     // 网卡建好之后，由 Landscape 的流量规则决定哪些流量进这张网卡。
     if profile.tun_enabled {
+        // `dns-hijack: any:53` 跟着 TUN 一起开：局域网设备的 DNS 会被流量规则
+        // 一起导进来，内核侧如果没人应答，这些查询会被当成普通流量送回网关，
+        // 绕一圈后超时。实测症状是「IP 能通、域名全挂」。
         yaml.push_str(
-            "tun:\n  enable: true\n  stack: gvisor\n  device: landscape-tun\n  auto-route: false\n  auto-detect-interface: false\n",
+            "tun:\n  enable: true\n  stack: gvisor\n  device: landscape-tun\n  auto-route: false\n  auto-detect-interface: false\n  dns-hijack:\n    - any:53\n",
+        );
+        // DNS 只做「接管 + 转发」，不做「自己递归」：
+        // 客户端在 TUN 里的 53 查询被 mihomo 接住后，原样转给 Landscape 自己的
+        // 53（127.0.0.1:53）。这样解析结果、缓存、面板上的 DNS 记录全部仍然
+        // 由 Landscape 产生，mihomo 只是换了一条路径把包送到同一个解析器。
+        //
+        // 不用 fake-ip：假地址会让客户端和面板看到 198.19.x.x，DNS 记录在面板
+        // 上就没了；normal 模式下客户端拿到的是真实地址，语义与不开 TUN 时一致。
+        yaml.push_str(
+            "dns:\n  enable: true\n  listen: 127.0.0.1:1053\n  ipv6: false\n  enhanced-mode: normal\n  nameserver:\n    - 127.0.0.1:53\n",
         );
     } else {
         yaml.push_str("tun:\n  enable: false\n");
+        yaml.push_str("dns:\n  enable: false\n");
     }
-    yaml.push_str("dns:\n  enable: false\n");
     yaml.push_str(
         "sniffer:\n  enable: true\n  force-dns-mapping: true\n  parse-pure-ip: true\n  sniff:\n    HTTP:\n      ports: [80, 8080-8880]\n      override-destination: true\n    TLS:\n      ports: [443, 8443]\n    QUIC:\n      ports: [443]\n      override-destination: true\n",
     );
