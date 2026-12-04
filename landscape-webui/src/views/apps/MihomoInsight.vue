@@ -35,6 +35,10 @@ const nodes = computed(() => {
   return list;
 });
 const groups = computed(() => data.value?.groups ?? []);
+/// 「当前走」那行已经写了选中的组，同名组再列一遍是重复；只补其它组。
+const other_groups = computed(() =>
+  groups.value.filter((g) => g.name !== data.value?.selected_group),
+);
 const connections = computed(() => data.value?.connections ?? []);
 /// 分母只算真正的出口节点（后端已把策略组和 DIRECT 滤掉）。
 const okCount = computed(() => nodes.value.filter((n) => n.delay != null).length);
@@ -103,6 +107,22 @@ const short_version = computed(() => {
 function fmt_flow(up: number, down: number): string {
   if (!up && !down) return "—";
   return `↑${fmt_bytes(up)} ↓${fmt_bytes(down)}`;
+}
+
+/// 后端把规则名和参数拼成「Match,geosite:cn」；没有参数的规则（Match、DIRECT 之外的内建）
+/// 老版本会拼出「Match,」。这里兜一下尾部逗号，别让界面出现半截标点。
+function fmt_rule(rule: string): string {
+  const s = (rule ?? "").trim().replace(/,$/, "");
+  return s || "—";
+}
+
+/// 「IPCIDR,104.16.0.0/16」在 390 宽里一行放不下，直接 anywhere 折行会断成
+/// 「IPCIDR,104.16.0.」+「0/16」——看着像两个值。按逗号拆开，窄屏分两行显示。
+function rule_parts(rule: string): { name: string; payload: string } {
+  const s = fmt_rule(rule);
+  const i = s.indexOf(",");
+  if (i < 0) return { name: s, payload: "" };
+  return { name: s.slice(0, i), payload: s.slice(i + 1) };
 }
 
 function delay_class(node: InsightNode): string {
@@ -264,27 +284,6 @@ onBeforeUnmount(() => {
         <p v-else class="empty-line">{{ t("apps.mihomo_insight.nodes_empty") }}</p>
       </section>
 
-      <!-- 2. 出口节点 -->
-      <section class="card">
-        <header class="card__head">
-          <h2 class="card__title">{{ t("apps.mihomo_insight.egress") }}</h2>
-        </header>
-        <div class="egress">
-          <div class="egress__now">
-            <span class="egress__label">{{ t("apps.mihomo_insight.egress_now") }}</span>
-            <strong class="egress__name">{{ data.selected || t("apps.mihomo_insight.egress_none") }}</strong>
-            <span v-if="data.selected_group" class="muted">{{ data.selected_group }}</span>
-          </div>
-          <div v-if="groups.length" class="egress__groups">
-            <div v-for="group in groups" :key="group.name" class="egress__group">
-              <span class="muted">{{ group.name }}</span>
-              <span class="cell-main">{{ group.now || "—" }}</span>
-              <span class="muted num">{{ t("apps.mihomo_insight.group_count", { n: group.nodes }) }}</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
       <!-- 3. DNS -->
       <section class="card">
         <header class="card__head">
@@ -343,13 +342,26 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <!-- 4. 连接列表 -->
+      <!-- 4. 连接列表（出口节点并进这张卡：单独一张卡只有一行组，占一整张卡的面积） -->
       <section class="card">
         <header class="card__head">
           <h2 class="card__title">{{ t("apps.mihomo_insight.connections") }}</h2>
           <span v-if="connections.length" class="card__sub">{{ t("apps.mihomo_insight.connections_sub", { n: connections.length }) }}</span>
           <span v-else class="bar__spacer" />
         </header>
+        <div class="egress">
+          <span class="egress__label">{{ t("apps.mihomo_insight.egress_now") }}</span>
+          <strong class="egress__name" :title="data.selected">{{ data.selected || t("apps.mihomo_insight.egress_none") }}</strong>
+          <span v-if="data.selected_group" class="egress__tag">{{ data.selected_group }}</span>
+          <span
+            v-for="group in other_groups"
+            :key="group.name"
+            class="egress__tag"
+            :title="`${group.now || '—'} · ${t('apps.mihomo_insight.group_count', { n: group.nodes })}`"
+          >
+            {{ group.name }} · {{ group.now || "—" }}
+          </span>
+        </div>
         <div v-if="connections.length" class="table conns">
           <div class="tr th" role="row">
             <span>{{ t("apps.mihomo_insight.col_host") }}</span>
@@ -363,7 +375,14 @@ onBeforeUnmount(() => {
               <span class="cell-host__name" :title="conn.host">{{ conn.host || "—" }}</span>
               <span class="muted mono cell-host__dest">{{ conn.dest }}</span>
             </span>
-            <span class="muted cell-rule" :title="conn.rule">{{ conn.rule || "—" }}</span>
+            <span class="muted cell-rule" :title="fmt_rule(conn.rule)">
+              <span class="rule__name">{{ rule_parts(conn.rule).name }}</span><span
+                v-if="rule_parts(conn.rule).payload"
+                class="rule__sep"
+              >,</span><span v-if="rule_parts(conn.rule).payload" class="rule__payload">{{
+                rule_parts(conn.rule).payload
+              }}</span>
+            </span>
             <span class="cell-via" :title="conn.node">{{ conn.node || conn.target || "—" }}</span>
             <span class="muted num-flow">{{ fmt_flow(conn.upload, conn.download) }}</span>
             <span class="num muted">{{ fmt_since(conn.start) }}</span>
@@ -555,45 +574,39 @@ onBeforeUnmount(() => {
   color: var(--m3-on-surface-variant);
 }
 
-/* ------------------------------------------------------------ 出口 */
+/* ------------------------------------------------------------ 出口（并入连接卡） */
 .egress {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.egress__now {
-  display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--m3-surface-container) 60%, transparent);
+  min-width: 0;
 }
 .egress__label {
   color: var(--m3-on-surface-variant);
   font-size: 12.5px;
 }
 .egress__name {
-  font-size: 17px;
+  font-size: 13.5px;
   font-weight: 600;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.egress__groups {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.egress__group {
-  display: grid;
-  grid-template-columns: 120px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 7px 10px;
-  border-radius: 10px;
-  font-size: 13px;
-}
-.egress__group:hover {
-  background: color-mix(in srgb, var(--m3-surface-high) 70%, transparent);
+.egress__tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--m3-surface-high);
+  color: var(--m3-on-surface-variant);
+  font-size: 11.5px;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ------------------------------------------------------------ DNS */
@@ -677,22 +690,56 @@ onBeforeUnmount(() => {
   .nodes .tr > :nth-child(4) {
     display: none;
   }
-  .conns {
-    --cols: minmax(0, 1fr) minmax(0, 0.8fr) 56px;
-  }
-  .conns .th > :nth-child(3),
-  .conns .tr > :nth-child(3),
-  .conns .th > :nth-child(4),
-  .conns .tr > :nth-child(4) {
+  /* 连接列表：390 下只剩域名和"经过多久"，规则/流量/经哪个节点全丢了——
+     排障时最需要的恰好是后三个。不再砍列，改成三段式卡片：
+     第一段 域名 + 存活时长，第二段 目标地址 + 流量，第三段 规则 → 节点。 */
+  .conns .th {
     display: none;
   }
-  .egress__group {
-    grid-template-columns: minmax(0, 1fr) auto;
+  .conns .tr:not(.th) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-areas:
+      "host host since"
+      "host host flow"
+      "rule via  via";
     row-gap: 2px;
+    align-items: start;
+    padding: 10px;
   }
-  .egress__group > .cell-main {
-    grid-column: 1 / -1;
-    order: 2;
+  .conns .tr:not(.th) > :nth-child(1) {
+    grid-area: host;
+  }
+  /* 规则名带参数会长到「IPCIDR,104.16.0.0/16」，手机上再截就只剩「IPCIDR,10…」——
+     排障时要看的恰好是后半截。按逗号拆成两行：IPCIDR / 104.16.0.0/16，别在数字中间断。 */
+  .conns .tr:not(.th) > :nth-child(2) {
+    grid-area: rule;
+    font-size: 11.5px;
+    white-space: normal;
+    text-overflow: clip;
+  }
+  .conns .tr:not(.th) .rule__sep {
+    display: none;
+  }
+  .conns .tr:not(.th) .rule__payload {
+    display: block;
+  }
+  .conns .tr:not(.th) > :nth-child(3) {
+    grid-area: via;
+    font-size: 11.5px;
+  }
+  .conns .tr:not(.th) > :nth-child(3)::before {
+    content: "→ ";
+    color: var(--m3-on-surface-variant);
+  }
+  .conns .tr:not(.th) > :nth-child(4) {
+    grid-area: flow;
+    text-align: end;
+  }
+  .conns .tr:not(.th) > :nth-child(5) {
+    grid-area: since;
+    text-align: end;
+    font-size: 11.5px;
+    white-space: nowrap;
   }
 }
 

@@ -310,7 +310,15 @@ pub async fn snapshot(id: AppId) -> Value {
             "network": str_of(&meta, "network"),
             "dest": format!("{}:{}", str_of(&meta, "destinationIP"), meta.get("destinationPort").map(|p| p.to_string()).unwrap_or_default()).trim_matches(':').to_string(),
             "source": str_of(&meta, "sourceIP"),
-            "rule": if rule.is_empty() { "DIRECT".to_string() } else { format!("{rule},{payload}") },
+            // 规则名和参数用逗号连起来是为了「Match,geosite:cn」这种可读形式；
+            // 但 Match 这类没有参数的规则以前会拼成「Match,」——列表里就多一个逗号。
+            "rule": if rule.is_empty() {
+                "DIRECT".to_string()
+            } else if payload.is_empty() {
+                rule.clone()
+            } else {
+                format!("{rule},{payload}")
+            },
             "node": node,
             "target": target,
             "upload": up,
