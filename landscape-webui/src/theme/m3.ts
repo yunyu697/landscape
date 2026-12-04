@@ -1,5 +1,6 @@
 import type { GlobalThemeOverrides } from "naive-ui";
 import { M3_PALETTES } from "./m3-palette.gen";
+import { M3_TYPESCALE } from "./m3-typescale.gen";
 
 /**
  * 主题取值来自官方算法，不手写色值：
@@ -105,6 +106,16 @@ export function applyM3Vars(p: M3Palette) {
     "m3-error": p.error,
   };
   for (const [k, v] of Object.entries(map)) root.style.setProperty(`--${k}`, v);
+
+  // 字号这一族与配色无关，按官方 typescale 全量落成变量，键名转 kebab：
+  // bodyLarge → --m3-ts-body-large-{size,line-height,tracking,weight}
+  for (const [role, v] of Object.entries(M3_TYPESCALE)) {
+    const key = role.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+    root.style.setProperty(`--m3-ts-${key}-size`, `${v.size}px`);
+    root.style.setProperty(`--m3-ts-${key}-line-height`, `${v.lineHeight}px`);
+    root.style.setProperty(`--m3-ts-${key}-tracking`, `${v.tracking}px`);
+    root.style.setProperty(`--m3-ts-${key}-weight`, `${v.weight}`);
+  }
 }
 
 export function m3ThemeOverrides(p: M3Palette, dark: boolean): GlobalThemeOverrides {

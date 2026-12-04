@@ -15,6 +15,25 @@
 html[data-m3="light"] { color-scheme: light; }
 html[data-m3="dark"] { color-scheme: dark; }
 
+/* M3 type scale：官方 md.sys.typescale 15 个角色，值为 px（由 design/vendor 的 v0_192
+   SCSS 解析而来，见 design/m3-typescale.gen.json）。变量由 applyM3Vars 逐角色写入。
+   字号/行高/字距/字重必须成组使用，不要单独挑 size。 */
+.m3-type-display-large { font-size: var(--m3-ts-display-large-size); line-height: var(--m3-ts-display-large-line-height); letter-spacing: var(--m3-ts-display-large-tracking); font-weight: var(--m3-ts-display-large-weight); }
+.m3-type-display-medium { font-size: var(--m3-ts-display-medium-size); line-height: var(--m3-ts-display-medium-line-height); letter-spacing: var(--m3-ts-display-medium-tracking); font-weight: var(--m3-ts-display-medium-weight); }
+.m3-type-display-small { font-size: var(--m3-ts-display-small-size); line-height: var(--m3-ts-display-small-line-height); letter-spacing: var(--m3-ts-display-small-tracking); font-weight: var(--m3-ts-display-small-weight); }
+.m3-type-headline-large { font-size: var(--m3-ts-headline-large-size); line-height: var(--m3-ts-headline-large-line-height); letter-spacing: var(--m3-ts-headline-large-tracking); font-weight: var(--m3-ts-headline-large-weight); }
+.m3-type-headline-medium { font-size: var(--m3-ts-headline-medium-size); line-height: var(--m3-ts-headline-medium-line-height); letter-spacing: var(--m3-ts-headline-medium-tracking); font-weight: var(--m3-ts-headline-medium-weight); }
+.m3-type-headline-small { font-size: var(--m3-ts-headline-small-size); line-height: var(--m3-ts-headline-small-line-height); letter-spacing: var(--m3-ts-headline-small-tracking); font-weight: var(--m3-ts-headline-small-weight); }
+.m3-type-title-large { font-size: var(--m3-ts-title-large-size); line-height: var(--m3-ts-title-large-line-height); letter-spacing: var(--m3-ts-title-large-tracking); font-weight: var(--m3-ts-title-large-weight); }
+.m3-type-title-medium { font-size: var(--m3-ts-title-medium-size); line-height: var(--m3-ts-title-medium-line-height); letter-spacing: var(--m3-ts-title-medium-tracking); font-weight: var(--m3-ts-title-medium-weight); }
+.m3-type-title-small { font-size: var(--m3-ts-title-small-size); line-height: var(--m3-ts-title-small-line-height); letter-spacing: var(--m3-ts-title-small-tracking); font-weight: var(--m3-ts-title-small-weight); }
+.m3-type-body-large { font-size: var(--m3-ts-body-large-size); line-height: var(--m3-ts-body-large-line-height); letter-spacing: var(--m3-ts-body-large-tracking); font-weight: var(--m3-ts-body-large-weight); }
+.m3-type-body-medium { font-size: var(--m3-ts-body-medium-size); line-height: var(--m3-ts-body-medium-line-height); letter-spacing: var(--m3-ts-body-medium-tracking); font-weight: var(--m3-ts-body-medium-weight); }
+.m3-type-body-small { font-size: var(--m3-ts-body-small-size); line-height: var(--m3-ts-body-small-line-height); letter-spacing: var(--m3-ts-body-small-tracking); font-weight: var(--m3-ts-body-small-weight); }
+.m3-type-label-large { font-size: var(--m3-ts-label-large-size); line-height: var(--m3-ts-label-large-line-height); letter-spacing: var(--m3-ts-label-large-tracking); font-weight: var(--m3-ts-label-large-weight); }
+.m3-type-label-medium { font-size: var(--m3-ts-label-medium-size); line-height: var(--m3-ts-label-medium-line-height); letter-spacing: var(--m3-ts-label-medium-tracking); font-weight: var(--m3-ts-label-medium-weight); }
+.m3-type-label-small { font-size: var(--m3-ts-label-small-size); line-height: var(--m3-ts-label-small-line-height); letter-spacing: var(--m3-ts-label-small-tracking); font-weight: var(--m3-ts-label-small-weight); }
+
 /* M3 navigation rail / hierarchical drawer */
 .m3-rail {
   box-sizing: border-box;
@@ -55,8 +74,8 @@ html[data-m3="dark"] { color-scheme: dark; }
 .m3-rail .rail-brand {
   display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px;
 }
-.m3-rail .rail-brand strong { font-size: 15px; font-weight: 600; line-height: 1.1; }
-.m3-rail .rail-brand span { font-size: 11px; color: var(--m3-on-surface-variant); }
+.m3-rail .rail-brand strong { font-size: var(--m3-ts-title-small-size); font-weight: var(--m3-ts-title-small-weight); line-height: var(--m3-ts-title-small-line-height); letter-spacing: var(--m3-ts-title-small-tracking); }
+.m3-rail .rail-brand span { font-size: var(--m3-ts-label-small-size); font-weight: var(--m3-ts-label-small-weight); line-height: var(--m3-ts-label-small-line-height); letter-spacing: var(--m3-ts-label-small-tracking); color: var(--m3-on-surface-variant); }
 .m3-rail .rail-toggle {
   width: 32px; height: 32px; flex: 0 0 32px; border: 0; border-radius: 16px;
   background: transparent; color: var(--m3-on-surface-variant);
@@ -73,13 +92,15 @@ html[data-m3="dark"] { color-scheme: dark; }
   border: 0; border-radius: 12px; background: transparent;
   color: var(--m3-on-surface-variant);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-  font: inherit; font-size: 12px; cursor: pointer;
+  font: inherit; font-size: var(--m3-ts-label-medium-size); font-weight: var(--m3-ts-label-medium-weight);
+  letter-spacing: var(--m3-ts-label-medium-tracking); line-height: var(--m3-ts-label-medium-line-height); cursor: pointer;
   transition: background-color .16s ease, color .16s ease, padding .24s ease;
 }
 .m3-rail.is-expanded .rail-item {
   max-width: none; height: 44px; padding: 0 12px;
   flex-direction: row; justify-content: flex-start; gap: 12px;
-  font-size: 13px; font-weight: 500; text-align: start;
+  font-size: var(--m3-ts-label-large-size); font-weight: var(--m3-ts-label-large-weight);
+  letter-spacing: var(--m3-ts-label-large-tracking); line-height: var(--m3-ts-label-large-line-height); text-align: start;
 }
 .m3-rail .rail-item:hover { background: color-mix(in srgb, var(--m3-primary) 8%, transparent); color: var(--m3-on-surface); }
 .m3-rail .rail-item.on { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); }
@@ -89,11 +110,13 @@ html[data-m3="dark"] { color-scheme: dark; }
 .m3-rail .rail-item:hover .n-icon, .m3-rail .rail-item.on .n-icon { opacity: 1; }
 .m3-rail .rail-item.on .n-icon { transform: scale(1.05); }
 .m3-rail .rail-label {
-  font-size: 11px; line-height: 1.2; text-align: center;
+  font-size: var(--m3-ts-label-small-size); font-weight: var(--m3-ts-label-small-weight);
+  line-height: 1.2; letter-spacing: var(--m3-ts-label-small-tracking); text-align: center;
   white-space: normal; word-break: break-word; max-width: 84px;
 }
 .m3-rail.is-expanded .rail-label {
-  font-size: 13px; line-height: 1.25; text-align: start; max-width: none;
+  font-size: var(--m3-ts-label-large-size); line-height: var(--m3-ts-label-large-line-height);
+  letter-spacing: var(--m3-ts-label-large-tracking); text-align: start; max-width: none;
 }
 .m3-rail .rail-children { display: flex; flex-direction: column; gap: 1px; padding: 2px 0 4px 20px; }
 .m3-rail .rail-child {
@@ -101,7 +124,8 @@ html[data-m3="dark"] { color-scheme: dark; }
   width: 100%; min-height: 34px; padding: 0 10px;
   border: 0; border-radius: 10px; background: transparent;
   color: var(--m3-on-surface-variant);
-  font: inherit; font-size: 12.5px; text-align: start; cursor: pointer;
+  font: inherit; font-size: var(--m3-ts-label-medium-size); font-weight: var(--m3-ts-label-medium-weight);
+  letter-spacing: var(--m3-ts-label-medium-tracking); line-height: var(--m3-ts-label-medium-line-height); text-align: start; cursor: pointer;
 }
 .m3-rail .rail-child:hover { background: color-mix(in srgb, var(--m3-primary) 7%, transparent); color: var(--m3-on-surface); }
 .m3-rail .rail-child.on { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); font-weight: 600; }
@@ -111,7 +135,8 @@ html[data-m3="dark"] { color-scheme: dark; }
 }
 .m3-rail .rail-child.on .rail-child__dot { background: var(--m3-primary); }
 .m3-rail .rail-foot {
-  margin-top: auto; padding: 8px 4px; font-size: 10px;
+  margin-top: auto; padding: 8px 4px; font-size: var(--m3-ts-label-small-size);
+  letter-spacing: var(--m3-ts-label-small-tracking);
   color: var(--m3-on-surface-variant); text-align: center; flex: 0 0 auto;
 }
 
@@ -163,22 +188,26 @@ html[data-m3="dark"] { color-scheme: dark; }
   display: flex; min-width: 0; align-items: baseline; gap: 7px;
   padding: 0 16px; overflow: hidden; white-space: nowrap;
 }
-.m3-tabs .page-location__parent { color: var(--m3-on-surface-variant); font-size: 13px; }
-.m3-tabs .page-location__sep { color: var(--m3-on-surface-variant); font-size: 13px; }
+.m3-tabs .page-location__parent { color: var(--m3-on-surface-variant); font-size: var(--m3-ts-body-small-size); line-height: var(--m3-ts-body-small-line-height); font-weight: var(--m3-ts-body-small-weight); letter-spacing: var(--m3-ts-body-small-tracking); }
+.m3-tabs .page-location__sep { color: var(--m3-on-surface-variant); font-size: var(--m3-ts-body-small-size); line-height: var(--m3-ts-body-small-line-height); }
 .m3-tabs .page-location__current {
   overflow: hidden; text-overflow: ellipsis;
-  color: var(--m3-on-surface); font-size: 15px; font-weight: 600;
+  color: var(--m3-on-surface); font-size: var(--m3-ts-title-medium-size);
+  font-weight: var(--m3-ts-title-medium-weight);
+  line-height: var(--m3-ts-title-medium-line-height);
+  letter-spacing: var(--m3-ts-title-medium-tracking);
 }
 .m3-tabs .tabstrip { display: flex; align-items: stretch; gap: 2px; overflow-x: auto; flex: 0 1 auto; min-width: 0; max-width: 100%; scrollbar-width: none; }
 .m3-tabs .tabstrip::-webkit-scrollbar { display: none; }
 .m3-tabs .m3-tab {
   position: relative; display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto;
   height: 48px; padding: 0 16px; border: 0; background: transparent; cursor: pointer;
-  color: var(--m3-on-surface-variant); font-size: 14px;
+  color: var(--m3-on-surface-variant); font-size: var(--m3-ts-title-small-size);
+  font-weight: var(--m3-ts-title-small-weight); letter-spacing: var(--m3-ts-title-small-tracking);
 }
 .m3-tabs .m3-tab.on { color: var(--m3-on-surface); font-weight: 500; }
 .m3-tabs .m3-tab.on::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--m3-primary); }
-.m3-tabs .tab-close { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: inherit; opacity: .55; font-size: 11px; }
+.m3-tabs .tab-close { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: inherit; opacity: .55; font-size: var(--m3-ts-label-small-size); }
 .m3-tabs .tab-close:hover { opacity: 1; background: color-mix(in srgb, var(--m3-on-surface) 10%, transparent); }
 .m3-tabs .tab-add { width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; color: var(--m3-on-surface-variant); font-size: 18px; cursor: pointer; }
 .m3-tabs .tab-add:hover { background: color-mix(in srgb, var(--m3-primary) 8%, transparent); }
@@ -444,18 +473,20 @@ a:focus-visible {
 .m3-detail-label {
   margin-bottom: 4px;
   color: var(--m3-on-surface-variant);
-  font-size: 12px;
-  line-height: 1.3;
+  font-size: var(--m3-ts-label-medium-size);
+  font-weight: var(--m3-ts-label-medium-weight);
+  letter-spacing: var(--m3-ts-label-medium-tracking);
+  line-height: var(--m3-ts-label-medium-line-height);
 }
 .m3-detail-value {
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: var(--m3-ts-body-medium-size);
+  line-height: var(--m3-ts-body-medium-line-height);
   overflow-wrap: anywhere;
 }
 .m3-detail-value-lg {
-  font-size: 18px;
-  font-weight: 500;
-  line-height: 1.25;
+  font-size: var(--m3-ts-title-medium-size);
+  font-weight: var(--m3-ts-title-medium-weight);
+  line-height: var(--m3-ts-title-medium-line-height);
 }
 .m3-detail-row {
   display: flex;
@@ -474,8 +505,9 @@ a:focus-visible {
   padding: 4px 10px;
   border-radius: 10px;
   background: var(--m3-surface-container);
-  font-size: 13px;
-  line-height: 1.2;
+  font-size: var(--m3-ts-label-large-size);
+  font-weight: var(--m3-ts-label-large-weight);
+  line-height: var(--m3-ts-label-large-line-height);
 }
 .m3-detail-mono {
   font-family: var(--font-mono);
@@ -556,8 +588,8 @@ a:focus-visible {
 .n-empty .n-empty__description {
   margin-top: 4px;
   color: var(--m3-on-surface-variant);
-  font-size: 13px;
-  line-height: 1.7;
+  font-size: var(--m3-ts-body-medium-size);
+  line-height: var(--m3-ts-body-medium-line-height);
 }
 
 /* Inside a table the empty row is a continuation of the header, not a

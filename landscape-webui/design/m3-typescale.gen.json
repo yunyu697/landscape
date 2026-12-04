@@ -1,0 +1,103 @@
+{
+  "source": {
+    "package": "@material/web",
+    "packageVersion": "2.5.0",
+    "designSystem": "Google Material 3",
+    "designSystemVersion": "v0.192",
+    "file": "tokens/versions/v0_192/_md-sys-typescale.scss",
+    "license": "Apache-2.0",
+    "font": "Roboto"
+  },
+  "roles": {
+    "display-large": {
+      "size": 57,
+      "lineHeight": 64,
+      "tracking": -0.25,
+      "weight": 400
+    },
+    "display-medium": {
+      "size": 45,
+      "lineHeight": 52,
+      "tracking": 0,
+      "weight": 400
+    },
+    "display-small": {
+      "size": 36,
+      "lineHeight": 44,
+      "tracking": 0,
+      "weight": 400
+    },
+    "headline-large": {
+      "size": 32,
+      "lineHeight": 40,
+      "tracking": 0,
+      "weight": 400
+    },
+    "headline-medium": {
+      "size": 28,
+      "lineHeight": 36,
+      "tracking": 0,
+      "weight": 400
+    },
+    "headline-small": {
+      "size": 24,
+      "lineHeight": 32,
+      "tracking": 0,
+      "weight": 400
+    },
+    "title-large": {
+      "size": 22,
+      "lineHeight": 28,
+      "tracking": 0,
+      "weight": 400
+    },
+    "title-medium": {
+      "size": 16,
+      "lineHeight": 24,
+      "tracking": 0.15,
+      "weight": 500
+    },
+    "title-small": {
+      "size": 14,
+      "lineHeight": 20,
+      "tracking": 0.1,
+      "weight": 500
+    },
+    "body-large": {
+      "size": 16,
+      "lineHeight": 24,
+      "tracking": 0.5,
+      "weight": 400
+    },
+    "body-medium": {
+      "size": 14,
+      "lineHeight": 20,
+      "tracking": 0.25,
+      "weight": 400
+    },
+    "body-small": {
+      "size": 12,
+      "lineHeight": 16,
+      "tracking": 0.4,
+      "weight": 400
+    },
+    "label-large": {
+      "size": 14,
+      "lineHeight": 20,
+      "tracking": 0.1,
+      "weight": 500
+    },
+    "label-medium": {
+      "size": 12,
+      "lineHeight": 16,
+      "tracking": 0.5,
+      "weight": 500
+    },
+    "label-small": {
+      "size": 11,
+      "lineHeight": 16,
+      "tracking": 0.5,
+      "weight": 500
+    }
+  }
+}
