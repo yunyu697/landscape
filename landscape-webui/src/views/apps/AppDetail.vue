@@ -114,6 +114,8 @@ async function toggle() {
 const kernelOpen = ref(false);
 const kernelInfo = ref<KernelInfo | null>(null);
 const kernelBusy = ref(false);
+/** 联网查上游的那一段：界面只挂「检查中」，不复用 loading 骨架。 */
+const kernelChecking = ref(false);
 const kernelChannel = ref<KernelChannel>("stable");
 const kernelJob = ref<KernelJob | null>(null);
 let kernelTimer: ReturnType<typeof setInterval> | undefined;
@@ -192,6 +194,15 @@ function fmtClock(n?: number | null) {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+/** 上游失败原文里是整条镜像 URL + curl 退出码，直接铺在弹窗里会折成一团。
+ *  网络类失败收成一句人话，原文留给 title，别丢证据。 */
+function errText(msg: string) {
+  if (/curl|请求 https?:|timed out|Could not connect|连接/i.test(msg)) {
+    return t("apps.kernel.refresh_error_net");
+  }
+  return msg.length > 80 ? `${msg.slice(0, 80)}…` : msg;
+}
+
 const egressBeforeText = computed(() => {
   const v = kernelJob.value?.egress_before;
   return v == null ? "—" : v ? t("apps.kernel.egress_ok") : t("apps.kernel.egress_fail");
@@ -220,7 +231,8 @@ function startKernelPoll() {
         if (job.ok) {
           message.success(t("apps.kernel.toast_ok", { v: shortVersion(job.to) || "—" }));
           await refresh();
-          await loadKernel(false);
+          // 装完必须重查：装的是哪一版会改变「有更新」的判定，缓存的旧值不能沿用
+          void loadKernel(true);
         } else {
           message.error(t("apps.kernel.toast_fail"));
         }
@@ -231,23 +243,39 @@ function startKernelPoll() {
   }, 800);
 }
 
+/** 首屏只用盘上的缓存（毫秒级，不联网）；缓存缺或过期才补一次联网刷新。
+ *  以前一进弹窗就同步等上游，4.5 秒里界面写着「未安装 / 查询失败」——
+ *  一个自己会变错的结论。宁可能先看旧值 + 「检查中」，不要先给一句假话。 */
 async function loadKernel(refreshUpstream = false) {
-  kernelBusy.value = true;
+  if (refreshUpstream) kernelChecking.value = true;
+  else kernelBusy.value = true;
   try {
-    kernelInfo.value = await get_kernel(props.kind, refreshUpstream);
-    if (!kernelInfo.value.preview || kernelInfo.value.preview.error) {
+    const info = await get_kernel(props.kind, refreshUpstream);
+    kernelInfo.value = info;
+    if (!info.preview || info.preview.error) {
       if (kernelChannel.value === "preview") kernelChannel.value = "stable";
     }
   } catch (e: any) {
-    message.error(String(e?.response?.data ?? e?.message ?? e));
+    // 已经有数据时刷新失败不弹错：旧值还在，报错只会盖住它
+    if (!kernelInfo.value) message.error(String(e?.response?.data ?? e?.message ?? e));
   } finally {
     kernelBusy.value = false;
+    kernelChecking.value = false;
   }
+}
+
+/** 通道数据需要补一次联网：盘上没缓存，或缓存已过期。 */
+function kernelNeedsRefresh(info: KernelInfo | null) {
+  if (!info) return false;
+  if (info.checking) return true;
+  return [info.stable, info.preview].some((r) => r && !r.error && (r.pending || r.stale));
 }
 
 async function openKernel() {
   kernelOpen.value = true;
   await loadKernel(false);
+  // 不 await：弹窗先用缓存/骨架画出来，「检查中」自己会结束
+  if (kernelNeedsRefresh(kernelInfo.value)) void loadKernel(true);
   try {
     kernelJob.value = await get_kernel_upgrade(props.kind);
     if (kernelJob.value.running) startKernelPoll();
@@ -471,25 +499,36 @@ refresh();
       <p v-if="kernelInfo && !kernelSupported" class="kh-empty">{{ kernelInfo.reason }}</p>
 
       <template v-else>
+        <p v-if="kernelChecking" class="kh-checking">
+          <i class="kh-spin" />{{ t("apps.kernel.checking") }}
+        </p>
         <div class="kh-rows">
           <div class="kh-row">
             <span class="kh-k">{{ t("apps.kernel.current") }}</span>
             <span class="kh-v">
-              <span v-if="vLabel(kernelInfo?.installed.version)">
-                {{ vLabel(kernelInfo?.installed.version) }}
-              </span>
-              <span v-else>{{ t("apps.kernel.none") }}</span>
+              <!-- 还没拿到首次数据：挂骨架，别先写「未安装」——那是个还没成立的结论 -->
+              <i v-if="!kernelInfo" class="kh-skel" />
+              <template v-else-if="vLabel(kernelInfo.installed.version)">
+                {{ vLabel(kernelInfo.installed.version) }}
+              </template>
+              <span v-else class="kh-dim">{{ t("apps.kernel.none") }}</span>
             </span>
           </div>
           <div v-for="c in channels" :key="c.id" class="kh-row">
             <span class="kh-k">{{ t(`apps.kernel.ch_${c.id}`) }}</span>
             <span class="kh-v">
-              <template v-if="c.rel && !c.rel.error">
+              <i v-if="!kernelInfo || !c.rel || c.rel.pending" class="kh-skel" />
+              <template v-else-if="!c.rel.error">
                 <span>{{ c.rel.version || "—" }}</span>
                 <em v-if="c.rel.newer" class="kh-badge">{{ t("apps.kernel.newer") }}</em>
                 <span class="kh-dim">
                   {{ fmtDate(c.rel.published_at) }}
                   <template v-if="c.rel.size"> · {{ fmtBytes(c.rel.size) }}</template>
+                </span>
+                <span v-if="c.rel.stale" class="kh-dim">{{ t("apps.kernel.stale_hint") }}</span>
+                <!-- 刷新失败但旧值还在：说出原因，别让「重新检查」看起来毫无反应 -->
+                <span v-if="c.rel.refresh_error" class="kh-dim kh-warn" :title="c.rel.refresh_error">
+                  {{ t("apps.kernel.refresh_error", { msg: errText(c.rel.refresh_error) }) }}
                 </span>
               </template>
               <span v-else class="kh-dim">{{ t("apps.kernel.query_failed") }}</span>
@@ -500,7 +539,10 @@ refresh();
         <div class="kh-pick">
           <n-radio-group v-model:value="kernelChannel" size="small" :disabled="kernelRunning">
             <n-radio value="stable">{{ t("apps.kernel.ch_stable") }}</n-radio>
-            <n-radio value="preview" :disabled="!kernelInfo?.preview || !!kernelInfo.preview.error">
+            <n-radio
+              value="preview"
+              :disabled="!kernelInfo?.preview || !!kernelInfo.preview.error || !!kernelInfo.preview.pending"
+            >
               {{ t("apps.kernel.ch_preview") }}
             </n-radio>
           </n-radio-group>
@@ -643,7 +685,7 @@ refresh();
         </div>
 
         <div class="kh-acts">
-          <n-button size="small" quaternary :loading="kernelBusy" :disabled="kernelRunning" @click="loadKernel(true)">
+          <n-button size="small" quaternary :loading="kernelBusy || kernelChecking" :disabled="kernelRunning" @click="loadKernel(true)">
             {{ t("apps.kernel.recheck") }}
           </n-button>
           <n-button v-if="kernelIsPreview" size="small" :disabled="kernelRunning" @click="doSwitchStable">
@@ -752,6 +794,45 @@ refresh();
 .kh-dim {
   color: var(--m3-on-surface-variant);
   font-size: 12px;
+}
+/* 检查中：只表达「还在查」，不占位、不改其它行的高度 */
+.kh-checking {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -4px 0 10px;
+  font-size: 12px;
+  color: var(--m3-on-surface-variant);
+}
+.kh-spin {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  animation: kh-spin 0.8s linear infinite;
+}
+@keyframes kh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* 骨架：首屏还没有数据时用它占位，避免先画一句会变错的结论 */
+.kh-skel {
+  display: inline-block;
+  width: 84px;
+  height: 12px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--m3-on-surface-variant) 18%, transparent);
+  animation: kh-pulse 1.2s ease-in-out infinite;
+}
+.kh-warn {
+  color: var(--m3-error, #b3261e);
+}
+@keyframes kh-pulse {
+  50% {
+    opacity: 0.45;
+  }
 }
 .kh-badge {
   padding: 1px 8px;

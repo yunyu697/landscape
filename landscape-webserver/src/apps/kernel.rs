@@ -500,22 +500,37 @@ fn api_error_hint(body: &str) -> Option<String> {
     Some(format!("GitHub 接口返回：{msg}"))
 }
 
-/// 查上游版本。缓存没过期就直接用；接口挂了就退回过期缓存，别让界面变成空白。
-pub async fn fetch_release(id: AppId, ch: Channel) -> Result<Release, String> {
-    let Some(repo) = runtime::spec(id).github_repo else {
-        return Err("这个应用不走 GitHub 发布，没有在线升级".to_string());
-    };
-    let cached = read_cache(id)
+/// 盘上的那份，以及它还在不在 TTL 内。**不联网**——界面首屏用它先画出来。
+fn cached_release(id: AppId, ch: Channel) -> Option<(Release, bool)> {
+    let rel = read_cache(id)
         .get(ch.as_str())
-        .and_then(|v| serde_json::from_value::<Release>(v.clone()).ok());
+        .and_then(|v| serde_json::from_value::<Release>(v.clone()).ok())?;
     let ttl = match ch {
         Channel::Stable => STABLE_TTL,
         Channel::Preview => PREVIEW_TTL,
     };
-    if let Some(c) = &cached {
-        if now_secs().saturating_sub(c.fetched_at) < ttl {
-            return Ok(c.clone());
-        }
+    let fresh = now_secs().saturating_sub(rel.fetched_at) < ttl;
+    Some((rel, fresh))
+}
+
+/// 查上游版本。缓存没过期就直接用；接口挂了就退回过期缓存，别让界面变成空白。
+pub async fn fetch_release(id: AppId, ch: Channel) -> Result<Release, String> {
+    fetch_release_ex(id, ch).await.map(|(rel, _, _)| rel)
+}
+
+/// 同 `fetch_release`，但把「这份是刚查的还是退回来的旧缓存」和「这次刷新为什么失败」
+/// 一起交出去：界面要能写出「上次数据 · 刷新失败：xxx」，
+/// 而不是把旧值冒充成刚查到的，也不是把数据整块换成一句「查询失败」。
+pub async fn fetch_release_ex(
+    id: AppId,
+    ch: Channel,
+) -> Result<(Release, bool, Option<String>), String> {
+    let Some(repo) = runtime::spec(id).github_repo else {
+        return Err("这个应用不走 GitHub 发布，没有在线升级".to_string());
+    };
+    let cached = cached_release(id, ch);
+    if let Some((c, true)) = &cached {
+        return Ok((c.clone(), true, None));
     }
 
     let fetched = async {
@@ -550,9 +565,11 @@ pub async fn fetch_release(id: AppId, ch: Channel) -> Result<Release, String> {
     match fetched {
         Ok(rel) => {
             write_cache(id, ch, &rel);
-            Ok(rel)
+            Ok((rel, true, None))
         }
-        Err(e) => cached.ok_or(e),
+        Err(e) => cached
+            .map(|(c, _)| (c, false, Some(e.clone())))
+            .ok_or(e),
     }
 }
 
@@ -1421,8 +1438,37 @@ pub async fn info(id: AppId, refresh: bool) -> Value {
         expire_cache(id);
     }
 
+    // 不带 refresh 时**完全不联网**：盘上有缓存就先画出来（哪怕过期，标 stale），
+    // 一条都没有就回 pending 让前端挂骨架并自己去拉一次。
+    // 以前这里会同步打上游，首屏空等 4.5 秒、期间界面显示「未安装 / 查询失败」——
+    // 一个自己会变错的结论。慢可以接受，说谎不行。
+    out["checking"] = json!(false);
     for ch in [Channel::Stable, Channel::Preview] {
-        match fetch_release(id, ch).await {
+        let mut fresh = false;
+        let mut refresh_err: Option<String> = None;
+        let got: Result<Release, String> = if refresh {
+            match fetch_release_ex(id, ch).await {
+                Ok((rel, f, warn)) => {
+                    fresh = f;
+                    refresh_err = warn;
+                    Ok(rel)
+                }
+                Err(e) => Err(e),
+            }
+        } else {
+            match cached_release(id, ch) {
+                Some((rel, f)) => {
+                    fresh = f;
+                    Ok(rel)
+                }
+                None => {
+                    out["checking"] = json!(true);
+                    out[ch.as_str()] = json!({ "pending": true });
+                    continue;
+                }
+            }
+        };
+        match got {
             Ok(rel) => {
                 let asset = pick_asset(id, &rel);
                 let to = asset
@@ -1465,6 +1511,10 @@ pub async fn info(id: AppId, refresh: bool) -> Value {
                     "asset": asset.as_ref().map(|a| a.name.clone()),
                     "sha256": asset.as_ref().and_then(|a| a.sha256.clone()),
                     "newer": newer,
+                    // 过期缓存：界面写「上次数据」，别冒充刚查到的
+                    "stale": !fresh,
+                    // 刷新失败但还有旧值可用时，把原因一并交出去（不弹错误、不换掉数据）
+                    "refresh_error": refresh_err,
                 });
             }
             Err(e) => {

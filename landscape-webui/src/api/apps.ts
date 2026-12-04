@@ -365,6 +365,12 @@ export interface KernelRelease {
   asset?: string | null;
   /** 比本机装的新（或通道不同），界面据此标「有更新」 */
   newer?: boolean;
+  /** 盘上的缓存已过期（不是刚查到的），界面要标「上次数据」 */
+  stale?: boolean;
+  /** 盘上连缓存都没有：后端没联网，等一次 refresh 才有结果 */
+  pending?: boolean;
+  /** 这次刷新失败的原因（数据仍是上次那份，界面不换掉它） */
+  refresh_error?: string | null;
   error?: string;
 }
 
@@ -445,6 +451,8 @@ export interface KernelInfo {
   stable?: KernelRelease;
   preview?: KernelRelease;
   job?: KernelJob;
+  /** 盘上还没有缓存，需要带 `refresh=true` 再拉一次（前端据此自动补一次、并挂「检查中」） */
+  checking?: boolean;
 }
 
 /** `refresh` 用于用户主动点「检查更新」：绕过后端 10 分钟缓存重查上游。 */
