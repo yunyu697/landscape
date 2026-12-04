@@ -9,6 +9,7 @@ import type {
 } from "@landscape-router/types/api/schemas";
 import {
   APP_TUN_LINK_LABEL,
+  set_app_tun_link_id,
   wan_link_options,
 } from "@/lib/wan/wan_link";
 import type { WanLink } from "@/lib/wan/wan_link";
@@ -33,6 +34,7 @@ onMounted(async () => {
     const link = await get_tun_link("mihomo");
     if (link.available && link.id) {
       tun_link.value = link;
+      set_app_tun_link_id(link.id);
     }
   } catch {
     // 应用没装或没开 TUN 时这个接口也可能拿不到，不显示就是了。

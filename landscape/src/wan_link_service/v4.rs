@@ -91,45 +91,6 @@ pub(super) async fn run(
                 }
             }
         }
-        RuntimeWanLinkKind::VirtualTun => {
-            // The owning application created the device and assigned the
-            // static address, so there is nothing to acquire: reuse the
-            // static path so the link binds its ifindex into the dataplane
-            // and publishes its route target. `default_router` is forced
-            // off — this link must never take the kernel default route.
-            match v4_model {
-                WanLinkV4Model::Static {
-                    ipv4,
-                    ipv4_mask,
-                    ipv6: _,
-                    default_router: _,
-                    default_router_ip,
-                } => {
-                    run_static_v4(
-                        iface,
-                        link_id,
-                        chain_id,
-                        ipv4,
-                        ipv4_mask,
-                        false,
-                        default_router_ip,
-                        service_status,
-                        route_service,
-                        chain_dataplane,
-                        session,
-                        v4_runtime,
-                    )
-                    .await;
-                }
-                _ => {
-                    tracing::error!(
-                        iface = %attach_iface_name,
-                        "virtual_tun link without a static v4 model, running idle"
-                    );
-                    run_idle_until_stopped(iface, service_status, session, false, v4_runtime).await;
-                }
-            }
-        }
         RuntimeWanLinkKind::Pppd { ppp_iface_name, peer_id, password, ac, plugin } => {
             swap_if_changed(&v4_runtime, V4Runtime::Idle);
             let default_router =

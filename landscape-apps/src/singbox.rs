@@ -182,7 +182,7 @@ pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
     // ---- 规则分层 ----
     let mut layers: Vec<Layer> = vec![];
     let mut raw_rules: Vec<String> = vec![];
-    let mut push_layer = |name: &str, items: Vec<String>, raw: &mut Vec<String>, layers: &mut Vec<Layer>| {
+    let push_layer = |name: &str, items: Vec<String>, raw: &mut Vec<String>, layers: &mut Vec<Layer>| {
         let before = raw.len();
         for item in items {
             let item = item.trim().to_string();

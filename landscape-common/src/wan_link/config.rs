@@ -89,7 +89,6 @@ impl WanLinkConfig {
         match &self.kind {
             WanLinkKind::Pppd { .. } | WanLinkKind::PppoeNative { .. } => self.v4.enable,
             WanLinkKind::Ethernet => self.v4.enable || self.pd.enable,
-            WanLinkKind::VirtualTun => self.v4.enable,
         }
     }
 
@@ -98,9 +97,9 @@ impl WanLinkConfig {
     pub fn section_iface_name(&self) -> &str {
         match &self.kind {
             WanLinkKind::Pppd { ppp_iface_name, .. } => ppp_iface_name,
-            WanLinkKind::Ethernet
-            | WanLinkKind::PppoeNative { .. }
-            | WanLinkKind::VirtualTun => &self.attach_iface_name,
+            WanLinkKind::Ethernet | WanLinkKind::PppoeNative { .. } => {
+                &self.attach_iface_name
+            }
         }
     }
 }
@@ -111,13 +110,6 @@ impl WanLinkConfig {
 pub enum WanLinkKind {
     #[default]
     Ethernet,
-    /// An L3 point-to-point device owned by an application, such as the
-    /// mihomo TUN interface. The owner creates the device and assigns its
-    /// address, so the link only stands up the dataplane chain and
-    /// publishes the route target: it never dials, never runs a health
-    /// probe, and never registers a WAN ingress root (returning packets
-    /// reach the LAN through the kernel route the owner installs).
-    VirtualTun,
     Pppd {
         ppp_iface_name: String,
         peer_id: String,
@@ -392,38 +384,6 @@ impl ValidatableConfig for WanLinkConfig {
                 .validate()?;
             }
             WanLinkKind::PppoeNative { .. } => {}
-            WanLinkKind::VirtualTun => {
-                // The address of a virtual TUN link is fixed by its owner;
-                // anything but an explicit static v4 address would make the
-                // link dial or probe a device that no DHCP server answers on.
-                if !self.v4.enable {
-                    return Err(ServiceConfigError::InvalidConfig {
-                        reason: "virtual_tun link requires its v4 section to be enabled"
-                            .to_string(),
-                    });
-                }
-                match &self.v4.model {
-                    WanLinkV4Model::Static { ipv4: Some(_), ipv4_mask: Some(_), .. } => {}
-                    _ => {
-                        return Err(ServiceConfigError::InvalidConfig {
-                            reason: "virtual_tun link requires a static v4 address and mask"
-                                .to_string(),
-                        });
-                    }
-                }
-                if self.pd.enable {
-                    return Err(ServiceConfigError::InvalidConfig {
-                        reason: "virtual_tun link cannot run DHCPv6-PD".to_string(),
-                    });
-                }
-                if self.health_check.enable {
-                    return Err(ServiceConfigError::InvalidConfig {
-                        reason: "virtual_tun link cannot run a health probe: its peer is the \
-                                 owning application, not a network"
-                            .to_string(),
-                    });
-                }
-            }
         }
 
         if let Some(expected_pd_len) = self.pd.expected_pd_len
@@ -570,83 +530,6 @@ mod tests {
         assert!(config.validate().is_ok());
         config.link_chain_id = LINK_CHAIN_ID_MAX + 1;
         assert!(config.validate().is_err());
-    }
-
-    #[test]
-    fn virtual_tun_refuses_anything_but_a_static_address() {
-        let mut config = minimal();
-        config.kind = WanLinkKind::VirtualTun;
-        config.attach_iface_name = "landscape-tun".to_string();
-
-        config.v4.enable = false;
-        assert!(config.validate().is_err(), "v4 must be enabled: nothing dials it for us");
-
-        config.v4.enable = true;
-        config.v4.model = WanLinkV4Model::Nothing;
-        assert!(config.validate().is_err(), "an address must be given explicitly");
-
-        config.v4.model = WanLinkV4Model::DhcpClient {
-            hostname: None,
-            default_router: false,
-            custome_opts: vec![],
-        };
-        assert!(config.validate().is_err(), "a TUN peer runs no DHCP server");
-
-        config.v4.model = WanLinkV4Model::Static {
-            ipv4: Some(Ipv4Addr::new(198, 18, 0, 1)),
-            ipv4_mask: Some(30),
-            ipv6: None,
-            default_router: false,
-            default_router_ip: Some(Ipv4Addr::new(198, 18, 0, 2)),
-        };
-        assert!(config.validate().is_ok(), "a static point-to-point address is valid");
-
-        config.v4.model = WanLinkV4Model::Static {
-            ipv4: None,
-            ipv4_mask: Some(30),
-            ipv6: None,
-            default_router: false,
-            default_router_ip: None,
-        };
-        assert!(config.validate().is_err(), "a mask without an address is not enough");
-    }
-
-    #[test]
-    fn virtual_tun_refuses_pd_and_health_probes() {
-        let mut config = minimal();
-        config.kind = WanLinkKind::VirtualTun;
-        config.v4.enable = true;
-        config.v4.model = WanLinkV4Model::Static {
-            ipv4: Some(Ipv4Addr::new(198, 18, 0, 1)),
-            ipv4_mask: Some(30),
-            ipv6: None,
-            default_router: false,
-            default_router_ip: Some(Ipv4Addr::new(198, 18, 0, 2)),
-        };
-        assert!(config.validate().is_ok());
-
-        config.pd.enable = true;
-        assert!(config.validate().is_err(), "a TUN device cannot run DHCPv6-PD");
-        config.pd.enable = false;
-
-        // 用 probe_gateway 让错误只可能来自 VirtualTun 自己的规则，
-        // 而不是「开了健康检查却没有探测目标」这条通用规则。
-        config.health_check.enable = true;
-        config.health_check.probe =
-            WanHealthProbeConfig::Icmp { targets: vec![], probe_gateway: true };
-        assert!(config.validate().is_err(), "the peer is the app, not a network to probe");
-    }
-
-    #[test]
-    fn virtual_tun_is_active_only_through_its_v4_section() {
-        let mut config = minimal();
-        config.kind = WanLinkKind::VirtualTun;
-        config.v4.enable = false;
-        config.pd.enable = true;
-        assert!(!config.active(), "PD must not wake a virtual TUN link");
-        config.v4.enable = true;
-        assert!(config.active());
-        assert_eq!(config.section_iface_name(), "eth0");
     }
 
     #[test]

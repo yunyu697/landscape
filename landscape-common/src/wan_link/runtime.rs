@@ -58,7 +58,6 @@ impl RuntimeWanLinkConfig {
     pub fn from_config(config: &WanLinkConfig) -> Self {
         let kind = match &config.kind {
             WanLinkKind::Ethernet => RuntimeWanLinkKind::Ethernet,
-            WanLinkKind::VirtualTun => RuntimeWanLinkKind::VirtualTun,
             WanLinkKind::Pppd { ppp_iface_name, peer_id, password, ac, plugin } => {
                 RuntimeWanLinkKind::Pppd {
                     ppp_iface_name: ppp_iface_name.clone(),
@@ -129,9 +128,9 @@ impl RuntimeWanLinkConfig {
     pub fn section_iface_name(&self) -> &str {
         match &self.kind {
             RuntimeWanLinkKind::Pppd { ppp_iface_name, .. } => ppp_iface_name,
-            RuntimeWanLinkKind::Ethernet
-            | RuntimeWanLinkKind::PppoeNative { .. }
-            | RuntimeWanLinkKind::VirtualTun => &self.attach_iface_name,
+            RuntimeWanLinkKind::Ethernet | RuntimeWanLinkKind::PppoeNative { .. } => {
+                &self.attach_iface_name
+            }
         }
     }
 }
@@ -139,8 +138,6 @@ impl RuntimeWanLinkConfig {
 #[derive(Debug, Clone)]
 pub enum RuntimeWanLinkKind {
     Ethernet,
-    /// An application-owned L3 device: no dial, no probe, no ingress root.
-    VirtualTun,
     Pppd {
         ppp_iface_name: String,
         peer_id: String,

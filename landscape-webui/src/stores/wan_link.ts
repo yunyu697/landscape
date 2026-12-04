@@ -3,13 +3,17 @@ import {
   get_wan_link_status,
 } from "@/api/services/wan_link";
 import { get_route_status } from "@/api/route/status";
-import { WanLink } from "@/lib/wan/wan_link";
+import { get_tun_link } from "@/api/apps";
+import { WanLink, set_app_tun_link_id } from "@/lib/wan/wan_link";
 import type {
   WanLinkHealthState,
   WanLinkStatus,
 } from "@landscape-router/types/api/schemas";
 import { defineStore } from "pinia";
 import { computed, ComputedRef, ref, toRaw } from "vue";
+
+// mihomo TUN 的 id 建好就固定，拿到一次即可；轮询里不再重复拉。
+let app_tun_link_id_ready = false;
 
 /**
  * The WAN link set + per-link per-section runtime status. The topology stays
@@ -27,11 +31,19 @@ export const useWanLinkStore = defineStore("wan_link", () => {
   async function UPDATE_INFO() {
     // Every request fails independently (e.g. backend restarting): keep the
     // last values so the global poll loop stays alive.
-    const [links_result, status_result, route_result] = await Promise.all([
+    const [links_result, status_result, route_result, tun_result] = await Promise.all([
       get_all_wan_links().catch(() => undefined),
       get_wan_link_status().catch(() => undefined),
       get_route_status().catch(() => undefined),
+      // 应用自带的出口（mihomo TUN）不在 wan_links 表里，id 只能从后端拿。
+      app_tun_link_id_ready
+        ? Promise.resolve(undefined)
+        : get_tun_link("mihomo").catch(() => undefined),
     ]);
+    if (tun_result?.id) {
+      set_app_tun_link_id(tun_result.id);
+      app_tun_link_id_ready = true;
+    }
     if (links_result !== undefined) {
       links.value = links_result;
     }
