@@ -1,0 +1,581 @@
+{
+ "kit": "Apple Design Resources — macOS 27 UI Kit (Sketch)",
+ "source": "apple-design-resources-macos.sketch",
+ "sourceSha256": "f5aa2f4f319eae66b5eab0bbc0faacb10ce16656457cff528f9810d57ff1354d",
+ "mapping": "pt -> px 1:1（已确认）",
+ "generatedAt": "2026-12-05 04:05",
+ "method": "尺寸/字号读自 symbolMaster；圆角优先取尺寸匹配的 Mask/Focus Ring 形状，无形状时按同尺寸阶梯并注明依据；pill 单独标注",
+ "radiusLadderByHeight": {
+  "16": {
+   "radius": 4,
+   "evidence": "8 处 “Mask/Focus Ring” 形状，高 16"
+  },
+  "20": {
+   "radius": 5,
+   "evidence": "8 处 “Mask/Focus Ring” 形状，高 20"
+  },
+  "24": {
+   "radius": 6,
+   "evidence": "8 处 “Mask/Focus Ring” 形状，高 24"
+  },
+  "28": {
+   "radius": 7,
+   "evidence": "8 处 “Mask/Focus Ring” 形状，高 28"
+  },
+  "36": {
+   "radius": 9,
+   "evidence": "8 处 “Mask/Focus Ring” 形状，高 36"
+  }
+ },
+ "typeScale": [
+  {
+   "size": 13,
+   "lineHeight": 16,
+   "count": 942
+  },
+  {
+   "size": 10,
+   "lineHeight": 13,
+   "count": 152
+  },
+  {
+   "size": 11,
+   "lineHeight": 14,
+   "count": 80
+  },
+  {
+   "size": 10,
+   "lineHeight": 16,
+   "count": 76
+  },
+  {
+   "size": 24,
+   "lineHeight": 36,
+   "count": 68
+  },
+  {
+   "size": 15,
+   "lineHeight": 20,
+   "count": 48
+  },
+  {
+   "size": 11,
+   "lineHeight": 18,
+   "count": 32
+  },
+  {
+   "size": 8.5,
+   "lineHeight": 16,
+   "count": 24
+  },
+  {
+   "size": 10,
+   "lineHeight": 14,
+   "count": 24
+  },
+  {
+   "size": 11,
+   "lineHeight": 16,
+   "count": 20
+  },
+  {
+   "size": 13,
+   "lineHeight": 15,
+   "count": 12
+  },
+  {
+   "size": 15,
+   "lineHeight": 15,
+   "count": 12
+  },
+  {
+   "size": 17,
+   "lineHeight": 22,
+   "count": 10
+  },
+  {
+   "size": 11,
+   "lineHeight": 13,
+   "count": 8
+  }
+ ],
+ "fonts": [
+  {
+   "name": "SFPro-Medium",
+   "count": 2457
+  },
+  {
+   "name": "SFPro-Semibold",
+   "count": 419
+  },
+  {
+   "name": "SFPro-Bold",
+   "count": 396
+  },
+  {
+   "name": "SFPro-Regular",
+   "count": 80
+  },
+  {
+   "name": "SFProRounded-Medium",
+   "count": 18
+  }
+ ],
+ "components": [
+  {
+   "role": "button.push.regular",
+   "kitPath": "Buttons/Light/Content Area/Bordered/3 Rg/Active, Off, 1 Idle",
+   "w": 66,
+   "h": 24,
+   "box": null,
+   "textPt": 13,
+   "radius": 6,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 24 -> r=6",
+   "radiusStatus": "ok-ladder",
+   "textSamples": [
+    {
+     "s": "Label",
+     "pt": [
+      13
+     ]
+    }
+   ]
+  },
+  {
+   "role": "button.push.small",
+   "kitPath": "Buttons/Light/Content Area/Bordered/2 Sm/Active, Off, 1 Idle",
+   "w": 50,
+   "h": 20,
+   "box": null,
+   "textPt": 11,
+   "radius": 5,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 20 -> r=5",
+   "radiusStatus": "ok-ladder",
+   "textSamples": [
+    {
+     "s": "Label",
+     "pt": [
+      11
+     ]
+    }
+   ]
+  },
+  {
+   "role": "button.push.mini",
+   "kitPath": "Buttons/Light/Content Area/Bordered/1 Mn/Active, Off, 1 Idle",
+   "w": 41,
+   "h": 16,
+   "box": null,
+   "textPt": 10,
+   "radius": 4,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 16 -> r=4",
+   "radiusStatus": "ok-ladder",
+   "textSamples": [
+    {
+     "s": "Label",
+     "pt": [
+      10
+     ]
+    }
+   ]
+  },
+  {
+   "role": "button.popup.regular",
+   "kitPath": "Pop-up Buttons/Light/Content Area/3 Rg/1 - Idle",
+   "w": 120,
+   "h": 24,
+   "box": null,
+   "textPt": 13,
+   "radius": 6,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 24 -> r=6",
+   "radiusStatus": "ok-ladder",
+   "textSamples": [
+    {
+     "s": "McIntosh",
+     "pt": [
+      13
+     ]
+    }
+   ]
+  },
+  {
+   "role": "button.popup.small",
+   "kitPath": "Pop-up Buttons/Light/Content Area/2 Sm/1 - Idle",
+   "w": 120,
+   "h": 20,
+   "box": null,
+   "textPt": 11,
+   "radius": 5,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 20 -> r=5",
+   "radiusStatus": "ok-ladder",
+   "textSamples": [
+    {
+     "s": "McIntosh",
+     "pt": [
+      11
+     ]
+    }
+   ]
+  },
+  {
+   "role": "button.popup.mini",
+   "kitPath": "Pop-up Buttons/Light/Content Area/1 Mn/1 - Idle",
+   "w": 120,
+   "h": 16,
+   "box": null,
+   "textPt": 10,
+   "radius": 4,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 16 -> r=4",
+   "radiusStatus": "ok-ladder",
+   "textSamples": [
+    {
+     "s": "McIntosh",
+     "pt": [
+      10
+     ]
+    }
+   ]
+  },
+  {
+   "role": "button.pulldown.regular",
+   "kitPath": "Pulldown Buttons/Light/Content Area/3 Rg/1 - Idle",
+   "w": 120,
+   "h": 24,
+   "box": null,
+   "textPt": 13,
+   "radius": 6,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 24 -> r=6",
+   "radiusStatus": "ok-ladder",
+   "textSamples": [
+    {
+     "s": "McIntosh",
+     "pt": [
+      13
+     ]
+    }
+   ]
+  },
+  {
+   "role": "button.pulldown.small",
+   "kitPath": "Pulldown Buttons/Light/Content Area/2 Sm/1 - Idle",
+   "w": 120,
+   "h": 20,
+   "box": null,
+   "textPt": 11,
+   "radius": 5,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 20 -> r=5",
+   "radiusStatus": "ok-ladder",
+   "textSamples": [
+    {
+     "s": "McIntosh",
+     "pt": [
+      11
+     ]
+    }
+   ]
+  },
+  {
+   "role": "button.pulldown.mini",
+   "kitPath": "Pulldown Buttons/Light/Content Area/1 Mn/1 - Idle",
+   "w": 120,
+   "h": 16,
+   "box": null,
+   "textPt": 10,
+   "radius": 4,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 16 -> r=4",
+   "radiusStatus": "ok-ladder",
+   "textSamples": [
+    {
+     "s": "McIntosh",
+     "pt": [
+      10
+     ]
+    }
+   ]
+  },
+  {
+   "role": "field.text.mini",
+   "kitPath": "Text Fields/Light/1 Mn/Value",
+   "w": 120,
+   "h": 16,
+   "box": null,
+   "textPt": 10,
+   "radius": 4,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 16 -> r=4",
+   "radiusStatus": "ok-ladder",
+   "textSamples": [
+    {
+     "s": "Value",
+     "pt": [
+      10
+     ]
+    }
+   ]
+  },
+  {
+   "role": "field.text.small",
+   "kitPath": "Text Fields/Light/2 Sm/Value",
+   "w": 120,
+   "h": 20,
+   "box": null,
+   "textPt": 11,
+   "radius": 5,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 20 -> r=5",
+   "radiusStatus": "ok-ladder",
+   "textSamples": [
+    {
+     "s": "Value",
+     "pt": [
+      11
+     ]
+    }
+   ]
+  },
+  {
+   "role": "field.text.regular",
+   "kitPath": "Text Fields/Light/3 Rg/Value",
+   "w": 120,
+   "h": 24,
+   "box": null,
+   "textPt": 13,
+   "radius": 6,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 24 -> r=6",
+   "radiusStatus": "ok-ladder",
+   "textSamples": [
+    {
+     "s": "Value",
+     "pt": [
+      13
+     ]
+    }
+   ]
+  },
+  {
+   "role": "field.text.large",
+   "kitPath": "Text Fields/Light/4 Lg/Value",
+   "w": 120,
+   "h": 28,
+   "box": null,
+   "textPt": 13,
+   "radius": 7,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 28 -> r=7",
+   "radiusStatus": "ok-ladder",
+   "textSamples": [
+    {
+     "s": "Value",
+     "pt": [
+      13
+     ]
+    }
+   ]
+  },
+  {
+   "role": "field.text.xlarge",
+   "kitPath": "Text Fields/Light/5 XL/Value",
+   "w": 120,
+   "h": 36,
+   "box": null,
+   "textPt": 13,
+   "radius": 9,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 36 -> r=9",
+   "radiusStatus": "ok-ladder",
+   "textSamples": [
+    {
+     "s": "Value",
+     "pt": [
+      13
+     ]
+    }
+   ]
+  },
+  {
+   "role": "field.search.regular",
+   "kitPath": "Search Fields/Light/3 Rg/Value",
+   "w": 120,
+   "h": 24,
+   "box": null,
+   "textPt": 13,
+   "radius": "pill",
+   "radiusBasis": "kit 内该控件形状为完全圆角（Focus Ring = FLT_MAX，轴柄 r=50）",
+   "radiusStatus": "ok-shape",
+   "textSamples": [
+    {
+     "s": "Value",
+     "pt": [
+      13
+     ]
+    }
+   ]
+  },
+  {
+   "role": "toggle.checkbox.mini",
+   "kitPath": "Toggles - Checkboxes/Light/Content Area/1 Mn/Active, Mixed, 1 - Idle",
+   "w": 12,
+   "h": 12,
+   "box": {
+    "w": 12,
+    "h": 12
+   },
+   "textPt": 10,
+   "radius": null,
+   "radiusBasis": "空：该高度无 Mask/Focus Ring 证据",
+   "radiusStatus": "absent-in-kit",
+   "textSamples": [
+    {
+     "s": "Checkbox Label",
+     "pt": [
+      10
+     ]
+    }
+   ]
+  },
+  {
+   "role": "toggle.checkbox.small",
+   "kitPath": "Toggles - Checkboxes/Light/Content Area/2 Sm/Active, Mixed, 1 - Idle",
+   "w": 14,
+   "h": 14,
+   "box": {
+    "w": 14,
+    "h": 14
+   },
+   "textPt": 11,
+   "radius": null,
+   "radiusBasis": "空：该高度无 Mask/Focus Ring 证据",
+   "radiusStatus": "absent-in-kit",
+   "textSamples": [
+    {
+     "s": "Checkbox Label",
+     "pt": [
+      11
+     ]
+    }
+   ]
+  },
+  {
+   "role": "toggle.checkbox.regular",
+   "kitPath": "Toggles - Checkboxes/Light/Content Area/3 Rg/Active, Mixed, 1 - Idle",
+   "w": 16,
+   "h": 16,
+   "box": {
+    "w": 16,
+    "h": 16
+   },
+   "textPt": 13,
+   "radius": 4,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 16 -> r=4",
+   "radiusStatus": "ok-ladder",
+   "textSamples": [
+    {
+     "s": "Checkbox Label",
+     "pt": [
+      13
+     ]
+    }
+   ]
+  },
+  {
+   "role": "toggle.switch.regular",
+   "kitPath": "Toggles - Switches/Light/Content Area/3 Rg/Active, Off, 1 - Idle",
+   "w": 54,
+   "h": 24,
+   "box": null,
+   "textPt": null,
+   "radius": "pill",
+   "radiusBasis": "kit 内该控件形状为完全圆角（Focus Ring = FLT_MAX，轴柄 r=50）",
+   "radiusStatus": "ok-shape",
+   "textSamples": []
+  },
+  {
+   "role": "segmented.mini",
+   "kitPath": "Segmented Controls/Light/Content Area/Duo/Active, 1 Mn",
+   "w": 46,
+   "h": 16,
+   "box": null,
+   "textPt": null,
+   "radius": 4,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 16 -> r=4",
+   "radiusStatus": "ok-ladder",
+   "textSamples": []
+  },
+  {
+   "role": "segmented.small",
+   "kitPath": "Segmented Controls/Light/Content Area/Duo/Active, 2 Sm",
+   "w": 52,
+   "h": 20,
+   "box": null,
+   "textPt": null,
+   "radius": 5,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 20 -> r=5",
+   "radiusStatus": "ok-ladder",
+   "textSamples": []
+  },
+  {
+   "role": "segmented.regular",
+   "kitPath": "Segmented Controls/Light/Content Area/Duo/Active, 3 Rg",
+   "w": 60,
+   "h": 24,
+   "box": null,
+   "textPt": null,
+   "radius": 6,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 24 -> r=6",
+   "radiusStatus": "ok-ladder",
+   "textSamples": []
+  },
+  {
+   "role": "segmented.large",
+   "kitPath": "Segmented Controls/Light/Content Area/Duo/Active, 4 Lg",
+   "w": 68,
+   "h": 28,
+   "box": null,
+   "textPt": null,
+   "radius": 7,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 28 -> r=7",
+   "radiusStatus": "ok-ladder",
+   "textSamples": []
+  },
+  {
+   "role": "segmented.xlarge",
+   "kitPath": "Segmented Controls/Light/Content Area/Duo/Active, 5 XL",
+   "w": 76,
+   "h": 36,
+   "box": null,
+   "textPt": null,
+   "radius": 9,
+   "radiusBasis": "同尺寸控件圆角阶梯 8 处 “Mask/Focus Ring” 形状，高 36 -> r=9",
+   "radiusStatus": "ok-ladder",
+   "textSamples": []
+  },
+  {
+   "role": "sidebar.width",
+   "kitPath": "Sidebars/Light/Examples/Active/Medium",
+   "w": 256,
+   "h": 816,
+   "box": null,
+   "textPt": 11,
+   "radius": null,
+   "radiusBasis": "空：该高度无 Mask/Focus Ring 证据",
+   "radiusStatus": "absent-in-kit",
+   "textSamples": [
+    {
+     "s": "Detail",
+     "pt": [
+      13
+     ]
+    },
+    {
+     "s": "Title",
+     "pt": [
+      13
+     ]
+    },
+    {
+     "s": "Detail",
+     "pt": [
+      13
+     ]
+    }
+   ]
+  }
+ ],
+ "unresolvedRoles": []
+}
