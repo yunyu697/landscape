@@ -1,0 +1,46 @@
+{
+ "schemaVersion": 1,
+ "project": "landscape",
+ "platform": "web",
+ "state": "pending-baseline",
+ "pendingReason": "无定稿设计 HTML；KIT 取值表已就绪，设计稿未做，P2/P3 的实测值为空",
+ "design": {
+  "dir": null,
+  "viewport": [1440, 900],
+  "root": ".app-shell",
+  "files": {},
+  "planned": {
+   "hig-light-1440": "design-baseline/hig-light-1440.html",
+   "hig-dark-1440": "design-baseline/hig-dark-1440.html",
+   "hig-light-1100": "design-baseline/hig-light-1100.html",
+   "hig-dark-1100": "design-baseline/hig-dark-1100.html"
+  }
+ },
+ "app": {
+  "build": "npm run build",
+  "dist": "dist",
+  "viewport": [1440, 900],
+  "root": ".app-shell",
+  "url": "index.html"
+ },
+ "selectors": {},
+ "gate": {
+  "command": "npm run design:verify",
+  "script": "e2e/design-audit.mjs",
+  "scriptStatus": "pending",
+  "geometryTolerancePx": 2,
+  "rowWidthTolerancePx": 10,
+  "skipHeight": [],
+  "colorComposite": "white"
+ },
+ "artifacts": {
+  "contract": "design/design-contract.json",
+  "contractHuman": "design/DESIGN-CONTRACT.md",
+  "kitValues": "design/hig-kit-values.json",
+  "report": "design/render-audit/audit.md",
+  "deviations": "design/DEVIATIONS.md"
+ },
+ "skins": ["hig"],
+ "breakpoints": [1440, 1100],
+ "excludedBreakpoints": [390]
+}

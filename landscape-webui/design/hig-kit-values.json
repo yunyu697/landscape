@@ -577,5 +577,6 @@
    ]
   }
  ],
- "unresolvedRoles": []
+ "unresolvedRoles": [],
+ "caveat": "ok-shape=该组件自身形状；ok-ladder=该组件自身未编码圆角，取值来自同高度控件（Mask/Focus Ring），按 DPP §7.2 属“kit 未覆盖”，已在 DEVIATIONS.md 立条待批；不可当组件自有值引用。"
 }
