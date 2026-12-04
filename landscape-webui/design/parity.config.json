@@ -3,13 +3,12 @@
  "project": "landscape",
  "platform": "web",
  "state": "pending-baseline",
- "pendingReason": "无定稿设计 HTML；KIT 取值表已就绪，设计稿未做，P2/P3 的实测值为空",
+ "pendingReason": "设计基准四份 HTML 已就绪（design-baseline/）；实现侧 selectors、design-audit.mjs 适配器与 render 实测尚未建立，故仍记 pending-baseline",
  "design": {
-  "dir": null,
+  "dir": "design-baseline",
   "viewport": [1440, 900],
   "root": ".app-shell",
-  "files": {},
-  "planned": {
+  "files": {
    "hig-light-1440": "design-baseline/hig-light-1440.html",
    "hig-dark-1440": "design-baseline/hig-dark-1440.html",
    "hig-light-1100": "design-baseline/hig-light-1100.html",

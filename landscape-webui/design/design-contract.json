@@ -3,7 +3,7 @@
  "project": "landscape",
  "skin": "hig",
  "state": "pending-baseline",
- "pendingReason": "无定稿设计 HTML。当前只有官方 kit 取值表（hig-kit-values.json），按 DPP §10.1 第 4 条不得以现有界面当基准，故记 pending-baseline。",
+ "pendingReason": "设计基准 HTML 已产出（design-baseline/hig-*.html 四份）；仍未完成：P2 实测（render 段）、配色令牌、实现侧 selectors。",
  "standard": {
   "name": "DPP-1.0",
   "version": "1.6.5",
@@ -73,8 +73,8 @@
   "reason": "无定稿设计 HTML，P2 未执行，render 段为空；不得手填"
  },
  "deviations": [
-  {"id": "D-HIG-01", "subject": "按钮圆角", "reason": "kit 未覆盖：按钮 symbolMaster 内只有 Label 文本层，圆角落在 master 的 fill 上，Sketch 不存该值", "proposed": {"regular": 6, "small": 5, "mini": 4}, "approvedBy": null},
-  {"id": "D-HIG-02", "subject": "分段控件圆角", "reason": "kit 未覆盖：分段控件由 Segment 母版（只有文本）与 Separator（r=1）拼成，外框圆角未编码", "proposed": {"mini": 4, "small": 5, "regular": 6, "large": 7, "xlarge": 9}, "approvedBy": null},
-  {"id": "D-HIG-03", "subject": "复选框 mini/small 圆角", "reason": "kit 未覆盖：12×12 与 14×14 尺寸无任何带圆角的形状图层，阶梯表里也没有这两档证据", "proposed": null, "approvedBy": null}
+  {"id": "D-HIG-01", "subject": "按钮圆角", "reason": "kit 未覆盖：按钮 symbolMaster 内只有 Label 文本层，圆角落在 master 的 fill 上，Sketch 不存该值", "proposed": {"regular": 6, "small": 5, "mini": 4}, "approvedBy": "用户", "approvedAt": "2026-12-05"},
+  {"id": "D-HIG-02", "subject": "分段控件圆角", "reason": "kit 未覆盖：分段控件由 Segment 母版（只有文本）与 Separator（r=1）拼成，外框圆角未编码", "proposed": {"mini": 4, "small": 5, "regular": 6, "large": 7, "xlarge": 9}, "approvedBy": "用户", "approvedAt": "2026-12-05"},
+  {"id": "D-HIG-03", "subject": "复选框 mini/small 圆角", "reason": "kit 未覆盖：12×12 与 14×14 尺寸无任何带圆角的形状图层，阶梯表里也没有这两档证据", "proposed": null, "approvedBy": "用户", "approvedAt": "2026-12-05", "note": "确认不拟值、不实施"}
  ]
 }

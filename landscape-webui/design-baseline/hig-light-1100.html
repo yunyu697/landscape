@@ -1,0 +1,360 @@
+<!doctype html>
+<html data-baseline="light-1100" lang="zh-CN" data-theme="light" data-skin="hig" data-chrome="off">
+<head>
+<!-- 由 hig.html 生成，勿手改。基准视口 1100×900，配色 light。 -->
+<meta charset="utf-8" />
+<title>Landscape — HIG 定稿设计稿 1440</title>
+<style>
+/* ============================================================
+   HIG 皮肤 — 设计基准（1440×900）
+   令牌来源：Apple Design Resources macOS 27 UI Kit（Sketch）
+   取值见 design/hig-kit-values.json；偏离见 design/DEVIATIONS.md
+   ============================================================ */
+:root{
+  /* 控件高度：kit 组件状态值 */
+  --h-mini: 16px;    /* button.push.mini / field.text.mini */
+  --h-small: 20px;   /* button.push.small / field.text.small */
+  --h-regular: 24px; /* button.push.regular / field.text.regular */
+  --h-large: 28px;   /* field.text.large */
+  --h-xlarge: 36px;  /* field.text.xlarge */
+
+  /* 圆角：kit Mask / Focus Ring 实测阶梯 */
+  --r-mini: 4px; --r-small: 5px; --r-regular: 6px; --r-large: 7px; --r-xlarge: 9px;
+  --r-pill: 9999px;
+
+  /* 字号 / 行高：kit 文本样式统计 */
+  --t-mini: 10px/13px; --t-small: 11px/14px; --t-regular: 13px/16px;
+  --t-body: 15px/20px; --t-title: 17px/22px; --t-large: 24px/36px;
+
+  /* 布局常量 */
+  --rail-w: 256px;       /* kit: Sidebars/Light/Examples/Active/Medium */
+  --rail-w-collapsed: 76px;
+  --row-h: 32px;         /* 可点击行 ≥32px（合同 structure.hitArea） */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-6: 24px; --s-8: 32px;
+
+  --font: "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+html[data-theme="light"]{
+  --bg-window: #ececec;
+  --bg-sidebar: rgba(246,246,246,.86);
+  --bg-content: #ffffff;
+  --bg-card: #ffffff;
+  --bg-subtle: #f5f5f7;
+  --bg-hover: rgba(0,0,0,.04);
+  --bg-selected: rgba(0,122,255,.12);
+  --fg-primary: rgba(0,0,0,.85);
+  --fg-secondary: rgba(0,0,0,.55);
+  --fg-tertiary: rgba(0,0,0,.38);
+  --accent: #007aff;
+  --separator: rgba(0,0,0,.10);
+  --border-control: rgba(0,0,0,.16);
+  --ok: #1f8b4c; --warn: #b06a00; --err: #c02b2b;
+  --shadow-card: 0 0 0 .5px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.06);
+}
+html[data-theme="dark"]{
+  --bg-window: #1c1c1e;
+  --bg-sidebar: rgba(38,38,41,.86);
+  --bg-content: #1e1e20;
+  --bg-card: #262629;
+  --bg-subtle: #2c2c2f;
+  --bg-hover: rgba(255,255,255,.06);
+  --bg-selected: rgba(10,132,255,.24);
+  --fg-primary: rgba(255,255,255,.90);
+  --fg-secondary: rgba(255,255,255,.58);
+  --fg-tertiary: rgba(255,255,255,.38);
+  --accent: #0a84ff;
+  --separator: rgba(255,255,255,.12);
+  --border-control: rgba(255,255,255,.18);
+  --ok: #3ddc84; --warn: #ffb340; --err: #ff6961;
+  --shadow-card: 0 0 0 .5px rgba(255,255,255,.08);
+}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; font-family:var(--font); font-size:13px; line-height:16px;
+  color:var(--fg-primary); background:var(--bg-window);
+  -webkit-font-smoothing:antialiased;
+}
+.app-shell{display:grid; grid-template-columns:var(--rail-w) 1fr; height:100vh; overflow:hidden}
+
+/* ---------------- rail ---------------- */
+.rail{
+  display:flex; flex-direction:column; min-height:0;
+  background:var(--bg-sidebar); border-right:.5px solid var(--separator);
+  backdrop-filter:saturate(180%) blur(20px);
+}
+.rail-head{display:flex; align-items:center; gap:8px; height:52px; padding:0 12px}
+.rail-logo{width:24px; height:24px; border-radius:6px; background:var(--accent); display:grid; place-items:center; flex:0 0 auto}
+.rail-logo svg{width:14px; height:14px; fill:#fff}
+.rail-brand{display:flex; flex-direction:column; min-width:0}
+.rail-brand strong{font-size:13px; line-height:16px; font-weight:600; letter-spacing:.1px}
+.rail-brand span{font-size:10px; line-height:13px; color:var(--fg-tertiary)}
+.rail-toggle{
+  margin-left:auto; width:24px; height:24px; border-radius:var(--r-regular);
+  border:none; background:transparent; color:var(--fg-secondary); cursor:pointer;
+  display:grid; place-items:center;
+}
+.rail-toggle:hover{background:var(--bg-hover)}
+
+.rail-nav{flex:1; overflow:auto; padding:4px 8px 8px}
+.rail-group{margin:0 0 2px}
+.rail-item{
+  display:flex; align-items:center; gap:8px; width:100%;
+  min-height:var(--row-h); padding:0 8px;
+  border:none; background:transparent; color:var(--fg-primary);
+  font:inherit; text-align:left; cursor:pointer;
+  border-radius:var(--r-regular);
+}
+.rail-item svg{width:16px; height:16px; flex:0 0 auto; fill:none; stroke:var(--fg-secondary); stroke-width:1.6}
+.rail-item:hover{background:var(--bg-hover)}
+.rail-item.is-active{background:var(--bg-selected); color:var(--accent); font-weight:590}
+.rail-item.is-active svg{stroke:var(--accent)}
+.rail-item .label{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.rail-item .chev{width:12px; height:12px; stroke:var(--fg-tertiary); transition:transform .15s}
+.rail-item.is-open .chev{transform:rotate(90deg)}
+.rail-sub{padding:2px 0 4px 0}
+.rail-sub .rail-item{min-height:28px; padding-left:32px; color:var(--fg-secondary); font-size:13px}
+.rail-sub .rail-item.is-active{color:var(--accent)}
+.rail-foot{padding:8px 12px 12px; border-top:.5px solid var(--separator); display:flex; align-items:center; gap:8px; color:var(--fg-tertiary); font-size:10px; line-height:13px}
+
+/* ---------------- content ---------------- */
+.content{display:flex; flex-direction:column; min-width:0; background:var(--bg-content); overflow:hidden}
+.topbar{
+  display:flex; align-items:center; gap:12px; height:52px; padding:0 24px;
+  border-bottom:.5px solid var(--separator); flex:0 0 auto;
+}
+.topbar h1{margin:0; font-size:17px; line-height:22px; font-weight:600}
+.topbar .spacer{flex:1}
+.page{flex:1; overflow:auto; padding:16px 24px 24px}
+
+/* 分段控件 24 高 / 圆角 6（kit: Segmented Controls 3 Rg） */
+.segmented{
+  display:inline-flex; align-items:center; height:var(--h-regular);
+  padding:2px; border-radius:var(--r-regular);
+  background:var(--bg-subtle); border:.5px solid var(--separator);
+}
+.segmented button{
+  height:18px; min-width:56px; padding:0 8px; border:none; border-radius:4px;
+  background:transparent; color:var(--fg-secondary);
+  font:inherit; font-size:13px; line-height:16px; cursor:pointer;
+}
+.segmented button.is-on{background:var(--bg-card); color:var(--fg-primary); font-weight:590; box-shadow:0 0 0 .5px rgba(0,0,0,.10), 0 1px 1px rgba(0,0,0,.06)}
+
+/* 按钮 24 高 / 圆角 6（kit: button.push.regular 3 Rg；偏离 D-HIG-01） */
+.btn{
+  height:var(--h-regular); padding:0 12px; border-radius:var(--r-regular);
+  border:.5px solid var(--border-control); background:var(--bg-card);
+  color:var(--fg-primary); font:inherit; font-size:13px; line-height:16px; cursor:pointer;
+}
+.btn:hover{background:var(--bg-hover)}
+.btn.primary{background:var(--accent); border-color:transparent; color:#fff}
+
+.cards{display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:16px}
+.card{
+  background:var(--bg-card); border-radius:var(--r-large);
+  box-shadow:var(--shadow-card); padding:12px 12px 10px;
+}
+.card .k{font-size:11px; line-height:14px; color:var(--fg-secondary)}
+.card .v{font-size:24px; line-height:36px; font-weight:600; letter-spacing:.2px; margin-top:2px}
+.card .v small{font-size:11px; line-height:14px; font-weight:500; color:var(--fg-secondary); margin-left:2px}
+.card .meter{height:3px; border-radius:2px; background:var(--bg-subtle); margin-top:8px; overflow:hidden}
+.card .meter i{display:block; height:100%; background:var(--accent); border-radius:2px}
+
+.panels{display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:16px}
+.panel{background:var(--bg-card); border-radius:var(--r-large); box-shadow:var(--shadow-card); overflow:hidden}
+.panel-head{display:flex; align-items:center; gap:8px; padding:12px 12px 8px}
+.panel-head h2{margin:0; font-size:13px; line-height:16px; font-weight:600}
+.panel-head .sub{color:var(--fg-tertiary); font-size:11px; line-height:14px}
+.panel-body{padding:0 12px 12px}
+
+.kv{display:flex; align-items:center; min-height:28px; gap:8px; font-size:13px; line-height:16px}
+.kv .k{color:var(--fg-secondary); width:88px; flex:0 0 auto}
+.kv .v{font-variant-numeric:tabular-nums}
+.dot{width:6px; height:6px; border-radius:50%; background:var(--ok); flex:0 0 auto}
+.dot.warn{background:var(--warn)}
+
+/* 表格：行 32 高可点，行卡圆角画在 ::before（合同 structure.rowCard） */
+.table{background:var(--bg-card); border-radius:var(--r-large); box-shadow:var(--shadow-card); overflow:hidden}
+.table-head, .trow{
+  display:grid; grid-template-columns:1.6fr 1fr .8fr .9fr; align-items:center;
+  gap:12px; padding:0 12px;
+}
+.table-head{height:30px; font-size:11px; line-height:14px; color:var(--fg-secondary); border-bottom:.5px solid var(--separator)}
+.trow{position:relative; height:var(--row-h); font-size:13px; line-height:16px; cursor:pointer}
+.trow::before{
+  content:""; position:absolute; inset:1px 6px; border-radius:var(--r-regular);
+  background:transparent; transition:background .12s;
+}
+.trow:hover::before{background:var(--bg-hover)}
+.trow > *{position:relative; z-index:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.trow .num{font-variant-numeric:tabular-nums; color:var(--fg-secondary)}
+.tag{
+  display:inline-flex; align-items:center; height:16px; padding:0 6px;
+  border-radius:var(--r-pill); background:var(--bg-subtle);
+  font-size:10px; line-height:13px; color:var(--fg-secondary);
+}
+.hint{margin-top:8px; font-size:11px; line-height:14px; color:var(--fg-tertiary)}
+/* 视口 <1280：rail 折成 76px 图标轨（与应用 is_wide 阈值一致） */
+@media (max-width:1279px){
+  .app-shell{grid-template-columns:var(--rail-w-collapsed) 1fr}
+  .rail-brand,.rail-item .label,.rail-item .chev,.rail-sub,.rail-foot span,.rail-toggle{display:none}
+  .rail-item{justify-content:center; padding:0}
+  .rail-head{justify-content:center; padding:0 8px}
+}
+html[data-chrome="off"] .preview-note{display:none}
+
+.preview-note{
+  position:fixed; right:16px; bottom:16px; z-index:9;
+  display:flex; align-items:center; gap:8px; padding:6px 8px;
+  background:rgba(0,0,0,.72); color:#fff; border-radius:8px; font-size:11px;
+}
+.preview-note button{
+  height:20px; padding:0 8px; border-radius:5px; border:none; cursor:pointer;
+  background:rgba(255,255,255,.18); color:#fff; font:inherit; font-size:11px;
+}
+</style>
+</head>
+<body>
+<div class="app-shell" id="shell">
+
+  <!-- ============ rail ============ -->
+  <nav class="rail" id="primary-navigation" aria-label="主导航">
+    <div class="rail-head">
+      <div class="rail-logo" aria-hidden="true">
+        <svg viewBox="0 0 16 16"><path d="M3 12 6.4 4h3.2L13 12h-2.3l-.7-2H6l-.7 2H3Zm3.5-3.9h3L8 4.9 6.5 8.1Z"/></svg>
+      </div>
+      <div class="rail-brand"><strong>Landscape</strong><span>Router Console</span></div>
+      <button class="rail-toggle" aria-label="收起导航">
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9.5 4 6 8l3.5 4"/></svg>
+      </button>
+    </div>
+
+    <div class="rail-nav">
+      <div class="rail-group">
+        <button class="rail-item is-active"><svg viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg><span class="label">系统概览</span></button>
+        <button class="rail-item"><svg viewBox="0 0 16 16"><path d="M2 12h3l2-6 2 4 1.5-2H14"/></svg><span class="label">分流策略</span></button>
+        <button class="rail-item"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M6 13h4"/></svg><span class="label">设备管理</span></button>
+      </div>
+
+      <div class="rail-group">
+        <button class="rail-item is-open"><svg viewBox="0 0 16 16"><rect x="2" y="4" width="12" height="8" rx="2"/><path d="M4.5 8h7"/></svg><span class="label">网络状态</span><svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg></button>
+        <div class="rail-sub">
+          <button class="rail-item"><span class="label">IP 分配情况</span></button>
+          <button class="rail-item"><span class="label">路由表（实验性）</span></button>
+          <button class="rail-item"><span class="label">上游 PD 前缀</span></button>
+        </div>
+      </div>
+
+      <div class="rail-group">
+        <button class="rail-item"><svg viewBox="0 0 16 16"><path d="M8 2 13 4v4c0 3-2 5-5 6-3-1-5-3-5-6V4l5-2Z"/></svg><span class="label">防火墙与 NAT</span><svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg></button>
+      </div>
+
+      <div class="rail-group">
+        <button class="rail-item"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2C6 4 6 12 8 14"/></svg><span class="label">DNS</span><svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg></button>
+      </div>
+
+      <div class="rail-group">
+        <button class="rail-item"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M2.5 8h11"/></svg><span class="label">Geo 数据库</span><svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg></button>
+      </div>
+
+      <div class="rail-group">
+        <button class="rail-item"><svg viewBox="0 0 16 16"><path d="M4 13V7l4-4 4 4v6"/><path d="M6.5 13V9h3v4"/></svg><span class="label">域名与证书</span><svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg></button>
+      </div>
+
+      <div class="rail-group">
+        <button class="rail-item"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 2v2M8 12v2M2 8h2M12 8h2M4 4l1.4 1.4M10.6 10.6 12 12M12 4l-1.4 1.4M5.4 10.6 4 12"/></svg><span class="label">服务网关</span></button>
+        <button class="rail-item"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="3" rx="1"/><rect x="2" y="7.5" width="12" height="3" rx="1"/><rect x="2" y="12" width="12" height="2" rx="1"/></svg><span class="label">Docker 管理</span></button>
+      </div>
+
+      <div class="rail-group">
+        <button class="rail-item"><svg viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/></svg><span class="label">应用</span><svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg></button>
+      </div>
+
+      <div class="rail-group">
+        <button class="rail-item"><svg viewBox="0 0 16 16"><path d="M3 13V9M8 13V5M13 13V7"/></svg><span class="label">监控分析</span><svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg></button>
+        <button class="rail-item"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7 3.6 3.6"/></svg><span class="label">系统设置</span></button>
+        <button class="rail-item"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v4"/><circle cx="8" cy="5" r=".8" fill="currentColor" stroke="none"/></svg><span class="label">关于</span></button>
+      </div>
+    </div>
+
+    <div class="rail-foot">
+      <span>v0.9.4</span><span>·</span><span>内核 mihomo 1.19</span>
+    </div>
+  </nav>
+
+  <!-- ============ content ============ -->
+  <div class="content">
+    <header class="topbar">
+      <h1>系统概览</h1>
+      <div class="spacer"></div>
+      <div class="segmented" role="tablist" aria-label="时间范围">
+        <button class="is-on" role="tab" aria-selected="true">实时</button>
+        <button role="tab" aria-selected="false">1 小时</button>
+        <button role="tab" aria-selected="false">24 小时</button>
+      </div>
+      <button class="btn">刷新</button>
+      <button class="btn primary">重启内核</button>
+    </header>
+
+    <main class="page">
+      <section class="cards">
+        <div class="card"><div class="k">CPU 占用</div><div class="v">12<small>%</small></div><div class="meter"><i style="width:12%"></i></div></div>
+        <div class="card"><div class="k">内存占用</div><div class="v">38<small>%</small></div><div class="meter"><i style="width:38%"></i></div></div>
+        <div class="card"><div class="k">温度</div><div class="v">46<small>°C</small></div><div class="meter"><i style="width:46%"></i></div></div>
+        <div class="card"><div class="k">运行时长</div><div class="v">3<small>天 4 小时</small></div><div class="meter"><i style="width:100%"></i></div></div>
+      </section>
+
+      <section class="panels">
+        <div class="panel">
+          <div class="panel-head"><h2>WAN</h2><span class="sub">pppoe-wan</span></div>
+          <div class="panel-body">
+            <div class="kv"><span class="k">地址</span><span class="v">100.64.3.7 / 32</span><span class="dot"></span></div>
+            <div class="kv"><span class="k">下行</span><span class="v">86.2 Mbps</span></div>
+            <div class="kv"><span class="k">上行</span><span class="v">12.4 Mbps</span></div>
+            <div class="kv"><span class="k">已连接</span><span class="v">3 天 2 小时</span></div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>LAN</h2><span class="sub">br-lan</span></div>
+          <div class="panel-body">
+            <div class="kv"><span class="k">地址</span><span class="v">192.168.10.1 / 24</span><span class="dot"></span></div>
+            <div class="kv"><span class="k">在线设备</span><span class="v">23 台</span></div>
+            <div class="kv"><span class="k">DHCP 租约</span><span class="v">23 / 128</span></div>
+            <div class="kv"><span class="k">IPv6</span><span class="v">2408:8207:…:1/64</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" style="margin-bottom:16px">
+        <div class="panel-head"><h2>可用节点</h2><span class="sub">mihomo · 5 个</span></div>
+        <div class="panel-body">
+          <div class="kv"><span class="dot"></span><span class="v" style="width:180px">香港 01 · IEPL</span><span class="num" style="color:var(--fg-secondary)">32 ms</span><span class="tag" style="margin-left:auto">已选</span></div>
+          <div class="kv"><span class="dot"></span><span class="v" style="width:180px">日本 02 · BGP</span><span class="num" style="color:var(--fg-secondary)">58 ms</span></div>
+          <div class="kv"><span class="dot warn"></span><span class="v" style="width:180px">新加坡 01</span><span class="num" style="color:var(--fg-secondary)">168 ms</span></div>
+          <div class="kv"><span class="dot"></span><span class="v" style="width:180px">美国 03 · 家宽</span><span class="num" style="color:var(--fg-secondary)">142 ms</span></div>
+          <div class="kv"><span class="dot"></span><span class="v" style="width:180px">台湾 01</span><span class="num" style="color:var(--fg-secondary)">76 ms</span></div>
+        </div>
+      </section>
+
+      <section class="table">
+        <div class="table-head"><span>域名 / 地址</span><span>命中规则</span><span>下行</span><span>时长</span></div>
+        <div class="trow"><span>api.github.com</span><span>DEV › GitHub</span><span class="num">2.4 MB</span><span class="num">12 分</span></div>
+        <div class="trow"><span>www.youtube.com</span><span>STREAM › 流媒体</span><span class="num">88.7 MB</span><span class="num">41 分</span></div>
+        <div class="trow"><span>update.microsoft.com</span><span>DIRECT</span><span class="num">512 KB</span><span class="num">2 分</span></div>
+        <div class="trow"><span>1.1.1.1:443</span><span>FINAL › 默认</span><span class="num">96 KB</span><span class="num">8 分</span></div>
+        <div class="trow"><span>telegram.org</span><span>PROXY › 兜底</span><span class="num">7.1 MB</span><span class="num">23 分</span></div>
+      </section>
+      <p class="hint">行高 32px（可点击行 ≥32px）；行卡圆角画在 ::before，真实行保持整宽。</p>
+    </main>
+  </div>
+</div>
+
+<div class="preview-note">
+  <span>设计基准预览</span>
+  <button onclick="document.documentElement.dataset.theme='light'">亮</button>
+  <button onclick="document.documentElement.dataset.theme='dark'">暗</button>
+</div>
+</body>
+</html>
