@@ -77,6 +77,23 @@ const UPLOAD_GEO_FILE_SIZE_LIMIT: usize = 100 * 1024 * 1024;
 static GLOBAL_ALLOCATOR: landscape_common::memtrack::CountingAllocator =
     landscape_common::memtrack::CountingAllocator;
 
+/// 未命中的 `/api/*` 必须回 404 JSON，不能落到前端 SPA 的 index.html。
+///
+/// 以前 `/api` 没有自己的 fallback，未匹配的请求会一路走到
+/// `fallback_service(serve_dir)`，于是接口路径写错（例如少一层 `/services`）
+/// 也会拿到 200 + index.html——只看状态码的验收脚本会把「接口不存在」
+/// 当成「接口通了但解析失败」。
+async fn api_not_found(uri: axum::http::Uri) -> impl axum::response::IntoResponse {
+    (
+        axum::http::StatusCode::NOT_FOUND,
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        axum::Json(serde_json::json!({
+            "code": "api.route_not_found",
+            "message": format!("no API route matches {}", uri.path()),
+        })),
+    )
+}
+
 fn log_startup_phase(phase: &str, phase_start: Instant, startup_start: Instant) {
     tracing::info!(
         "startup phase={} elapsed_ms={} since_run_ms={}",
@@ -253,6 +270,8 @@ async fn run_system(
         .nest("/ws", ws_route)
         // 登录页拿不到 token 时也要能读到背景配置，只有这一条读取是公开的
         .route("/login-bg", get(prefs::get_login_bg_public))
+        // 部署校验指纹：不需要 token，让脚本确认二进制与 web_root 是不是同一版
+        .merge(system::version::get_version_paths(config.web.web_root.clone()))
         .nest("/auth", auth::get_auth_route(auth_share))
         .merge(Scalar::with_url("/docs", openapi).custom_html(
             r#"<!doctype html>
@@ -293,7 +312,9 @@ async fn run_system(
 <script src="/scalar/standalone.js"></script>
 </body>
 </html>"#,
-        ));
+        ))
+        // `/api/*` 未命中时不能落到下面的 SPA fallback，否则少写一层前缀也回 200 + index.html
+        .fallback(api_not_found);
     let app = Router::new()
         .nest("/api", api_route)
         // .nest("/sock", sockets_route)
