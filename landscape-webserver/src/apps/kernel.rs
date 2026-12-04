@@ -158,6 +158,9 @@ pub struct JobState {
     /// 包从哪来：镜像名 / upload / rollback
     #[serde(default)]
     pub source: Option<String>,
+    /// 什么都没做就结束（上传的包与已装内核字节一致 / 版本已是目标）
+    #[serde(default)]
+    pub skipped: bool,
     #[serde(default)]
     pub error: Option<String>,
 }
@@ -383,6 +386,13 @@ fn sha256_hex(bytes: &[u8]) -> String {
     out
 }
 
+/// 落盘文件的 sha256：用来判断「上传的包是不是就是本机这份」。
+/// 内核二进制 20–60 MB，读进内存算一次是可接受的代价。
+fn sha256_file(path: &Path) -> Option<String> {
+    std::fs::read(path).ok().map(|b| sha256_hex(&b))
+}
+
+
 // ---------------------------------------------------------------- 上游版本
 
 async fn fetch_json(path: &str, secs: u64) -> Result<String, String> {
@@ -463,6 +473,33 @@ fn write_cache(id: AppId, ch: Channel, rel: &Release) {
     }
 }
 
+/// 把缓存里每条的 `fetched_at` 归零：下次一定重查，但旧数据留着当退路。
+fn expire_cache(id: AppId) {
+    let mut m = read_cache(id);
+    if m.is_empty() {
+        return;
+    }
+    for (_k, v) in m.iter_mut() {
+        if let Some(o) = v.as_object_mut() {
+            o.insert("fetched_at".into(), json!(0));
+        }
+    }
+    let path = cache_file(id);
+    if let Ok(text) = serde_json::to_string(&Value::Object(m)) {
+        let _ = std::fs::write(path, text);
+    }
+}
+
+/// 上游把错误当成 JSON 对象返回（限流、Not Found）。别把 serde 的原文抛给用户。
+fn api_error_hint(body: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(body).ok()?;
+    let msg = v.get("message")?.as_str()?.to_string();
+    if msg.to_ascii_lowercase().contains("rate limit") {
+        return Some("GitHub 接口限流（未配置 token 时每小时 60 次），稍后再试".into());
+    }
+    Some(format!("GitHub 接口返回：{msg}"))
+}
+
 /// 查上游版本。缓存没过期就直接用；接口挂了就退回过期缓存，别让界面变成空白。
 pub async fn fetch_release(id: AppId, ch: Channel) -> Result<Release, String> {
     let Some(repo) = runtime::spec(id).github_repo else {
@@ -485,11 +522,17 @@ pub async fn fetch_release(id: AppId, ch: Channel) -> Result<Release, String> {
         match ch {
             Channel::Stable => {
                 let body = fetch_json(&format!("/repos/{repo}/releases/latest"), 30).await?;
+                if let Some(hint) = api_error_hint(&body) {
+                    return Err(hint);
+                }
                 let v: Value = serde_json::from_str(&body).map_err(|e| format!("解析 release 失败：{e}"))?;
                 parse_release(&v).ok_or_else(|| "release 结构不认识".to_string())
             }
             Channel::Preview => {
                 let body = fetch_json(&format!("/repos/{repo}/releases?per_page=30"), 30).await?;
+                if let Some(hint) = api_error_hint(&body) {
+                    return Err(hint);
+                }
                 let arr: Vec<Value> = serde_json::from_str(&body).map_err(|e| format!("解析 releases 失败：{e}"))?;
                 arr.iter()
                     .find(|v| {
@@ -1256,7 +1299,8 @@ async fn rollback(
                 version: v,
                 tag: None,
                 channel: Some("rollback".into()),
-                sha256: None,
+                // 回滚后这份的 sha 也要记：否则「同 sha = 无更新」这条判据在这里断掉
+                sha256: sha256_file(&bin),
                 source: Some("rollback".into()),
                 installed_at: now_secs(),
             },
@@ -1371,8 +1415,10 @@ pub async fn info(id: AppId, refresh: bool) -> Value {
     out["supported"] = json!(true);
 
     if refresh {
-        // 用户主动点「检查更新」：清掉缓存重查
-        let _ = std::fs::remove_file(cache_file(id));
+        // 用户主动点「检查更新」：把缓存标成过期，重查。
+        // 不能直接删——上游一抖动就没有退路，界面会从「有预览版」变成「查询失败」，
+        // 而且十分钟内都恢复不了。标记过期的话，重查失败还能退回上次成功的数据。
+        expire_cache(id);
     }
 
     for ch in [Channel::Stable, Channel::Preview] {
@@ -1488,6 +1534,7 @@ fn finish(id: AppId, h: Arc<Mutex<JobState>>, r: Result<Value, String>, started:
                 s.error = None;
                 s.progress = 100;
                 s.stage = "done".into();
+                s.skipped = skipped;
                 if skipped {
                     s.message = "已是最新版本".into();
                 } else if s.message.is_empty() || s.message.starts_with("准备") {
@@ -1650,7 +1697,7 @@ async fn run_rollback(id: AppId, h: Arc<Mutex<JobState>>) {
                 version: Some(target.clone()),
                 tag: None,
                 channel: Some("rollback".into()),
-                sha256: None,
+                sha256: sha256_file(&runtime::bin_path(id)),
                 source: Some("rollback".into()),
                 installed_at: now_secs(),
             },
@@ -1763,18 +1810,25 @@ async fn run_upload(
         let version = pick_version(&line).unwrap_or_else(|| line.clone());
         let _ = std::fs::remove_file(&pkg);
 
+        // 跳过只有一个正当理由：字节和本机这份完全一样。
+        // 别拿版本号比——同版本号可能是另一种构建（v3 / compatible / 用户自己编的），
+        // 用户特意传上来就是要换掉它，按版本号跳过等于把包丢了还告诉他「已是最新」。
         if !force {
-            if let Some(cur) = &from {
-                if version_key(cur).is_some() && version_key(cur) == version_key(&version) {
-                    let _ = std::fs::remove_file(&tmp_bin);
-                    set(id, &h, |s| {
-                        s.to = Some(version.clone());
-                        s.stage = "done".into();
-                        s.progress = 100;
-                        s.message = format!("已是最新的 {version}");
-                    });
-                    return Ok(json!({ "skipped": true, "reason": "already_latest", "version": version }));
-                }
+            let bin = runtime::bin_path(id);
+            let same_bytes = match (sha256_file(&bin), sha256_file(&tmp_bin)) {
+                (Some(a), Some(b)) => a == b,
+                _ => false,
+            };
+            if same_bytes {
+                let _ = std::fs::remove_file(&tmp_bin);
+                set(id, &h, |s| {
+                    s.to = Some(version.clone());
+                    s.stage = "done".into();
+                    s.progress = 100;
+                    s.skipped = true;
+                    s.message = format!("与本机内核字节一致：{version}");
+                });
+                return Ok(json!({ "skipped": true, "reason": "same_bytes", "version": version }));
             }
         }
         set(id, &h, |s| s.message = format!("上传包自检通过：{line}"));

@@ -139,10 +139,26 @@ const stageText = computed(() => {
   return t(`apps.kernel.stage_${j.stage || "queued"}`);
 });
 
-/** 后端给的版本是整行 banner（`Mihomo Meta v1.19.34 linux amd64…`），界面只留号。 */
+/** 后端给的版本是整行 banner（`Mihomo Meta v1.19.34 linux amd64…`），界面只留号。
+ *  统一去掉前导 `v`：否则 `v1.19.34` 与清单里的 `1.19.34` 判等失败，
+ *  同版本重装会被说成「升级到」。
+ *  预发布版没有数字版本（只有 `alpha-<短哈希>`），也要认出来——
+ *  否则整行 banner 会被当成版本号塞进「已从 … 升级到 …」。 */
 function shortVersion(s?: string | null) {
   if (!s) return "";
-  return (s.match(/\bv?\d+\.\d+\.\d+[-\w.]*/) ?? [s])[0];
+  const num = s.match(/\bv?(\d+\.\d+\.\d+[-\w.]*)/);
+  if (num) return num[1];
+  const pre = s.match(/\b(?:alpha|beta|rc)[-.]?[0-9a-f]{6,}/i);
+  if (pre) return pre[0].toLowerCase();
+  if (/prerelease-alpha/i.test(s)) return "alpha";
+  return s;
+}
+
+/** 当前装的那份加 `v` 前缀（v1.19.34），预发布版本身就是字符串，不加。 */
+function vLabel(s?: string | null) {
+  const v = shortVersion(s);
+  if (!v) return "";
+  return /^\d/.test(v) ? `v${v}` : v;
 }
 
 function fmtBytes(n?: number | null) {
@@ -166,6 +182,14 @@ function fmtDate(s?: string) {
 function fmtSecs(n?: number | null) {
   if (!n) return "";
   return new Date(n * 1000).toLocaleDateString();
+}
+
+/** 作业收尾时间要带时分，不然分不清「刚才失败」还是「上次失败」。 */
+function fmtClock(n?: number | null) {
+  if (!n) return "";
+  const d = new Date(n * 1000);
+  const p = (x: number) => String(x).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 const egressBeforeText = computed(() => {
@@ -251,7 +275,7 @@ function doRollback(b: KernelBackup) {
   dialog.warning({
     title: t("apps.kernel.rollback_confirm_title"),
     content: t("apps.kernel.rollback_confirm", {
-      v: shortVersion(b.version) || b.file,
+      v: vLabel(b.version) || b.file,
     }),
     positiveText: t("apps.kernel.rollback_btn"),
     negativeText: t("common.cancel"),
@@ -451,7 +475,10 @@ refresh();
           <div class="kh-row">
             <span class="kh-k">{{ t("apps.kernel.current") }}</span>
             <span class="kh-v">
-              {{ shortVersion(kernelInfo?.installed.version) || t("apps.kernel.none") }}
+              <span v-if="vLabel(kernelInfo?.installed.version)">
+                {{ vLabel(kernelInfo?.installed.version) }}
+              </span>
+              <span v-else>{{ t("apps.kernel.none") }}</span>
             </span>
           </div>
           <div v-for="c in channels" :key="c.id" class="kh-row">
@@ -478,6 +505,10 @@ refresh();
             </n-radio>
           </n-radio-group>
           <span class="kh-dim">{{ t("apps.kernel.hint") }}</span>
+          <!-- 预览版查不到时把原因说出来：只灰掉一个单选框，用户会以为是「不支持」 -->
+          <span v-if="kernelInfo?.preview?.error" class="kh-dim">
+            {{ t("apps.kernel.preview_error", { msg: kernelInfo.preview.error }) }}
+          </span>
         </div>
 
         <div v-if="kernelJob && (kernelJob.running || kernelJob.finished_at)" class="kh-job">
@@ -494,11 +525,42 @@ refresh();
             <span v-if="kernelRunning && kernelJob.bytes" class="kh-dim">
               {{ fmtBytes(kernelJob.bytes) }}
             </span>
+            <span v-if="!kernelRunning && kernelJob.finished_at" class="kh-dim">
+              {{ fmtClock(kernelJob.finished_at) }}
+            </span>
           </div>
 
           <p v-if="!kernelJob.running && kernelJob.ok === true" class="kh-ok">
-            <template v-if="shortVersion(kernelJob.from) === shortVersion(kernelJob.to)">
-              {{ t("apps.kernel.already", { v: shortVersion(kernelJob.to) || "—" }) }}
+            <!-- 回滚 / 重装 / 上传都不是「升级」，文案不能跟着走升级那套，不然就是说谎 -->
+            <template v-if="kernelJob.skipped">
+              {{ t("apps.kernel.same_bytes", { v: shortVersion(kernelJob.to) || "—" }) }}
+            </template>
+            <template v-else-if="!kernelJob.from">
+              {{ t("apps.kernel.done_install", { v: shortVersion(kernelJob.to) || "—" }) }}
+            </template>
+            <template v-else-if="kernelJob.channel === 'rollback'">
+              {{
+                t("apps.kernel.done_rollback", {
+                  v: shortVersion(kernelJob.to) || "—",
+                  ms: kernelJob.downtime_ms ?? 0,
+                })
+              }}
+            </template>
+            <template v-else-if="kernelJob.channel === 'upload'">
+              {{
+                t("apps.kernel.done_upload", {
+                  v: shortVersion(kernelJob.to) || "—",
+                  ms: kernelJob.downtime_ms ?? 0,
+                })
+              }}
+            </template>
+            <template v-else-if="shortVersion(kernelJob.from) === shortVersion(kernelJob.to)">
+              {{
+                t("apps.kernel.done_reinstall", {
+                  v: shortVersion(kernelJob.to) || "—",
+                  ms: kernelJob.downtime_ms ?? 0,
+                })
+              }}
             </template>
             <template v-else>
               {{
@@ -510,8 +572,17 @@ refresh();
               }}
             </template>
           </p>
-          <!-- 起来了 ≠ 能用：把出口闸门的实测结果摊开，不用用户自己去试能不能上网 -->
-          <p v-if="!kernelJob.running && kernelJob.ok === true" class="kh-dim">
+          <!-- 起来了 ≠ 能用：把出口闸门的实测结果摊开，不用用户自己去试能不能上网。
+               没测过就别摆两条横杠：skipped 没换内核、服务本来没跑也没有基线。 -->
+          <p
+            v-if="
+              !kernelJob.running &&
+              kernelJob.ok === true &&
+              !kernelJob.skipped &&
+              (kernelJob.egress_before != null || kernelJob.egress_after != null)
+            "
+            class="kh-dim"
+          >
             {{
               t("apps.kernel.egress", {
                 before: egressBeforeText,
@@ -557,10 +628,10 @@ refresh();
             </n-upload>
           </div>
           <p class="kh-dim">{{ t("apps.kernel.upload_hint") }}</p>
-          <div v-if="kernelBackups.length" class="kh-mirrors">
+          <div v-if="kernelBackups.length" class="kh-mirrors kh-bk">
             <ul>
               <li v-for="b in kernelBackups" :key="b.file">
-                <span class="kh-m">{{ shortVersion(b.version) || b.file }}</span>
+                <span class="kh-m">{{ vLabel(b.version) || b.file }}</span>
                 <span class="kh-dim">{{ fmtBytes(b.size) }} · {{ fmtSecs(b.time) }}</span>
                 <n-button size="tiny" tertiary :disabled="kernelRunning" @click="doRollback(b)">
                   {{ t("apps.kernel.rollback_btn") }}
@@ -752,6 +823,15 @@ refresh();
   text-decoration: line-through;
   color: var(--m3-on-surface-variant);
 }
+/* 备份行：版本 / 体积时间 / 回滚 三段靠左成列，按钮顶到最右。
+   沿用 .kh-mirrors li 的 space-between 会把中间那段推到 154px 开外，看着像缺列。 */
+.kh-bk li {
+  justify-content: flex-start;
+  gap: 10px;
+}
+.kh-bk li > :last-child {
+  margin-left: auto;
+}
 .kh-acts {
   display: flex;
   justify-content: flex-end;
@@ -770,6 +850,13 @@ refresh();
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+/* naive 的 upload 触发器默认撑满可用宽度（实测 428px），space-between 照样把按钮留在左边，
+   右侧空一大片，「上传内核包」还会黏在「旧内核备份」后面。 */
+.kh-sec__head :deep(.n-upload),
+.kh-sec__head :deep(.n-upload-trigger) {
+  flex: 0 0 auto;
+  width: auto;
 }
 .kh-empty {
   margin: 0;

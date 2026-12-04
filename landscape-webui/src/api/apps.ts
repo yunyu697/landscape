@@ -423,6 +423,8 @@ export interface KernelJob {
   rolled_back: boolean;
   /** 包从哪来：镜像名 / upload / rollback */
   source: string | null;
+  /** 什么都没换就结束了（上传的包与本机字节一致等） */
+  skipped: boolean;
   error: string | null;
 }
 
