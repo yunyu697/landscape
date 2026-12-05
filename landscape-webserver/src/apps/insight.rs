@@ -267,6 +267,8 @@ pub async fn snapshot(id: AppId) -> Value {
             "kind": id.key(),
             "active": false,
             "ready": false,
+            "proxy_ready": false,
+            "api_ready": false,
             "reason": if installed { "应用没有在运行" } else { "还没有安装这个应用" },
             "generated_at": generated_at,
         });
@@ -468,11 +470,19 @@ pub async fn snapshot(id: AppId) -> Value {
         "memory": conns.as_ref().ok().and_then(|v| v.get("memory")).and_then(|x| x.as_i64()).unwrap_or(0),
     });
 
+    // `ready` 历史上被两个问题共用：编译侧问“有没有代理节点”，这里问“控制器能不能读”。
+    // 保留 `ready` 兼容旧调用，新增两个字段把语义拆开，避免空节点时同一进程给出相反结论。
+    let api_ready = !groups.is_empty() || !items.is_empty() || cfg.is_ok();
+    // 只表示“配置里有没有代理出口”，不代表节点健康。
+    let proxy_ready = !nodes.is_empty();
+
     json!({
         "kind": id.key(),
         "active": true,
         // 三个接口里只要有一个通，就说明内核在响应；全不通才算读不到。
-        "ready": !groups.is_empty() || !items.is_empty() || cfg.is_ok(),
+        "ready": api_ready,
+        "proxy_ready": proxy_ready,
+        "api_ready": api_ready,
         "version": st["version"],
         "mode": cfg.as_ref().ok().map(|c| str_of(c, "mode").to_string()).unwrap_or_default(),
         // sing-box 的 `/configs` 回 `mixed-port: 0`（它的入站写在 inbounds 里），

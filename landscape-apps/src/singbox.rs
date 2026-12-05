@@ -312,7 +312,9 @@ pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
     all_outbounds.push(json!({
         "type": "urltest",
         "tag": SB_AUTO,
-        "outbounds": if node_tags.is_empty() { vec!["direct".to_string()] } else { node_tags.clone() },
+        // 没有代理节点时不能回落 direct：那等于用户以为没生效、流量却已经从本机直出。
+        // 用 block 兜住默认路径；用户仍可在策略组里手动选 direct。
+        "outbounds": if node_tags.is_empty() { vec!["block".to_string()] } else { node_tags.clone() },
         "url": "http://www.gstatic.com/generate_204",
         "interval": "5m",
     }));
@@ -361,7 +363,7 @@ pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
 
     let ready = !node_tags.is_empty();
     if !ready {
-        warnings.push("还没有可用的节点，sing-box 不会转发任何流量。".to_string());
+        warnings.push("还没有可用的节点，sing-box 默认不会转发任何流量。".to_string());
     }
 
     SingBoxOutput {
@@ -465,5 +467,23 @@ mod tests {
         let out = compile_singbox(&profile);
         assert!(!out.ready);
         assert!(out.warnings.iter().any(|w| w.contains("Clash 订阅")));
+    }
+
+    #[test]
+    fn no_nodes_fall_back_to_block() {
+        let out = compile_singbox(&MihomoProfile::default());
+        let v: Value = serde_json::from_str(&out.json).unwrap();
+        let auto = v["outbounds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["tag"] == "LAND-AUTO")
+            .expect("LAND-AUTO 必须存在");
+        assert_eq!(auto["outbounds"], json!(["block"]));
+        assert!(!out.ready);
+        assert!(out
+            .warnings
+            .iter()
+            .any(|w| w.contains("默认不会转发任何流量")));
     }
 }

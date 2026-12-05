@@ -325,6 +325,10 @@ export interface AppInsight {
   kind: AppKind;
   active: boolean;
   ready?: boolean;
+  /** 是否有配置的代理节点；空节点时为 false，即使控制器仍可读。 */
+  proxy_ready?: boolean;
+  /** 控制器接口是否可读；与是否有代理节点分开。 */
+  api_ready?: boolean;
   reason?: string;
   version?: string | null;
   mode?: string;
