@@ -555,6 +555,55 @@ fn sweep_origins(id: AppId, p: &MihomoProfile) -> Vec<std::path::PathBuf> {
     removed
 }
 
+/// 把 sing-box 本次用到的远程规则集预下载到应用目录。
+///
+/// 内核的远程 rule-set 首下发生在路由生效之前，默认还走「默认出站」（也就是代理），
+/// 节点没通就变成自举死锁；1.14 会把这轮下载失败直接当 FATAL。放到保存时由后端
+/// 走直连下载，编译产物只引用本地文件，启动路径就与网络解耦了。
+async fn ensure_singbox_rule_sets(
+    dir: &std::path::Path,
+    sets: &[(String, String)],
+) -> Result<(), String> {
+    if sets.is_empty() {
+        return Ok(());
+    }
+    let rs_dir = dir.join("rule-sets");
+    std::fs::create_dir_all(&rs_dir).map_err(|e| format!("创建规则集目录失败：{e}"))?;
+    for (tag, url) in sets {
+        let dest = rs_dir.join(format!("{tag}.srs"));
+        if std::fs::metadata(&dest)
+            .map(|m| m.len() > 0)
+            .unwrap_or(false)
+        {
+            continue;
+        }
+        let tmp = rs_dir.join(format!("{tag}.srs.tmp"));
+        let tmp_s = tmp.to_string_lossy().to_string();
+        let (code, _, err) = runtime::run_timeout(
+            "curl",
+            &[
+                "-4",
+                "-L",
+                "--fail",
+                "--max-time",
+                "90",
+                "-sS",
+                "-o",
+                &tmp_s,
+                url,
+            ],
+            100,
+        )
+        .await?;
+        if code != 0 {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("下载规则集 {tag} 失败：{}", err.trim()));
+        }
+        std::fs::rename(&tmp, &dest).map_err(|e| format!("保存规则集 {tag} 失败：{e}"))?;
+    }
+    Ok(())
+}
+
 async fn apply_profile(
     id: AppId,
     body: serde_json::Value,
@@ -579,7 +628,9 @@ async fn apply_profile(
         _ => {
             let mut p: MihomoProfile =
                 serde_json::from_value(body).map_err(|e| bad_req(e.to_string()))?;
-            if id == AppId::Mihomo && p.controller_secret.trim().is_empty() {
+            if matches!(id, AppId::Mihomo | AppId::SingBox)
+                && p.controller_secret.trim().is_empty()
+            {
                 // 这个字段不进表单，界面保存时不会带回来。照空值生成新的，会在每次保存后
                 // 换掉密钥，内核一重启面板的第一条请求就是 401。先继承旧值，真的没有才生成。
                 let inherited = std::fs::read_to_string(profile_file(id.key()))
@@ -601,7 +652,11 @@ async fn apply_profile(
             let (content, file) = if id == AppId::Mihomo {
                 (landscape_apps::compile_mihomo(&p).yaml, "config.yaml")
             } else {
-                (landscape_apps::compile_singbox(&p).json, "config.json")
+                let out = landscape_apps::compile_singbox(&p);
+                ensure_singbox_rule_sets(&dir, &out.rule_sets)
+                    .await
+                    .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+                (out.json, "config.json")
             };
             let out_path = dir.join(file);
             let previous = std::fs::read_to_string(&out_path).ok();

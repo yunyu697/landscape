@@ -68,7 +68,8 @@ export default {
   mihomo_insight: {
     running: "Running",
     updated: "Updated {time}",
-    inactive: "mihomo is not running",
+    inactive: "Kernel is not running",
+    rule_final: "Final",
     open_apps: "Start it on the app page",
     nodes: "Available nodes",
     nodes_sub: "{total} exits · {ok} reachable",

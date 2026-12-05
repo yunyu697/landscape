@@ -14,7 +14,7 @@ export type AppCapabilities = {
   tun: boolean;
   /** 支持 Clash 订阅链接直读（sing-box 只收节点链接或导入 JSON） */
   clashSubscription: boolean;
-  /** 有运行态观测页（mihomo 走 external-controller；sing-box 待接 clash_api） */
+  /** 有运行态观测页（mihomo 走 external-controller；sing-box 走 clash_api） */
   insight: boolean;
   /** 配置产物扩展名 */
   configExt: "yaml" | "json";
@@ -32,7 +32,7 @@ const SING_BOX: AppCapabilities = {
   proxy: true,
   tun: false,
   clashSubscription: false,
-  insight: false,
+  insight: true,
   configExt: "json",
 };
 

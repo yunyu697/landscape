@@ -20,6 +20,9 @@ pub const SB_AUTO: &str = "LAND-AUTO";
 pub const SB_MEDIA: &str = "LAND-MEDIA";
 pub const SB_AI: &str = "LAND-AI";
 pub const SB_MIXED_PORT: u16 = 7892;
+/// 控制器端口与 mihomo 的 9095 分开：两个内核可以同时装、同时跑，端口撞了
+/// 后装的那个会起不来，而且面板会把快照读成另一颗内核的。
+pub const SB_CTRL_PORT: u16 = 9096;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SingBoxOutput {
@@ -29,6 +32,9 @@ pub struct SingBoxOutput {
     pub rules: Vec<String>,
     pub proxy_count: usize,
     pub ready: bool,
+    /// 本次配置用到的远程规则集（tag, url）。后端在落盘前把它们预下载到
+    /// `rule-sets/<tag>.srs`，编译产物只引用本地路径——内核启动不再依赖外网。
+    pub rule_sets: Vec<(String, String)>,
 }
 
 fn tag(t: PolicyTarget) -> &'static str {
@@ -78,14 +84,25 @@ impl RuleSets {
     }
 
     fn to_json(&self) -> Value {
-        let mut map = serde_json::Map::new();
-        for (tag, url) in &self.used {
-            map.insert(
-                tag.clone(),
-                json!({"type": "remote", "format": "binary", "url": url}),
-            );
-        }
-        Value::Object(map)
+        // sing-box 1.14 的 route.rule_set 是数组（每项自带 tag），不是以 tag 为键的
+        // 对象；写成对象内核会在 decode 阶段直接 FATAL，连启动都到不了。
+        //
+        // 路径相对 systemd 的 WorkingDirectory（应用目录）。文件由后端保存配置时
+        // 预下载：内核首次启动不再先连 GitHub，避免「默认出站是代理 → 下载被代理
+        // 拖死 → 启动 FATAL」的自举死锁，也不依赖已弃用的 download_detour。
+        let list: Vec<Value> = self
+            .used
+            .iter()
+            .map(|(tag, _)| {
+                json!({
+                    "type": "local",
+                    "tag": tag,
+                    "format": "binary",
+                    "path": format!("rule-sets/{tag}.srs"),
+                })
+            })
+            .collect();
+        Value::Array(list)
     }
 }
 
@@ -330,6 +347,18 @@ pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
         config["route"]["rule_set"] = sets.to_json();
     }
 
+    // 运行态页（insight）全靠 clash_api 读。控制器只听回环，端口与 mihomo 分开；
+    // 密钥跟着 profile 走，没设就不带 secret，面板读配置时按同一路径取。
+    let secret = profile.controller_secret.trim();
+    config["experimental"] = if secret.is_empty() {
+        json!({"clash_api": {"external_controller": format!("127.0.0.1:{SB_CTRL_PORT}")}})
+    } else {
+        json!({"clash_api": {
+            "external_controller": format!("127.0.0.1:{SB_CTRL_PORT}"),
+            "secret": secret,
+        }})
+    };
+
     let ready = !node_tags.is_empty();
     if !ready {
         warnings.push("还没有可用的节点，sing-box 不会转发任何流量。".to_string());
@@ -342,6 +371,7 @@ pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
         rules: raw_rules,
         proxy_count: node_tags.len(),
         ready,
+        rule_sets: sets.used.clone(),
     }
 }
 
@@ -392,7 +422,35 @@ mod tests {
     fn geosite_rules_include_rule_set() {
         let out = compile_singbox(&p());
         let v: Value = serde_json::from_str(&out.json).unwrap();
-        assert!(v["route"]["rule_set"].get("geosite-cn").is_some());
+        let sets = v["route"]["rule_set"].as_array().unwrap();
+        assert!(sets
+            .iter()
+            .any(|s| s["tag"] == "geosite-cn"
+                && s["type"] == "local"
+                && s["path"] == "rule-sets/geosite-cn.srs"));
+        assert!(out
+            .rule_sets
+            .iter()
+            .any(|(tag, url)| tag == "geosite-cn" && url.ends_with("geosite-cn.srs")));
+    }
+
+    #[test]
+    fn clash_api_is_loopback_and_secret_bound() {
+        let profile = MihomoProfile {
+            controller_secret: "sb-secret".into(),
+            ..p()
+        };
+        let out = compile_singbox(&profile);
+        let v: Value = serde_json::from_str(&out.json).unwrap();
+        assert_eq!(
+            v["experimental"]["clash_api"]["external_controller"],
+            format!("127.0.0.1:{SB_CTRL_PORT}")
+        );
+        assert_eq!(v["experimental"]["clash_api"]["secret"], "sb-secret");
+        assert_eq!(
+            v["experimental"]["clash_api"]["external_controller"],
+            "127.0.0.1:9096"
+        );
     }
 
     #[test]

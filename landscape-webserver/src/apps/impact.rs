@@ -39,7 +39,7 @@ fn endpoints(id: AppId) -> Endpoints {
         // 出口，这条规则就变成对 mihomo 的硬依赖——停用应用必须一起收回来。
         // 这里按「永远可能建」登记网卡名，宁可多算一条引用，也不漏掉硬依赖。
         AppId::Mihomo => Endpoints { ports: &[7891, 9095], ifaces: &["landscape-tun"] },
-        AppId::SingBox => Endpoints { ports: &[7892], ifaces: &[] },
+        AppId::SingBox => Endpoints { ports: &[7892, 9096], ifaces: &[] },
         // tailscaled 会起一张 tailscale0；Landscape 若把它当出口就是硬依赖。
         AppId::Tailscale => Endpoints { ports: &[41641], ifaces: &["tailscale0"] },
     }

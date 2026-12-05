@@ -28,6 +28,11 @@
 | AUD-16 | P2 | mihomo 日志页深链 `?tab=log` 恒空（watch 无 immediate，`loadLogs` 0 次，异常被吞） | fixed | 2026-12-05 | 2026-12-05 | watch 加 `{ immediate: true }`；实测复采渲染 201 行 | 改页签切换/日志加载逻辑后 |
 | AUD-17 | P2 | mihomo 状态头不轮询：12.5s 仅 1 次 status 请求，内核停了仍显示运行中 | fixed | 2026-12-05 | 2026-12-05 | 新增 5s `pollStatus()`（busy 跳过、失败保留旧值）；实测 1.8/6.8/11.8s | 改状态刷新策略或加全局轮询后 |
 | AUD-18 | P2 | 设置页场景卡在 HIG 下「白卡白底 + 0 边框」，5 张未选卡没有面，像纯文本不可点（mihomo/sing-box 共用） | fixed | 2026-12-05 | 2026-12-05 | M3 靠色阶分面、HIG 页底与卡面同为 `#fff` → 补 `0.5px var(--hig-separator)`，选中卡改填充 + 透明描边 | 改 `.scene-card` / `.option-card` 底色或换肤后 |
+| AUD-19 | P1 | sing-box 编译把 `route.rule_set` 写成对象，1.14 要求数组，保存即被内核判 FATAL，应用无法启动 | fixed | 2026-12-05 | 2026-12-05 | 改数组 + 每项自带 `tag`；`sing-box check` 通过后才落盘 | 改 sing-box 规则集渲染或升内核大版本后 |
+| AUD-20 | P1 | 远程 rule-set 首下走「默认出站」（代理），节点未通即自举死锁；1.14 把首下失败当 FATAL | fixed | 2026-12-05 | 2026-12-05 | 保存时后端 `curl -4` 预下载到 `rule-sets/<tag>.srs`，编译产物改 `type:local`；启动不再联网 | 改规则集缓存策略或内核支持离线包后 |
+| AUD-21 | P2 | 共用 `MihomoInsight` 硬编码 `get_insight("mihomo")`，sing-box 详情页读的是 mihomo 的快照 | fixed | 2026-12-05 | 2026-12-05 | 组件收 `kind` prop，`get_insight` / `run_speedtest` 都按传入 kind | 改详情页组件复用方式后 |
+| AUD-22 | P2 | sing-box 组是嵌套的（`LAND-PROXY→LAND-AUTO→节点`），节点表为空、组节点数虚高、当前出口显示组名 | fixed | 2026-12-05 | 2026-12-05 | `collect_egress_nodes` 递归取叶子；`resolve_egress` 顺着 `now` 解析到真实节点；连接链同样解析 | 改组结构或换内核后 |
+| AUD-23 | P3 | sing-box 连接规则未命中显示 `final`，与中文界面混排（mihomo 为 `Match`） | fixed | 2026-12-05 | 2026-12-05 | `fmt_rule` 把 `final` 映射为「最终规则 / Final」，其余原样 | 改规则命中字段或内核改名后 |
 
 ## 变更记录
 
@@ -76,3 +81,13 @@
   - 三条差异登记（待接 insight 时处理）：连接「规则」列未命中为 `final`（mihomo 为 `Match`）；`/configs` 的 `mixed-port` 为 0，端口须读 profile/接口；`/rules` 的 `proxy` 带 `route(PROXY)` 包装，展示需剥壳。
   - AUD-18：`AppDrawer.vue` `.scene-card/.option-card` 补 `0.5px var(--hig-separator)`，选中卡 `border-color:transparent`；实测亮 `rgba(0,0,0,.1)` / 暗 `rgba(255,255,255,.12)`，卡高 122 不变、溢出 0，mihomo 与 sing-box 同值。
   - 去假开关：新增 `src/apps/capabilities.ts`（mihomo `tun/clashSubscription/insight=true`、`configExt=yaml`；sing-box 三者 false、`json`；tailscale 全 false）；`AppDrawer.vue` 订阅分段与 TUN 行按能力渲染、加载 profile 强制 `sub_mode="nodes"`、payload 强制 `tun_enabled:false`、下载扩展名取 `configExt`、说明文案分流 `proxy_only_note_singbox`；`AppDetail.vue` insight 判据改能力位。实采 `sing-box-settings`：订阅页签 false、TUN 标签 false、说明 true、开关 0、溢出 0；`mihomo-settings` 三项仍 true/1/0（未回退）。
+
+- 2026-12-05 第九轮 sing-box 第 3–4 步（insight 接 clash_api，220 实机跑通）：
+  - 后端：`insight.rs` 控制器按 kind 取址（mihomo 9095 / sing-box 9096），密钥按 `config.yaml` 的 `secret:` 或 `config.json` 的 `experimental.clash_api.secret` 读取；`configs.mixed-port=0` 时端口用 `SB_MIXED_PORT`；DNS 段对 sing-box 直接回「不接管」。
+  - 编译：`sing-box` 配置新增 `experimental.clash_api`（127.0.0.1:9096，密钥跟 profile）；`mod.rs` 保存时给 sing-box 也生成并继承 `controller_secret`；`impact.rs` 端口补 9096。
+  - AUD-19：`route.rule_set` 由对象改数组（每项带 tag），修前保存即被 `sing-box check` 拦下（`cannot unmarshal object into []option.RuleSet`）。
+  - AUD-20：远程规则集改本地：保存时 `curl -4` 预下载 `geosite-cn.srs` / `geoip-cn.srs` 到 `rule-sets/`，编译产物为 `type:local`；修前首下走默认出站（代理）直接 FATAL，修后启动 10s 内完成、不再联网。
+  - AUD-21：`MihomoInsight.vue` 收 `kind` prop 并用于 `get_insight` / `run_speedtest`；`AppDetail.vue` 传入当前 kind。
+  - AUD-22：insight 增加 `collect_egress_nodes` 递归收集叶子、`resolve_egress` 顺 `now` 解析真实出口；实测 `groups=3`、`nodes=1（probe）`、`selected=probe`、`errors=[]`。
+  - AUD-23：连接规则 `final` 在前端映射为「最终规则 / Final」。
+  - 实测：sing-box `listening:true`、`active:true`、监听 `127.0.0.1:7892`、`mode=Rule`；1440 亮/暗截图无横向溢出、页面无 mihomo 内容；门禁 74 条 0 未达标。测试后已停止服务、删除临时 profile/config/rule-sets 与 unit，恢复 `not-found / inactive`。

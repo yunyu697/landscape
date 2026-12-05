@@ -62,7 +62,8 @@ export default {
   mihomo_insight: {
     running: "运行中",
     updated: "更新于 {time}",
-    inactive: "mihomo 没在运行",
+    inactive: "内核没在运行",
+    rule_final: "最终规则",
     open_apps: "去应用页启动",
     nodes: "可用节点",
     nodes_sub: "{total} 个出口 · {ok} 个测通",

@@ -7,14 +7,21 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use landscape_apps::singbox::{SB_CTRL_PORT, SB_MIXED_PORT};
 use landscape_apps::AppId;
 use serde_json::{json, Value};
 use tokio::process::Command;
 
 use super::runtime;
 
-/// mihomo 的控制器只监听本机回环，和 `compile.rs` 里写死的一致。
-const CTRL: &str = "127.0.0.1:9095";
+/// 两个内核的控制器都只听本机回环，但端口必须分开：同时装、同时跑时撞端口，
+/// 后起的那个起不来，面板还会把快照读成另一颗内核的。
+fn ctrl_addr(id: AppId) -> String {
+    match id {
+        AppId::SingBox => format!("127.0.0.1:{SB_CTRL_PORT}"),
+        _ => "127.0.0.1:9095".to_string(),
+    }
+}
 /// 只关心这三层出口：默认、流媒体、AI。其余组（如自动测速）不单独展示。
 const GROUPS: [&str; 3] = ["LAND-PROXY", "LAND-MEDIA", "LAND-AI"];
 /// 连接表只画最占带宽的那些，全量下去浏览器也画不完。
@@ -43,11 +50,27 @@ fn enc(s: &str) -> String {
     out
 }
 
-/// 控制器密钥写在生效配置里（`compile.rs` 生成的那一行）。这里每次现读，不做缓存：
-/// 改完配置会重启内核并可能换密钥，缓存一份旧的会让整页一直 401。
+/// 控制器密钥写在生效配置里（`compile.rs` / `singbox.rs` 生成的那一段）。这里每次
+/// 现读，不做缓存：改完配置会重启内核并可能换密钥，缓存一份旧的会让整页一直 401。
 fn controller_secret(id: AppId) -> Option<String> {
-    let path = super::app_dir(id.key()).join("config.yaml");
+    let name = if id == AppId::SingBox {
+        "config.json"
+    } else {
+        "config.yaml"
+    };
+    let path = super::app_dir(id.key()).join(name);
     let text = std::fs::read_to_string(path).ok()?;
+    if id == AppId::SingBox {
+        let v: Value = serde_json::from_str(&text).ok()?;
+        return v
+            .get("experimental")?
+            .get("clash_api")?
+            .get("secret")?
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+    }
     text.lines().find_map(|line| {
         let v = line.strip_prefix("secret:")?.trim().trim_matches('"').trim();
         (!v.is_empty()).then(|| v.to_string())
@@ -56,7 +79,7 @@ fn controller_secret(id: AppId) -> Option<String> {
 
 /// 控制器是 HTTP，但只走回环，用 curl 比引一个客户端库省事，也便于设短超时。
 async fn ctrl_get(id: AppId, path: &str) -> Result<Value, String> {
-    let url = format!("http://{CTRL}{path}");
+    let url = format!("http://{}{path}", ctrl_addr(id));
     let mut cmd = Command::new("curl");
     cmd.args(["-s", "-S", "-m", "3"]);
     if let Some(secret) = controller_secret(id) {
@@ -135,8 +158,59 @@ fn is_egress_node(kind: &str) -> bool {
     )
 }
 
+/// 顺着策略组往下收集真正的出口节点。sing-box 的组是嵌套的
+/// （`LAND-PROXY → LAND-AUTO → 节点`），只看一层会把节点表读成空。
+fn collect_egress_nodes(
+    proxies: &Value,
+    name: &str,
+    out: &mut Vec<String>,
+    seen: &mut BTreeMap<String, ()>,
+    depth: usize,
+) {
+    if depth > 5 || seen.insert(name.to_string(), ()).is_some() {
+        return;
+    }
+    let Some(o) = proxies.get(name) else { return };
+    let kind = str_of(o, "type");
+    if matches!(
+        kind,
+        "Selector" | "URLTest" | "Fallback" | "LoadBalance"
+    ) {
+        if let Some(all) = o.get("all").and_then(|a| a.as_array()) {
+            for n in all.iter().filter_map(|x| x.as_str()) {
+                collect_egress_nodes(proxies, n, out, seen, depth + 1);
+            }
+        }
+        return;
+    }
+    if is_egress_node(kind) && !out.iter().any(|n| n == name) {
+        out.push(name.to_string());
+    }
+}
+
 fn str_of<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(|x| x.as_str()).unwrap_or("")
+}
+
+/// 策略组的 `now` 可能还是另一个组（sing-box 的 LAND-PROXY 默认指向 LAND-AUTO）。
+/// 界面上的「当前出口」要的是真正承载流量的节点，顺着 now 往下走到第一个非组为止。
+fn resolve_egress(proxies: &Value, start: &str) -> String {
+    let mut name = start.to_string();
+    for _ in 0..5 {
+        let Some(o) = proxies.get(&name) else { break };
+        if !matches!(
+            str_of(o, "type"),
+            "Selector" | "URLTest" | "Fallback" | "LoadBalance"
+        ) {
+            break;
+        }
+        let next = str_of(o, "now");
+        if next.is_empty() || next == name {
+            break;
+        }
+        name = next.to_string();
+    }
+    name
 }
 
 /// 内核自己的 DNS 段是不是开着。控制器不回这段，只能看生效的配置文件。
@@ -160,6 +234,13 @@ fn mihomo_dns_enabled(text: &str) -> bool {
 }
 
 fn dns_state(id: AppId) -> Value {
+    if id == AppId::SingBox {
+        // sing-box 编译时不写 dns 段：解析与记录都留给 Landscape，避免两套答案。
+        return json!({
+            "mihomo_enabled": false,
+            "note": "DNS 由 Landscape 统一解析与记录；sing-box 不接管 DNS。",
+        });
+    }
     let path = super::app_dir(id.key()).join("config.yaml");
     let text = std::fs::read_to_string(&path).unwrap_or_default();
     let enabled = mihomo_dns_enabled(&text);
@@ -221,29 +302,23 @@ pub async fn snapshot(id: AppId) -> Value {
         if o.is_null() {
             continue;
         }
-        let all: Vec<String> = o
-            .get("all")
-            .and_then(|a| a.as_array())
-            .map(|a| {
-                a.iter()
-                    .filter_map(|x| x.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut leaves: Vec<String> = vec![];
+        let mut seen: BTreeMap<String, ()> = BTreeMap::new();
+        collect_egress_nodes(proxies, g, &mut leaves, &mut seen, 0);
         let now = str_of(o, "now").to_string();
         if selected.is_empty() && !now.is_empty() {
-            selected = now.clone();
+            selected = resolve_egress(proxies, &now);
             selected_group = g.to_string();
         }
         groups.push(json!({
             "name": g,
             "type": str_of(o, "type"),
             "now": now,
-            "nodes": all.len(),
+            "nodes": leaves.len(),
         }));
-        for n in &all {
-            if !node_names.contains(n) {
-                node_names.push(n.clone());
+        for n in leaves {
+            if !node_names.contains(&n) {
+                node_names.push(n);
             }
         }
     }
@@ -273,7 +348,10 @@ pub async fn snapshot(id: AppId) -> Value {
                     .collect()
             })
             .unwrap_or_default();
-        let node = chains.first().cloned().unwrap_or_default();
+        let node = chains
+            .first()
+            .map(|n| resolve_egress(proxies, n))
+            .unwrap_or_default();
         let target = chains.last().cloned().unwrap_or_default();
         let rule = str_of(c, "rule").to_string();
         let payload = str_of(c, "rulePayload").to_string();
@@ -389,11 +467,17 @@ pub async fn snapshot(id: AppId) -> Value {
         "ready": !groups.is_empty() || !items.is_empty() || cfg.is_ok(),
         "version": st["version"],
         "mode": cfg.as_ref().ok().map(|c| str_of(c, "mode").to_string()).unwrap_or_default(),
-        "listen": cfg.as_ref().ok().and_then(|c| {
-            let m = c.get("mixed-port").and_then(|x| x.as_u64());
-            let p = c.get("port").and_then(|x| x.as_u64());
-            m.or(p).map(|p| format!("127.0.0.1:{p}"))
-        }).unwrap_or_default(),
+        // sing-box 的 `/configs` 回 `mixed-port: 0`（它的入站写在 inbounds 里），
+        // 端口不能从控制器读，直接用编译时常量，免得界面显示成「127.0.0.1:0」。
+        "listen": if id == AppId::SingBox {
+            format!("127.0.0.1:{SB_MIXED_PORT}")
+        } else {
+            cfg.as_ref().ok().and_then(|c| {
+                let m = c.get("mixed-port").and_then(|x| x.as_u64());
+                let p = c.get("port").and_then(|x| x.as_u64());
+                m.or(p).map(|p| format!("127.0.0.1:{p}"))
+            }).unwrap_or_default()
+        },
         "selected": selected,
         "selected_group": selected_group,
         "groups": groups,

@@ -492,7 +492,7 @@ statusTimer = setInterval(pollStatus, 5000);
 
     <div class="panels">
       <section v-if="tab === 'insight'" class="panel" role="tabpanel">
-        <MihomoInsight v-if="caps.insight && running" />
+        <MihomoInsight v-if="caps.insight && running" :kind="kind" />
         <p v-else-if="!caps.insight" class="panel-empty">{{ t("apps.sec_insight_na") }}</p>
         <p v-else class="panel-empty">{{ t("apps.sec_insight_off") }}</p>
       </section>

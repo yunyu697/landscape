@@ -6,12 +6,13 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 
-import type { AppInsight, InsightConnection, InsightNode } from "@/api/apps";
+import type { AppInsight, AppKind, InsightConnection, InsightNode } from "@/api/apps";
 import { get_insight, run_speedtest } from "@/api/apps";
 import { check_domain } from "@/api/dns_service";
 import DnsQueryRecords from "@/components/dns/DnsQueryRecords.vue";
 import { catDnsNote } from "@/data/catalog-i18n";
 
+const props = defineProps<{ kind: AppKind }>();
 const { t } = useI18n();
 const router = useRouter();
 const message = useMessage();
@@ -133,6 +134,9 @@ function fmt_flow(up: number, down: number): string {
 /// 老版本会拼出「Match,」。这里兜一下尾部逗号，别让界面出现半截标点。
 function fmt_rule(rule: string): string {
   const s = (rule ?? "").trim().replace(/,$/, "");
+  // sing-box 的兜底命中在连接表里叫 `final`（mihomo 叫 Match），直接显示英文
+  // 会和中文界面混排；两者语义相同，统一成本地化文案。
+  if (s === "final") return t("apps.mihomo_insight.rule_final");
   return s || "—";
 }
 
@@ -166,7 +170,7 @@ async function load(silent = false) {
   if (!silent) loading.value = true;
   refreshing.value = true;
   try {
-    data.value = await get_insight("mihomo");
+    data.value = await get_insight(props.kind);
     now.value = Date.now();
   } catch (err: any) {
     if (!silent) message.error(err?.message ?? String(err));
@@ -179,7 +183,7 @@ async function load(silent = false) {
 async function speedtest() {
   testing.value = true;
   try {
-    const res = await run_speedtest("mihomo");
+    const res = await run_speedtest(props.kind);
     if (!res.ok) {
       message.warning(res.reason || t("apps.mihomo_insight.speedtest_failed"));
     } else {

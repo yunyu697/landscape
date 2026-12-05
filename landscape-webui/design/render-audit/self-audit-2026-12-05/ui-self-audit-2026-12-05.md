@@ -332,3 +332,17 @@ sing-box 与 mihomo 共用同一份分层模型，但运行口径不同：sing-b
 **去假开关**：新增 `src/apps/capabilities.ts`，把「有没有 TUN / 收不收 Clash 订阅 / 有没有 insight / 配置扩展名」做成能力位。设置页据此隐藏订阅分段与 TUN 行、强制 `sub_mode="nodes"`、payload 强制 `tun_enabled:false`、下载扩展名切 `.json`，并换成 sing-box 专用说明（只监听回环，流量由 Landscape 送进来，不需要 TUN 网卡）。实测 `sing-box-settings`：订阅页签 false、TUN 标签 false、说明 true、开关 0、溢出 0；`mihomo-settings` 三项仍为 true/true/1，未回退。
 
 **AUD-18**：设置页场景卡原本靠 M3 色阶分面，HIG 的页底与卡面同为 `#fff`，5 张未选卡等于没有面。补 `0.5px var(--hig-separator)`，选中卡改填充 + 透明描边；实测亮 `rgba(0,0,0,.1)`、暗 `rgba(255,255,255,.12)`，卡高 122 不变、横向溢出 0，两应用同值。
+
+### 6.8 sing-box 运行态接通（220 实机，1440 亮/暗）
+
+这一轮把 sing-box 从「配置能保存」推到「内核真能起、页面真能读」。实机启动暴露的不是样式问题，而是三个会让应用根本起不来的硬缺陷：
+
+| 缺陷 | 实测现象 | 修法 |
+|---|---|---|
+| `route.rule_set` 写成对象 | 保存时 `sing-box check` 直接报 `cannot unmarshal object into []option.RuleSet` | 改成数组，每项自带 `tag` |
+| 远程 rule-set 首下走默认出站 | 默认出站是代理，节点未通 → 下载 `connection refused` → `FATAL start service`，systemd 连重启 5 次 | 保存时后端 `curl -4` 预下载到 `rule-sets/`，配置引用 `type:local` |
+| 共用 insight 写死 mihomo | sing-box 页请求的是 `/apps/mihomo/insight` | 组件收 `kind`，请求与测速都按当前应用 |
+
+启动成功后，`/configs` 回 `mixed-port:0`，端口改读编译常量；`/proxies` 的策略组是嵌套的（`LAND-PROXY → LAND-AUTO → 节点`），所以节点表与「当前出口」都要递归/顺链解析。实测 `groups=3`、`nodes=1（probe，标记出口）`、`selected=probe`、`errors=[]`、`mode=Rule`、`listen=127.0.0.1:7892`。
+
+**验证**：`sing-box listening:true / active:true`；1440 亮暗截图无横向溢出，页面只出现 sing-box 自身内容（侧栏应用名「mihomo」属导航，不计）；门禁 74 条 0 未达标。测试用的临时 profile、config、rule-sets 与 systemd unit 已删除，服务恢复 `not-found / inactive`。
