@@ -17,6 +17,16 @@ interface IfaceOption {
 export const WAN_NODE_WIDTH = 275;
 /** Rendered card width of a LAN/other node; shared with FlowNode. */
 export const NODE_WIDTH = 235;
+/**
+ * 显式「路由核心」枢纽节点：WAN 口与 LAN/TUN 之间唯一真实存在的 L3 关系
+ * （IP 转发/NAT）在内核里没有成对的 IFLA_MASTER 可读，只能由核心本身表达。
+ * 所有非桥成员的口都经它接入，图里不再有语义不明的孤立节点。
+ */
+export const CORE_NODE_ID = "core";
+export const CORE_NODE_WIDTH = 148;
+export const CORE_NODE_HEIGHT = 104;
+/** 有核心节点时的列间距：多一列，收紧到 112 才能在 1184 内容宽内保持可读。 */
+const CORE_COLUMN_GAP = 112;
 /** Base card height estimate used before the DOM is measured. */
 const NODE_HEIGHT = 136;
 /** Vertical gap between stacked cards: tight rhythm within a column (0.2 × card height). */
@@ -150,12 +160,15 @@ export interface LayoutResult {
 
 /**
  * Layered layout via dagre (`rankdir: LR`): WAN roots in the left column,
- * core roots (bridges / router ifaces) in the middle, bridge members on the
- * right. Invisible edges from WAN roots to core roots force the rank order.
+ * the router core next, core roots (bridges / router ifaces / tun) after it,
+ * bridge members on the right. Edges (not invisible hacks) drive the ranks.
+ * `include_core: false` keeps the legacy 3-column layout for callers that do
+ * not render the core node.
  */
 export function compute_layout(
   devs: NetDev[],
   heights: Map<string, number>,
+  include_core = false,
 ): LayoutResult {
   const graph = new dagre.graphlib.Graph();
   graph.setGraph({
@@ -177,6 +190,13 @@ export function compute_layout(
     const width =
       each.zone_type === IfaceZoneType.wan ? WAN_NODE_WIDTH : NODE_WIDTH;
     graph.setNode(id(each.index), { width, height });
+  }
+
+  if (include_core) {
+    graph.setNode(CORE_NODE_ID, {
+      width: CORE_NODE_WIDTH,
+      height: CORE_NODE_HEIGHT,
+    });
   }
 
   // dagre 的列内顺序不可用：无入边的根会被其排序阶段按插入序降序翻转，
@@ -231,9 +251,18 @@ export function compute_layout(
     (each) => each.zone_type !== IfaceZoneType.wan && is_root(each),
   );
 
-  for (const wan of wan_roots) {
+  if (include_core) {
+    for (const wan of wan_roots) {
+      graph.setEdge(id(wan.index), CORE_NODE_ID, { minlen: 1, weight: 1 });
+    }
     for (const core of core_roots) {
-      graph.setEdge(id(wan.index), id(core.index), { weight: 0 });
+      graph.setEdge(CORE_NODE_ID, id(core.index), { minlen: 1, weight: 1 });
+    }
+  } else {
+    for (const wan of wan_roots) {
+      for (const core of core_roots) {
+        graph.setEdge(id(wan.index), id(core.index), { weight: 0 });
+      }
     }
   }
 
@@ -261,9 +290,22 @@ export function compute_layout(
     });
   }
 
+  if (include_core) {
+    const node = graph.node(CORE_NODE_ID);
+    items.set(CORE_NODE_ID, {
+      id: CORE_NODE_ID,
+      x: node.x,
+      y: node.y,
+      width: node.width,
+      height: node.height,
+      rank: node.rank ?? 0,
+    });
+  }
+
   // dagre 会把节点往邻居中位线方向拉（隐形边/子节点），导致同列间隔不均。
   // 同一 rank（同一列）内改为均匀堆叠：间隔恒为 NODE_SEP，整组保持原中点。
-  // X 方向同样按列规整：相邻列间固定间隔 COLUMN_GAP，与 dagre 的 ranksep 无关。
+  // X 方向同样按列规整：相邻列间固定间隔，与 dagre 的 ranksep 无关。
+  const column_gap = include_core ? CORE_COLUMN_GAP : COLUMN_GAP;
   const by_rank = new Map<number, LayoutItem[]>();
   for (const item of items.values()) {
     const group = by_rank.get(item.rank) ?? [];
@@ -277,7 +319,7 @@ export function compute_layout(
     const column = by_rank.get(rank)!;
     const column_width = Math.max(...column.map((item) => item.width));
     const x_center = column_cursor + column_width / 2;
-    column_cursor += column_width + COLUMN_GAP;
+    column_cursor += column_width + column_gap;
     for (const item of column) {
       item.x = x_center;
     }
@@ -397,6 +439,7 @@ export const useIfaceNodeStore = defineStore(
         const { positions, size } = compute_layout(
           new_value,
           node_heights.value,
+          true,
         );
 
         const available_width = Math.max(
@@ -449,8 +492,70 @@ export const useIfaceNodeStore = defineStore(
             label: "",
             animated: true,
             type: "topo",
-            class: "normal-edge",
+            class: "normal-edge relation-l2",
+            data: { relation: "l2" },
           });
+        }
+
+        // 路由核心：把内核里没有成对对象可读的 L3 关系显式化。
+        // 上联（WAN 根 → 核心）与下联（核心 → LAN/TUN 根）都是事实：
+        // WAN 口是该路由器的出口链路，其余根口由核心提供服务。
+        const wan_roots = new_value.filter(
+          (each) =>
+            each.zone_type === IfaceZoneType.wan &&
+            (each.controller_id === undefined ||
+              !device_indexes.has(each.controller_id)),
+        );
+        const down_roots = new_value.filter(
+          (each) =>
+            each.zone_type !== IfaceZoneType.wan &&
+            (each.controller_id === undefined ||
+              !device_indexes.has(each.controller_id)),
+        );
+
+        if (new_value.length > 0) {
+          const core_position = positions.get(CORE_NODE_ID);
+          if (core_position) {
+            tmp_nodes.push({
+              id: CORE_NODE_ID,
+              data: { wan: wan_roots.length, down: down_roots.length },
+              type: "router-core",
+              label: "",
+              draggable: false,
+              selectable: false,
+              connectable: false,
+              position: {
+                x: offset_x + core_position.x,
+                y: GRAPH_TOP_MARGIN + core_position.y,
+              },
+            });
+          }
+
+          for (const each of wan_roots) {
+            tmp_edges.push({
+              id: `${CORE_NODE_ID}-${each.index}`,
+              source: `${each.index}`,
+              target: CORE_NODE_ID,
+              label: "",
+              animated: false,
+              type: "topo",
+              class: "normal-edge relation-uplink",
+              data: { relation: "uplink" },
+            });
+          }
+
+          for (const each of down_roots) {
+            tmp_edges.push({
+              id: `${CORE_NODE_ID}-${each.index}`,
+              source: CORE_NODE_ID,
+              target: `${each.index}`,
+              label: "",
+              animated: false,
+              type: "topo",
+              class: "normal-edge relation-downlink",
+              data: { relation: "downlink" },
+            });
+          }
         }
 
         bridges.value = new_bridges;

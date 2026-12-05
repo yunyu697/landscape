@@ -19,6 +19,18 @@ export default {
     p2p: "Direct",
     unspecified: "Unspecified",
   },
+  core: {
+    title: "Router core",
+    meta: "{wan} up · {down} down",
+    relation_uplink: "Uplink to core",
+    relation_downlink: "Served by core",
+  },
+  legend: {
+    title: "What the lines mean",
+    l2: "Bridge member",
+    uplink: "Uplink",
+    downlink: "Downlink",
+  },
   load_failed: "Could not load interfaces",
   empty_interfaces: "No network interfaces",
   link_state: {

@@ -12,7 +12,7 @@
 |---|---|
 | 声明路由 / 实际可达 | 36 / 35（`/self-monitor/memory` 因 `capability: mem_track` 未开启被守卫送到 `/unavailable`，属门禁生效） |
 | 采集页面 | 37 个面（36 路由 + 登录页 × 亮/暗） |
-| 台账未关闭 | open 1（AUD-12b 边模型），deferred 1（AUD-D01），其余 15 条 fixed |
+| 台账未关闭 | open 0，deferred 1（AUD-D01），其余 16 条 fixed |
 | 本轮新发现 | 15 条（P1 5 / P2 8 / P3 2）+ 1 条按合同延后项 |
 | 本轮已修 | 0（按技能默认「先不修代码」） |
 
@@ -161,12 +161,12 @@ PACES 覆盖率（分母为设计矩阵，非全部可能组合）：
 - **证据**：`/unavailable` 用琥珀圆 72px；404 用 72px emoji 🤔；返回按钮 24 高、accent 文字 `#007aff` on 16% accent 底，对比 **3.88:1**（13px，AA 需 4.5）。
 - **修复方向**：统一为 `AppIcon` 线性图标 + 同一色（warn/err）；按钮改 28 高、实心 accent 或 `text` on subtle；对比度入判据。
 
-### AUD-12（P2，fixed 文案部分；边模型拆到 AUD-12b）拓扑徽标英文/拼写混排 + 节点缺失连线
-- **PACES**：`(P=看网络拓扑, A=关系完整/文案本地化, C=1440 亮, E=当前 4 节点, S=图画布/节点徽标)`
+### AUD-12（P2，fixed）拓扑徽标英文/拼写混排 + 节点缺失连线
+- **PACES**：`(P=看网络拓扑, A=关系完整/文案本地化, C=1440 亮/暗 + 390 移动, E=当前 4 节点, S=图画布/节点徽标/移动列表)`
 - **证据（修前）**：`.vue-flow__node` = 4（ens18 / br-lan / ens19 / landscape-tun），`.vue-flow__edge` = 1（`4-3`，br-lan→ens19）；ens18 与 landscape-tun 无任何连线。徽标文本 `up / unknown / unsupport`（`unsupport` 拼写错误，且与中文界面混排）。
 - **修复（文案）**：`FlowNode.vue` 的 `status_text` 改走 `topology.link_state.*`（缺键回落 `other`）；`role_tags` 的 `dev_type` / `wifi_type` 改走 `topology.dev_type.*` / `topology.wifi_mode.*`，`te()` 判存在再回落原文；`TopologyDetailPanel.vue` 加 `wifiModeLabel()` 同映射。i18n 中英文补 `dev_type`（以太网/PPPoE/隧道/IPv6 隧道/回环/不支持）与 `wifi_mode`（接入点/客户端/监听/直连/未指定）。说明：`unsupport` 并非手写拼错，它来自 `DeviceType::UnSupport` 的 `#[serde(rename_all="lowercase")]` 序列化值，界面层做映射才是正解。
-- **待确认（AUD-12b）**：WAN 与 tun 是否本就不该连线；若应有边，属数据/边模型缺失，需产品定边语义后再动。
-- **修复方向（剩余）**：按确认结果补 WAN uplink 与 tun 的关系边。
+- **修复（边模型 AUD-12b）**：新增显式「路由核心」枢纽节点，见 6.4 / 6.5。WAN 根口 → 核心为上联，核心 → 其余根口（bridge / tun / 独立 LAN 口）为下联，桥成员仍是 L2 虚线；图上不再有语义不明的孤立点，也没有编造「WAN 直连某个桥」的假关系。
+- **残留**：无。移动端（<960）列表同步显示「→ 路由核心 / ↔ br-lan」，视觉与文案本轮一并收口。
 
 ### AUD-13（P3，fixed）主题菜单混装外观与登录背景参数
 - **证据（修前）**：`theme-menu.png` 352×402，含「外观」分段 + 「登录背景」5 个选项（网络/星座/柔光/网格/关闭）+ 4 个滑块；「关闭」与关闭浮层语义冲突。
@@ -247,19 +247,44 @@ PACES 覆盖率（分母为设计矩阵，非全部可能组合）：
 - **门禁结果**：74 条断言 0 未达标（`audit.md` 中 `^\| ` 行 76 − 2 行表头）；两条新用例实测值：父项 bg `rgba(0,0,0,0)`、子项 bg `rgba(0,122,255,.12)`、分隔线 `1px solid rgba(0,0,0,.1)`、背景项末位「无」。
 - **AUD-D01**：维持 `deferred`，理由与复查触发不变（40×20 为 HIG small 控件合同值，桌面指针场景可接受）。
 
-### 6.4 AUD-12b 边模型取证（只查证，未改代码）
+### 6.4 AUD-12b 边模型取证与根因（2026-12-05，`ea3d5a8c`）
 
 结论：**1 条边不是数据缺失，是图的语义就这么定义的** —— 边只表达「桥成员」一种关系。
 
 - 后端 `LandscapeInterface.controller_id` 直接取自内核 netlink `LinkAttribute::Controller`（即 `IFLA_MASTER`）：`landscape/src/netlink/convert.rs:40`（写入）、`:144`（落结构体）。
-- 前端 `iface_node.ts:436-454` 只用 `controller_id` 建边，且要求 controller 本身也在这批节点里；没有 controller 的口一律无边。
+- 前端 `iface_node.ts` 只用 `controller_id` 建边，且要求 controller 本身也在这批节点里；没有 controller 的口一律无边。
 - 220 实测 `GET /api/v1/interfaces/all_old`：`br-lan` index=4，`ens19` controller_id=4（唯一一条边），`ens18` / `landscape-tun` 为 null；`landscape-tun` 的 dev_type 是 `unsupport`、dev_status `unknown`（TUN 口在 netlink link_type 里没有对应枚举）。
 - 因此「WAN 口连到桥」「tun 连到应用」这两类关系在当前模型里**没有数据来源**：前者是 IP 转发/routing 关系，后者是 flow/app 关系，都不落 `IFLA_MASTER`。
 
-可选方案（成本递增）：
+方案比选（否决「只补说明 / 只补虚线」的折中做法）：
 
-1. **只补说明**：图例或节点区加一句「连线＝桥与其成员口」，把「缺边」解释成「这类关系不在图里」，画面不动。
-2. **补 WAN 转发虚线**：用 `zone_type=wan` 的口 + `services/wan-links` 推导到 br-lan 的虚线（前端可算，无需后端改），语义是「源 NAT 转发」，不是二层从属——必须用虚线 + 不同标签区分，否则与桥成员边混淆。
-3. **补 tun↔flow/app**：需要后端在接口模型里新增关系字段（当前 `controller_id` 装不下），属接口契约变更。
+1. 只补说明 —— 用图例解释「缺边」，画面不变。**否决**：语义缺口还在，用户仍要自己脑补 WAN 与 tun 的位置。
+2. 补 WAN→br-lan 转发虚线 —— 前端可算，但把「三层转发」画成与「二层从属」并列的边，关系类型混在一条线上。**否决**：需要额外的语义标签才能区分，等于用视觉约定补模型。
+3. 后端补 tun↔flow/app 字段 —— 属接口契约变更，成本最高，且只解决 tun 一半。**本轮不做**。
+4. **采纳：显式「路由核心」节点** —— 把「所有口的汇聚点」建成图上一等公民，WAN 根口是它的上联、其余根口是它的下联；桥成员边保持原义（L2 虚线）。关系来源仍是已有的 `zone_type` + `controller_id`，不新增字段、不伪造「WAN 直连某桥」。
 
-建议：先做 1（零风险、当天可落），2 等确认「图要不要表达三层转发」后再动，3 单列 backlog。
+### 6.5 第六轮实测：路由核心落地（220 实机，1440 亮/暗 + 390 移动）
+
+**模型层**：`compute_layout(devs, heights, include_core)` 新增第 3 参（默认 `false` 保持既有 6 个用例与其它调用兼容）。`include_core` 时 dagre 加 `core` 节点，用真实边 `WAN 根 → core`（上联）与 `core → 其余根口`（下联）驱动分列，替代原来「隐形 WAN→core 根」的排序 hack；列间距从 152 收到 112（四列 275 + 112 + 148 + 112 + 235 + 112 + 235 ≈ 1229）。store 的 watch 以 `include_core=true` 调用，并追加 `core` 节点与 `relation-uplink` / `relation-downlink` 边；桥成员边补 `relation-l2` 与 `data.relation`。
+
+**渲染层**：新增 `topology/RouterCoreNode.vue`（148×104，`--hig-card` 哑光底、0.5px separator、28×28 图标块、标题 13/16 600、副行 10/13 `--hig-text3`、`tabular-nums`）。`NetFlow.vue` 注册 `#node-router-core`；核心节点不参与淡化，边淡化按对端判断；上联/下联改 1.2px 细实线无动画、`stroke-opacity .5`，桥成员保留虚线动画；左下补图例「桥成员 / 上联出口 / 下联接入口」。
+
+**实测（本机 220，`all_old` 4 口 + 核心）**：
+
+| 断言 | 修前 | 修后 |
+|---|---|---|
+| `.vue-flow__node` 数 | 4 | **5**（ens18 / br-lan / ens19 / landscape-tun / core） |
+| `.vue-flow__edge` 数 | 1 | **4**（`core-2` 上联、`core-4`、`core-36` 下联、`4-3` L2） |
+| 孤立节点（度 0） | 2（ens18、landscape-tun） | **0** |
+| 1440 画布宽 / 内容宽 | 1104 / 1049 且 zoom 被锁 1.0 → 右列裁切 | 1104 / 1229，fit 后 **zoom 0.859**，最右卡片右边界 1376 < 1440 |
+| 核心节点盒 | — | 148×104 → 屏幕 127×89 @0.859 |
+| 图例 | 无 | 238×27，「桥成员 / 上联出口 / 下联接入口」，与 minimap 间距 14px |
+
+**顺带修掉的两个真缺陷**（都是本轮实测暴露，不是新功能）：
+
+- **fit 不收敛导致右列被裁**：`fitView` 在节点尚未测量时保持 `zoom=1`，四列内容（1229）超出画布（1104），ens19 被切掉 125px。`NetFlow.vue` 新增 `ensureContentWithinView()`：按实测包围盒二次收敛，`zoom ∈ [0.78, 1]` 且内容居中；实测 1440 全量可见、1100 宽走移动列表分支。
+- **面板打开时选中节点被盖住**：`ensureSelectionVisible()` 用 `shell.querySelector(".topology-side-panel")` 取面板，但面板与画布是同级节点 → 恒为 `null`，`right_limit` 退化成画布右边界，选中卡整张藏在面板下（修前 br-lan 绝对定位 943–1178，面板左边界 916）。改从 `document` 取面板后实测选中卡 712–914 < 面板 916，完整可见。
+
+**移动端（390）**：列表态显示 `→ 路由核心`（WAN / br-lan / tun）与 `↔ br-lan`（ens19）；`dev_kind` / 状态 / 关系文案全部走 i18n；`MobileTopology.vue` 残留的 `--m3-*` 令牌（HIG 构建下未定义，卡片无底色无描边）替换为 `--hig-*`，实测卡片 `--hig-card` 底 + 0.5px separator + r7。
+
+**测试**：`pnpm test` 18 用例通过（新增「四列结构」与「不带核心保持旧三列」两条）；`pnpm build`（含 `vue-tsc`）通过；门禁 74 条断言 0 未达标。

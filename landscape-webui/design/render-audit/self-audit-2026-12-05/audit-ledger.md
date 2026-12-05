@@ -20,7 +20,7 @@
 | AUD-10 | P2 | 页面标题位置/字重不统一（顶栏 vs 内容 h1；about 700） | fixed | 2026-12-05 | 2026-12-05 | — | 标题规范定稿后 |
 | AUD-11 | P2 | 两套错误页视觉（琥珀圆 vs emoji）；返回按钮对比 3.88:1 | fixed | 2026-12-05 | 2026-12-05 | — | 错误页统一后 |
 | AUD-12 | P2 | 拓扑徽标漏英文原始枚举（`up`/`unknown`/`unsupport`），与中文界面混排 | fixed | 2026-12-05 | 2026-12-05 | `FlowNode.vue` 徽标走 `link_state`/`dev_type`/`wifi_mode`，`TopologyDetailPanel.vue` 加 `wifiModeLabel()` | — |
-| AUD-12b | P2 | 拓扑图只画「桥成员」一种关系，WAN 口与 tun 天然无边（已定位：非数据缺陷，是语义缺口） | open | 2026-12-05 | 2026-12-05 | 待定是否画「WAN→br-lan 转发」虚线；tun↔flow 需后端补关系字段 | 产品确认图的语义范围后 |
+| AUD-12b | P2 | 拓扑图只画「桥成员」一种关系，WAN 口与 tun 天然无边（已定位：非数据缺陷，是语义缺口） | fixed | 2026-12-05 | 2026-12-05 | 新增「路由核心」枢纽节点：WAN 根口上联、其余根口下联，桥成员保留 L2 虚线；不新增后端字段 | 新增接口关系类型或改边语义后 |
 | AUD-13 | P3 | 主题菜单混装外观与登录背景参数，「关闭」语义冲突 | fixed | 2026-12-05 | 2026-12-05 | `ThemeMenu.vue` 背景段独立 + i18n 改「无/None」 | — |
 | AUD-14 | P3 | 侧栏父子同时浅蓝 pill，层级被拉平 | fixed | 2026-12-05 | 2026-12-05 | 父级删 `aria-current` + `hig.css :has(.rail-child)` 去底 | — |
 | AUD-D01 | P3 | 40×20 文字按钮命中区 <24（技能阈值） | deferred | 2026-12-05 | 2026-12-05 | 20 为 HIG kit small 控件合同值，桌面指针场景可接受；改大会破坏已批密度 | 进入触控/遥控器场景，或用户反馈点击困难 |
@@ -53,3 +53,9 @@
   - AUD-00：门禁加 `c.styles` 结构断言分支（absentAttr / attr+equals / text 数组 / prop equals/notEquals，支持 click 先开浮层），新增「侧栏选中 1440」与「主题菜单 1440」两用例 7 条断言，总 74 条 0 未达标。
   - AUD-D01 维持 deferred，理由与复查触发不变。
 - 2026-12-05 AUD-12b 根因定位（只查证，未改代码）：边集只表达桥从属关系。后端 `controller_id` 取自内核 `IFLA_MASTER`（`netlink/convert.rs:40,144`），前端仅按它建边（`stores/iface_node.ts:436-454`）；220 实测 `ens19.controller_id=4（br-lan）`，`ens18` 与 `landscape-tun` 均为 null，故 1 条边是模型必然结果，不是数据缺失。
+- 2026-12-05 AUD-12b 根因修复（第六轮，220 实机 1440 亮/暗 + 390 移动）：
+  - 模型：`compute_layout` 增 `include_core`（默认 false 兼容旧调用），新增 `core` 节点与真实上联/下联边；四列列距 152→112（内容 1229）。store 追加 `core` 节点与 `relation-uplink` / `relation-downlink`，桥成员边补 `relation-l2`。
+  - 渲染：新增 `topology/RouterCoreNode.vue`（148×104 哑光卡）；`NetFlow.vue` 注册 `#node-router-core`、核心不淡化、上联/下联 1.2px 细实线无动画、左下补图例；`MobileTopology.vue` 补「→ 路由核心」并把残留 `--m3-*` 令牌换成 `--hig-*`。
+  - 实测：节点 4→5、边 1→4、孤立点 2→0；fit 后 zoom 0.859，最右卡 1376 < 1440，无裁切。
+  - 顺带修复：`ensureContentWithinView()` 解决 `fitView` 在未测量时锁 1.0 导致右列被裁；`ensureSelectionVisible()` 改为从 `document` 取 `.topology-side-panel`（原 `shell.querySelector` 恒空 → 选中卡被面板盖住）。实测选中卡 712–914 < 面板左边界 916。
+  - 测试：`pnpm test` 18 通过；`pnpm build`（含 `vue-tsc`）通过；门禁 74 条 0 未达标。

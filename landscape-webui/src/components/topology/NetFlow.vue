@@ -10,6 +10,7 @@ import { useI18n } from "vue-i18n";
 import { add_controller, set_controller } from "@/api/network";
 import FlowHeaderExtra from "@/components/topology/FlowHeaderExtra.vue";
 import FlowNode from "@/components/topology/FlowNode.vue";
+import RouterCoreNode from "@/components/topology/RouterCoreNode.vue";
 import TopologyEdge from "@/components/topology/TopologyEdge.vue";
 import MobileTopology from "@/components/topology/MobileTopology.vue";
 import TopologyDetailDrawer from "./TopologyDetailDrawer.vue";
@@ -18,6 +19,7 @@ import { NetDev } from "@/lib/network/dev";
 import { getBridgeAttachIssue } from "@/lib/network/topology";
 import { IfaceZoneType } from "@landscape-router/types/api/schemas";
 import { useIfaceNodeStore } from "@/stores/iface_node";
+import { CORE_NODE_ID } from "@/stores/iface_node";
 import { useTopologyMetricsStore } from "@/stores/topologyMetrics";
 
 interface Props {
@@ -85,10 +87,17 @@ const highlightedIfaces = computed(() => {
 const flowNodes = computed(() => {
   const highlighted = highlightedIfaces.value;
 
-  return ifaceNodeStore.nodes.map((node) => ({
-    ...node,
-    class: highlighted && !highlighted.has(Number(node.id)) ? "is-dimmed" : "",
-  }));
+  return ifaceNodeStore.nodes.map((node) => {
+    // 核心节点始终留在画面上：它不属于任何网口，选中某个口时不该被淡化。
+    const is_core = node.id === CORE_NODE_ID;
+    return {
+      ...node,
+      class:
+        !is_core && highlighted && !highlighted.has(Number(node.id))
+          ? "is-dimmed"
+          : "",
+    };
+  });
 });
 const ifaceStatsByIfindex = computed(
   () =>
@@ -97,18 +106,30 @@ const ifaceStatsByIfindex = computed(
 const flowEdges = computed(() => {
   const highlighted = highlightedIfaces.value;
 
-  return ifaceNodeStore.edges.map((edge) => ({
-    ...edge,
-    class: [
-      "normal-edge",
-      highlighted &&
-      (!highlighted.has(Number(edge.source)) ||
-        !highlighted.has(Number(edge.target)))
-        ? "is-dimmed"
-        : "",
-      edge.id === selectedEdgeId.value ? "is-selected" : "",
-    ],
-  }));
+  return ifaceNodeStore.edges.map((edge) => {
+    let dimmed = false;
+    if (highlighted) {
+      if (edge.source === CORE_NODE_ID || edge.target === CORE_NODE_ID) {
+        const other =
+          edge.source === CORE_NODE_ID ? edge.target : edge.source;
+        dimmed = !highlighted.has(Number(other));
+      } else {
+        dimmed =
+          !highlighted.has(Number(edge.source)) ||
+          !highlighted.has(Number(edge.target));
+      }
+    }
+
+    return {
+      ...edge,
+      class: [
+        "normal-edge",
+        edge.data?.relation ? `relation-${edge.data.relation}` : "",
+        dimmed ? "is-dimmed" : "",
+        edge.id === selectedEdgeId.value ? "is-selected" : "",
+      ],
+    };
+  });
 });
 const miniMapMaskColor = computed(() =>
   changeColor(themeVars.value.primaryColor, { alpha: 0.08 }),
@@ -147,6 +168,60 @@ function closePanel() {
   selectedIfaceId.value = null;
 }
 
+/**
+ * fitView 依赖 VueFlow 内部已完成节点测量：挂载首帧节点数还是 0 时它会保持
+ * zoom=1，四列拓扑（WAN → 路由核心 → 接入口 → 桥成员，约 1230px）在 1440
+ * 宽（画布 1104）下右侧接口会被裁掉。这里按实测包围盒再收敛一次，确保内容
+ * 完整落在画布内，同时不低于可读缩放。
+ */
+async function ensureContentWithinView(mode: "overview" | "readable") {
+  const shell = containerRef.value?.querySelector<HTMLElement>(".vue-flow");
+  if (!shell) {
+    return;
+  }
+
+  const nodes = [...shell.querySelectorAll<HTMLElement>(".vue-flow__node")];
+  if (nodes.length === 0) {
+    return;
+  }
+
+  const viewport = getViewport();
+  const shell_rect = shell.getBoundingClientRect();
+  const margin = 24;
+  const rects = nodes.map((node) => node.getBoundingClientRect());
+  const left = Math.min(...rects.map((rect) => rect.left));
+  const right = Math.max(...rects.map((rect) => rect.right));
+  const top = Math.min(...rects.map((rect) => rect.top));
+  const bottom = Math.max(...rects.map((rect) => rect.bottom));
+
+  const content_w = (right - left) / viewport.zoom;
+  const content_h = (bottom - top) / viewport.zoom;
+  const avail_w = shell_rect.width - margin * 2;
+  const avail_h = shell_rect.height - margin * 2;
+  const fitted = Math.min(1, avail_w / content_w, avail_h / content_h);
+
+  if (fitted >= viewport.zoom - 0.005) {
+    return;
+  }
+
+  const min_zoom = mode === "overview" ? 0.3 : MIN_READABLE_ZOOM;
+  const zoom = Math.max(fitted, min_zoom);
+  // 内容原点在画布坐标系里的位置（当前 zoom 与位移已知）
+  const origin_x = (left - shell_rect.left - viewport.x) / viewport.zoom;
+  const origin_y = (top - shell_rect.top - viewport.y) / viewport.zoom;
+  const screen_left = shell_rect.left + margin + (avail_w - content_w * zoom) / 2;
+  const screen_top = shell_rect.top + margin + (avail_h - content_h * zoom) / 2;
+
+  await setViewport(
+    {
+      x: screen_left - shell_rect.left - origin_x * zoom,
+      y: screen_top - shell_rect.top - origin_y * zoom,
+      zoom,
+    },
+    { duration: 0 },
+  );
+}
+
 async function fitTopology(mode: "overview" | "readable" = "readable") {
   // 面板打开时可用宽度只剩约 600px，整图 fit 会把内容缩到 0.4 以下、字全糊；
   // 改为保持当前缩放，只把被选中的接口推到面板左边（LS-27）
@@ -174,6 +249,10 @@ async function fitTopology(mode: "overview" | "readable" = "readable") {
   }
 
   await fitView(fit_params);
+
+  if (!panelOpen.value) {
+    await ensureContentWithinView(mode);
+  }
 
   if (
     !ifaceNodeStore.nodes.length ||
@@ -220,7 +299,9 @@ async function ensureSelectionVisible() {
     return;
   }
 
-  const panel = shell.querySelector<HTMLElement>(".topology-side-panel");
+  // 面板与画布是同级节点，不在 shell 子树内，必须从 document 取；否则
+  // panel 恒为 null、right_limit 退化成画布右边界，选中的接口仍被面板盖住。
+  const panel = document.querySelector<HTMLElement>(".topology-side-panel");
   const node_el = shell.querySelector<HTMLElement>(`.vue-flow__node[data-id="${ifindex}"]`);
   if (!node_el) {
     return;
@@ -516,6 +597,10 @@ onPaneClick(() => {
         <TopologyEdge v-bind="edgeProps" />
       </template>
 
+      <template #node-router-core="nodeProps">
+        <RouterCoreNode :data="nodeProps.data" />
+      </template>
+
       <template #node-netflow="nodeProps">
         <FlowNode
           :node="nodeProps.data"
@@ -530,6 +615,26 @@ onPaneClick(() => {
       </template>
 
       <FlowHeaderExtra @fit-view="handleFitOverview" />
+
+      <div
+        v-if="!isDrawerMode"
+        class="topology-legend nopan"
+        data-testid="topology-legend"
+        :aria-label="t('topology.legend.title')"
+      >
+        <span class="topology-legend__item">
+          <i class="topology-legend__line topology-legend__line--l2" />
+          {{ t("topology.legend.l2") }}
+        </span>
+        <span class="topology-legend__item">
+          <i class="topology-legend__line topology-legend__line--up" />
+          {{ t("topology.legend.uplink") }}
+        </span>
+        <span class="topology-legend__item">
+          <i class="topology-legend__line topology-legend__line--down" />
+          {{ t("topology.legend.downlink") }}
+        </span>
+      </div>
 
       <MiniMap
         v-if="!isDrawerMode"
@@ -615,6 +720,63 @@ onPaneClick(() => {
   box-shadow: none;
   padding: 0;
   transition: opacity 0.18s ease;
+}
+
+.topology-flow :deep(.vue-flow__node-router-core) {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+
+/* L3 关系（上联/下联）用细实线，与 L2 桥成员的虚线动画区分开。 */
+.topology-flow :deep(.vue-flow__edge.relation-uplink .topo-edge__line),
+.topology-flow :deep(.vue-flow__edge.relation-downlink .topo-edge__line) {
+  stroke-width: 1.2;
+  stroke-dasharray: none;
+  animation: none;
+  stroke-opacity: 0.5;
+}
+
+.topology-legend {
+  position: absolute;
+  left: 212px;
+  bottom: 20px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: var(--hig-r-6);
+  border: 0.5px solid var(--hig-separator);
+  background: var(--hig-card);
+  font-size: var(--hig-ts-10);
+  line-height: 13px;
+  color: var(--hig-text2);
+}
+
+.topology-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.topology-legend__line {
+  width: 18px;
+  height: 0;
+  border-top-width: 1.5px;
+  border-top-style: dashed;
+  border-top-color: var(--topology-flow-edge);
+}
+
+.topology-legend__line--l2 {
+  border-top-style: dashed;
+}
+
+.topology-legend__line--up,
+.topology-legend__line--down {
+  border-top-width: 1.2px;
+  border-top-style: solid;
 }
 
 .topology-flow :deep(.vue-flow__edge-path) {

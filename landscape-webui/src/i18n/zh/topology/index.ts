@@ -19,6 +19,18 @@ export default {
     p2p: "直连",
     unspecified: "未指定",
   },
+  core: {
+    title: "路由核心",
+    meta: "上联 {wan} · 下联 {down}",
+    relation_uplink: "上联到核心",
+    relation_downlink: "由核心接入",
+  },
+  legend: {
+    title: "连线含义",
+    l2: "桥成员",
+    uplink: "上联出口",
+    downlink: "下联接入口",
+  },
   load_failed: "无法获取接口列表",
   empty_interfaces: "暂无网络接口",
   link_state: {
