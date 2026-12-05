@@ -123,14 +123,6 @@ function fmt_time(ts?: number): string {
   return sameDay ? clock : `${p(d.getMonth() + 1)}-${p(d.getDate())} ${clock}`;
 }
 
-/// 后端 `version` 是整行启动 banner（带 go 版本和编译时间），
-/// 直接铺在状态栏里 390 宽会折成三行。只取 `v1.19.34`，原文留给 title。
-const short_version = computed(() => {
-  const raw = data.value?.version ?? "";
-  const m = raw.match(/v\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?/);
-  return m ? m[0] : raw;
-});
-
 /// 流量是 0 时别写「↑0 ↓0」——那是"没有流量"，不是"流量是零字节"，画成破折号更省眼。
 function fmt_flow(up: number, down: number): string {
   if (!up && !down) return "—";
@@ -265,11 +257,7 @@ onBeforeUnmount(() => {
 
     <template v-else-if="data">
       <div class="bar">
-        <span class="bar__state">
-          <span class="dot" aria-hidden="true" />
-          {{ t("apps.mihomo_insight.running") }}
-        </span>
-        <span v-if="data.version" class="bar__meta" :title="data.version">{{ short_version }}</span>
+        <!-- 运行状态与版本已由页头统一展示，这里只留本页自己的元信息，避免同屏两处互否 -->
         <span v-if="data.mode" class="bar__meta">{{ data.mode }}</span>
         <span class="bar__spacer" />
         <span class="bar__meta">{{ t("apps.mihomo_insight.updated", { time: fmt_time(data.generated_at) }) }}</span>

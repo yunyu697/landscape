@@ -50,6 +50,97 @@
           "props": [
             "borderTopLeftRadius"
           ]
+        },
+        {
+          "key": "chip",
+          "design": ".tag",
+          "app": ".app-head__chip",
+          "props": [
+            "height",
+            "borderTopLeftRadius",
+            "fontSize",
+            "lineHeight"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "表单控件 1440",
+      "design": "design-baseline/hig-light-1440.html",
+      "path": "/config",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "contract": [
+        {
+          "key": "input",
+          "sel": ".layout-content .n-input",
+          "prop": "height",
+          "token": "control.height.regular"
+        },
+        {
+          "key": "input",
+          "sel": ".layout-content .n-input",
+          "prop": "borderTopLeftRadius",
+          "token": "radius.control.regular"
+        },
+        {
+          "key": "input",
+          "sel": ".layout-content .n-input",
+          "prop": "fontSize",
+          "token": "text.control.regular"
+        },
+        {
+          "key": "select",
+          "sel": ".layout-content .n-base-selection",
+          "prop": "height",
+          "token": "control.height.large"
+        },
+        {
+          "key": "select",
+          "sel": ".layout-content .n-base-selection",
+          "prop": "borderTopLeftRadius",
+          "token": "radius.control.large"
+        }
+      ]
+    },
+    {
+      "name": "表格与标签 1440",
+      "design": "design-baseline/hig-light-1440.html",
+      "path": "/domains/certs",
+      "width": 1440,
+      "height": 1000,
+      "maps": [
+        {
+          "key": "table-row",
+          "design": ".trow",
+          "app": ".n-data-table-td",
+          "props": [
+            "height",
+            "fontSize",
+            "lineHeight"
+          ]
+        },
+        {
+          "key": "table-head",
+          "design": ".table-head",
+          "app": ".n-data-table-th",
+          "props": [
+            "height",
+            "fontSize",
+            "lineHeight"
+          ]
+        },
+        {
+          "key": "tag",
+          "design": ".tag",
+          "app": ".n-tag",
+          "props": [
+            "height",
+            "borderTopLeftRadius",
+            "fontSize",
+            "lineHeight"
+          ]
         }
       ]
     },

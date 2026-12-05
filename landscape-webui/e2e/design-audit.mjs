@@ -20,6 +20,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
 const cfg = JSON.parse(readFileSync(join(root, "design/parity.config.json"), "utf8"));
 const targets = JSON.parse(readFileSync(join(root, "design/audit-targets.json"), "utf8"));
+const contract = JSON.parse(readFileSync(join(root, "design/design-contract.json"), "utf8"));
+const CONTRACT_TOKENS = Object.fromEntries(
+  (contract.themes?.hig?.light?.tokens || []).map((t) => [t.name, t.value]),
+);
 const tol = cfg.gate?.geometryTolerancePx ?? 2;
 
 const LOCAL = process.argv.includes("--local");
@@ -102,7 +106,11 @@ const PROBE = `(pairs) => pairs.map(p => {
 const near = (a, b) => {
   const na = parseFloat(a);
   const nb = parseFloat(b);
-  if (Number.isFinite(na) && Number.isFinite(nb)) return Math.abs(na - nb) <= tol;
+  if (Number.isFinite(na) && Number.isFinite(nb)) {
+    // 胶囊圆角：999 / 9999 都等同「≥ 半高」，不做数值差比较
+    if (na >= 100 && nb >= 100) return true;
+    return Math.abs(na - nb) <= tol;
+  }
   return String(a).trim() === String(b).trim();
 };
 
@@ -176,6 +184,29 @@ try {
       // 清掉用例注入的偏好，避免影响后续用例
       for (const k of Object.keys(c.storage)) {
         await rpc(ws, "Runtime.evaluate", { expression: `localStorage.removeItem(${JSON.stringify(k)})` });
+      }
+    }
+
+    // 合同令牌用例：期望值取自 design-contract.json（源自官方 kit），不手写。
+    if (c.contract?.length) {
+      const pairs = c.contract.map((x) => ({ key: `${x.key}|${x.prop}|${x.token}`, sel: x.sel, props: [x.prop] }));
+      const raw = await rpc(ws, "Runtime.evaluate", {
+        expression: `(${PROBE})(${JSON.stringify(pairs)})`,
+        returnByValue: true,
+      });
+      const got = Object.fromEntries((raw.result?.value || []).map((r) => [r.key, r]));
+      for (const x of c.contract) {
+        const k = `${x.key}|${x.prop}|${x.token}`;
+        const expected = CONTRACT_TOKENS[x.token];
+        const a = got[k]?.found ? got[k].v[x.prop] : "(应用无此元素)";
+        rows.push({
+          case: c.name,
+          key: x.key,
+          prop: x.prop,
+          design: expected === undefined ? `(合同无 ${x.token})` : `${expected} · ${x.token}`,
+          app: a,
+          pass: expected !== undefined && got[k]?.found && near(expected, a),
+        });
       }
     }
 

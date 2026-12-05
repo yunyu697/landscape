@@ -353,33 +353,10 @@ a:focus-visible {
   .m3-rail .rail-item, .m3-tabs .m3-tab, .n-card, .n-button { transition: none; }
 }
 
-/* One control shape across forms: 12px rounded rectangles, never pills */
-.n-base-selection,
-.n-base-selection .n-base-selection-label,
-.n-date-picker,
-.n-input-number .n-input,
-.n-input {
-  border-radius: 12px !important;
-}
-.n-input-number .n-input-number-suffix {
-  border-radius: 0 12px 12px 0;
-}
-
-/* Tabs / tags / alerts: 全站的直角都出在这三处，Naive 默认是 3px 甚至 0 */
-.n-tabs {
-  --n-tab-border-radius: 12px;
-}
+/* 控件与页签的形状数值属皮肤层（DPP §7.1），见 styles/hig.css 的 controls 段。
+   这里只保留与形状无关的表面色，避免旧皮肤的硬编码圆角压过 HIG 令牌。 */
 .n-tabs .n-tabs-rail {
-  border-radius: 16px !important;
-  padding: 4px !important;
   background-color: var(--m3-surface-high) !important;
-}
-.n-tabs .n-tabs-tab {
-  border-radius: 12px !important;
-}
-.n-tabs .n-tabs-tab.n-tabs-tab--active,
-.n-tabs .n-tabs-tab--active::before {
-  border-radius: 12px !important;
 }
 .n-tabs .n-tabs-tab--active {
   background-color: var(--m3-surface-lowest) !important;

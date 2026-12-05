@@ -1,0 +1,3008 @@
+[
+ {
+  "url": "/",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 5,
+   "r": [
+    "7px"
+   ],
+   "bg": [
+    "rgb(255, 255, 255)"
+   ],
+   "shadow": [
+    "color(srgb 0 0 0 / 0.0680784) 0px 1px 2px 0px, color(srgb 0 0 0 / 0.042549) 0px 2px 6px 0px"
+   ],
+   "pad": [
+    "0px"
+   ]
+  },
+  "cardFirst": {
+   "w": 546,
+   "h": 280,
+   "x": 296,
+   "y": 115.2
+  },
+  "smallTargets": [
+   {
+    "t": "编辑卡片",
+    "w": 88,
+    "h": 20,
+    "x": 1312,
+    "y": 83.6
+   },
+   {
+    "t": "刷新",
+    "w": 16,
+    "h": 16,
+    "x": 1257.8,
+    "y": 419.2
+   },
+   {
+    "t": "域名规则",
+    "w": 56,
+    "h": 16,
+    "x": 1279.8,
+    "y": 419.2
+   },
+   {
+    "t": "IP 规则",
+    "w": 46.2,
+    "h": 16,
+    "x": 1341.8,
+    "y": 419.2
+   },
+   {
+    "t": "看详细信息",
+    "w": 65,
+    "h": 19,
+    "x": 308,
+    "y": 948.2
+   }
+  ],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [
+   {
+    "t": "x86_64",
+    "w": 44.9,
+    "h": 16,
+    "x": 785.1,
+    "y": 127.2,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "0.29.2",
+    "w": 39.9,
+    "h": 16,
+    "x": 790.1,
+    "y": 269.8,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "2 核心",
+    "w": 40.3,
+    "h": 16,
+    "x": 1347.7,
+    "y": 127.2,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "1.93 GB",
+    "w": 48.1,
+    "h": 16,
+    "x": 781.9,
+    "y": 419.2,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "运行中",
+    "w": 42,
+    "h": 16,
+    "x": 788,
+    "y": 711.2,
+    "r": "999px",
+    "fs": "10px"
+   }
+  ],
+  "inputHeights": [],
+  "tabs": [
+   {
+    "t": "系统概览",
+    "w": 72,
+    "h": 24,
+    "x": 258,
+    "y": 13.5,
+    "r": "5px",
+    "bg": "rgb(255, 255, 255)",
+    "fs": "13px"
+   },
+   {
+    "t": "网络拓扑",
+    "w": 72,
+    "h": 24,
+    "x": 332,
+    "y": 13.5,
+    "r": "5px",
+    "bg": "rgba(0, 0, 0, 0)",
+    "fs": "13px"
+   }
+  ],
+  "tabWrap": [
+   {
+    "w": 150,
+    "h": 28,
+    "x": 256,
+    "y": 11.5,
+    "r": "6px",
+    "bg": "rgb(245, 245, 247)"
+   }
+  ],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": {
+   "t": "系统概览",
+   "fs": "17px",
+   "fw": "600"
+  },
+  "loadMs": 1847,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/topology",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 0,
+   "r": [],
+   "bg": [],
+   "shadow": [],
+   "pad": []
+  },
+  "cardFirst": null,
+  "smallTargets": [
+   {
+    "t": "新建 PPPoE 连接",
+    "w": 16,
+    "h": 16,
+    "x": 541.8,
+    "y": 187.4
+   },
+   {
+    "t": "MSS",
+    "w": 36.3,
+    "h": 17,
+    "x": 324,
+    "y": 276.7
+   },
+   {
+    "t": "HC",
+    "w": 29.8,
+    "h": 17,
+    "x": 366.3,
+    "y": 276.7
+   },
+   {
+    "t": "IP",
+    "w": 23.9,
+    "h": 17,
+    "x": 402.1,
+    "y": 276.7
+   },
+   {
+    "t": "NAT",
+    "w": 36.5,
+    "h": 17,
+    "x": 432,
+    "y": 276.7
+   },
+   {
+    "t": "FW",
+    "w": 31.7,
+    "h": 17,
+    "x": 474.5,
+    "y": 276.7
+   },
+   {
+    "t": "PD",
+    "w": 29.1,
+    "h": 17,
+    "x": 512.2,
+    "y": 276.7
+   },
+   {
+    "t": "WR",
+    "w": 32.5,
+    "h": 17,
+    "x": 547.3,
+    "y": 276.7
+   },
+   {
+    "t": "DHCPv4",
+    "w": 57,
+    "h": 17,
+    "x": 751,
+    "y": 222
+   },
+   {
+    "t": "LANv6",
+    "w": 47.7,
+    "h": 17,
+    "x": 814,
+    "y": 222
+   },
+   {
+    "t": "LR",
+    "w": 26.7,
+    "h": 17,
+    "x": 867.7,
+    "y": 222
+   }
+  ],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [
+   {
+    "t": "up",
+    "w": 23.2,
+    "h": 16,
+    "x": 563.8,
+    "y": 187.4,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "WAN",
+    "w": 36.3,
+    "h": 16,
+    "x": 336,
+    "y": 214.6,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "ethernet",
+    "w": 49.8,
+    "h": 16,
+    "x": 378.3,
+    "y": 214.6,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "up",
+    "w": 23.2,
+    "h": 16,
+    "x": 950.8,
+    "y": 149.2,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "LAN",
+    "w": 31.5,
+    "h": 16,
+    "x": 763,
+    "y": 176.4,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "bridge",
+    "w": 39.6,
+    "h": 16,
+    "x": 800.5,
+    "y": 176.4,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "ethernet",
+    "w": 49.8,
+    "h": 16,
+    "x": 846.2,
+    "y": 176.4,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "up",
+    "w": 23.2,
+    "h": 16,
+    "x": 1337.8,
+    "y": 266.7,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "未分区",
+    "w": 42,
+    "h": 16,
+    "x": 1150,
+    "y": 293.9,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "ethernet",
+    "w": 49.8,
+    "h": 16,
+    "x": 1198,
+    "y": 293.9,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "unknown",
+    "w": 52.9,
+    "h": 16,
+    "x": 921.1,
+    "y": 279.2,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "未分区",
+    "w": 42,
+    "h": 16,
+    "x": 763,
+    "y": 306.4,
+    "r": "999px",
+    "fs": "10px"
+   }
+  ],
+  "inputHeights": [],
+  "tabs": [
+   {
+    "t": "系统概览",
+    "w": 72,
+    "h": 24,
+    "x": 258,
+    "y": 13.5,
+    "r": "5px",
+    "bg": "rgba(0, 0, 0, 0)",
+    "fs": "13px"
+   },
+   {
+    "t": "网络拓扑",
+    "w": 72,
+    "h": 24,
+    "x": 332,
+    "y": 13.5,
+    "r": "5px",
+    "bg": "rgb(255, 255, 255)",
+    "fs": "13px"
+   }
+  ],
+  "tabWrap": [
+   {
+    "w": 150,
+    "h": 28,
+    "x": 256,
+    "y": 11.5,
+    "r": "6px",
+    "bg": "rgb(245, 245, 247)"
+   }
+  ],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1874,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/flow",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 1,
+   "r": [
+    "7px"
+   ],
+   "bg": [
+    "rgb(255, 255, 255)"
+   ],
+   "shadow": [
+    "color(srgb 0 0 0 / 0.0680784) 0px 1px 2px 0px, color(srgb 0 0 0 / 0.042549) 0px 2px 6px 0px"
+   ],
+   "pad": [
+    "0px"
+   ]
+  },
+  "cardFirst": {
+   "w": 560,
+   "h": 224,
+   "x": 282,
+   "y": 66
+  },
+  "smallTargets": [
+   {
+    "t": "DNS",
+    "w": 40.8,
+    "h": 20,
+    "x": 723.5,
+    "y": 78
+   },
+   {
+    "t": "目标 IP",
+    "w": 53.6,
+    "h": 20,
+    "x": 776.4,
+    "y": 78
+   },
+   {
+    "t": "创建一个新 Flow",
+    "w": 104.7,
+    "h": 20,
+    "x": 421.6,
+    "y": 206
+   },
+   {
+    "t": "清理路由缓存",
+    "w": 88,
+    "h": 20,
+    "x": 538.4,
+    "y": 206
+   },
+   {
+    "t": "分流追踪",
+    "w": 64,
+    "h": 20,
+    "x": 638.4,
+    "y": 206
+   }
+  ],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [
+   "未被其他 Flow 匹配的流量 将按默认 Flow 中的规则进行处理 创建一个新 Flow 清理路由缓存 分流追踪",
+   "",
+   "未被其他 Flow 匹配的流量 将按默认 Flow 中的规则进行处理",
+   "创建一个新 Flow 清理路由缓存 分流追踪"
+  ],
+  "emptyTexts": [],
+  "chips": [],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1891,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/mac-binding",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 0,
+   "r": [],
+   "bg": [],
+   "shadow": [],
+   "pad": []
+  },
+  "cardFirst": null,
+  "smallTargets": [],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [
+   "暂无设备绑定信息 立刻添加",
+   "",
+   "暂无设备绑定信息",
+   "立刻添加"
+  ],
+  "emptyTexts": [
+   "暂无设备绑定信息"
+  ],
+  "chips": [],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1989,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/network/lan-devices",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 0,
+   "r": [],
+   "bg": [],
+   "shadow": [],
+   "pad": []
+  },
+  "cardFirst": null,
+  "smallTargets": [
+   {
+    "t": "添加设备绑定",
+    "w": 16,
+    "h": 16,
+    "x": 1379,
+    "y": 127.6
+   }
+  ],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [],
+  "emptyTexts": [
+   "—"
+  ],
+  "chips": [
+   {
+    "t": "DHCP",
+    "w": 39.9,
+    "h": 16,
+    "x": 610.8,
+    "y": 129.2,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "在线",
+    "w": 32,
+    "h": 16,
+    "x": 829,
+    "y": 129.9,
+    "r": "999px",
+    "fs": "10px"
+   }
+  ],
+  "inputHeights": [
+   24
+  ],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1906,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/network/routes",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 0,
+   "r": [],
+   "bg": [],
+   "shadow": [],
+   "pad": []
+  },
+  "cardFirst": null,
+  "smallTargets": [],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [
+   "归属 网卡 网卡 IP 网关 权重 健康 默认路由 来源 没有 IPv6 上游路由。上游下发 IPv6 前缀后，这里会列",
+   "没有 IPv6 上游路由。上游下发 IPv6 前缀后，这里会列出来。",
+   "没有 IPv6 上游路由。上游下发 IPv6 前缀后，这里会列出来。",
+   "没有 IPv6 上游路由。上游下发 IPv6 前缀后，这里会列出来。"
+  ],
+  "emptyTexts": [
+   "没有 IPv6 上游路由。上游下发 IPv6 前缀后，这里会列出来。"
+  ],
+  "chips": [
+   {
+    "t": "默认路由",
+    "w": 52,
+    "h": 16,
+    "x": 1216,
+    "y": 223,
+    "r": "999px",
+    "fs": "10px"
+   }
+  ],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1914,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/network/ipv6-pd",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 0,
+   "r": [],
+   "bg": [],
+   "shadow": [],
+   "pad": []
+  },
+  "cardFirst": null,
+  "smallTargets": [],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [
+   "还没有上游下发 IPv6 PD 前缀。需要运营商支持前缀委派，并在 WAN 口开启 DHCPv6-PD 后这里才会出现内",
+   "",
+   "还没有上游下发 IPv6 PD 前缀。需要运营商支持前缀委派，并在 WAN 口开启 DHCPv6-PD 后这里才会出现内"
+  ],
+  "emptyTexts": [
+   "还没有上游下发 IPv6 PD 前缀。需要运营商支持前缀委派，并在 WAN 口开启 DHCPv6-PD 后这里才会出现内容。"
+  ],
+  "chips": [],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1879,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/firewall-nat/firewall",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 0,
+   "r": [],
+   "bg": [],
+   "shadow": [],
+   "pad": []
+  },
+  "cardFirst": null,
+  "smallTargets": [],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [
+   "暂无黑名单规则",
+   "",
+   "暂无黑名单规则"
+  ],
+  "emptyTexts": [
+   "暂无黑名单规则"
+  ],
+  "chips": [],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1868,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/firewall-nat/nat/v4",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 3,
+   "r": [
+    "7px"
+   ],
+   "bg": [
+    "rgb(255, 255, 255)"
+   ],
+   "shadow": [
+    "color(srgb 0 0 0 / 0.0680784) 0px 1px 2px 0px, color(srgb 0 0 0 / 0.042549) 0px 2px 6px 0px"
+   ],
+   "pad": [
+    "0px"
+   ]
+  },
+  "cardFirst": {
+   "w": 570,
+   "h": 286.5,
+   "x": 272,
+   "y": 88
+  },
+  "smallTargets": [
+   {
+    "t": "编辑",
+    "w": 40,
+    "h": 20,
+    "x": 742,
+    "y": 100
+   },
+   {
+    "t": "删除",
+    "w": 40,
+    "h": 20,
+    "x": 790,
+    "y": 100
+   },
+   {
+    "t": "编辑",
+    "w": 40,
+    "h": 20,
+    "x": 1324,
+    "y": 100
+   },
+   {
+    "t": "删除",
+    "w": 40,
+    "h": 20,
+    "x": 1372,
+    "y": 100
+   },
+   {
+    "t": "编辑",
+    "w": 40,
+    "h": 20,
+    "x": 742,
+    "y": 396.5
+   },
+   {
+    "t": "删除",
+    "w": 40,
+    "h": 20,
+    "x": 790,
+    "y": 396.5
+   }
+  ],
+  "deadControls": [],
+  "mixed": [
+   "Default DHCPv4 Client Port",
+   "WAN 8443 -> LAN 6443 (Landscape UI via static NAT)",
+   "WAN 22 -> LAN 22 (keep host management reachable)"
+  ],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [
+   {
+    "t": "UDP",
+    "w": 33,
+    "h": 16,
+    "x": 371.5,
+    "y": 150.2,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "TCP",
+    "w": 30.3,
+    "h": 16,
+    "x": 997.9,
+    "y": 150.2,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "TCP",
+    "w": 30.3,
+    "h": 16,
+    "x": 415.9,
+    "y": 446.7,
+    "r": "999px",
+    "fs": "10px"
+   }
+  ],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1876,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/firewall-nat/nat/v6",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 1,
+   "r": [
+    "7px"
+   ],
+   "bg": [
+    "rgb(255, 255, 255)"
+   ],
+   "shadow": [
+    "color(srgb 0 0 0 / 0.0680784) 0px 1px 2px 0px, color(srgb 0 0 0 / 0.042549) 0px 2px 6px 0px"
+   ],
+   "pad": [
+    "0px"
+   ]
+  },
+  "cardFirst": {
+   "w": 570,
+   "h": 268.9,
+   "x": 272,
+   "y": 88
+  },
+  "smallTargets": [
+   {
+    "t": "编辑",
+    "w": 40,
+    "h": 20,
+    "x": 742,
+    "y": 100
+   },
+   {
+    "t": "删除",
+    "w": 40,
+    "h": 20,
+    "x": 790,
+    "y": 100
+   }
+  ],
+  "deadControls": [],
+  "mixed": [
+   "Default DHCPv6 Client Port"
+  ],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [
+   {
+    "t": "UDP",
+    "w": 33,
+    "h": 16,
+    "x": 330,
+    "y": 150.2,
+    "r": "999px",
+    "fs": "10px"
+   }
+  ],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1872,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/dns/upstream",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 1,
+   "r": [
+    "7px"
+   ],
+   "bg": [
+    "rgb(255, 255, 255)"
+   ],
+   "shadow": [
+    "color(srgb 0 0 0 / 0.0680784) 0px 1px 2px 0px, color(srgb 0 0 0 / 0.042549) 0px 2px 6px 0px"
+   ],
+   "pad": [
+    "0px"
+   ]
+  },
+  "cardFirst": {
+   "w": 570,
+   "h": 285.9,
+   "x": 272,
+   "y": 88
+  },
+  "smallTargets": [
+   {
+    "t": "编辑",
+    "w": 40,
+    "h": 20,
+    "x": 738,
+    "y": 100
+   },
+   {
+    "t": "删除",
+    "w": 40,
+    "h": 20,
+    "x": 790,
+    "y": 100
+   }
+  ],
+  "deadControls": [],
+  "mixed": [
+   "Landscape Router Default DNS Upstream (encrypted, no link tampering)"
+  ],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1873,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/dns/redirect",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 0,
+   "r": [],
+   "bg": [],
+   "shadow": [],
+   "pad": []
+  },
+  "cardFirst": null,
+  "smallTargets": [],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [
+   "还没有重定向规则。点左上角「创建」可以新增一条：匹配的域名会被改写到指定流或上游，也能用来拦截广告域名。",
+   "",
+   "还没有重定向规则。点左上角「创建」可以新增一条：匹配的域名会被改写到指定流或上游，也能用来拦截广告域名。"
+  ],
+  "emptyTexts": [
+   "还没有重定向规则。点左上角「创建」可以新增一条：匹配的域名会被改写到指定流或上游，也能用来拦截广告域名。"
+  ],
+  "chips": [],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1871,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/geo/domain",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 0,
+   "r": [],
+   "bg": [],
+   "shadow": [],
+   "pad": []
+  },
+  "cardFirst": null,
+  "smallTargets": [],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [
+   "没有匹配的 Geo 规则",
+   "",
+   "没有匹配的 Geo 规则",
+   "请选择一个 GeoSite 条目查看详情",
+   "",
+   "请选择一个 GeoSite 条目查看详情"
+  ],
+  "emptyTexts": [
+   "没有匹配的 Geo 规则"
+  ],
+  "chips": [],
+  "inputHeights": [
+   28,
+   19.5,
+   24
+  ],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": {
+   "t": "GeoSite 条目\n0",
+   "fs": "14px",
+   "fw": "600"
+  },
+  "loadMs": 1881,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/geo/ip",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 0,
+   "r": [],
+   "bg": [],
+   "shadow": [],
+   "pad": []
+  },
+  "cardFirst": null,
+  "smallTargets": [],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [
+   "没有匹配的 Geo 规则",
+   "",
+   "没有匹配的 Geo 规则",
+   "请选择一个 GeoIP 条目查看网段",
+   "",
+   "请选择一个 GeoIP 条目查看网段"
+  ],
+  "emptyTexts": [
+   "没有匹配的 Geo 规则"
+  ],
+  "chips": [],
+  "inputHeights": [
+   28,
+   19.5,
+   24
+  ],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": {
+   "t": "GeoIP 条目\n0",
+   "fs": "14px",
+   "fw": "600"
+  },
+  "loadMs": 1866,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/domains/dns-providers",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 0,
+   "r": [],
+   "bg": [],
+   "shadow": [],
+   "pad": []
+  },
+  "cardFirst": null,
+  "smallTargets": [],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [
+   "配置名称 服务商 DDNS TTL 备注 状态 还没有 DNS 服务商配置。添加一个（Cloudflare、阿里云、DN",
+   "还没有 DNS 服务商配置。添加一个（Cloudflare、阿里云、DNSPod 等）并填好凭据后，签发证书和 DDNS",
+   "还没有 DNS 服务商配置。添加一个（Cloudflare、阿里云、DNSPod 等）并填好凭据后，签发证书和 DDNS",
+   "还没有 DNS 服务商配置。添加一个（Cloudflare、阿里云、DNSPod 等）并填好凭据后，签发证书和 DDNS"
+  ],
+  "emptyTexts": [
+   "还没有 DNS 服务商配置。添加一个（Cloudflare、阿里云、DNSPod 等）并填好凭据后，签发证书和 DDNS 才能自动写入 TXT / A 记录。"
+  ],
+  "chips": [],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1879,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/domains/ddns",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 0,
+   "r": [],
+   "bg": [],
+   "shadow": [],
+   "pad": []
+  },
+  "cardFirst": null,
+  "smallTargets": [],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [
+   "任务名称 顶级域名 子记录 来源 服务商配置 启用 状态 状态详情 操作 还没有 DDNS 任务。新建一个任务后，它会把",
+   "还没有 DDNS 任务。新建一个任务后，它会把 WAN 或指定设备当前的公网地址自动同步到你的域名记录。",
+   "还没有 DDNS 任务。新建一个任务后，它会把 WAN 或指定设备当前的公网地址自动同步到你的域名记录。",
+   "还没有 DDNS 任务。新建一个任务后，它会把 WAN 或指定设备当前的公网地址自动同步到你的域名记录。"
+  ],
+  "emptyTexts": [
+   "还没有 DDNS 任务。新建一个任务后，它会把 WAN 或指定设备当前的公网地址自动同步到你的域名记录。"
+  ],
+  "chips": [],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1882,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/domains/cert-accounts",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 0,
+   "r": [],
+   "bg": [],
+   "shadow": [],
+   "pad": []
+  },
+  "cardFirst": null,
+  "smallTargets": [],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [
+   "暂无 ACME 账户",
+   "",
+   "暂无 ACME 账户"
+  ],
+  "emptyTexts": [
+   "暂无 ACME 账户"
+  ],
+  "chips": [],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1868,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/domains/certs",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 0,
+   "r": [],
+   "bg": [],
+   "shadow": [],
+   "pad": []
+  },
+  "cardFirst": null,
+  "smallTargets": [
+   {
+    "t": "查看",
+    "w": 40,
+    "h": 20,
+    "x": 1115,
+    "y": 127
+   },
+   {
+    "t": "编辑",
+    "w": 40,
+    "h": 20,
+    "x": 1163,
+    "y": 127
+   },
+   {
+    "t": "删除",
+    "w": 40,
+    "h": 20,
+    "x": 1211,
+    "y": 127
+   }
+  ],
+  "deadControls": [],
+  "mixed": [
+   "Auto Generated API TLS Certificate"
+  ],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [
+   {
+    "t": "手动上传",
+    "w": 52,
+    "h": 16,
+    "x": 435,
+    "y": 129.3,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "landscape.lo",
+    "w": 78,
+    "h": 16,
+    "x": 525,
+    "y": 119,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "*.landscape.",
+    "w": 84.6,
+    "h": 16,
+    "x": 525,
+    "y": 139,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "启用",
+    "w": 32,
+    "h": 16,
+    "x": 675,
+    "y": 129.3,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "禁用",
+    "w": 32,
+    "h": 16,
+    "x": 765,
+    "y": 129.3,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "有效",
+    "w": 32,
+    "h": 16,
+    "x": 855,
+    "y": 129.3,
+    "r": "999px",
+    "fs": "10px"
+   }
+  ],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1899,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/gateway",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 0,
+   "r": [],
+   "bg": [],
+   "shadow": [],
+   "pad": []
+  },
+  "cardFirst": null,
+  "smallTargets": [
+   {
+    "t": "设置",
+    "w": 20,
+    "h": 20,
+    "x": 1404,
+    "y": 58
+   }
+  ],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [
+   "还没有网关规则。新建一条后，按域名（或 SNI）把请求转发到指定上游，就能把内部服务暴露到某个端口。",
+   "",
+   "还没有网关规则。新建一条后，按域名（或 SNI）把请求转发到指定上游，就能把内部服务暴露到某个端口。"
+  ],
+  "emptyTexts": [
+   "还没有网关规则。新建一条后，按域名（或 SNI）把请求转发到指定上游，就能把内部服务暴露到某个端口。"
+  ],
+  "chips": [
+   {
+    "t": "停止",
+    "w": 32,
+    "h": 16,
+    "x": 1130,
+    "y": 60,
+    "r": "999px",
+    "fs": "10px"
+   }
+  ],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1888,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/docker",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 1,
+   "r": [
+    "7px"
+   ],
+   "bg": [
+    "rgb(255, 255, 255)"
+   ],
+   "shadow": [
+    "color(srgb 0 0 0 / 0.0680784) 0px 1px 2px 0px, color(srgb 0 0 0 / 0.042549) 0px 2px 6px 0px"
+   ],
+   "pad": [
+    "0px"
+   ]
+  },
+  "cardFirst": {
+   "w": 1117,
+   "h": 97,
+   "x": 282,
+   "y": 66
+  },
+  "smallTargets": [
+   {
+    "t": "镜像",
+    "w": 40,
+    "h": 20,
+    "x": 1271,
+    "y": 78.5
+   },
+   {
+    "t": "关闭监听",
+    "w": 64,
+    "h": 20,
+    "x": 1323,
+    "y": 78.5
+   }
+  ],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1871,
+  "consoleErrors": [],
+  "logErrors": [
+   "network: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+   "network: WebSocket connection to 'wss://127.0.0.1:16443/api/ws/docker/tasks?token=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJyb290IiwiZXhwIjoyNzQyNDgyMjU0fQ.QIJEfuen06HX75fNTZDni_gC7YptzPVG2Qzsn4W7hKI' failed: Error in connection establishment: net::ERR_SSL_PROTOCOL_ERROR"
+  ]
+ },
+ {
+  "url": "/apps/manage",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 3,
+   "r": [
+    "7px"
+   ],
+   "bg": [
+    "rgb(255, 255, 255)"
+   ],
+   "shadow": [
+    "color(srgb 0 0 0 / 0.0680784) 0px 1px 2px 0px, color(srgb 0 0 0 / 0.042549) 0px 2px 6px 0px"
+   ],
+   "pad": [
+    "0px"
+   ]
+  },
+  "cardFirst": {
+   "w": 546,
+   "h": 268,
+   "x": 296,
+   "y": 161.2
+  },
+  "smallTargets": [
+   {
+    "t": "停用",
+    "w": 40,
+    "h": 20,
+    "x": 308,
+    "y": 393.2
+   },
+   {
+    "t": "详情",
+    "w": 40,
+    "h": 20,
+    "x": 356,
+    "y": 393.2
+   },
+   {
+    "t": "重新启用",
+    "w": 64,
+    "h": 20,
+    "x": 866,
+    "y": 393.2
+   },
+   {
+    "t": "详情",
+    "w": 40,
+    "h": 20,
+    "x": 938,
+    "y": 393.2
+   },
+   {
+    "t": "启用",
+    "w": 40,
+    "h": 20,
+    "x": 308,
+    "y": 677.2
+   }
+  ],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": {
+   "t": "应用",
+   "fs": "24px",
+   "fw": "600"
+  },
+  "loadMs": 1863,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/apps/manage",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 3,
+   "r": [
+    "7px"
+   ],
+   "bg": [
+    "rgb(255, 255, 255)"
+   ],
+   "shadow": [
+    "color(srgb 0 0 0 / 0.0680784) 0px 1px 2px 0px, color(srgb 0 0 0 / 0.042549) 0px 2px 6px 0px"
+   ],
+   "pad": [
+    "0px"
+   ]
+  },
+  "cardFirst": {
+   "w": 546,
+   "h": 268,
+   "x": 296,
+   "y": 161.2
+  },
+  "smallTargets": [
+   {
+    "t": "停用",
+    "w": 40,
+    "h": 20,
+    "x": 308,
+    "y": 393.2
+   },
+   {
+    "t": "详情",
+    "w": 40,
+    "h": 20,
+    "x": 356,
+    "y": 393.2
+   },
+   {
+    "t": "重新启用",
+    "w": 64,
+    "h": 20,
+    "x": 866,
+    "y": 393.2
+   },
+   {
+    "t": "详情",
+    "w": 40,
+    "h": 20,
+    "x": 938,
+    "y": 393.2
+   },
+   {
+    "t": "启用",
+    "w": 40,
+    "h": 20,
+    "x": 308,
+    "y": 677.2
+   }
+  ],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": {
+   "t": "应用",
+   "fs": "24px",
+   "fw": "600"
+  },
+  "loadMs": 1887,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/apps/mihomo",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 4,
+   "r": [
+    "0px",
+    "7px"
+   ],
+   "bg": [
+    "rgba(0, 0, 0, 0)",
+    "rgb(255, 255, 255)"
+   ],
+   "shadow": [
+    "none",
+    "rgba(0, 0, 0, 0.08) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.06) 0px 1px 2px 0px"
+   ],
+   "pad": [
+    "0px",
+    "16px"
+   ]
+  },
+  "cardFirst": {
+   "w": 1104,
+   "h": 580.1,
+   "x": 296,
+   "y": 182.4
+  },
+  "smallTargets": [
+   {
+    "t": "升级内核",
+    "w": 64,
+    "h": 20,
+    "x": 1296,
+    "y": 97
+   },
+   {
+    "t": "停止",
+    "w": 40,
+    "h": 20,
+    "x": 1360,
+    "y": 97
+   },
+   {
+    "t": "刷新",
+    "w": 34,
+    "h": 20,
+    "x": 1364,
+    "y": 182.8
+   },
+   {
+    "t": "测全部",
+    "w": 76,
+    "h": 20,
+    "x": 1307,
+    "y": 238.2
+   },
+   {
+    "t": "自检",
+    "w": 64,
+    "h": 20,
+    "x": 1319,
+    "y": 557.1
+   }
+  ],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [
+   "当前没有连接。"
+  ],
+  "emptyTexts": [
+   "—",
+   "—",
+   "—",
+   "当前没有连接。"
+  ],
+  "chips": [
+   {
+    "t": "运行中",
+    "w": 42,
+    "h": 16,
+    "x": 392.7,
+    "y": 95.5,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "192 ms",
+    "w": 44.5,
+    "h": 16,
+    "x": 1067,
+    "y": 311.9,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "199 ms",
+    "w": 44.5,
+    "h": 16,
+    "x": 1067,
+    "y": 350.7,
+    "r": "999px",
+    "fs": "10px"
+   },
+   {
+    "t": "203 ms",
+    "w": 44.5,
+    "h": 16,
+    "x": 1067,
+    "y": 389.5,
+    "r": "999px",
+    "fs": "10px"
+   }
+  ],
+  "inputHeights": [
+   20
+  ],
+  "tabs": [
+   {
+    "t": "信息",
+    "w": 46,
+    "h": 24,
+    "x": 298,
+    "y": 136.4,
+    "r": "5px",
+    "bg": "rgb(255, 255, 255)",
+    "fs": "13px"
+   },
+   {
+    "t": "设置",
+    "w": 46,
+    "h": 24,
+    "x": 346,
+    "y": 136.4,
+    "r": "5px",
+    "bg": "rgba(0, 0, 0, 0)",
+    "fs": "13px"
+   },
+   {
+    "t": "规则",
+    "w": 46,
+    "h": 24,
+    "x": 394,
+    "y": 136.4,
+    "r": "5px",
+    "bg": "rgba(0, 0, 0, 0)",
+    "fs": "13px"
+   },
+   {
+    "t": "配置文件",
+    "w": 72,
+    "h": 24,
+    "x": 442,
+    "y": 136.4,
+    "r": "5px",
+    "bg": "rgba(0, 0, 0, 0)",
+    "fs": "13px"
+   },
+   {
+    "t": "日志",
+    "w": 46,
+    "h": 24,
+    "x": 516,
+    "y": 136.4,
+    "r": "5px",
+    "bg": "rgba(0, 0, 0, 0)",
+    "fs": "13px"
+   }
+  ],
+  "tabWrap": [
+   {
+    "w": 268,
+    "h": 32,
+    "x": 296,
+    "y": 134.4,
+    "r": "6px",
+    "bg": "rgb(245, 245, 247)"
+   }
+  ],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": {
+   "t": "mihomo",
+   "fs": "24px",
+   "fw": "600"
+  },
+  "loadMs": 1881,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/apps/sing-box",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 1,
+   "r": [
+    "0px"
+   ],
+   "bg": [
+    "rgba(0, 0, 0, 0)"
+   ],
+   "shadow": [
+    "none"
+   ],
+   "pad": [
+    "0px"
+   ]
+  },
+  "cardFirst": {
+   "w": 1104,
+   "h": 102.4,
+   "x": 296,
+   "y": 182.4
+  },
+  "smallTargets": [
+   {
+    "t": "升级内核",
+    "w": 64,
+    "h": 20,
+    "x": 1296,
+    "y": 97
+   },
+   {
+    "t": "启动",
+    "w": 40,
+    "h": 20,
+    "x": 1360,
+    "y": 97
+   }
+  ],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [
+   "这个应用没有信息面。"
+  ],
+  "emptyTexts": [
+   "这个应用没有信息面。"
+  ],
+  "chips": [
+   {
+    "t": "已停用",
+    "w": 42,
+    "h": 16,
+    "x": 396.4,
+    "y": 95.5,
+    "r": "999px",
+    "fs": "10px"
+   }
+  ],
+  "inputHeights": [],
+  "tabs": [
+   {
+    "t": "信息",
+    "w": 46,
+    "h": 24,
+    "x": 298,
+    "y": 136.4,
+    "r": "5px",
+    "bg": "rgb(255, 255, 255)",
+    "fs": "13px"
+   },
+   {
+    "t": "设置",
+    "w": 46,
+    "h": 24,
+    "x": 346,
+    "y": 136.4,
+    "r": "5px",
+    "bg": "rgba(0, 0, 0, 0)",
+    "fs": "13px"
+   },
+   {
+    "t": "规则",
+    "w": 46,
+    "h": 24,
+    "x": 394,
+    "y": 136.4,
+    "r": "5px",
+    "bg": "rgba(0, 0, 0, 0)",
+    "fs": "13px"
+   },
+   {
+    "t": "配置文件",
+    "w": 72,
+    "h": 24,
+    "x": 442,
+    "y": 136.4,
+    "r": "5px",
+    "bg": "rgba(0, 0, 0, 0)",
+    "fs": "13px"
+   },
+   {
+    "t": "日志",
+    "w": 46,
+    "h": 24,
+    "x": 516,
+    "y": 136.4,
+    "r": "5px",
+    "bg": "rgba(0, 0, 0, 0)",
+    "fs": "13px"
+   }
+  ],
+  "tabWrap": [
+   {
+    "w": 268,
+    "h": 32,
+    "x": 296,
+    "y": 134.4,
+    "r": "6px",
+    "bg": "rgb(245, 245, 247)"
+   }
+  ],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": {
+   "t": "sing-box",
+   "fs": "24px",
+   "fw": "600"
+  },
+  "loadMs": 1882,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/apps/tailscale",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 1,
+   "r": [
+    "0px"
+   ],
+   "bg": [
+    "rgba(0, 0, 0, 0)"
+   ],
+   "shadow": [
+    "none"
+   ],
+   "pad": [
+    "0px"
+   ]
+  },
+  "cardFirst": {
+   "w": 1104,
+   "h": 102.4,
+   "x": 296,
+   "y": 182.4
+  },
+  "smallTargets": [
+   {
+    "t": "启动",
+    "w": 40,
+    "h": 20,
+    "x": 1360,
+    "y": 97
+   }
+  ],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [
+   "这个应用没有信息面。"
+  ],
+  "emptyTexts": [
+   "这个应用没有信息面。"
+  ],
+  "chips": [
+   {
+    "t": "未安装",
+    "w": 42,
+    "h": 16,
+    "x": 394,
+    "y": 95.5,
+    "r": "999px",
+    "fs": "10px"
+   }
+  ],
+  "inputHeights": [],
+  "tabs": [
+   {
+    "t": "信息",
+    "w": 46,
+    "h": 24,
+    "x": 298,
+    "y": 136.4,
+    "r": "5px",
+    "bg": "rgb(255, 255, 255)",
+    "fs": "13px"
+   },
+   {
+    "t": "设置",
+    "w": 46,
+    "h": 24,
+    "x": 346,
+    "y": 136.4,
+    "r": "5px",
+    "bg": "rgba(0, 0, 0, 0)",
+    "fs": "13px"
+   },
+   {
+    "t": "规则",
+    "w": 46,
+    "h": 24,
+    "x": 394,
+    "y": 136.4,
+    "r": "5px",
+    "bg": "rgba(0, 0, 0, 0)",
+    "fs": "13px"
+   },
+   {
+    "t": "配置文件",
+    "w": 72,
+    "h": 24,
+    "x": 442,
+    "y": 136.4,
+    "r": "5px",
+    "bg": "rgba(0, 0, 0, 0)",
+    "fs": "13px"
+   },
+   {
+    "t": "日志",
+    "w": 46,
+    "h": 24,
+    "x": 516,
+    "y": 136.4,
+    "r": "5px",
+    "bg": "rgba(0, 0, 0, 0)",
+    "fs": "13px"
+   }
+  ],
+  "tabWrap": [
+   {
+    "w": 268,
+    "h": 32,
+    "x": 296,
+    "y": 134.4,
+    "r": "6px",
+    "bg": "rgb(245, 245, 247)"
+   }
+  ],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": {
+   "t": "Tailscale",
+   "fs": "24px",
+   "fw": "600"
+  },
+  "loadMs": 1922,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/metrics/dns",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 7,
+   "r": [
+    "8px"
+   ],
+   "bg": [
+    "rgb(255, 255, 255)"
+   ],
+   "shadow": [
+    "none"
+   ],
+   "pad": [
+    "16px 18px"
+   ]
+  },
+  "cardFirst": {
+   "w": 570,
+   "h": 302.5,
+   "x": 272,
+   "y": 235.1
+  },
+  "smallTargets": [],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [
+   "近 5 分钟没有查询",
+   "",
+   "近 5 分钟没有查询",
+   "近 5 分钟没有查询",
+   "",
+   "近 5 分钟没有查询"
+  ],
+  "emptyTexts": [
+   "近 5 分钟没有查询",
+   "近 5 分钟没有查询"
+  ],
+  "chips": [],
+  "inputHeights": [
+   28,
+   19.5
+  ],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1884,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/metrics/conn/live",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 6,
+   "r": [
+    "7px"
+   ],
+   "bg": [
+    "rgb(255, 255, 255)"
+   ],
+   "shadow": [
+    "color(srgb 0 0 0 / 0.0680784) 0px 1px 2px 0px, color(srgb 0 0 0 / 0.042549) 0px 2px 6px 0px"
+   ],
+   "pad": [
+    "0px"
+   ]
+  },
+  "cardFirst": {
+   "w": 1152,
+   "h": 62,
+   "x": 272,
+   "y": 56
+  },
+  "smallTargets": [],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [],
+  "inputHeights": [
+   24,
+   28,
+   19.5
+  ],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1867,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/metrics/conn/history",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 6,
+   "r": [
+    "7px"
+   ],
+   "bg": [
+    "rgb(255, 255, 255)"
+   ],
+   "shadow": [
+    "color(srgb 0 0 0 / 0.0680784) 0px 1px 2px 0px, color(srgb 0 0 0 / 0.042549) 0px 2px 6px 0px"
+   ],
+   "pad": [
+    "0px"
+   ]
+  },
+  "cardFirst": {
+   "w": 1152,
+   "h": 62,
+   "x": 272,
+   "y": 56
+  },
+  "smallTargets": [
+   {
+    "t": "刷新",
+    "w": 16,
+    "h": 16,
+    "x": 1392,
+    "y": 79
+   }
+  ],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [],
+  "inputHeights": [
+   24,
+   28,
+   19.5
+  ],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1864,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/metrics/conn/iface",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 2,
+   "r": [
+    "7px"
+   ],
+   "bg": [
+    "rgb(255, 255, 255)"
+   ],
+   "shadow": [
+    "color(srgb 0 0 0 / 0.0680784) 0px 1px 2px 0px, color(srgb 0 0 0 / 0.042549) 0px 2px 6px 0px"
+   ],
+   "pad": [
+    "0px"
+   ]
+  },
+  "cardFirst": {
+   "w": 1152,
+   "h": 62,
+   "x": 272,
+   "y": 56
+  },
+  "smallTargets": [],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [
+   {
+    "t": "ifindex 2",
+    "w": 49.9,
+    "h": 16,
+    "x": 344.4,
+    "y": 202.9,
+    "r": "999px",
+    "fs": "10px"
+   }
+  ],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1901,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/metrics/conn/src",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 1,
+   "r": [
+    "7px"
+   ],
+   "bg": [
+    "rgb(255, 255, 255)"
+   ],
+   "shadow": [
+    "color(srgb 0 0 0 / 0.0680784) 0px 1px 2px 0px, color(srgb 0 0 0 / 0.042549) 0px 2px 6px 0px"
+   ],
+   "pad": [
+    "0px"
+   ]
+  },
+  "cardFirst": {
+   "w": 1152,
+   "h": 62,
+   "x": 272,
+   "y": 56
+  },
+  "smallTargets": [
+   {
+    "t": "搜索此 IP",
+    "w": 18,
+    "h": 18,
+    "x": 366.5,
+    "y": 272.3
+   },
+   {
+    "t": "搜索此 IP",
+    "w": 18,
+    "h": 18,
+    "x": 359,
+    "y": 304.3
+   }
+  ],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [],
+  "inputHeights": [
+   24,
+   28,
+   19.5
+  ],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1868,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/metrics/conn/dst",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 1,
+   "r": [
+    "7px"
+   ],
+   "bg": [
+    "rgb(255, 255, 255)"
+   ],
+   "shadow": [
+    "color(srgb 0 0 0 / 0.0680784) 0px 1px 2px 0px, color(srgb 0 0 0 / 0.042549) 0px 2px 6px 0px"
+   ],
+   "pad": [
+    "0px"
+   ]
+  },
+  "cardFirst": {
+   "w": 1152,
+   "h": 62,
+   "x": 272,
+   "y": 56
+  },
+  "smallTargets": [
+   {
+    "t": "查看 10.0.0.50 命中的 GeoIP 条",
+    "w": 19.5,
+    "h": 19.5,
+    "x": 351.5,
+    "y": 271.5
+   },
+   {
+    "t": "搜索此 IP",
+    "w": 18,
+    "h": 18,
+    "x": 383,
+    "y": 272.3
+   },
+   {
+    "t": "查看 223.5.5.5 命中的 GeoIP 条",
+    "w": 19.5,
+    "h": 19.5,
+    "x": 351.5,
+    "y": 303.5
+   },
+   {
+    "t": "搜索此 IP",
+    "w": 18,
+    "h": 18,
+    "x": 383,
+    "y": 304.3
+   }
+  ],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [],
+  "inputHeights": [
+   24,
+   28,
+   19.5
+  ],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1867,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/config",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 10,
+   "r": [
+    "7px"
+   ],
+   "bg": [
+    "rgb(255, 255, 255)"
+   ],
+   "shadow": [
+    "color(srgb 0 0 0 / 0.0680784) 0px 1px 2px 0px, color(srgb 0 0 0 / 0.042549) 0px 2px 6px 0px"
+   ],
+   "pad": [
+    "0px"
+   ]
+  },
+  "cardFirst": {
+   "w": 844,
+   "h": 160,
+   "x": 296,
+   "y": 80
+  },
+  "smallTargets": [
+   {
+    "t": "",
+    "w": 24,
+    "h": 18,
+    "x": 572,
+    "y": 301
+   },
+   {
+    "t": "",
+    "w": 24,
+    "h": 18,
+    "x": 596,
+    "y": 301
+   },
+   {
+    "t": "",
+    "w": 24,
+    "h": 18,
+    "x": 572,
+    "y": 353
+   },
+   {
+    "t": "",
+    "w": 24,
+    "h": 18,
+    "x": 596,
+    "y": 353
+   },
+   {
+    "t": "",
+    "w": 24,
+    "h": 18,
+    "x": 572,
+    "y": 405
+   },
+   {
+    "t": "",
+    "w": 24,
+    "h": 18,
+    "x": 596,
+    "y": 405
+   },
+   {
+    "t": "",
+    "w": 24,
+    "h": 18,
+    "x": 586,
+    "y": 542.5
+   },
+   {
+    "t": "",
+    "w": 24,
+    "h": 18,
+    "x": 610,
+    "y": 542.5
+   },
+   {
+    "t": "",
+    "w": 24,
+    "h": 18,
+    "x": 606,
+    "y": 865.2
+   },
+   {
+    "t": "",
+    "w": 24,
+    "h": 18,
+    "x": 630,
+    "y": 865.2
+   },
+   {
+    "t": "",
+    "w": 24,
+    "h": 18,
+    "x": 606,
+    "y": 917.2
+   },
+   {
+    "t": "",
+    "w": 24,
+    "h": 18,
+    "x": 630,
+    "y": 917.2
+   }
+  ],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [
+   {
+    "t": "未开启",
+    "w": 42,
+    "h": 16,
+    "x": 308,
+    "y": 3150.4,
+    "r": "999px",
+    "fs": "10px"
+   }
+  ],
+  "inputHeights": [
+   28,
+   19.5,
+   24,
+   57.1
+  ],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1881,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/about",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 7,
+   "r": [
+    "7px"
+   ],
+   "bg": [
+    "rgb(255, 255, 255)"
+   ],
+   "shadow": [
+    "color(srgb 0 0 0 / 0.0680784) 0px 1px 2px 0px, color(srgb 0 0 0 / 0.042549) 0px 2px 6px 0px"
+   ],
+   "pad": [
+    "0px"
+   ]
+  },
+  "cardFirst": {
+   "w": 172.7,
+   "h": 121,
+   "x": 300,
+   "y": 351.4
+  },
+  "smallTargets": [],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [
+   {
+    "t": "版本 0.29.2",
+    "w": 62.5,
+    "h": 16,
+    "x": 300,
+    "y": 204.1,
+    "r": "999px",
+    "fs": "10px"
+   }
+  ],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": {
+   "t": "关于 Landscape",
+   "fs": "30px",
+   "fw": "700"
+  },
+  "loadMs": 1884,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/unavailable",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 0,
+   "r": [],
+   "bg": [],
+   "shadow": [],
+   "pad": []
+  },
+  "cardFirst": null,
+  "smallTargets": [],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1879,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/unavailable",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 0,
+   "r": [],
+   "bg": [],
+   "shadow": [],
+   "pad": []
+  },
+  "cardFirst": null,
+  "smallTargets": [],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1877,
+  "consoleErrors": [],
+  "logErrors": []
+ },
+ {
+  "url": "/definitely-not-a-route",
+  "title": "Landscape UI",
+  "overflow": 0,
+  "cards": {
+   "n": 0,
+   "r": [],
+   "bg": [],
+   "shadow": [],
+   "pad": []
+  },
+  "cardFirst": null,
+  "smallTargets": [],
+  "deadControls": [],
+  "mixed": [],
+  "empties": [],
+  "emptyTexts": [],
+  "chips": [],
+  "inputHeights": [],
+  "tabs": [],
+  "tabWrap": [],
+  "rail": {
+   "w": 256,
+   "h": 900,
+   "x": 0,
+   "y": 0,
+   "pad": "0px"
+  },
+  "header": {
+   "w": 1184,
+   "h": 52,
+   "x": 256,
+   "y": 0
+  },
+  "h1": null,
+  "loadMs": 1879,
+  "consoleErrors": [],
+  "logErrors": []
+ }
+]

@@ -1,10 +1,10 @@
 # 渲染审计
 
-- 目标：http://127.0.0.1:16443
+- 目标：https://127.0.0.1:16443
 - 设计基准：design-baseline/hig-light-1440.html、design-baseline/hig-light-1100.html、design-baseline/hig-dark-1440.html
 - 容差：±2px（几何）/ 其余精确匹配
-- 时间：2026-12-05T04:06:16.304Z
-- 结果：36/36 通过
+- 时间：2026-12-05T05:29:04.250Z
+- 结果：55/55 通过
 
 | 用例 | 映射 | 属性 | 设计稿 | 应用 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -27,6 +27,25 @@
 | 展开态 1440 | topbar | borderTopLeftRadius | 0px | 0px | 通过 |
 | 展开态 1440 | topbar | fontSize | 13px | 14px | 通过 |
 | 展开态 1440 | panel | borderTopLeftRadius | 7px | 7px | 通过 |
+| 展开态 1440 | chip | height | 16 | 16 | 通过 |
+| 展开态 1440 | chip | borderTopLeftRadius | 9999px | 999px | 通过 |
+| 展开态 1440 | chip | fontSize | 10px | 10px | 通过 |
+| 展开态 1440 | chip | lineHeight | 13px | 13px | 通过 |
+| 表单控件 1440 | input | height | 24 · control.height.regular | 24 | 通过 |
+| 表单控件 1440 | input | borderTopLeftRadius | 6 · radius.control.regular | 6px | 通过 |
+| 表单控件 1440 | input | fontSize | 13 · text.control.regular | 13px | 通过 |
+| 表单控件 1440 | select | height | 28 · control.height.large | 28 | 通过 |
+| 表单控件 1440 | select | borderTopLeftRadius | 7 · radius.control.large | 7px | 通过 |
+| 表格与标签 1440 | table-row | height | 32 | 33 | 通过 |
+| 表格与标签 1440 | table-row | fontSize | 13px | 13px | 通过 |
+| 表格与标签 1440 | table-row | lineHeight | 16px | 16px | 通过 |
+| 表格与标签 1440 | table-head | height | 30 | 30 | 通过 |
+| 表格与标签 1440 | table-head | fontSize | 11px | 11px | 通过 |
+| 表格与标签 1440 | table-head | lineHeight | 14px | 14px | 通过 |
+| 表格与标签 1440 | tag | height | 16 | 16 | 通过 |
+| 表格与标签 1440 | tag | borderTopLeftRadius | 9999px | 999px | 通过 |
+| 表格与标签 1440 | tag | fontSize | 10px | 10px | 通过 |
+| 表格与标签 1440 | tag | lineHeight | 13px | 13px | 通过 |
 | 折叠态 1100 | rail | width | 76 | 76 | 通过 |
 | 折叠态 1100 | rail | height | 900 | 900 | 通过 |
 | 折叠态 1100 | rail | borderTopLeftRadius | 0px | 0px | 通过 |

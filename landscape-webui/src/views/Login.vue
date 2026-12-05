@@ -168,7 +168,7 @@ function back_to_password() {
     <canvas ref="bgCanvas" class="login-bg lg-bg" aria-hidden="true"></canvas>
 
     <header class="login-chrome login-head">
-      <n-flex align="center">Landscape</n-flex>
+      <n-flex align="center" class="login-brand">Landscape</n-flex>
     </header>
 
     <main class="login-chrome login-main">
@@ -204,7 +204,7 @@ function back_to_password() {
             </svg>
           </button>
         </template>
-        <n-form v-if="step === 'password'">
+        <n-form v-if="step === 'password'" label-placement="top" :show-feedback="false">
           <n-form-item-row :label="t('common.username')">
             <n-input v-model:value="login_info.username" />
           </n-form-item-row>
@@ -217,7 +217,7 @@ function back_to_password() {
             />
           </n-form-item-row>
         </n-form>
-        <n-form v-else>
+        <n-form v-else label-placement="top" :show-feedback="false">
           <n-form-item-row :label="t('config.totp_code')">
             <n-input
               ref="codeRef"
@@ -242,31 +242,31 @@ function back_to_password() {
             </div>
           </n-collapse-transition>
         </n-form>
-        <n-button
-          v-if="step === 'password'"
-          type="primary"
-          block
-          strong
-          :loading="pending"
-          @click="login"
-        >
-          {{ t("common.login") }}
-        </n-button>
-        <n-flex v-else vertical :size="4">
+        <div class="login-actions">
           <n-button
+            v-if="step === 'password'"
             type="primary"
-            block
             strong
             :loading="pending"
-            :disabled="!code.trim()"
-            @click="verify"
+            @click="login"
           >
-            {{ t("config.totp_login_verify") }}
+            {{ t("common.login") }}
           </n-button>
-          <n-button text block :disabled="pending" @click="back_to_password">
-            {{ t("config.totp_login_back") }}
-          </n-button>
-        </n-flex>
+          <template v-else>
+            <n-button
+              type="primary"
+              strong
+              :loading="pending"
+              :disabled="!code.trim()"
+              @click="verify"
+            >
+              {{ t("config.totp_login_verify") }}
+            </n-button>
+            <n-button text :disabled="pending" @click="back_to_password">
+              {{ t("config.totp_login_back") }}
+            </n-button>
+          </template>
+        </div>
       </n-card>
     </main>
 
@@ -298,17 +298,62 @@ function back_to_password() {
 
 .login-card {
   overflow: hidden;
-  border-radius: 18px !important;
-  backdrop-filter: blur(14px);
+  /* 内容层用哑光卡片：圆角 7、0.5 分隔线、卡片投影，与站内其它卡片同一套 HIG 值 */
+  border-radius: var(--hig-r-7) !important;
+  background: var(--hig-card) !important;
+  border: 0.5px solid var(--hig-separator) !important;
+  box-shadow: var(--hig-shadow-card) !important;
+  backdrop-filter: none;
+}
+.login-card :deep(.n-card-header) {
+  padding: 16px 16px 8px !important;
+}
+.login-card :deep(.n-card-header__main) {
+  font-size: 17px !important;
+  line-height: 22px !important;
+  font-weight: 600;
+  color: var(--hig-text);
+}
+.login-card :deep(.n-card-content) {
+  padding: 0 16px 16px !important;
+}
+.login-card :deep(.n-form) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.login-card :deep(.n-form-item) {
+  margin-bottom: 0;
+}
+.login-card :deep(.n-form-item-label) {
+  font-size: 13px !important;
+  line-height: 16px !important;
+  color: var(--hig-text2);
+}
+.login-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.login-actions :deep(.n-button) {
+  min-width: 88px;
+}
+.login-brand {
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--hig-text);
 }
 .login-chrome {
   position: relative;
   z-index: 1;
 }
 .login-head {
-  flex: 0 0 24px;
-  height: 24px;
-  padding: 0 10px;
+  flex: 0 0 32px;
+  height: 32px;
+  padding: 0 16px;
   display: flex;
   align-items: center;
 }
@@ -323,8 +368,10 @@ function back_to_password() {
   overflow-y: auto;
 }
 .login-foot {
-  flex: 0 0 24px;
-  height: 24px;
+  flex: 0 0 32px;
+  height: 32px;
+  font-size: 11px;
+  color: var(--hig-text3);
 }
 .totp-input :deep(input) {
   font-family: var(--m3-font-mono, ui-monospace, monospace);
@@ -383,7 +430,7 @@ function back_to_password() {
   display: block;
   margin: 0 0 6px;
   padding: 6px 8px;
-  border-radius: 8px;
+  border-radius: var(--hig-r-6);
   background: var(--m3-surface-high);
   color: var(--m3-on-surface);
   font-family: var(--m3-font-mono, ui-monospace, monospace);
@@ -392,27 +439,5 @@ function back_to_password() {
   white-space: nowrap;
   overflow-x: auto;
   user-select: all;
-}
-</style>
-
-<!-- 亮/暗切换的覆盖必须放在非 scoped 块里：scoped 内写
-     :global(html[data-theme="dark"]) .xxx 在本项目的构建链上不会产出规则，
-     暗色样式会整条失效（踩过一次，表现为深色文字压白卡看不清）。 -->
-<style>
-.lg-card {
-  background-color: rgba(255, 255, 255, 0.86) !important;
-  border: 1px solid rgba(255, 255, 255, 0.72);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 2px 6px rgba(20, 40, 60, 0.06),
-    0 18px 48px rgba(20, 40, 60, 0.1) !important;
-}
-html[data-theme="dark"] .lg-card {
-  background-color: rgba(20, 24, 30, 0.72) !important;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 2px 6px rgba(0, 0, 0, 0.4),
-    0 18px 48px rgba(0, 0, 0, 0.45) !important;
 }
 </style>

@@ -350,3 +350,81 @@ html[data-skin="hig"] .m3-tabs .m3-tab.on::after {
 html[data-theme="dark"][data-skin="hig"] .m3-tabs .m3-tab.on {
   background: #3a3a3e;
 }
+
+/* ---------------- controls ----------------
+ * 形状出处：design/design-contract.json
+ *   radius.control.regular = 6（Text Fields/3 Rg Focus Ring）
+ *   radius.control.small   = 5（Text Fields/2 Sm Focus Ring）
+ *   分段控件外框 6 / 选中块 5（D-HIG-02 已批准）
+ * base.css 不再写控件圆角；此处是唯一来源。
+ */
+html[data-skin="hig"] .n-base-selection,
+html[data-skin="hig"] .n-base-selection .n-base-selection-label {
+  /* 下拉实测 28 高 → 大档 7（radius.control.large） */
+  border-radius: var(--hig-r-7) !important;
+}
+html[data-skin="hig"] .n-date-picker,
+html[data-skin="hig"] .n-input-number .n-input,
+html[data-skin="hig"] .n-input {
+  /* 输入实测 24 高 → 常规 6（radius.control.regular） */
+  border-radius: var(--hig-r-6) !important;
+}
+html[data-skin="hig"] .n-input-number .n-input-number-suffix {
+  border-radius: 0 var(--hig-r-6) var(--hig-r-6) 0;
+}
+/* small 档（20 高）用 5：Naive 的 size=small 会落到 --n-height 20 */
+html[data-skin="hig"] .n-input.n-input--small,
+html[data-skin="hig"] .n-base-selection.n-base-selection--small,
+html[data-skin="hig"] .n-base-selection.n-base-selection--small .n-base-selection-label {
+  border-radius: var(--hig-r-5) !important;
+}
+html[data-skin="hig"] .n-tabs {
+  --n-tab-border-radius: var(--hig-r-5);
+}
+html[data-skin="hig"] .n-tabs .n-tabs-rail {
+  border-radius: var(--hig-r-6) !important;
+}
+html[data-skin="hig"] .n-tabs .n-tabs-tab,
+html[data-skin="hig"] .n-tabs .n-tabs-tab.n-tabs-tab--active,
+html[data-skin="hig"] .n-tabs .n-tabs-tab--active::before {
+  border-radius: var(--hig-r-5) !important;
+}
+
+/* ---------------- table rows ----------------
+ * 合同：td 32 高 / 13/16；行内动作按钮 20 不得把行撑高。
+ */
+html[data-skin="hig"] .n-data-table .n-data-table-td {
+  height: var(--hig-row-h);
+  padding: 0 12px;
+}
+html[data-skin="hig"] .n-data-table .n-data-table-td .n-button {
+  height: 20px;
+}
+html[data-skin="hig"] .n-data-table .n-data-table-td .n-button .n-button__content {
+  height: 100%;
+  line-height: 20px;
+}
+/* 单元格内多个标签换行时，行间距 4 会把 32 行撑到 37（16+4+16）；压到 0 正好 32/两行，
+   不裁内容也不改行高。 */
+html[data-skin="hig"] .n-data-table .n-data-table-td .n-flex {
+  row-gap: 0 !important;
+}
+
+/* ---------------- login card fields ----------------
+ * 登录卡片是内容层：底色跟 card 走，输入框只靠 0.5 分隔线勾边（亮底白、暗底抬亮 6%），
+ * 暗色下不会因为「框和卡片同色」而看不见可输入区域。
+ */
+html[data-skin="hig"] .login-card .n-input {
+  background: #fff;
+  box-shadow: inset 0 0 0 0.5px var(--hig-separator);
+}
+html[data-theme="dark"][data-skin="hig"] .login-card .n-input {
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+html[data-skin="hig"] .login-card .n-input.n-input--focus {
+  box-shadow: inset 0 0 0 1px var(--hig-accent);
+}
+html[data-theme="dark"][data-skin="hig"] .login-card .n-input {
+  color: var(--hig-text);
+}
