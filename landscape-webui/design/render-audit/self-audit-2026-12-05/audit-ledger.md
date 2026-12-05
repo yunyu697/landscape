@@ -27,6 +27,7 @@
 | AUD-15 | P2 | mihomo 配置文件页动作按钮 22×11，文字被 overflow 裁（`sw 27 > cw 22`） | fixed | 2026-12-05 | 2026-12-05 | `.cfg-actions` gap 10 + `padding:0` 压塌 tiny 钮 → 改 wrap + gap 4 + 24 高 / 12px / r6 | 改配置列表动作行或按钮尺寸后 |
 | AUD-16 | P2 | mihomo 日志页深链 `?tab=log` 恒空（watch 无 immediate，`loadLogs` 0 次，异常被吞） | fixed | 2026-12-05 | 2026-12-05 | watch 加 `{ immediate: true }`；实测复采渲染 201 行 | 改页签切换/日志加载逻辑后 |
 | AUD-17 | P2 | mihomo 状态头不轮询：12.5s 仅 1 次 status 请求，内核停了仍显示运行中 | fixed | 2026-12-05 | 2026-12-05 | 新增 5s `pollStatus()`（busy 跳过、失败保留旧值）；实测 1.8/6.8/11.8s | 改状态刷新策略或加全局轮询后 |
+| AUD-18 | P2 | 设置页场景卡在 HIG 下「白卡白底 + 0 边框」，5 张未选卡没有面，像纯文本不可点（mihomo/sing-box 共用） | fixed | 2026-12-05 | 2026-12-05 | M3 靠色阶分面、HIG 页底与卡面同为 `#fff` → 补 `0.5px var(--hig-separator)`，选中卡改填充 + 透明描边 | 改 `.scene-card` / `.option-card` 底色或换肤后 |
 
 ## 变更记录
 
@@ -69,3 +70,9 @@
   - AUD-17：`AppDetail.vue` 新增 `statusTimer = setInterval(pollStatus, 5000)`（卸载清理、busy 跳过、失败保留旧值）；实测 status 请求 1.8/6.8/11.8s。
   - 复核：设置 1104×760 / 规则 1104×802 / 配置文件 1104×365.4 溢出均为 0；`.cfg-badge` 对比度亮 21:1、暗 15.09:1；门禁 74 条 0 未达标；`pnpm build` 通过，部署 220（index `index-CbgYBkQl.js`）。
   - §5「mihomo 只测信息页」缺口关闭；状态来源表 mihomo 行刷新间隔由「未核实」改为 5s 实测；「停内核后界面如何」仍记未验证（未做实验）。
+
+- 2026-12-05 第八轮 sing-box 第 1–2 步（能力探测 + 去假开关，220 实机 1440）：
+  - 能力探测：在 220 用 sing-box 1.14.7 起临时实例开 `experimental.clash_api`（127.0.0.1:19090）逐接口实测：`/version`（meta/premium 均为 true）、`/proxies`（含 GLOBAL/Selector/URLTest 与 history/now/all）、`PUT /proxies/PROXY` 204、`/proxies/PROXY/delay` 返回 `{"delay":3276}`、`/connections`、`/rules`、`/configs`、`/traffic`、`/memory` 均可用；`/providers/proxies` 为 `{}`、`/providers/rules` 为 `[]`。用完 `pkill` + 删临时配置。
+  - 三条差异登记（待接 insight 时处理）：连接「规则」列未命中为 `final`（mihomo 为 `Match`）；`/configs` 的 `mixed-port` 为 0，端口须读 profile/接口；`/rules` 的 `proxy` 带 `route(PROXY)` 包装，展示需剥壳。
+  - AUD-18：`AppDrawer.vue` `.scene-card/.option-card` 补 `0.5px var(--hig-separator)`，选中卡 `border-color:transparent`；实测亮 `rgba(0,0,0,.1)` / 暗 `rgba(255,255,255,.12)`，卡高 122 不变、溢出 0，mihomo 与 sing-box 同值。
+  - 去假开关：新增 `src/apps/capabilities.ts`（mihomo `tun/clashSubscription/insight=true`、`configExt=yaml`；sing-box 三者 false、`json`；tailscale 全 false）；`AppDrawer.vue` 订阅分段与 TUN 行按能力渲染、加载 profile 强制 `sub_mode="nodes"`、payload 强制 `tun_enabled:false`、下载扩展名取 `configExt`、说明文案分流 `proxy_only_note_singbox`；`AppDetail.vue` insight 判据改能力位。实采 `sing-box-settings`：订阅页签 false、TUN 标签 false、说明 true、开关 0、溢出 0；`mihomo-settings` 三项仍 true/1/0（未回退）。

@@ -217,6 +217,7 @@ export default {
     src_nodes: "节点链接",
     nodes_placeholder: "一行一个：ss://… / trojan://… / vless://… / hysteria2://…",
     proxy_only_note: "默认只监听本机 127.0.0.1:7891。同一局域网的手机、电视等设备不会自动经过它，需要开启下面的 TUN 网卡，并在流量规则里把这张网卡设为出口。",
+    proxy_only_note_singbox: "只监听本机回环，流量由 Landscape 的流量规则送进来，不需要 TUN 网卡。sing-box 不读 Clash 订阅，节点请用链接或导入 JSON。",
     tun_label: "开 TUN 网卡给局域网用",
     tun_note:
       "建出 landscape-tun，不接管本机路由，因此不会影响远程管理连接。启动后会自动把它登记成一条出口链路，再去「流量规则」里把这张网卡设为出口，局域网设备才会真的走代理。",

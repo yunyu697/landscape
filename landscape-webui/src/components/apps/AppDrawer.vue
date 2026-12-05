@@ -30,6 +30,7 @@ import {
   catRuleSet,
   catFix,
 } from "@/data/catalog-i18n";
+import { capabilitiesOf } from "@/apps/capabilities";
 
 const props = defineProps<{
   show: boolean;
@@ -46,6 +47,8 @@ const { t } = useI18n();
 // 后端 catalog 的业务文案（简介/场景/规则集/修复/探测项）走翻译层，未命中回退原文
 const catSummary = (fb: string) => catSummaryOf(props.kind, fb);
 const catProbe = (key: string, fb: string) => catProbeOf(props.kind, key, fb);
+/** 两内核共用 profile 模型，差异只读这里的能力位，不在模板里按 kind 写分支。 */
+const caps = computed(() => capabilitiesOf(props.kind));
 
 const visible = computed({
   get: () => props.show,
@@ -375,7 +378,7 @@ async function switchTo(c: any) {
 function downloadImport(c: any) {
   const raw = String(c.raw ?? "");
   if (!raw.trim()) return;
-  const ext = props.kind === "sing-box" ? "json" : "yaml";
+  const ext = caps.value.configExt;
   const safe = String(c.source_name || "config").replace(/[\\/:*?"<>|]/g, "_");
   const blob = new Blob([raw], { type: "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -511,7 +514,11 @@ async function load() {
     } else {
       resetProxyProfile();
       Object.assign(profile, p);
-      if (p.subscription?.kind === "provider") {
+      if (!caps.value.clashSubscription) {
+        // sing-box 只认节点链接 / 导入 JSON；旧档案里残留的 provider 不能让它继续生效
+        profile.sub_mode = "nodes";
+        profile.node_text = (p.subscription?.links ?? []).join("\n");
+      } else if (p.subscription?.kind === "provider") {
         profile.sub_mode = "provider";
       } else if (p.subscription?.kind === "nodes") {
         profile.sub_mode = "nodes";
@@ -624,7 +631,7 @@ function buildPayload() {
       custom_rule_sets: profile.custom_rule_sets,
       imports: profile.imports,
       active_import: profile.active_import,
-      tun_enabled: !!profile.tun_enabled,
+      tun_enabled: caps.value.tun ? !!profile.tun_enabled : false,
     };
   }
   return {
@@ -1034,6 +1041,7 @@ const ruleCount = computed(() => {
 
               <template v-if="isProxy">
                 <div
+                  v-if="caps.clashSubscription"
                   class="seg seg--inline app-mode"
                   role="group"
                   :aria-label="t('apps.drawer.aria_source')"
@@ -1067,9 +1075,9 @@ const ruleCount = computed(() => {
                   :placeholder="t('apps.drawer.nodes_placeholder')"
                 />
                 <p class="app-help">
-                  {{ t("apps.drawer.proxy_only_note") }}
+                  {{ caps.tun ? t("apps.drawer.proxy_only_note") : t("apps.drawer.proxy_only_note_singbox") }}
                 </p>
-                <n-flex align="center" justify="space-between" class="app-row">
+                <n-flex v-if="caps.tun" align="center" justify="space-between" class="app-row">
                   <div>
                     <div class="app-label">{{ t("apps.drawer.tun_label") }}</div>
                     <div class="app-help">{{ t("apps.drawer.tun_note") }}</div>
@@ -1902,7 +1910,7 @@ const ruleCount = computed(() => {
   margin-bottom: 12px;
 }
 
-/* ---- 可选项：不画线，默认比所在底亮一档，悬停升一档，选中换填充 ---- */
+/* ---- 可选项：M3 靠色阶分面，HIG 的页底与卡面都是纯白，必须补 hairline 才有面 ---- */
 .scene-card,
 .option-card {
   display: flex;
@@ -1910,9 +1918,10 @@ const ruleCount = computed(() => {
   gap: 6px;
   padding: 12px 14px;
   border-radius: 12px;
+  border: 0.5px solid var(--hig-separator);
   background: var(--m3-card-bg);
   cursor: pointer;
-  transition: background-color 0.22s cubic-bezier(0.2, 0, 0, 1);
+  transition: background-color 0.22s cubic-bezier(0.2, 0, 0, 1), border-color 0.22s cubic-bezier(0.2, 0, 0, 1);
   min-height: 84px;
 }
 .scene-card {
@@ -1926,6 +1935,7 @@ const ruleCount = computed(() => {
 .scene-card.active,
 .option-card.is-on {
   background: var(--m3-secondary-container);
+  border-color: transparent;
 }
 .scene-card strong,
 .option-head strong {

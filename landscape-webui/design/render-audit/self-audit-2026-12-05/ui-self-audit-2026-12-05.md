@@ -311,3 +311,24 @@ PACES 覆盖率（分母为设计矩阵，非全部可能组合）：
 **验证**：`pnpm build`（`vue-tsc` + vite，12.87s）通过，部署 220（`--skip-bin`，index `index-CbgYBkQl.js` / `index-Ba32Rofa.css`），smoke wan-links 1 条、未知 API 404；设计门禁 74 条断言 0 未达标。
 
 **已判定不修的观察项**：日志页空态面板 129.9 高，与全站空态「按内容收缩」一致，不强行撑高；设置/规则页的 20 高文字钮沿用 AUD-D01 的 deferred 口径（HIG small 合同值）；规则卡 1440 下 5 列、末行 3 张是流式网格的自然结果，不计布局问题。
+### 6.7 sing-box 起步：能力矩阵实测与「去假开关」（220 实机，1440 亮/暗）
+
+sing-box 与 mihomo 共用同一份分层模型，但运行口径不同：sing-box 只开 mixed 入站监听 `127.0.0.1:7892`，不建 TUN、不接管 DNS、不改路由；Clash 订阅直读被拒（只收节点链接或导入 JSON）。所以界面不能整套照搬，先把「能力」变成数据。
+
+**能力探测**：在 220 用 1.14.7 起临时实例，开 `experimental.clash_api`（127.0.0.1:19090）逐接口打一遍，结论是 insight 所需的读接口全部可用：
+
+| 接口 | 实测结果 | 对界面的含义 |
+|---|---|---|
+| `/version` | `meta:true, premium:true, version:"sing-box 1.14.7"` | 版本号可直读 |
+| `/proxies` | 完整，含 `GLOBAL`/`Selector`/`URLTest`，带 `history`/`now`/`all` | 代理组卡可直接复用 |
+| `PUT /proxies/PROXY` | 204 | 组内切换可用 |
+| `/proxies/PROXY/delay` | `{"delay":3276}`；失败为 200 + `{"message":"Timeout"}` | 失败判定不能看状态码 |
+| `/connections` | 含 chains/metadata/rule/rulePayload/上下行 | 连接页可复用 |
+| `/rules` | `{"type":"default","payload":"domain_suffix=baidu.com","proxy":"route(PROXY)"}` | 规则命中可展示，但需剥 `route()` |
+| `/configs` | `mixed-port:0`、`tun:null`、`mode:"Rule"` | 端口不能信 `/configs`，读 profile |
+
+三条差异已登记：连接「规则」列未命中是 `final`（mihomo 是 `Match`），需本地化；`mixed-port` 为 0，端口读 profile/接口；`route(PROXY)` 需剥壳。
+
+**去假开关**：新增 `src/apps/capabilities.ts`，把「有没有 TUN / 收不收 Clash 订阅 / 有没有 insight / 配置扩展名」做成能力位。设置页据此隐藏订阅分段与 TUN 行、强制 `sub_mode="nodes"`、payload 强制 `tun_enabled:false`、下载扩展名切 `.json`，并换成 sing-box 专用说明（只监听回环，流量由 Landscape 送进来，不需要 TUN 网卡）。实测 `sing-box-settings`：订阅页签 false、TUN 标签 false、说明 true、开关 0、溢出 0；`mihomo-settings` 三项仍为 true/true/1，未回退。
+
+**AUD-18**：设置页场景卡原本靠 M3 色阶分面，HIG 的页底与卡面同为 `#fff`，5 张未选卡等于没有面。补 `0.5px var(--hig-separator)`，选中卡改填充 + 透明描边；实测亮 `rgba(0,0,0,.1)`、暗 `rgba(255,255,255,.12)`，卡高 122 不变、横向溢出 0，两应用同值。

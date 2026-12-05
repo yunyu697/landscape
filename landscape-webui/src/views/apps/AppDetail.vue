@@ -24,8 +24,11 @@ import {
 import { useAppsCatalog } from "@/stores/apps_catalog";
 import AppDrawer from "@/components/apps/AppDrawer.vue";
 import MihomoInsight from "@/views/apps/MihomoInsight.vue";
+import { capabilitiesOf } from "@/apps/capabilities";
 
 const props = defineProps<{ kind: AppKind }>();
+/** 页签与观测是否有内容，由能力表决定，不在模板里散落 kind 判断。 */
+const caps = computed(() => capabilitiesOf(props.kind));
 
 const { t, locale } = useI18n();
 const route = useRoute();
@@ -489,8 +492,8 @@ statusTimer = setInterval(pollStatus, 5000);
 
     <div class="panels">
       <section v-if="tab === 'insight'" class="panel" role="tabpanel">
-        <MihomoInsight v-if="kind === 'mihomo' && running" />
-        <p v-else-if="kind !== 'mihomo'" class="panel-empty">{{ t("apps.sec_insight_na") }}</p>
+        <MihomoInsight v-if="caps.insight && running" />
+        <p v-else-if="!caps.insight" class="panel-empty">{{ t("apps.sec_insight_na") }}</p>
         <p v-else class="panel-empty">{{ t("apps.sec_insight_off") }}</p>
       </section>
 
