@@ -7,7 +7,8 @@ import { LOGIN_BG_MODES, type LoginBgMode } from "@/lib/loginBgPrefs";
 import { drawLoginBackdrop, stopLoginBackdrop } from "@/lib/loginBackdrop";
 import { M3_SCHEMES, type M3SchemeId, type M3ThemeMode } from "@/theme/m3";
 import type { SkinId } from "@/theme/hig";
-import { Brightness6Outlined, DarkModeOutlined, LightModeOutlined } from "@vicons/material";
+import type { IconRole } from "@/icons/lucide.gen";
+import AppIcon from "@/components/icons/AppIcon.vue";
 
 const { t } = useI18n();
 const pref = usePreferenceStore();
@@ -34,10 +35,11 @@ const modes: { id: M3ThemeMode; labelKey: string }[] = [
 ];
 
 const currentScheme = computed(() => colorScheme.value);
-const triggerIcon = computed(() => {
-  if (themeMode.value === "dark") return LightModeOutlined;
-  if (themeMode.value === "system") return Brightness6Outlined;
-  return DarkModeOutlined;
+/** 触发器显示的是「点下去会切到哪」：暗色给太阳，跟随系统给显示器，其余给月亮。 */
+const triggerIcon = computed<IconRole>(() => {
+  if (themeMode.value === "dark") return "sun";
+  if (themeMode.value === "system") return "monitor";
+  return "moon";
 });
 
 function setBgMode(id: LoginBgMode) {
@@ -90,7 +92,7 @@ onBeforeUnmount(() => stopLoginBackdrop());
         :aria-label="t('common.theme.title')"
       >
         <template #icon>
-          <n-icon :size="20"><component :is="triggerIcon" /></n-icon>
+          <AppIcon :role="triggerIcon" :size="18" />
         </template>
       </n-button>
     </template>

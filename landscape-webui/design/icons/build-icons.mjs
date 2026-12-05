@@ -29,6 +29,16 @@ const ROLE = {
   about: "info",
   "chevron-left": "chevron-left",
   "chevron-right": "chevron-right",
+  // 顶栏与控制层（2026-12-05 统一到 Lucide，替换 @vicons/material）
+  refresh: "refresh-cw",
+  pause: "pause",
+  eye: "eye",
+  "eye-off": "eye-off",
+  sun: "sun",
+  moon: "moon",
+  monitor: "monitor",
+  terminal: "terminal",
+  logout: "log-out",
 };
 
 function inner(name) {

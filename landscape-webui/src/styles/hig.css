@@ -25,6 +25,8 @@ html[data-skin="hig"] {
 html[data-skin="hig"] .m3-rail {
   width: var(--hig-rail-collapsed);
   flex: 0 0 var(--hig-rail-collapsed);
+  /* m3.css 给了 8px padding，叠上 rail-scroll 的 8px 会让行宽比设计稿窄 16px */
+  padding: 0;
   background: var(--hig-sidebar);
   border-right: 0.5px solid var(--hig-separator);
   color: var(--hig-text);
@@ -77,6 +79,8 @@ html[data-skin="hig"] .m3-rail .rail-group {
   margin-bottom: 2px;
 }
 html[data-skin="hig"] .m3-rail .rail-item {
+  /* m3.css 里是 height:44，只写 min-height 压不住，展开态实测会停在 44 */
+  height: var(--hig-row-h);
   min-height: var(--hig-row-h);
   padding: 0 8px;
   gap: 8px;
@@ -139,6 +143,8 @@ html[data-skin="hig"] .m3-rail .rail-foot {
 }
 
 html[data-skin="hig"] .m3-rail .rail-item .rail-label {
+  flex: 1;
+  min-width: 0;
   font-size: var(--hig-ts-13);
   line-height: 16px;
   font-weight: inherit;
@@ -167,8 +173,9 @@ html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-head {
   padding: 0;
 }
 html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-item .app-icon {
-  width: 20px;
-  height: 20px;
+  /* 与设计基准 hig-1100 一致：折叠态图标仍是 16 */
+  width: 16px;
+  height: 16px;
 }
 html[data-skin="hig"] .m3-rail .rail-child__dot {
   width: 4px;
@@ -178,12 +185,105 @@ html[data-skin="hig"] .m3-rail .rail-child__dot {
 }
 
 /* ---------------- content ---------------- */
+/*
+ * 顶栏 52：MainLayout 的 scoped `.app-header{height:56px}` 会压过普通声明
+ * （实测 1440 下 computed=56，加 !important 才是 52），这里按合同值强制。
+ */
 html[data-skin="hig"] .app-header {
-  height: var(--hig-head-h);
+  height: var(--hig-head-h) !important;
   background: var(--hig-content);
   border-bottom: 0.5px solid var(--hig-separator);
 }
 html[data-skin="hig"] .n-layout,
 html[data-skin="hig"] .n-layout-scroll-container {
   background: var(--hig-content);
+}
+
+/*
+ * 内容层卡片与表格
+ * 数值出处：design-baseline/hig.template.html
+ *   .card / .panel / .table → radius var(--r-large)=7、box-shadow var(--shadow-card)
+ *   .panel-head → 12 12 8、标题 13/16 600；.panel-body → 0 12 12
+ *   .table-head → 30 高、11/14、下边 .5px 分隔线；.trow → 32 高、13/16
+ *   .tag → 16 高、radius pill、10/13
+ */
+html[data-skin="hig"] .n-card {
+  border-radius: var(--hig-r-7);
+  background: var(--hig-card);
+  box-shadow: var(--hig-shadow-card);
+  border: none;
+}
+/*
+ * 内容层容器：各视图普遍用 `<div class="card">`（实测 mihomo 页圆角 16，属 M3 遗留）。
+ * 统一到基准的 7 / shadow-card；只改表面，不动各视图自己的内距，避免破坏信息排布。
+ */
+html[data-skin="hig"] .layout-content .card {
+  border-radius: var(--hig-r-7);
+  background: var(--hig-card);
+  box-shadow: var(--hig-shadow-card);
+  border-color: transparent;
+  backdrop-filter: none;
+}
+html[data-skin="hig"] .n-card > .n-card-header {
+  padding: 12px 12px 8px;
+}
+html[data-skin="hig"] .n-card-header .n-card-header__main {
+  font-size: var(--hig-ts-13);
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--hig-text);
+}
+html[data-skin="hig"] .n-card > .n-card__content {
+  padding: 0 12px 12px;
+}
+html[data-skin="hig"] .n-card > .n-card__content:first-child {
+  padding-top: 12px;
+}
+html[data-skin="hig"] .n-card > .n-card-footer {
+  padding: 8px 12px 12px;
+}
+
+html[data-skin="hig"] .n-data-table {
+  border-radius: var(--hig-r-7);
+  background: var(--hig-card);
+  box-shadow: var(--hig-shadow-card);
+}
+html[data-skin="hig"] .n-data-table .n-data-table-th {
+  height: 30px;
+  padding: 0 12px;
+  font-size: var(--hig-ts-11);
+  line-height: 14px;
+  font-weight: 500;
+  color: var(--hig-text2);
+  background: var(--hig-card);
+  border-bottom: 0.5px solid var(--hig-separator);
+}
+html[data-skin="hig"] .n-data-table .n-data-table-td {
+  height: var(--hig-row-h);
+  padding: 0 12px;
+  font-size: var(--hig-ts-13);
+  line-height: 16px;
+  color: var(--hig-text);
+  background: var(--hig-card);
+  border-bottom: 0.5px solid var(--hig-separator);
+}
+html[data-skin="hig"] .n-data-table .n-data-table-tr:hover .n-data-table-td {
+  background: var(--hig-hover);
+}
+html[data-skin="hig"] .n-data-table .n-data-table-tr.is-selected .n-data-table-td {
+  background: var(--hig-selected);
+}
+
+html[data-skin="hig"] .n-tag {
+  height: 16px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--hig-subtle);
+  font-size: var(--hig-ts-10);
+  line-height: 13px;
+  color: var(--hig-text2);
+  border: none;
+}
+html[data-skin="hig"] .n-divider:not(.n-divider--vertical) {
+  border-color: var(--hig-separator);
 }

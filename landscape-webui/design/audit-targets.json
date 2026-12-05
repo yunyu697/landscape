@@ -1,0 +1,106 @@
+{
+  "note": "期望值不在此文件：design 选择器在设计基准 HTML 里实测取值，app 选择器在运行页面里取值，按容差比对。容器只比形态（宽度/高度取决于内容与栅格，不作为一致性判据）；lineHeight 只对文本元素测。",
+  "props": [
+    "width",
+    "height",
+    "borderTopLeftRadius",
+    "fontSize"
+  ],
+  "cases": [
+    {
+      "name": "展开态 1440",
+      "design": "design-baseline/hig-light-1440.html",
+      "path": "/apps/mihomo",
+      "width": 1440,
+      "height": 1000,
+      "maps": [
+        {
+          "key": "rail",
+          "design": ".rail",
+          "app": ".m3-rail"
+        },
+        {
+          "key": "rail-item",
+          "design": ".rail-item",
+          "app": ".m3-rail .rail-item"
+        },
+        {
+          "key": "rail-icon",
+          "design": ".rail-item svg.i",
+          "app": ".m3-rail .rail-item .app-icon"
+        },
+        {
+          "key": "rail-label",
+          "design": ".rail-item .label",
+          "app": ".m3-rail .rail-item .rail-label",
+          "props": [
+            "fontSize",
+            "lineHeight"
+          ]
+        },
+        {
+          "key": "topbar",
+          "design": ".topbar",
+          "app": ".app-header"
+        },
+        {
+          "key": "panel",
+          "design": ".panel",
+          "app": ".layout-content .card",
+          "props": [
+            "borderTopLeftRadius"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "折叠态 1100",
+      "design": "design-baseline/hig-light-1100.html",
+      "path": "/apps/mihomo",
+      "width": 1100,
+      "height": 900,
+      "maps": [
+        {
+          "key": "rail",
+          "design": ".rail",
+          "app": ".m3-rail"
+        },
+        {
+          "key": "rail-item",
+          "design": ".rail-item",
+          "app": ".m3-rail .rail-item"
+        },
+        {
+          "key": "rail-icon",
+          "design": ".rail-item svg.i",
+          "app": ".m3-rail .rail-item .app-icon"
+        }
+      ]
+    },
+    {
+      "name": "暗色 1440",
+      "design": "design-baseline/hig-dark-1440.html",
+      "path": "/apps/mihomo",
+      "width": 1440,
+      "height": 1000,
+      "storage": {
+        "landscape.m3.theme": "{\"mode\":\"dark\",\"scheme\":\"blue\"}"
+      },
+      "maps": [
+        {
+          "key": "rail",
+          "design": ".rail",
+          "app": ".m3-rail"
+        },
+        {
+          "key": "panel",
+          "design": ".panel",
+          "app": ".layout-content .card",
+          "props": [
+            "borderTopLeftRadius"
+          ]
+        }
+      ]
+    }
+  ]
+}

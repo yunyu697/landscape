@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 
 import { CountdownInst, CountdownProps } from "naive-ui";
-import { PauseRound, SyncRound } from "@vicons/material";
+import AppIcon from "@/components/icons/AppIcon.vue";
 import { useI18n } from "vue-i18n";
 
 import { useFetchIntervalStore } from "@/stores/fetch_interval";
@@ -88,10 +88,10 @@ function confirmInterval() {
     "
   >
     <template #icon>
-      <n-icon :size="20">
-        <SyncRound v-if="fetchIntervalStore.enable_interval" />
-        <PauseRound v-else />
-      </n-icon>
+      <AppIcon
+        :role="fetchIntervalStore.enable_interval ? 'refresh' : 'pause'"
+        :size="18"
+      />
     </template>
   </n-button>
 
@@ -117,13 +117,13 @@ function confirmInterval() {
         @click="toggleRefresh"
       >
         <template #icon>
-          <n-icon
-            :size="20"
+          <AppIcon
+            :role="
+              fetchIntervalStore.enable_interval || has_error ? 'refresh' : 'pause'
+            "
+            :size="18"
             :class="{ element: fetchIntervalStore.enable_interval && !has_error }"
-          >
-            <SyncRound v-if="fetchIntervalStore.enable_interval || has_error" />
-            <PauseRound v-else />
-          </n-icon>
+          />
         </template>
       </n-button>
     </template>

@@ -82,6 +82,7 @@ export const HIG_PALETTES: Record<HigThemeMode, HigPalette> = {
 /** 写 CSS 变量，供 styles/hig.css 使用；数值与设计基准一一对应 */
 export function applyHigVars(p: HigPalette) {
   const s = document.documentElement.style;
+  const dark = p.content !== "#ffffff";
   const map: Record<string, string> = {
     "--hig-window": p.window,
     "--hig-sidebar": p.sidebar,
@@ -100,6 +101,10 @@ export function applyHigVars(p: HigPalette) {
     "--hig-ok": p.ok,
     "--hig-warn": p.warn,
     "--hig-err": p.err,
+    // 卡片/表格投影：与 design-baseline/hig.template.html 的 --shadow-card 同一串
+    "--hig-shadow-card": dark
+      ? "0 0 0 .5px rgba(255, 255, 255, .08)"
+      : "0 0 0 .5px rgba(0, 0, 0, .08), 0 1px 2px rgba(0, 0, 0, .06)",
   };
   for (const [k, v] of Object.entries(map)) s.setProperty(k, v);
 }

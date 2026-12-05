@@ -7,12 +7,12 @@
 | 项目 | Landscape（Rust + Vue3 路由器面板，仓库 7B18，分支 `feat/m3-redesign`） |
 | 设计规范 | Apple HIG（macOS 27 UI Kit）；Fluent 2 本期冻结在结构层，不出数值合同 |
 | 标准版本 | DPP-1.0 **1.6.5**（`kits.py check`，2026-12-05，落后 0 提交） |
-| 设计文件 | 暂无定稿设计 HTML（只有官方 kit 取值表 `design/hig-kit-values.json`） |
-| 设计视口 | 未定稿（规划 1440×900 与 1100×900 两个断点） |
-| 应用视口 | 1440×900、1100×900 |
+| 设计文件 | `design-baseline/` 四份（`hig.template.html` + `build.mjs` 生成：light/dark × 1440/1100），用户 2026-12-05 认可 |
+| 设计视口 | 1440×900、1100×900 |
+| 应用视口 | 1440×1000、1100×900 |
 | 状态 | 语言 zh-CN；主题 light / dark；数据 = 真实内核数据只读快照；rail 展开 / 折叠 |
-| 门禁命令 | `npm run design:verify`（适配器未建立） |
-| 当前状态 | **pending-baseline**（无定稿设计 HTML，按 DPP §10.1 第 4 条不得用现有界面当基准） |
+| 门禁命令 | `npm run design:verify` → `e2e/design-audit.mjs`（期望值取自设计稿实测，容差 ±2px） |
+| 当前状态 | **active**（2026-12-05 220 实机 36/36 通过、0 项未达标，报告 `design/render-audit/audit.md`） |
 
 ---
 

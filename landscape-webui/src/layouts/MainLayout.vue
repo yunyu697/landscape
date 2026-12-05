@@ -5,7 +5,7 @@ import RouteTabs from "@/components/layout/header/RouteTabs.vue";
 
 import { useI18n } from "vue-i18n";
 import { Menu } from "@vicons/carbon";
-import { ExitToAppRound, TerminalFilled, TerminalRound } from "@vicons/material";
+import AppIcon from "@/components/icons/AppIcon.vue";
 import { LANDSCAPE_TOKEN_KEY } from "@/lib/common";
 import { useFrontEndStore } from "@/stores/front_end_config";
 import { useCapabilityStore } from "@/stores/capability";
@@ -107,10 +107,7 @@ function focusRegion(id: string) {
                   @click="ptyStore.toggleOpen"
                 >
                   <template #icon>
-                    <n-icon :size="20">
-                      <TerminalFilled v-if="ptyStore.isOpen" />
-                      <TerminalRound v-else />
-                    </n-icon>
+                    <AppIcon role="terminal" :size="18" />
                   </template>
                 </n-button>
               </n-flex>
@@ -124,7 +121,7 @@ function focusRegion(id: string) {
                   :title="t('common.logout')"
                 >
                   <template #icon>
-                    <n-icon :size="20"><ExitToAppRound /></n-icon>
+                    <AppIcon role="logout" :size="18" />
                   </template>
                 </n-button>
               </n-flex>

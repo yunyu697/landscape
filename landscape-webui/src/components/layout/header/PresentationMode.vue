@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useFrontEndStore } from "@/stores/front_end_config";
-import { VisibilityOffFilled, VisibilityRound } from "@vicons/material";
+import AppIcon from "@/components/icons/AppIcon.vue";
 import { useI18n } from "vue-i18n";
 
 const frontEndStore = useFrontEndStore();
@@ -20,10 +20,10 @@ const { t } = useI18n();
         "
       >
         <template #icon>
-          <n-icon :size="20">
-            <VisibilityOffFilled v-if="frontEndStore.presentation_mode" />
-            <VisibilityRound v-else />
-          </n-icon>
+          <AppIcon
+            :role="frontEndStore.presentation_mode ? 'eye-off' : 'eye'"
+            :size="18"
+          />
         </template>
       </n-button>
     </template>

@@ -1,0 +1,295 @@
+{
+  "base": "http://127.0.0.1:16443",
+  "at": "2026-12-05T03:22:11.440Z",
+  "tolerance": 2,
+  "rows": [
+    {
+      "case": "展开态 1440",
+      "key": "rail",
+      "prop": "width",
+      "design": 256,
+      "app": 256,
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail",
+      "prop": "height",
+      "design": 1000,
+      "app": 1000,
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail",
+      "prop": "borderTopLeftRadius",
+      "design": "0px",
+      "app": "0px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "14px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-item",
+      "prop": "width",
+      "design": 239,
+      "app": 239,
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-item",
+      "prop": "height",
+      "design": 32,
+      "app": 32,
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-item",
+      "prop": "borderTopLeftRadius",
+      "design": "6px",
+      "app": "6px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-item",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-icon",
+      "prop": "width",
+      "design": 16,
+      "app": 16,
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-icon",
+      "prop": "height",
+      "design": 16,
+      "app": 16,
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-icon",
+      "prop": "borderTopLeftRadius",
+      "design": "0px",
+      "app": "0px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-icon",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-label",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-label",
+      "prop": "lineHeight",
+      "design": "16px",
+      "app": "16px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "topbar",
+      "prop": "width",
+      "design": 1184,
+      "app": 1184,
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "topbar",
+      "prop": "height",
+      "design": 52,
+      "app": 52,
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "topbar",
+      "prop": "borderTopLeftRadius",
+      "design": "0px",
+      "app": "0px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "topbar",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "14px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "panel",
+      "prop": "borderTopLeftRadius",
+      "design": "7px",
+      "app": "7px",
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail",
+      "prop": "width",
+      "design": 76,
+      "app": 76,
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail",
+      "prop": "height",
+      "design": 900,
+      "app": 900,
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail",
+      "prop": "borderTopLeftRadius",
+      "design": "0px",
+      "app": "0px",
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "14px",
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail-item",
+      "prop": "width",
+      "design": 59,
+      "app": 59,
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail-item",
+      "prop": "height",
+      "design": 32,
+      "app": 32,
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail-item",
+      "prop": "borderTopLeftRadius",
+      "design": "6px",
+      "app": "6px",
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail-item",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail-icon",
+      "prop": "width",
+      "design": 16,
+      "app": 16,
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail-icon",
+      "prop": "height",
+      "design": 16,
+      "app": 16,
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail-icon",
+      "prop": "borderTopLeftRadius",
+      "design": "0px",
+      "app": "0px",
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail-icon",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "暗色 1440",
+      "key": "rail",
+      "prop": "width",
+      "design": 256,
+      "app": 256,
+      "pass": true
+    },
+    {
+      "case": "暗色 1440",
+      "key": "rail",
+      "prop": "height",
+      "design": 1000,
+      "app": 1000,
+      "pass": true
+    },
+    {
+      "case": "暗色 1440",
+      "key": "rail",
+      "prop": "borderTopLeftRadius",
+      "design": "0px",
+      "app": "0px",
+      "pass": true
+    },
+    {
+      "case": "暗色 1440",
+      "key": "rail",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "14px",
+      "pass": true
+    },
+    {
+      "case": "暗色 1440",
+      "key": "panel",
+      "prop": "borderTopLeftRadius",
+      "design": "7px",
+      "app": "7px",
+      "pass": true
+    }
+  ]
+}
