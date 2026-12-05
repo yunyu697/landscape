@@ -6,14 +6,16 @@
 //! - 不启用 TUN、不接管 DNS、不改路由；
 //! - 规则统一走 selector / urltest 组，节点来自节点链接或已导入的 JSON。
 
+use std::collections::BTreeSet;
+
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::compile::Layer;
 use crate::link::parse_link;
 use crate::model::{CustomRuleKind, MihomoProfile, PolicyTarget, RuleSetChoice, Subscription};
 use crate::presets::{fix_def, rule_set_def, scene_def};
-use crate::rule::{parse_rule, Matcher, PRIVATE_CIDRS, PRIVATE_CIDRS6};
+use crate::rule::{Matcher, PRIVATE_CIDRS, PRIVATE_CIDRS6, parse_rule};
 
 pub const SB_PROXY: &str = "LAND-PROXY";
 pub const SB_AUTO: &str = "LAND-AUTO";
@@ -23,6 +25,26 @@ pub const SB_MIXED_PORT: u16 = 7892;
 /// 控制器端口与 mihomo 的 9095 分开：两个内核可以同时装、同时跑，端口撞了
 /// 后装的那个会起不来，而且面板会把快照读成另一颗内核的。
 pub const SB_CTRL_PORT: u16 = 9096;
+
+/// 这些 tag 是编译产物自己占用的出口名。用户节点或导入配置如果同名，
+/// 直接拼进 `outbounds` 会让 sing-box 在 decode 阶段报 duplicate tag。
+const RESERVED_TAGS: [&str; 6] = ["direct", "block", SB_PROXY, SB_AUTO, SB_MEDIA, SB_AI];
+
+fn unique_tag(base: &str, used: &mut BTreeSet<String>) -> String {
+    let base = base.trim();
+    let base = if base.is_empty() { "node" } else { base };
+    if used.insert(base.to_string()) {
+        return base.to_string();
+    }
+    let mut n = 2usize;
+    loop {
+        let candidate = format!("{base}-{n}");
+        if used.insert(candidate.clone()) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SingBoxOutput {
@@ -75,9 +97,7 @@ impl RuleSets {
         if !self.used.iter().any(|(t, _)| t == &tag) {
             self.used.push((
                 tag.clone(),
-                format!(
-                    "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/{tag}.srs"
-                ),
+                format!("https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/{tag}.srs"),
             ));
         }
         tag
@@ -149,6 +169,7 @@ pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
     let mut warnings = vec![];
     let mut outbounds: Vec<Value> = vec![];
     let mut node_tags: Vec<String> = vec![];
+    let mut used_tags: BTreeSet<String> = RESERVED_TAGS.iter().map(|t| t.to_string()).collect();
 
     match &profile.subscription {
         Subscription::Provider { .. } => {
@@ -163,8 +184,21 @@ pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
                 }
                 match parse_link(link) {
                     Ok(node) => {
-                        node_tags.push(node.name.clone());
-                        outbounds.push(node.to_singbox_outbound());
+                        let original = if node.name.trim().is_empty() {
+                            "未命名节点".to_string()
+                        } else {
+                            node.name.trim().to_string()
+                        };
+                        let tag = unique_tag(&original, &mut used_tags);
+                        if tag != original {
+                            warnings.push(format!(
+                                "节点「{original}」与内置或已有名称冲突，已重命名为「{tag}」。"
+                            ));
+                        }
+                        let mut out = node.to_singbox_outbound();
+                        out["tag"] = json!(tag);
+                        node_tags.push(tag);
+                        outbounds.push(out);
                     }
                     Err(err) => warnings.push(format!("有一条节点链接被跳过：{err}")),
                 }
@@ -173,43 +207,75 @@ pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
         Subscription::None => {}
     }
 
-    // 导入的 JSON 配置：只取非内置的 outbounds
+    // 导入的 JSON 配置：只取非内置的 outbounds。先整体预检再落盘，
+    // 避免只跳过冲突的那一条、其余 outbound 还 detour 到它，留下半份坏配置。
     if let Some(imported) = profile.active_imported() {
         match serde_json::from_str::<Value>(&imported.raw) {
             Ok(v) => {
                 if let Some(list) = v.get("outbounds").and_then(|o| o.as_array()) {
+                    let mut pending: Vec<Value> = vec![];
+                    let mut pending_tags: BTreeSet<String> = BTreeSet::new();
+                    let mut conflict: Option<String> = None;
                     for item in list {
                         let ty = item.get("type").and_then(|t| t.as_str()).unwrap_or("");
                         if matches!(ty, "selector" | "urltest" | "direct" | "block" | "dns") {
                             continue;
                         }
-                        if let Some(t) = item.get("tag").and_then(|t| t.as_str()) {
-                            node_tags.push(t.to_string());
+                        let Some(t) = item
+                            .get("tag")
+                            .and_then(|t| t.as_str())
+                            .map(str::trim)
+                            .filter(|t| !t.is_empty())
+                        else {
+                            conflict = Some(
+                                "导入配置里有 outbound 缺少 tag，整份导入已跳过。".to_string(),
+                            );
+                            break;
+                        };
+                        if used_tags.contains(t) || pending_tags.contains(t) {
+                            conflict = Some(format!(
+                                "导入配置的 outbound「{t}」与内置或已有名称冲突，整份导入已跳过。"
+                            ));
+                            break;
                         }
-                        outbounds.push(item.clone());
+                        pending_tags.insert(t.to_string());
+                        pending.push(item.clone());
+                    }
+                    if let Some(reason) = conflict {
+                        warnings.push(reason);
+                    } else {
+                        for item in pending {
+                            let t = item["tag"].as_str().unwrap_or("").trim().to_string();
+                            if t.is_empty() {
+                                continue;
+                            }
+                            used_tags.insert(t.clone());
+                            node_tags.push(t);
+                            outbounds.push(item);
+                        }
                     }
                 }
             }
-            Err(_) => warnings.push(
-                "上传的配置不是 sing-box 的 JSON 格式，已忽略；只接受 JSON。".to_string(),
-            ),
+            Err(_) => warnings
+                .push("上传的配置不是 sing-box 的 JSON 格式，已忽略；只接受 JSON。".to_string()),
         }
     }
 
     // ---- 规则分层 ----
     let mut layers: Vec<Layer> = vec![];
     let mut raw_rules: Vec<String> = vec![];
-    let push_layer = |name: &str, items: Vec<String>, raw: &mut Vec<String>, layers: &mut Vec<Layer>| {
-        let before = raw.len();
-        for item in items {
-            let item = item.trim().to_string();
-            if item.is_empty() || raw.iter().any(|r| r == &item) {
-                continue;
+    let push_layer =
+        |name: &str, items: Vec<String>, raw: &mut Vec<String>, layers: &mut Vec<Layer>| {
+            let before = raw.len();
+            for item in items {
+                let item = item.trim().to_string();
+                if item.is_empty() || raw.iter().any(|r| r == &item) {
+                    continue;
+                }
+                raw.push(item);
             }
-            raw.push(item);
-        }
-        layers.push(Layer { name: name.to_string(), count: raw.len() - before });
-    };
+            layers.push(Layer { name: name.to_string(), count: raw.len() - before });
+        };
 
     let mut baseline = vec!["GEOSITE,private,DIRECT".to_string()];
     for c in PRIVATE_CIDRS {
@@ -278,12 +344,7 @@ pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
     push_layer("自定义规则", custom_rules, &mut raw_rules, &mut layers);
 
     let fallback = tag(scene.fallback);
-    push_layer(
-        "兜底",
-        vec![format!("MATCH,{fallback}")],
-        &mut raw_rules,
-        &mut layers,
-    );
+    push_layer("兜底", vec![format!("MATCH,{fallback}")], &mut raw_rules, &mut layers);
 
     // ---- 渲染 ----
     let mut sets = RuleSets::new();
@@ -378,9 +439,7 @@ pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
 }
 
 fn expand(rule: &str) -> String {
-    rule.replace("{ai}", SB_AI)
-        .replace("{media}", SB_MEDIA)
-        .replace("{}", SB_PROXY)
+    rule.replace("{ai}", SB_AI).replace("{media}", SB_MEDIA).replace("{}", SB_PROXY)
 }
 
 #[cfg(test)]
@@ -414,6 +473,93 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_node_tags_are_renamed() {
+        let profile = MihomoProfile {
+            subscription: Subscription::Nodes {
+                links: vec![
+                    "trojan://pass@a.example:443#A".into(),
+                    "trojan://pass@b.example:443#A".into(),
+                ],
+            },
+            ..Default::default()
+        };
+        let out = compile_singbox(&profile);
+        let v: Value = serde_json::from_str(&out.json).unwrap();
+        let tags: Vec<&str> = v["outbounds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|o| o["type"] == "trojan")
+            .filter_map(|o| o["tag"].as_str())
+            .collect();
+        assert_eq!(tags, ["A", "A-2"]);
+        let auto =
+            v["outbounds"].as_array().unwrap().iter().find(|o| o["tag"] == "LAND-AUTO").unwrap();
+        assert_eq!(auto["outbounds"], json!(["A", "A-2"]));
+        assert_eq!(out.proxy_count, 2);
+        assert!(out.warnings.iter().any(|w| w.contains("已重命名")));
+    }
+
+    #[test]
+    fn node_tag_colliding_with_builtin_is_renamed() {
+        let profile = MihomoProfile {
+            subscription: Subscription::Nodes {
+                links: vec!["trojan://pass@direct.example:443#direct".into()],
+            },
+            ..Default::default()
+        };
+        let out = compile_singbox(&profile);
+        let v: Value = serde_json::from_str(&out.json).unwrap();
+        let tags: Vec<&str> = v["outbounds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|o| o["type"] == "trojan")
+            .filter_map(|o| o["tag"].as_str())
+            .collect();
+        assert_eq!(tags, ["direct-2"]);
+        let auto =
+            v["outbounds"].as_array().unwrap().iter().find(|o| o["tag"] == "LAND-AUTO").unwrap();
+        assert_eq!(auto["outbounds"], json!(["direct-2"]));
+    }
+
+    #[test]
+    fn imported_outbounds_are_all_or_nothing_on_tag_conflict() {
+        let raw = json!({
+            "outbounds": [
+                {
+                    "type": "trojan",
+                    "tag": "direct",
+                    "server": "b.example",
+                    "server_port": 443,
+                    "password": "p"
+                },
+                {
+                    "type": "trojan",
+                    "tag": "B",
+                    "server": "c.example",
+                    "server_port": 443,
+                    "password": "p",
+                    "detour": "direct"
+                }
+            ]
+        })
+        .to_string();
+        let profile: MihomoProfile = serde_json::from_value(json!({
+            "subscription": {
+                "kind": "nodes",
+                "links": ["trojan://pass@a.example:443#direct"]
+            },
+            "imports": [{ "id": "x", "raw": raw }]
+        }))
+        .unwrap();
+        let out = compile_singbox(&profile);
+        let v: Value = serde_json::from_str(&out.json).unwrap();
+        assert!(!v["outbounds"].as_array().unwrap().iter().any(|o| o["tag"] == "B"));
+        assert!(out.warnings.iter().any(|w| w.contains("整份导入已跳过")));
+    }
+
+    #[test]
     fn smart_scene_final_is_proxy() {
         let out = compile_singbox(&p());
         let v: Value = serde_json::from_str(&out.json).unwrap();
@@ -425,23 +571,19 @@ mod tests {
         let out = compile_singbox(&p());
         let v: Value = serde_json::from_str(&out.json).unwrap();
         let sets = v["route"]["rule_set"].as_array().unwrap();
-        assert!(sets
-            .iter()
-            .any(|s| s["tag"] == "geosite-cn"
-                && s["type"] == "local"
-                && s["path"] == "rule-sets/geosite-cn.srs"));
-        assert!(out
-            .rule_sets
-            .iter()
-            .any(|(tag, url)| tag == "geosite-cn" && url.ends_with("geosite-cn.srs")));
+        assert!(sets.iter().any(|s| s["tag"] == "geosite-cn"
+            && s["type"] == "local"
+            && s["path"] == "rule-sets/geosite-cn.srs"));
+        assert!(
+            out.rule_sets
+                .iter()
+                .any(|(tag, url)| tag == "geosite-cn" && url.ends_with("geosite-cn.srs"))
+        );
     }
 
     #[test]
     fn clash_api_is_loopback_and_secret_bound() {
-        let profile = MihomoProfile {
-            controller_secret: "sb-secret".into(),
-            ..p()
-        };
+        let profile = MihomoProfile { controller_secret: "sb-secret".into(), ..p() };
         let out = compile_singbox(&profile);
         let v: Value = serde_json::from_str(&out.json).unwrap();
         assert_eq!(
@@ -449,10 +591,7 @@ mod tests {
             format!("127.0.0.1:{SB_CTRL_PORT}")
         );
         assert_eq!(v["experimental"]["clash_api"]["secret"], "sb-secret");
-        assert_eq!(
-            v["experimental"]["clash_api"]["external_controller"],
-            "127.0.0.1:9096"
-        );
+        assert_eq!(v["experimental"]["clash_api"]["external_controller"], "127.0.0.1:9096");
     }
 
     #[test]
@@ -481,9 +620,6 @@ mod tests {
             .expect("LAND-AUTO 必须存在");
         assert_eq!(auto["outbounds"], json!(["block"]));
         assert!(!out.ready);
-        assert!(out
-            .warnings
-            .iter()
-            .any(|w| w.contains("默认不会转发任何流量")));
+        assert!(out.warnings.iter().any(|w| w.contains("默认不会转发任何流量")));
     }
 }

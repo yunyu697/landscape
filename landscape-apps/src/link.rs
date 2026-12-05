@@ -16,8 +16,15 @@ pub struct Node {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Protocol {
-    Shadowsocks { cipher: String, password: String },
-    Trojan { password: String, sni: Option<String>, skip_verify: bool },
+    Shadowsocks {
+        cipher: String,
+        password: String,
+    },
+    Trojan {
+        password: String,
+        sni: Option<String>,
+        skip_verify: bool,
+    },
     Vless {
         uuid: String,
         tls: bool,
@@ -26,7 +33,11 @@ pub enum Protocol {
         path: Option<String>,
         host: Option<String>,
     },
-    Hysteria2 { password: String, sni: Option<String>, skip_verify: bool },
+    Hysteria2 {
+        password: String,
+        sni: Option<String>,
+        skip_verify: bool,
+    },
 }
 
 impl Node {
@@ -110,14 +121,14 @@ impl Node {
             }
             Protocol::Trojan { password, sni, skip_verify } => {
                 obj.insert("password".into(), password.clone().into());
-                let tls = match sni {
-                    Some(s) => serde_json::json!({"enabled": true, "server_name": s}),
-                    None => serde_json::json!({"enabled": true}),
-                };
-                obj.insert("tls".into(), tls);
-                if *skip_verify {
-                    obj.insert("tls_insecure".into(), true.into());
+                let mut tls = serde_json::json!({"enabled": true});
+                if let Some(s) = sni {
+                    tls["server_name"] = s.clone().into();
                 }
+                if *skip_verify {
+                    tls["insecure"] = true.into();
+                }
+                obj.insert("tls".into(), tls);
             }
             Protocol::Vless { uuid, tls, sni, network, path, host } => {
                 obj.insert("uuid".into(), uuid.clone().into());
@@ -132,12 +143,16 @@ impl Node {
             }
             Protocol::Hysteria2 { password, sni, skip_verify } => {
                 obj.insert("password".into(), password.clone().into());
+                // Hysteria2 基于 QUIC + TLS，TLS 段不能省；缺 sni 时交给
+                // sing-box 用 server 地址做校验名，不能生成一个裸 UDP outbound。
+                let mut tls = serde_json::json!({"enabled": true});
                 if let Some(s) = sni {
-                    obj.insert("tls".into(), serde_json::json!({"enabled": true, "server_name": s}));
+                    tls["server_name"] = s.clone().into();
                 }
                 if *skip_verify {
-                    obj.insert("tls_insecure".into(), true.into());
+                    tls["insecure"] = true.into();
                 }
+                obj.insert("tls".into(), tls);
             }
         }
         o
@@ -160,9 +175,7 @@ fn transport(network: &str, path: Option<String>, host: Option<String>) -> serde
 
 pub fn parse_link(link: &str) -> Result<Node, String> {
     let link = link.trim();
-    let (scheme, rest) = link
-        .split_once("://")
-        .ok_or_else(|| "不是有效的链接".to_string())?;
+    let (scheme, rest) = link.split_once("://").ok_or_else(|| "不是有效的链接".to_string())?;
     match scheme {
         "ss" => parse_ss(rest),
         "trojan" => parse_trojan(rest),
@@ -240,9 +253,8 @@ fn parse_ss(rest: &str) -> Result<Node, String> {
     let (body, name) = split_fragment(rest);
     if let Some((userinfo, hostport)) = body.rsplit_once('@') {
         let decoded = base64_decode(userinfo).ok_or_else(|| "无法解码加密信息".to_string())?;
-        let (method, password) = decoded
-            .split_once(':')
-            .ok_or_else(|| "加密信息格式不正确".to_string())?;
+        let (method, password) =
+            decoded.split_once(':').ok_or_else(|| "加密信息格式不正确".to_string())?;
         let (server, port) = parse_host_port(hostport)?;
         return Ok(Node {
             name: display_name(name, &server, port),
@@ -252,12 +264,10 @@ fn parse_ss(rest: &str) -> Result<Node, String> {
         });
     }
     let decoded = base64_decode(body).ok_or_else(|| "无法解码节点信息".to_string())?;
-    let (creds, hostport) = decoded
-        .rsplit_once('@')
-        .ok_or_else(|| "节点信息格式不正确".to_string())?;
-    let (method, password) = creds
-        .split_once(':')
-        .ok_or_else(|| "加密信息格式不正确".to_string())?;
+    let (creds, hostport) =
+        decoded.rsplit_once('@').ok_or_else(|| "节点信息格式不正确".to_string())?;
+    let (method, password) =
+        creds.split_once(':').ok_or_else(|| "加密信息格式不正确".to_string())?;
     let (server, port) = parse_host_port(hostport)?;
     Ok(Node {
         name: display_name(name, &server, port),
@@ -363,10 +373,7 @@ mod tests {
 
     #[test]
     fn base64_roundtrip_known() {
-        assert_eq!(
-            base64_decode("YWVzLTI1Ni1nY206c2VjcmV0").unwrap(),
-            "aes-256-gcm:secret"
-        );
+        assert_eq!(base64_decode("YWVzLTI1Ni1nY206c2VjcmV0").unwrap(), "aes-256-gcm:secret");
     }
 
     #[test]
@@ -399,5 +406,25 @@ mod tests {
         assert_eq!(o["type"], "trojan");
         assert_eq!(o["server_port"], 443);
         assert_eq!(o["tls"]["server_name"], "example.com");
+    }
+
+    #[test]
+    fn trojan_skip_verify_is_nested_in_tls() {
+        let n = parse_link("trojan://pass@example.com:443?allowInsecure=1#A").unwrap();
+        let o = n.to_singbox_outbound();
+        assert_eq!(o["tls"]["enabled"], true);
+        assert_eq!(o["tls"]["insecure"], true);
+        assert!(o.get("tls_insecure").is_none());
+    }
+
+    #[test]
+    fn hysteria2_always_has_tls_even_without_sni() {
+        let n = parse_link("hysteria2://pass@example.com:443?insecure=1#HY").unwrap();
+        let o = n.to_singbox_outbound();
+        assert_eq!(o["type"], "hysteria2");
+        assert_eq!(o["tls"]["enabled"], true);
+        assert_eq!(o["tls"]["insecure"], true);
+        assert!(o["tls"].get("server_name").is_none());
+        assert!(o.get("tls_insecure").is_none());
     }
 }
