@@ -3,8 +3,8 @@
 - 目标：https://127.0.0.1:16443
 - 设计基准：design-baseline/hig-light-1440.html、design-baseline/hig-light-1100.html、design-baseline/hig-dark-1440.html
 - 容差：±2px（几何）/ 其余精确匹配
-- 时间：2026-12-05T06:50:50.919Z
-- 结果：67/67 通过
+- 时间：2026-12-05T07:04:50.708Z
+- 结果：74/74 通过
 
 | 用例 | 映射 | 属性 | 设计稿 | 应用 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -75,5 +75,12 @@
 | 空态 1440 | empty-hint | fontSize | 13 · text.control.regular | 13px | 通过 |
 | 错误页 1440 | status-title | fontSize | 17 · text.title | 17px | 通过 |
 | 错误页 1440 | status-action | height | 28 · control.height.large | 28 | 通过 |
+| 侧栏选中 1440 | parent-aria-current | aria-current | 属性不存在 | null | 通过 |
+| 侧栏选中 1440 | child-aria-current | aria-current | page | page | 通过 |
+| 侧栏选中 1440 | parent-bg | backgroundColor | rgba(0, 0, 0, 0) | rgba(0, 0, 0, 0) | 通过 |
+| 侧栏选中 1440 | child-bg | backgroundColor | ≠ rgba(0, 0, 0, 0) | rgba(0, 122, 255, 0.12) | 通过 |
+| 主题菜单 1440 | bg-section-border | borderTopStyle | solid | solid | 通过 |
+| 主题菜单 1440 | bg-section-border-width | borderTopWidth | ≠ 0px | 1px | 通过 |
+| 主题菜单 1440 | bg-off-label | text | 无 | None | 无 | 通过 |
 
 0 项未达标。

@@ -4,6 +4,21 @@ export default {
   graph_view: "拓扑图",
   bridge: "网桥",
   bridge_member: "网桥成员 · {name}",
+  dev_type: {
+    ethernet: "以太网",
+    ppp: "PPPoE",
+    tunnel: "隧道",
+    tunnel6: "IPv6 隧道",
+    loopback: "回环",
+    unsupport: "不支持",
+  },
+  wifi_mode: {
+    ap: "接入点",
+    station: "客户端",
+    monitor: "监听",
+    p2p: "直连",
+    unspecified: "未指定",
+  },
   load_failed: "无法获取接口列表",
   empty_interfaces: "暂无网络接口",
   link_state: {

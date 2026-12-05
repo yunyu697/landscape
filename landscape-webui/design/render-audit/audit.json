@@ -1,6 +1,6 @@
 {
   "base": "https://127.0.0.1:16443",
-  "at": "2026-12-05T06:50:50.922Z",
+  "at": "2026-12-05T07:04:50.711Z",
   "tolerance": 2,
   "rows": [
     {
@@ -537,6 +537,62 @@
       "prop": "height",
       "design": "28 · control.height.large",
       "app": 28,
+      "pass": true
+    },
+    {
+      "case": "侧栏选中 1440",
+      "key": "parent-aria-current",
+      "prop": "aria-current",
+      "design": "属性不存在",
+      "app": "null",
+      "pass": true
+    },
+    {
+      "case": "侧栏选中 1440",
+      "key": "child-aria-current",
+      "prop": "aria-current",
+      "design": "page",
+      "app": "page",
+      "pass": true
+    },
+    {
+      "case": "侧栏选中 1440",
+      "key": "parent-bg",
+      "prop": "backgroundColor",
+      "design": "rgba(0, 0, 0, 0)",
+      "app": "rgba(0, 0, 0, 0)",
+      "pass": true
+    },
+    {
+      "case": "侧栏选中 1440",
+      "key": "child-bg",
+      "prop": "backgroundColor",
+      "design": "≠ rgba(0, 0, 0, 0)",
+      "app": "rgba(0, 122, 255, 0.12)",
+      "pass": true
+    },
+    {
+      "case": "主题菜单 1440",
+      "key": "bg-section-border",
+      "prop": "borderTopStyle",
+      "design": "solid",
+      "app": "solid",
+      "pass": true
+    },
+    {
+      "case": "主题菜单 1440",
+      "key": "bg-section-border-width",
+      "prop": "borderTopWidth",
+      "design": "≠ 0px",
+      "app": "1px",
+      "pass": true
+    },
+    {
+      "case": "主题菜单 1440",
+      "key": "bg-off-label",
+      "prop": "text",
+      "design": "无 | None",
+      "app": "无",
       "pass": true
     }
   ]

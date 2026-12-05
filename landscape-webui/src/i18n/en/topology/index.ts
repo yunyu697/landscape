@@ -4,6 +4,21 @@ export default {
   graph_view: "Map",
   bridge: "Bridge",
   bridge_member: "Bridge member · {name}",
+  dev_type: {
+    ethernet: "Ethernet",
+    ppp: "PPPoE",
+    tunnel: "Tunnel",
+    tunnel6: "IPv6 tunnel",
+    loopback: "Loopback",
+    unsupport: "Unsupported",
+  },
+  wifi_mode: {
+    ap: "Access point",
+    station: "Client",
+    monitor: "Monitor",
+    p2p: "Direct",
+    unspecified: "Unspecified",
+  },
   load_failed: "Could not load interfaces",
   empty_interfaces: "No network interfaces",
   link_state: {

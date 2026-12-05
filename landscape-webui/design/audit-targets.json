@@ -347,6 +347,70 @@
           "token": "control.height.large"
         }
       ]
+    },
+    {
+      "design": "design-baseline/hig-light-1440.html",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "name": "侧栏选中 1440",
+      "path": "/firewall-nat/firewall",
+      "styles": [
+        {
+          "key": "parent-aria-current",
+          "sel": ".rail-group.is-active .rail-parent",
+          "absentAttr": "aria-current"
+        },
+        {
+          "key": "child-aria-current",
+          "sel": ".rail-group.is-active .rail-child.on",
+          "attr": "aria-current",
+          "equals": "page"
+        },
+        {
+          "key": "parent-bg",
+          "sel": ".rail-group.is-active .rail-parent",
+          "prop": "backgroundColor",
+          "equals": "rgba(0, 0, 0, 0)"
+        },
+        {
+          "key": "child-bg",
+          "sel": ".rail-group.is-active .rail-child.on",
+          "prop": "backgroundColor",
+          "notEquals": "rgba(0, 0, 0, 0)"
+        }
+      ]
+    },
+    {
+      "design": "design-baseline/hig-light-1440.html",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "name": "主题菜单 1440",
+      "path": "/",
+      "click": "button.header-action[aria-label=\"主题设置\"]",
+      "styles": [
+        {
+          "key": "bg-section-border",
+          "sel": ".hig-theme-panel .panel-section",
+          "prop": "borderTopStyle",
+          "equals": "solid"
+        },
+        {
+          "key": "bg-section-border-width",
+          "sel": ".hig-theme-panel .panel-section",
+          "prop": "borderTopWidth",
+          "notEquals": "0px"
+        },
+        {
+          "key": "bg-off-label",
+          "sel": ".hig-theme-panel .bg-modes button:last-child",
+          "text": [
+            "无",
+            "None"
+          ]
+        }
+      ]
     }
   ]
 }

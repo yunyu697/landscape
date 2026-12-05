@@ -46,7 +46,7 @@ const props = defineProps<{
 
 const emit = defineEmits(["close"]);
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 const dialog = useDialog();
 const message = useMessage();
 const frontEndStore = useFrontEndStore();
@@ -455,6 +455,12 @@ function displayValue(value?: string | number | null) {
   return `${value}`;
 }
 
+// WifiType 后端给 PascalCase（Ap / Station / …），界面统一走一份中文映射。
+function wifiModeLabel(mode: string) {
+  const key = `topology.wifi_mode.${mode.toLowerCase()}`;
+  return te(key) ? t(key) : mode;
+}
+
 function statusTagType(state: string) {
   if (state === "up") {
     return "success";
@@ -754,7 +760,7 @@ async function handleDeleteBridge() {
               {{ device_type_label }}
             </n-tag>
             <n-tag v-if="node.wifi_info" size="small" tertiary round>
-              {{ node.wifi_info.wifi_type.t }}
+              {{ wifiModeLabel(node.wifi_info.wifi_type.t) }}
             </n-tag>
             <template v-if="inDrawer">
               <n-tag v-if="node.mac" size="small" tertiary round>{{

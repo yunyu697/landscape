@@ -35,7 +35,7 @@ const props = withDefaults(
   },
 );
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 const themeVars = useThemeVars();
 const show_switch = computed(() => new ServiceExhibitSwitch(props.node));
 const ifaceNodeStore = useIfaceNodeStore();
@@ -95,7 +95,9 @@ const status_text = computed(() => {
       ? t("pppoe.status_not_dialed")
       : t("pppoe.status_disabled");
   }
-  return props.node.dev_status.t;
+  // 后端给的是 DevState 枚举（up/down/unknown/…），直接渲染会在中文界面里露出英文原始值。
+  const key = `topology.link_state.${props.node.dev_status.t}`;
+  return te(key) ? t(key) : t("topology.link_state.other");
 });
 
 async function delete_pppd_config() {
@@ -120,13 +122,18 @@ const role_tags = computed(() => {
   const tags: string[] = [];
 
   if (props.node.dev_kind === "bridge") {
-    tags.push("bridge");
+    tags.push(t("topology.bridge"));
   }
 
   if (props.node.wifi_info) {
-    tags.push(props.node.wifi_info.wifi_type.t);
+    const mode = props.node.wifi_info.wifi_type.t.toLowerCase();
+    tags.push(te(`topology.wifi_mode.${mode}`) ? t(`topology.wifi_mode.${mode}`) : props.node.wifi_info.wifi_type.t);
   } else if (props.node.dev_type) {
-    tags.push(props.node.dev_type);
+    tags.push(
+      te(`topology.dev_type.${props.node.dev_type}`)
+        ? t(`topology.dev_type.${props.node.dev_type}`)
+        : props.node.dev_type,
+    );
   }
 
   return tags.slice(0, 2);

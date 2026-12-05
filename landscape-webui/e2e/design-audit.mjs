@@ -210,6 +210,57 @@ try {
       }
     }
 
+    // 行为/结构断言：数值 token 覆盖不到的地方（选中态归属、分区线、文案），用固定判据兜回归。
+    if (c.styles?.length) {
+      const evalJS = async (expr) =>
+        (await rpc(ws, "Runtime.evaluate", { expression: expr, returnByValue: true })).result?.value;
+      if (c.click) {
+        await evalJS(`document.querySelector(${JSON.stringify(c.click)})?.click(); true`);
+        await sleep(c.clickWaitMs ?? 600);
+      }
+      for (const s of c.styles) {
+        const sel = JSON.stringify(s.sel);
+        let got = "(无元素)";
+        let want = "";
+        let pass = false;
+        if (s.absentAttr) {
+          const v = await evalJS(`document.querySelector(${sel})?.getAttribute(${JSON.stringify(s.absentAttr)}) ?? null`);
+          got = v === null || v === undefined ? "null" : String(v);
+          want = "属性不存在";
+          pass = got === "null";
+        } else if (s.attr) {
+          const v = await evalJS(`document.querySelector(${sel})?.getAttribute(${JSON.stringify(s.attr)}) ?? null`);
+          got = v === null || v === undefined ? "null" : String(v);
+          want = String(s.equals);
+          pass = got === want;
+        } else if (s.text !== undefined) {
+          const v = await evalJS(`document.querySelector(${sel})?.textContent.trim() ?? "(无元素)"`);
+          got = String(v);
+          const options = Array.isArray(s.text) ? s.text : [s.text];
+          want = options.join(" | ");
+          pass = options.includes(got);
+        } else {
+          const v = await evalJS(`(() => { const el = document.querySelector(${sel}); return el ? getComputedStyle(el)[${JSON.stringify(s.prop)}] : "(无元素)"; })()`);
+          got = String(v);
+          if (s.notEquals !== undefined) {
+            want = `≠ ${s.notEquals}`;
+            pass = got !== String(s.notEquals) && got !== "(无元素)";
+          } else {
+            want = String(s.equals);
+            pass = got === want;
+          }
+        }
+        rows.push({
+          case: c.name,
+          key: s.key,
+          prop: s.prop || s.attr || (s.absentAttr ? s.absentAttr : "text"),
+          design: want,
+          app: got,
+          pass,
+        });
+      }
+    }
+
     for (const m of c.maps) {
       for (const prop of m.props || PROPS) {
         const d = design[m.key]?.found ? design[m.key].v[prop] : "(设计稿无此元素)";

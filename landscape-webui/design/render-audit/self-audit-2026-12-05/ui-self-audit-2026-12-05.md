@@ -12,7 +12,7 @@
 |---|---|
 | 声明路由 / 实际可达 | 36 / 35（`/self-monitor/memory` 因 `capability: mem_track` 未开启被守卫送到 `/unavailable`，属门禁生效） |
 | 采集页面 | 37 个面（36 路由 + 登录页 × 亮/暗） |
-| 台账未关闭 | open 1（AUD-12），deferred 1（AUD-D01），其余 14 条 fixed |
+| 台账未关闭 | open 1（AUD-12b 边模型），deferred 1（AUD-D01），其余 15 条 fixed |
 | 本轮新发现 | 15 条（P1 5 / P2 8 / P3 2）+ 1 条按合同延后项 |
 | 本轮已修 | 0（按技能默认「先不修代码」） |
 
@@ -161,11 +161,12 @@ PACES 覆盖率（分母为设计矩阵，非全部可能组合）：
 - **证据**：`/unavailable` 用琥珀圆 72px；404 用 72px emoji 🤔；返回按钮 24 高、accent 文字 `#007aff` on 16% accent 底，对比 **3.88:1**（13px，AA 需 4.5）。
 - **修复方向**：统一为 `AppIcon` 线性图标 + 同一色（warn/err）；按钮改 28 高、实心 accent 或 `text` on subtle；对比度入判据。
 
-### AUD-12（P2，open）拓扑 4 节点仅 1 条边 + 英文/拼写混排
+### AUD-12（P2，fixed 文案部分；边模型拆到 AUD-12b）拓扑徽标英文/拼写混排 + 节点缺失连线
 - **PACES**：`(P=看网络拓扑, A=关系完整/文案本地化, C=1440 亮, E=当前 4 节点, S=图画布/节点徽标)`
-- **证据**：`.vue-flow__node` = 4（ens18 / br-lan / ens19 / landscape-tun），`.vue-flow__edge` = 1（`4-3`，br-lan→ens19）；ens18 与 landscape-tun 无任何连线。徽标文本 `up / unknown / unsupport`（`unsupport` 拼写错误，且与中文界面混排）。
-- **待确认**：WAN 与 tun 是否本就不该连线；若应有边，属数据/边模型缺失。
-- **修复方向**：补 WAN uplink 与 tun 的关系边；徽标改中文（已连接/未知/不支持）并修拼写。
+- **证据（修前）**：`.vue-flow__node` = 4（ens18 / br-lan / ens19 / landscape-tun），`.vue-flow__edge` = 1（`4-3`，br-lan→ens19）；ens18 与 landscape-tun 无任何连线。徽标文本 `up / unknown / unsupport`（`unsupport` 拼写错误，且与中文界面混排）。
+- **修复（文案）**：`FlowNode.vue` 的 `status_text` 改走 `topology.link_state.*`（缺键回落 `other`）；`role_tags` 的 `dev_type` / `wifi_type` 改走 `topology.dev_type.*` / `topology.wifi_mode.*`，`te()` 判存在再回落原文；`TopologyDetailPanel.vue` 加 `wifiModeLabel()` 同映射。i18n 中英文补 `dev_type`（以太网/PPPoE/隧道/IPv6 隧道/回环/不支持）与 `wifi_mode`（接入点/客户端/监听/直连/未指定）。说明：`unsupport` 并非手写拼错，它来自 `DeviceType::UnSupport` 的 `#[serde(rename_all="lowercase")]` 序列化值，界面层做映射才是正解。
+- **待确认（AUD-12b）**：WAN 与 tun 是否本就不该连线；若应有边，属数据/边模型缺失，需产品定边语义后再动。
+- **修复方向（剩余）**：按确认结果补 WAN uplink 与 tun 的关系边。
 
 ### AUD-13（P3，fixed）主题菜单混装外观与登录背景参数
 - **证据（修前）**：`theme-menu.png` 352×402，含「外观」分段 + 「登录背景」5 个选项（网络/星座/柔光/网格/关闭）+ 4 个滑块；「关闭」与关闭浮层语义冲突。
@@ -220,6 +221,8 @@ PACES 覆盖率（分母为设计矩阵，非全部可能组合）：
 
 第四轮：AUD-14（父级去 pill）、AUD-13（主题菜单分区 + 关闭→无）已修；剩余 AUD-12 与 AUD-D01，状态见台账。
 
+第五轮：AUD-12 文案部分（徽标本地化）已修，边模型拆为 AUD-12b 待产品确认；门禁补 2 个用例 7 条断言（74 条 0 未达标）。
+
 ### 6.1 第三轮实测（220 实机，1440 亮/暗）
 
 - **AUD-10 口径修订**：原提「标题只在顶栏」经 36 路由实测不成立（顶栏 52 高内只有 13px 面包屑，页面身份标题实际落在内容区），改为「内容区页面标题 17/22 600 出现一次 + 卡片标题 15/20 600」。`/apps`、`/apps/mihomo` 24/600→17/22/600；`/about` h1 30/700→17/22/600、h2 20/700→15/20/600；`/geo/domain` 14→15/20；全站 `.n-card-header__main` 由 Naive 默认 18/500 压到 15/20 600（亮 `rgba(0,0,0,.85)`、暗 `rgba(255,255,255,.9)`）。
@@ -234,3 +237,12 @@ PACES 覆盖率（分母为设计矩阵，非全部可能组合）：
 - **AUD-14**：`/firewall-nat/firewall` 父项「防火墙与 NAT」去掉 `aria-current="page"` 与 pill，剩图标 accent + 文字 590；子项「防火墙」独占 pill（亮 `rgba(0,122,255,.12)` / 暗 `rgba(10,132,255,.24)`，28 高 r5）。无子项分组回归通过（`/config` 的「系统设置」仍 pill）。
 - **AUD-13**：主题菜单出现可见分隔线，背景参数整体归入「登录背景」段；「关闭」改「无」，英文 `None`；面板无横向溢出（352/352）。
 - **门禁**：67 条断言 0 未达标（`audit.md` 中 `^\| ` 行 69 − 2 行表头）。
+
+### 6.3 第五轮实测（220 实机，1440 亮）
+
+按建议顺序推进 ①AUD-12 文案 ②门禁补回归 ③AUD-D01 维持 deferred。
+
+- **AUD-12 文案**：`/topology` 13 枚节点徽标全部中文 ——「已连接 / 状态未知 / 不支持 / 以太网 / 网桥 / 未分区 / WAN / LAN」；脚本按原始枚举白名单（`up/down/unknown/dormant/testing/notpresent/unsupport/ethernet/ppp/tunnel/loopback/Ap/Station/Unspecified/Monitor/P2p`）反查，命中 0 条。无线模式（Ap/Station）本机无无线节点，映射未在实机出现，只保证键存在与 `te()` 回落逻辑。
+- **门禁新增**：`侧栏选中 1440`（父项无 `aria-current`、子项 `aria-current=page`、父项 bg 透明、子项 bg 非透明）与 `主题菜单 1440`（`.panel-section` 上边线 `solid` 且宽 ≠0、最后一个背景项文案属「无/None」）共 7 条；脚本为此新增 `c.styles` 分支，支持 `absentAttr` / `attr+equals` / `text`（数组或单值）/ `prop+equals` / `prop+notEquals`，并支持 `c.click` 先开浮层再断言。
+- **门禁结果**：74 条断言 0 未达标（`audit.md` 中 `^\| ` 行 76 − 2 行表头）；两条新用例实测值：父项 bg `rgba(0,0,0,0)`、子项 bg `rgba(0,122,255,.12)`、分隔线 `1px solid rgba(0,0,0,.1)`、背景项末位「无」。
+- **AUD-D01**：维持 `deferred`，理由与复查触发不变（40×20 为 HIG small 控件合同值，桌面指针场景可接受）。
