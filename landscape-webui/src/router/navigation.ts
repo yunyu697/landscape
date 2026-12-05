@@ -1,38 +1,9 @@
-import type { Component } from "vue";
-import {
-  AltRouteFilled,
-  AltRouteRound,
-  AppsFilled,
-  AppsRound,
-  DashboardFilled,
-  DashboardRound,
-  DevicesFilled,
-  DevicesRound,
-  DnsFilled,
-  DnsRound,
-  HubFilled,
-  HubRound,
-  InfoRound,
-  QueryStatsFilled,
-  QueryStatsRound,
-  RouterFilled,
-  RouterRound,
-  PublicFilled,
-  PublicRound,
-  SettingsFilled,
-  SettingsRound,
-  ShieldFilled,
-  ShieldRound,
-  VerifiedFilled,
-  VerifiedRound,
-} from "@vicons/material";
-import { BrandDocker } from "@vicons/tabler";
-import { Docker } from "@vicons/fa";
+import type { IconRole } from "@/icons/lucide.gen";
 
 export interface NavigationItem {
   name: string;
-  icon?: Component;
-  iconActive?: Component;
+  /** 图标角色，取值见 design/icons/ICON-SPEC.md；渲染由 AppIcon 负责 */
+  iconRole?: IconRole;
   children?: NavigationItem[];
   hideWhenUnavailable?: boolean;
 }
@@ -61,23 +32,19 @@ export function withApps(base: NavigationItem[], enabled: string[]): NavigationI
 export const navigation: NavigationItem[] = [
   {
     name: "routes.dashboard",
-    icon: DashboardRound,
-    iconActive: DashboardFilled,
+    iconRole: "dashboard",
   },
   {
     name: "routes.flow",
-    icon: AltRouteRound,
-    iconActive: AltRouteFilled,
+    iconRole: "flow",
   },
   {
     name: "routes.mac-binding",
-    icon: DevicesRound,
-    iconActive: DevicesFilled,
+    iconRole: "devices",
   },
   {
     name: "routes.network-status",
-    icon: RouterRound,
-    iconActive: RouterFilled,
+    iconRole: "network",
     children: [
       { name: "routes.lan-devices" },
       { name: "routes.routes" },
@@ -86,8 +53,7 @@ export const navigation: NavigationItem[] = [
   },
   {
     name: "routes.firewall-nat",
-    icon: ShieldRound,
-    iconActive: ShieldFilled,
+    iconRole: "firewall",
     children: [
       { name: "routes.firewall" },
       { name: "routes.nat-v4" },
@@ -96,8 +62,7 @@ export const navigation: NavigationItem[] = [
   },
   {
     name: "routes.dns",
-    icon: DnsRound,
-    iconActive: DnsFilled,
+    iconRole: "dns",
     children: [
       { name: "routes.dns-upstream" },
       { name: "routes.dns-redirect" },
@@ -105,14 +70,12 @@ export const navigation: NavigationItem[] = [
   },
   {
     name: "routes.geo",
-    icon: PublicRound,
-    iconActive: PublicFilled,
+    iconRole: "geo",
     children: [{ name: "routes.geo-domain" }, { name: "routes.geo-ip" }],
   },
   {
     name: "routes.domains",
-    icon: VerifiedRound,
-    iconActive: VerifiedFilled,
+    iconRole: "domains",
     children: [
       { name: "routes.dns-provider-profiles" },
       { name: "routes.ddns" },
@@ -122,18 +85,15 @@ export const navigation: NavigationItem[] = [
   },
   {
     name: "routes.gateway",
-    icon: HubRound,
-    iconActive: HubFilled,
+    iconRole: "gateway",
   },
   {
     name: "routes.docker",
-    icon: BrandDocker,
-    iconActive: Docker,
+    iconRole: "docker",
   },
   {
     name: "routes.apps",
-    icon: AppsRound,
-    iconActive: AppsFilled,
+    iconRole: "apps",
     // 静态占位：侧栏的真实孩子由 withApps 按「已启用的应用」生成。
     // 标题栏（RouteTabs）读的是这份静态表，缺了 children 就判不出
     // 「应用 › xxx」这层父子，所以这里必须列全。
@@ -148,8 +108,7 @@ export const navigation: NavigationItem[] = [
     // 指标只留两个入口：DNS 指标、连接。连接的实时/历史/网卡/源/目的
     // 由页面顶部的 switcher 切，不再在侧栏重复列一遍。
     name: "routes.metric-group",
-    icon: QueryStatsRound,
-    iconActive: QueryStatsFilled,
+    iconRole: "metrics",
     children: [
       { name: "routes.dns-metric" },
       { name: "routes.connect-live" },
@@ -157,12 +116,11 @@ export const navigation: NavigationItem[] = [
   },
   {
     name: "routes.config",
-    icon: SettingsRound,
-    iconActive: SettingsFilled,
+    iconRole: "settings",
   },
   {
     // 以前只能从页脚版权行进，主导航里完全找不到。
     name: "routes.about",
-    icon: InfoRound,
+    iconRole: "about",
   },
 ];

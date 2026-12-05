@@ -9,8 +9,18 @@ import {
 import i18n from "@/i18n";
 import type { M3SchemeId, M3ThemeMode } from "@/theme/m3";
 import { DEFAULT_M3_SCHEME } from "@/theme/m3";
+import type { SkinId } from "@/theme/hig";
 
 const M3_PREF_KEY = "landscape.m3.theme";
+const SKIN_KEY = "landscape.skin";
+
+function readSkin(): SkinId {
+  try {
+    return localStorage.getItem(SKIN_KEY) === "m3" ? "m3" : "hig";
+  } catch {
+    return "hig";
+  }
+}
 // 旧存档里的 green / graphite 归到现有的颜色上；紫保留为可选的一支，不再做默认
 const LEGACY_SCHEME: Record<string, M3SchemeId> = {
   blue: "blue",
@@ -48,6 +58,7 @@ export const usePreferenceStore = defineStore("preference", () => {
   const m3Pref = readM3Pref();
   const themeMode = ref<M3ThemeMode>(m3Pref.mode);
   const colorScheme = ref<M3SchemeId>(m3Pref.scheme);
+  const skin = ref<SkinId>(readSkin());
 
   async function loadPreference() {
     try {
@@ -113,6 +124,14 @@ export const usePreferenceStore = defineStore("preference", () => {
     colorScheme.value = scheme;
     saveM3Pref();
   }
+  function setSkin(next: SkinId) {
+    skin.value = next;
+    try {
+      localStorage.setItem(SKIN_KEY, next);
+    } catch {
+      /* storage may be unavailable */
+    }
+  }
   function saveM3Pref() {
     try {
       localStorage.setItem(M3_PREF_KEY, JSON.stringify({ mode: themeMode.value, scheme: colorScheme.value }));
@@ -128,8 +147,10 @@ export const usePreferenceStore = defineStore("preference", () => {
     theme,
     themeMode,
     colorScheme,
+    skin,
     setThemeMode,
     setColorScheme,
+    setSkin,
     expectedHash,
     loadPreference,
     loadPreferenceForEdit,

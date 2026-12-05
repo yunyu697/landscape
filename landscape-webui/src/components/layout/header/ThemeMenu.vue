@@ -6,6 +6,7 @@ import { useLoginBgStore } from "@/stores/login_bg";
 import { LOGIN_BG_MODES, type LoginBgMode } from "@/lib/loginBgPrefs";
 import { drawLoginBackdrop, stopLoginBackdrop } from "@/lib/loginBackdrop";
 import { M3_SCHEMES, type M3SchemeId, type M3ThemeMode } from "@/theme/m3";
+import type { SkinId } from "@/theme/hig";
 import { Brightness6Outlined, DarkModeOutlined, LightModeOutlined } from "@vicons/material";
 
 const { t } = useI18n();
@@ -13,6 +14,11 @@ const pref = usePreferenceStore();
 const store = pref as any;
 const themeMode = computed<M3ThemeMode>(() => store.themeMode);
 const colorScheme = computed(() => store.colorScheme as M3SchemeId);
+const currentSkin = computed<SkinId>(() => (store.skin as SkinId) ?? "hig");
+const skins: { id: SkinId; label: string }[] = [
+  { id: "hig", label: "HIG" },
+  { id: "m3", label: "M3" },
+];
 
 const bg = useLoginBgStore();
 const bgCfg = computed(() => bg.cfg);
@@ -101,19 +107,33 @@ onBeforeUnmount(() => stopLoginBackdrop());
           {{ t(mode.labelKey) }}
         </button>
       </div>
-      <p class="label">{{ t("common.theme.scheme") }}</p>
-      <div class="scheme-grid">
+      <p class="label">{{ t("common.theme.skin") }}</p>
+      <div class="mode-seg">
         <button
-          v-for="scheme in M3_SCHEMES"
-          :key="scheme.id"
-          class="scheme-card"
-          :class="{ on: currentScheme === scheme.id }"
-          @click="pref.setColorScheme(scheme.id)"
+          v-for="s in skins"
+          :key="s.id"
+          :class="{ on: currentSkin === s.id }"
+          @click="pref.setSkin(s.id)"
         >
-          <span class="sw" :style="{ background: scheme.swatch }"></span>
-          <span>{{ t(scheme.nameKey) }}</span>
+          {{ s.label }}
         </button>
       </div>
+      <template v-if="currentSkin === 'm3'">
+        <p class="label">{{ t("common.theme.scheme") }}</p>
+        <div class="scheme-grid">
+          <button
+            v-for="scheme in M3_SCHEMES"
+            :key="scheme.id"
+            class="scheme-card"
+            :class="{ on: currentScheme === scheme.id }"
+            @click="pref.setColorScheme(scheme.id)"
+          >
+            <span class="sw" :style="{ background: scheme.swatch }"></span>
+            <span>{{ t(scheme.nameKey) }}</span>
+          </button>
+        </div>
+      </template>
+      <p v-else class="hint">{{ t("common.theme.scheme_hig_hint") }}</p>
 
       <p class="label label-row">
         <span>{{ t("common.theme.login_bg") }}</span>

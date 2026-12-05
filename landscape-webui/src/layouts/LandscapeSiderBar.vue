@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useWindowSize } from "@vueuse/core";
-import { ChevronLeftRound, ChevronRightRound } from "@vicons/material";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import CopyRight from "@/components/CopyRight.vue";
+import AppIcon from "@/components/icons/AppIcon.vue";
 import LandscapeMark from "@/components/brand/LandscapeMark.vue";
 import { useCapabilityStore } from "@/stores/capability";
 import { useAppsCatalog } from "@/stores/apps_catalog";
@@ -108,10 +108,7 @@ function handleGroup(group: NavigationItem) {
         :title="show_full ? t('common.collapse_nav') : t('common.expand_nav')"
         @click="expanded = !expanded"
       >
-        <n-icon :size="20">
-          <ChevronLeftRound v-if="show_full" />
-          <ChevronRightRound v-else />
-        </n-icon>
+        <AppIcon :role="show_full ? 'chevron-left' : 'chevron-right'" :size="14" />
       </button>
       <button
         v-if="mobile"
@@ -120,9 +117,7 @@ function handleGroup(group: NavigationItem) {
         :title="t('common.close_nav')"
         @click="open = false"
       >
-        <n-icon :size="20">
-          <ChevronLeftRound />
-        </n-icon>
+        <AppIcon role="chevron-left" :size="14" />
       </button>
     </div>
 
@@ -139,14 +134,10 @@ function handleGroup(group: NavigationItem) {
           :aria-current="isGroupActive(group) ? 'page' : undefined"
           @click="handleGroup(group)"
         >
-          <n-icon
-            v-if="group.icon"
-            :component="
-              (isGroupActive(group) && group.iconActive
-                ? group.iconActive
-                : group.icon) as any
-            "
-            :size="show_full ? 24 : 26"
+          <AppIcon
+            v-if="group.iconRole"
+            :role="group.iconRole"
+            :size="show_full ? 16 : 20"
           />
           <span class="rail-label">{{ t(group.name) }}</span>
         </button>

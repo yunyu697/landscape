@@ -129,6 +129,8 @@ export default {
     dark: "深色",
     system: "跟随系统",
     scheme: "配色方案",
+    skin: "界面规范",
+    scheme_hig_hint: "HIG 皮肤只保留系统强调色，不做多套配色。",
     login_bg: "登录背景",
     saving: "保存中…",
     density: "数量",

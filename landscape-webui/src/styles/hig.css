@@ -1,0 +1,189 @@
+/* ============================================================
+   HIG 皮肤 — 结构与数值
+   数值出处：design/design-contract.json / design-baseline/hig-*.html
+   规则：只在这里写 HIG 的数值；共用层不放行高、内距、字号、圆角（DPP §7.1）
+   ============================================================ */
+
+html[data-skin="hig"] {
+  --hig-rail-expanded: 256px;
+  --hig-rail-collapsed: 76px;
+  --hig-head-h: 52px;
+  --hig-row-h: 32px;
+  --hig-r-4: 4px;
+  --hig-r-5: 5px;
+  --hig-r-6: 6px;
+  --hig-r-7: 7px;
+  --hig-ts-10: 10px;
+  --hig-ts-11: 11px;
+  --hig-ts-13: 13px;
+  --hig-ts-15: 15px;
+  --hig-ts-17: 17px;
+  background: var(--hig-window);
+}
+
+/* ---------------- rail ---------------- */
+html[data-skin="hig"] .m3-rail {
+  width: var(--hig-rail-collapsed);
+  flex: 0 0 var(--hig-rail-collapsed);
+  background: var(--hig-sidebar);
+  border-right: 0.5px solid var(--hig-separator);
+  color: var(--hig-text);
+}
+html[data-skin="hig"] .m3-rail.is-expanded {
+  width: var(--hig-rail-expanded);
+  flex-basis: var(--hig-rail-expanded);
+}
+
+html[data-skin="hig"] .m3-rail .rail-head {
+  height: var(--hig-head-h);
+  padding: 0 12px;
+  gap: 8px;
+  border-bottom: none;
+}
+html[data-skin="hig"] .m3-rail .rail-logo {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--hig-r-6);
+  background: var(--hig-accent);
+}
+html[data-skin="hig"] .m3-rail .rail-brand strong {
+  font-size: var(--hig-ts-13);
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.1px;
+  color: var(--hig-text);
+}
+html[data-skin="hig"] .m3-rail .rail-brand span {
+  font-size: var(--hig-ts-10);
+  line-height: 13px;
+  color: var(--hig-text3);
+}
+html[data-skin="hig"] .m3-rail .rail-toggle {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--hig-r-6);
+  color: var(--hig-text2);
+}
+html[data-skin="hig"] .m3-rail .rail-toggle:hover {
+  background: var(--hig-hover);
+  color: var(--hig-text);
+}
+
+html[data-skin="hig"] .m3-rail .rail-scroll {
+  padding: 4px 8px 8px;
+}
+html[data-skin="hig"] .m3-rail .rail-group {
+  gap: 2px;
+  margin-bottom: 2px;
+}
+html[data-skin="hig"] .m3-rail .rail-item {
+  min-height: var(--hig-row-h);
+  padding: 0 8px;
+  gap: 8px;
+  border-radius: var(--hig-r-6);
+  font-size: var(--hig-ts-13);
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--hig-text);
+}
+html[data-skin="hig"] .m3-rail .rail-item:hover {
+  background: var(--hig-hover);
+  color: var(--hig-text);
+}
+html[data-skin="hig"] .m3-rail .rail-item.on,
+html[data-skin="hig"] .m3-rail .rail-item[aria-current="page"] {
+  background: var(--hig-selected);
+  color: var(--hig-accent);
+  font-weight: 590;
+}
+html[data-skin="hig"] .m3-rail .rail-item .app-icon {
+  opacity: 0.75;
+  transform: none;
+}
+html[data-skin="hig"] .m3-rail .rail-item:hover .app-icon {
+  opacity: 0.9;
+}
+html[data-skin="hig"] .m3-rail .rail-item.on .app-icon,
+html[data-skin="hig"] .m3-rail .rail-group.is-active .rail-parent .app-icon {
+  opacity: 1;
+  transform: none;
+  color: var(--hig-accent);
+}
+html[data-skin="hig"] .m3-rail .rail-group.is-active .rail-parent {
+  color: var(--hig-text);
+  font-weight: 590;
+}
+html[data-skin="hig"] .m3-rail .rail-item.on {
+  font-weight: 590;
+}
+html[data-skin="hig"] .m3-rail .rail-item.is-collapsed-only .rail-label {
+  display: none;
+}
+html[data-skin="hig"] .m3-rail .rail-child {
+  min-height: 28px;
+  padding-left: 24px;
+  border-radius: var(--hig-r-5);
+  font-size: var(--hig-ts-13);
+  color: var(--hig-text2);
+}
+html[data-skin="hig"] .m3-rail .rail-child.on {
+  color: var(--hig-accent);
+  background: var(--hig-selected);
+}
+html[data-skin="hig"] .m3-rail .rail-foot {
+  padding: 8px 12px 12px;
+  border-top: 0.5px solid var(--hig-separator);
+  font-size: var(--hig-ts-10);
+  line-height: 13px;
+  color: var(--hig-text3);
+}
+
+html[data-skin="hig"] .m3-rail .rail-item .rail-label {
+  font-size: var(--hig-ts-13);
+  line-height: 16px;
+  font-weight: inherit;
+  letter-spacing: 0;
+}
+/*
+ * 折叠态（<1280，rail 76px）：只留图标轨。
+ * 旧 m3.css 的折叠态是「图标 + 两行文字」的 56px 方块，HIG 基准里没有这一形态，
+ * 这里必须把标签/子菜单/品牌文字全部收起，行高回到合同值 32。
+ */
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-item {
+  height: var(--hig-row-h);
+  max-width: none;
+  padding: 0;
+  justify-content: center;
+  gap: 0;
+}
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-item .rail-label,
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-children,
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-foot,
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-brand {
+  display: none;
+}
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-head {
+  justify-content: center;
+  padding: 0;
+}
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-item .app-icon {
+  width: 20px;
+  height: 20px;
+}
+html[data-skin="hig"] .m3-rail .rail-child__dot {
+  width: 4px;
+  height: 4px;
+  background: currentColor;
+  opacity: 0.5;
+}
+
+/* ---------------- content ---------------- */
+html[data-skin="hig"] .app-header {
+  height: var(--hig-head-h);
+  background: var(--hig-content);
+  border-bottom: 0.5px solid var(--hig-separator);
+}
+html[data-skin="hig"] .n-layout,
+html[data-skin="hig"] .n-layout-scroll-container {
+  background: var(--hig-content);
+}

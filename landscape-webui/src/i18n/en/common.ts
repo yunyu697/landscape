@@ -133,6 +133,8 @@ export default {
     dark: "Dark",
     system: "System",
     scheme: "Color scheme",
+    skin: "Design language",
+    scheme_hig_hint: "The HIG skin uses the system accent color only; no palette variants.",
     login_bg: "Login background",
     saving: "Saving…",
     density: "Amount",
