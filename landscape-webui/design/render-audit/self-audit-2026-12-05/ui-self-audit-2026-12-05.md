@@ -246,3 +246,20 @@ PACES 覆盖率（分母为设计矩阵，非全部可能组合）：
 - **门禁新增**：`侧栏选中 1440`（父项无 `aria-current`、子项 `aria-current=page`、父项 bg 透明、子项 bg 非透明）与 `主题菜单 1440`（`.panel-section` 上边线 `solid` 且宽 ≠0、最后一个背景项文案属「无/None」）共 7 条；脚本为此新增 `c.styles` 分支，支持 `absentAttr` / `attr+equals` / `text`（数组或单值）/ `prop+equals` / `prop+notEquals`，并支持 `c.click` 先开浮层再断言。
 - **门禁结果**：74 条断言 0 未达标（`audit.md` 中 `^\| ` 行 76 − 2 行表头）；两条新用例实测值：父项 bg `rgba(0,0,0,0)`、子项 bg `rgba(0,122,255,.12)`、分隔线 `1px solid rgba(0,0,0,.1)`、背景项末位「无」。
 - **AUD-D01**：维持 `deferred`，理由与复查触发不变（40×20 为 HIG small 控件合同值，桌面指针场景可接受）。
+
+### 6.4 AUD-12b 边模型取证（只查证，未改代码）
+
+结论：**1 条边不是数据缺失，是图的语义就这么定义的** —— 边只表达「桥成员」一种关系。
+
+- 后端 `LandscapeInterface.controller_id` 直接取自内核 netlink `LinkAttribute::Controller`（即 `IFLA_MASTER`）：`landscape/src/netlink/convert.rs:40`（写入）、`:144`（落结构体）。
+- 前端 `iface_node.ts:436-454` 只用 `controller_id` 建边，且要求 controller 本身也在这批节点里；没有 controller 的口一律无边。
+- 220 实测 `GET /api/v1/interfaces/all_old`：`br-lan` index=4，`ens19` controller_id=4（唯一一条边），`ens18` / `landscape-tun` 为 null；`landscape-tun` 的 dev_type 是 `unsupport`、dev_status `unknown`（TUN 口在 netlink link_type 里没有对应枚举）。
+- 因此「WAN 口连到桥」「tun 连到应用」这两类关系在当前模型里**没有数据来源**：前者是 IP 转发/routing 关系，后者是 flow/app 关系，都不落 `IFLA_MASTER`。
+
+可选方案（成本递增）：
+
+1. **只补说明**：图例或节点区加一句「连线＝桥与其成员口」，把「缺边」解释成「这类关系不在图里」，画面不动。
+2. **补 WAN 转发虚线**：用 `zone_type=wan` 的口 + `services/wan-links` 推导到 br-lan 的虚线（前端可算，无需后端改），语义是「源 NAT 转发」，不是二层从属——必须用虚线 + 不同标签区分，否则与桥成员边混淆。
+3. **补 tun↔flow/app**：需要后端在接口模型里新增关系字段（当前 `controller_id` 装不下），属接口契约变更。
+
+建议：先做 1（零风险、当天可落），2 等确认「图要不要表达三层转发」后再动，3 单列 backlog。

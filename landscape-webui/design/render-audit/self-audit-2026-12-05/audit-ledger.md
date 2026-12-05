@@ -20,7 +20,7 @@
 | AUD-10 | P2 | 页面标题位置/字重不统一（顶栏 vs 内容 h1；about 700） | fixed | 2026-12-05 | 2026-12-05 | — | 标题规范定稿后 |
 | AUD-11 | P2 | 两套错误页视觉（琥珀圆 vs emoji）；返回按钮对比 3.88:1 | fixed | 2026-12-05 | 2026-12-05 | — | 错误页统一后 |
 | AUD-12 | P2 | 拓扑徽标漏英文原始枚举（`up`/`unknown`/`unsupport`），与中文界面混排 | fixed | 2026-12-05 | 2026-12-05 | `FlowNode.vue` 徽标走 `link_state`/`dev_type`/`wifi_mode`，`TopologyDetailPanel.vue` 加 `wifiModeLabel()` | — |
-| AUD-12b | P2 | 拓扑 4 节点仅 1 条边，WAN（ens18）与 tun 无连线 | open | 2026-12-05 | 2026-12-05 | — | 产品确认边语义后 |
+| AUD-12b | P2 | 拓扑图只画「桥成员」一种关系，WAN 口与 tun 天然无边（已定位：非数据缺陷，是语义缺口） | open | 2026-12-05 | 2026-12-05 | 待定是否画「WAN→br-lan 转发」虚线；tun↔flow 需后端补关系字段 | 产品确认图的语义范围后 |
 | AUD-13 | P3 | 主题菜单混装外观与登录背景参数，「关闭」语义冲突 | fixed | 2026-12-05 | 2026-12-05 | `ThemeMenu.vue` 背景段独立 + i18n 改「无/None」 | — |
 | AUD-14 | P3 | 侧栏父子同时浅蓝 pill，层级被拉平 | fixed | 2026-12-05 | 2026-12-05 | 父级删 `aria-current` + `hig.css :has(.rail-child)` 去底 | — |
 | AUD-D01 | P3 | 40×20 文字按钮命中区 <24（技能阈值） | deferred | 2026-12-05 | 2026-12-05 | 20 为 HIG kit small 控件合同值，桌面指针场景可接受；改大会破坏已批密度 | 进入触控/遥控器场景，或用户反馈点击困难 |
@@ -52,3 +52,4 @@
   - AUD-12（文案）：`FlowNode.vue` 的 `status_text` 改走 `topology.link_state.*`（缺键回落 other），`role_tags` 的 dev_type / wifi_type 改走 `topology.dev_type.*` / `topology.wifi_mode.*`（`te()` 判存在再回落原文）；`TopologyDetailPanel.vue` 新增 `wifiModeLabel()`；zh/en 补 dev_type 与 wifi_mode 两组文案。实测 `/topology` 13 枚徽标全中文（不支取代 unsupport），原始枚举反查 0 命中。边模型拆为 AUD-12b 待产品确认。
   - AUD-00：门禁加 `c.styles` 结构断言分支（absentAttr / attr+equals / text 数组 / prop equals/notEquals，支持 click 先开浮层），新增「侧栏选中 1440」与「主题菜单 1440」两用例 7 条断言，总 74 条 0 未达标。
   - AUD-D01 维持 deferred，理由与复查触发不变。
+- 2026-12-05 AUD-12b 根因定位（只查证，未改代码）：边集只表达桥从属关系。后端 `controller_id` 取自内核 `IFLA_MASTER`（`netlink/convert.rs:40,144`），前端仅按它建边（`stores/iface_node.ts:436-454`）；220 实测 `ens19.controller_id=4（br-lan）`，`ens18` 与 `landscape-tun` 均为 null，故 1 条边是模型必然结果，不是数据缺失。
