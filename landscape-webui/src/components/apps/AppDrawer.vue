@@ -64,6 +64,13 @@ const tab = ref("basic");
 const result = ref<CompileResult | null>(null);
 const plan = ref<TailscalePlanResult | null>(null);
 const rs_refreshing = ref(false);
+type RuleSetCacheItem = {
+  tag: string;
+  exists: boolean;
+  bytes: number;
+  updated_at: number;
+};
+const rs_cache = ref<RuleSetCacheItem[]>([]);
 
 /// axios 拦截器已经把后端的拒绝理由拆成 `response.data` 再 reject，所以 catch 到的
 /// 可能就是一段裸字符串；只读 `e.response.data` 会把它整个丢掉。
@@ -508,6 +515,7 @@ async function load() {
       .then((st) => (status.value = st))
       .catch(() => (status.value = null));
     const p = prof.profile ?? {};
+    rs_cache.value = props.kind === "sing-box" ? (prof.rule_sets_cache ?? []) : [];
     if (props.kind === "tailscale") {
       Object.assign(profile, {
         auth_key: "",
@@ -684,6 +692,7 @@ async function runSave() {
     }
     window.$message?.success(t("apps.drawer.msg_saved"));
     emit("saved");
+    refreshCacheMeta();
   } catch (e: any) {
     // 后端的拒绝理由（比如"新配置没通过内核校验，已保留上一份可运行的"）在 response.data 里，
     // 只取 e.message 会退化成 "Request failed with status code 400"。
@@ -704,6 +713,17 @@ async function refreshStatus() {
     status.value = await get_status(props.kind);
   } catch {
     status.value = null;
+  }
+}
+
+/// 只刷新规则集缓存的 stat 信息，不碰表单，避免把未保存的编辑覆盖掉。
+async function refreshCacheMeta() {
+  if (props.kind !== "sing-box") return;
+  try {
+    const p = await get_profile(props.kind);
+    rs_cache.value = p.rule_sets_cache ?? [];
+  } catch {
+    // 读不到就保留旧值，下一次打开抽屉会重新取
   }
 }
 
@@ -728,6 +748,7 @@ async function runEnable(switchLabel?: string) {
           : t("apps.drawer.msg_enabled"),
       );
     emit("saved");
+    refreshCacheMeta();
   } catch (e: any) {
     const detail = apiErrorText(e);
     window.$message?.error(detail || t("apps.drawer.msg_enable_failed"));
@@ -810,13 +831,61 @@ function resetRuleSetTarget(id: string) {
   if (item) item.target = null;
 }
 
+function ageLabel(ts: number): string {
+  const s = Math.max(0, Math.floor(Date.now() / 1000) - ts);
+  if (s < 60) return t("apps.drawer.rs_age_now");
+  if (s < 3600) return t("apps.drawer.rs_age_min", { n: Math.floor(s / 60) });
+  if (s < 86400) return t("apps.drawer.rs_age_hour", { n: Math.floor(s / 3600) });
+  return t("apps.drawer.rs_age_day", { n: Math.floor(s / 86400) });
+}
+
+function cacheSize(n: number): string {
+  if (!n) return "0 KB";
+  return n >= 1024 * 1024
+    ? `${(n / 1024 / 1024).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(n / 1024))} KB`;
+}
+
+/// 规则集缓存只对 sing-box 有意义；显示当前配置引用到的份数与最老一份的年龄。
+const rsCacheText = computed(() => {
+  // 没勾任何规则集时，编译仍会带 geosite-cn/geoip-cn 两条基线；此时不显示缓存摘要，
+  // 否则空表单也会报「缺 2 份」，看起来像配置坏了。
+  if (!(profile.rule_sets ?? []).length) return "";
+  const list = rs_cache.value;
+  if (!list.length) return "";
+  const missing = list.filter((x) => !x.exists).length;
+  if (missing) return t("apps.drawer.rs_cache_missing", { n: missing });
+  const stamps = list.map((x) => x.updated_at).filter((n) => n > 0);
+  if (!stamps.length) return t("apps.drawer.rs_cache_unknown", { n: list.length });
+  return t("apps.drawer.rs_cache_age", {
+    n: list.length,
+    age: ageLabel(Math.min(...stamps)),
+  });
+});
+
+const rsCacheDetail = computed(() =>
+  rs_cache.value
+    .map((x) =>
+      x.exists
+        ? `${x.tag} · ${cacheSize(x.bytes)} · ${ageLabel(x.updated_at)}`
+        : `${x.tag} · ${t("apps.drawer.rs_cache_item_missing")}`,
+    )
+    .join("\n"),
+);
+
 /// 保存时只在缓存缺失时补下，用户想拿规则集的最新版本时走这个入口。
 /// 只改 `rule-sets/` 下的缓存文件，不动 profile，也不重启内核。
 async function refreshRuleSets() {
   if (rs_refreshing.value) return;
   rs_refreshing.value = true;
   try {
-    const r = await refresh_rule_sets(props.kind);
+    const r = await refresh_rule_sets(props.kind, buildPayload());
+    rs_cache.value = (r.items ?? []).map((x) => ({
+      tag: x.tag,
+      exists: true,
+      bytes: x.bytes,
+      updated_at: x.updated_at || Math.floor(Date.now() / 1000),
+    }));
     if (r.count > 0) {
       window.$message?.success(t("apps.drawer.rs_refresh_done", { n: r.count }));
     } else {
@@ -1215,6 +1284,9 @@ const ruleCount = computed(() => {
                       </n-flex>
                     </span>
                   </div>
+                  <p v-if="rsCacheText" class="rs-cache-line" :title="rsCacheDetail">
+                    {{ rsCacheText }}
+                  </p>
                   <div class="section-body">
                     <div class="option-grid">
                       <div
@@ -1909,6 +1981,12 @@ const ruleCount = computed(() => {
 .block-line .block-meta {
   flex: none;
   white-space: nowrap;
+}
+.rs-cache-line {
+  margin: 4px 0 0;
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
 }
 .block-head h3 {
   margin: 0;

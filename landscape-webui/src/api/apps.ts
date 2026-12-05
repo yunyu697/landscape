@@ -353,11 +353,16 @@ export async function run_speedtest(
   return appsAxios.post(`/${kind}/insight/speedtest`, null, { timeout: 60000 });
 }
 
-/// 强制重下 sing-box 当前配置引用的远程规则集，返回实际更新的条目。
+/// 强制重下当前表单勾选的远程规则集，返回实际更新的条目。
 export async function refresh_rule_sets(
   kind: AppKind,
-): Promise<{ ok: boolean; count: number; items: { tag: string; bytes: number }[] }> {
-  return appsAxios.post(`/${kind}/rule-sets/refresh`, null, { timeout: 60000 });
+  profile: any,
+): Promise<{
+  ok: boolean;
+  count: number;
+  items: { tag: string; bytes: number; updated_at: number }[];
+}> {
+  return appsAxios.post(`/${kind}/rule-sets/refresh`, profile, { timeout: 60000 });
 }
 
 // ---------------------------------------------------------------- 内核版本

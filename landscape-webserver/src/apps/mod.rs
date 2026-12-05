@@ -78,6 +78,13 @@ fn profile_file(kind: &str) -> PathBuf {
     app_dir(kind).join("profile.json")
 }
 
+/// 读取落盘的 profile。刷新接口在没有请求体时回落到这里，兼容旧 curl 调用。
+fn load_saved_profile(id: AppId) -> Result<MihomoProfile, (StatusCode, String)> {
+    let raw = std::fs::read_to_string(profile_file(id.key()))
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("读取 sing-box 配置失败：{e}")))?;
+    serde_json::from_str(&raw).map_err(|e| bad_req(e.to_string()))
+}
+
 /// 启用标记落在这个文件里。不放进 profile.json：配置是用户的内容，
 /// 启用与否是系统状态，卸载和停用对两者的处理方式不一样。
 fn state_file(kind: &str) -> PathBuf {
@@ -327,7 +334,23 @@ async fn get_app_profile(Path(kind): Path<String>) -> ApiResult {
             _ => (serde_json::to_value(MihomoProfile::default()).map_err(io_err)?, false),
         },
     };
-    Ok(Json(serde_json::json!({ "kind": id.key(), "profile": profile, "ready": ready })))
+    // 规则集缓存只对 sing-box 有意义；这里按当前 profile 引用的集合做一次 stat，
+    // 让抽屉打开时就能显示「几份、多久前」，而不是等用户点保存才发现缺文件。
+    let rule_sets_cache = if id == AppId::SingBox {
+        serde_json::from_value::<MihomoProfile>(profile.clone())
+            .ok()
+            .map(|p| {
+                let out = landscape_apps::compile_singbox(&p);
+                serde_json::json!(singbox_rule_set_cache(&app_dir(id.key()), &out.rule_sets))
+            })
+    } else {
+        None
+    };
+    let mut resp = serde_json::json!({ "kind": id.key(), "profile": profile, "ready": ready });
+    if let Some(cache) = rule_sets_cache {
+        resp["rule_sets_cache"] = cache;
+    }
+    Ok(Json(resp))
 }
 
 fn compile_proxy(id: AppId, profile: &MihomoProfile) -> serde_json::Value {
@@ -556,6 +579,45 @@ fn sweep_origins(id: AppId, p: &MihomoProfile) -> Vec<std::path::PathBuf> {
     removed
 }
 
+fn file_updated_at(path: &std::path::Path) -> u64 {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// 当前配置引用到的规则集在磁盘上的状态。
+///
+/// 这里只做 `stat`，不编译、不联网；界面据此显示「几份、多久前」，
+/// 缺文件时也能在点保存/刷新之前看出来。
+fn singbox_rule_set_cache(
+    dir: &std::path::Path,
+    sets: &[(String, String)],
+) -> Vec<serde_json::Value> {
+    let rs_dir = dir.join("rule-sets");
+    sets.iter()
+        .map(|(tag, _)| {
+            let path = rs_dir.join(format!("{tag}.srs"));
+            match std::fs::metadata(&path) {
+                Ok(m) if m.len() > 0 => serde_json::json!({
+                    "tag": tag,
+                    "exists": true,
+                    "bytes": m.len(),
+                    "updated_at": file_updated_at(&path),
+                }),
+                _ => serde_json::json!({
+                    "tag": tag,
+                    "exists": false,
+                    "bytes": 0,
+                    "updated_at": 0,
+                }),
+            }
+        })
+        .collect()
+}
+
 /// 把 sing-box 本次用到的远程规则集预下载到应用目录。
 ///
 /// 内核的远程 rule-set 首下发生在路由生效之前，默认还走「默认出站」（也就是代理），
@@ -565,7 +627,7 @@ async fn ensure_singbox_rule_sets(
     dir: &std::path::Path,
     sets: &[(String, String)],
     force: bool,
-) -> Result<Vec<(String, u64)>, String> {
+) -> Result<Vec<(String, u64, u64)>, String> {
     if sets.is_empty() {
         return Ok(vec![]);
     }
@@ -602,13 +664,13 @@ async fn ensure_singbox_rule_sets(
         if code != 0 {
             let _ = std::fs::remove_file(&tmp);
             return Err(format!(
-                "规则集下载失败，配置未保存：下载 {tag} 失败（{url}）：{}。请检查本机到该地址的直连网络，或先取消这条规则集再保存。",
+                "下载 {tag} 失败（{url}）：{}。请检查本机到该地址的直连网络",
                 err.trim()
             ));
         }
         std::fs::rename(&tmp, &dest).map_err(|e| format!("保存规则集 {tag} 失败：{e}"))?;
         let bytes = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
-        updated.push((tag.clone(), bytes));
+        updated.push((tag.clone(), bytes, file_updated_at(&dest)));
     }
     Ok(updated)
 }
@@ -665,7 +727,12 @@ async fn apply_profile(
                 // 首次保存只补缺；手动刷新入口用 `force` 走同一条下载链路。
                 ensure_singbox_rule_sets(&dir, &out.rule_sets, false)
                     .await
-                    .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+                    .map_err(|e| {
+                        (
+                            StatusCode::BAD_REQUEST,
+                            format!("规则集下载失败，配置未保存：{e}，或先取消这条规则集再保存。"),
+                        )
+                    })?;
                 (out.json, "config.json")
             };
             let out_path = dir.join(file);
@@ -1029,7 +1096,7 @@ async fn app_insight_speedtest(Path(kind): Path<String>) -> ApiResult {
     params(("kind" = String, Path, description = "应用标识")),
     responses((status = 200, description = "Success"))
 )]
-async fn app_rule_sets_refresh(Path(kind): Path<String>) -> ApiResult {
+async fn app_rule_sets_refresh(Path(kind): Path<String>, body: Bytes) -> ApiResult {
     let id = resolve(&kind)?;
     if id != AppId::SingBox {
         return Err((
@@ -1037,24 +1104,33 @@ async fn app_rule_sets_refresh(Path(kind): Path<String>) -> ApiResult {
             "只有 sing-box 使用本地规则集缓存".to_string(),
         ));
     }
-    let raw = std::fs::read_to_string(profile_file(id.key())).map_err(|e| {
-        (
-            StatusCode::BAD_REQUEST,
-            format!("读取 sing-box 配置失败：{e}"),
-        )
-    })?;
-    let profile: MihomoProfile =
-        serde_json::from_str(&raw).map_err(|e| bad_req(e.to_string()))?;
+    // 刷新必须以界面当前勾选为准：只读已保存的 profile 时，用户新勾了一条
+    // 但还没保存，点刷新会悄悄下旧集合。没有 body 的 curl 调用仍回落到落盘配置。
+    let profile: MihomoProfile = if body.iter().all(|b| b.is_ascii_whitespace()) {
+        load_saved_profile(id)?
+    } else {
+        let v: serde_json::Value =
+            serde_json::from_slice(&body).map_err(|e| bad_req(e.to_string()))?;
+        if v.is_null() {
+            load_saved_profile(id)?
+        } else {
+            serde_json::from_value(v).map_err(|e| bad_req(e.to_string()))?
+        }
+    };
     let out = landscape_apps::compile_singbox(&profile);
     let items = ensure_singbox_rule_sets(&app_dir(id.key()), &out.rule_sets, true)
         .await
-        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("规则集下载失败，缓存未更新：{e}。")))?;
     Ok(Json(serde_json::json!({
         "ok": true,
         "count": items.len(),
         "items": items
             .iter()
-            .map(|(tag, bytes)| serde_json::json!({ "tag": tag, "bytes": bytes }))
+            .map(|(tag, bytes, updated_at)| serde_json::json!({
+                "tag": tag,
+                "bytes": bytes,
+                "updated_at": updated_at,
+            }))
             .collect::<Vec<_>>(),
     })))
 }

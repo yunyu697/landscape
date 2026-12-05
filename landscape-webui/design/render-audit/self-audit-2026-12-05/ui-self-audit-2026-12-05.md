@@ -357,3 +357,15 @@ sing-box 与 mihomo 共用同一份分层模型，但运行口径不同：sing-b
 **保存失败明细**：下载失败文案带 `tag` / `URL` / `curl stderr`，并提示检查直连或取消该规则集。真机把 `raw.githubusercontent.com` 临时指向 `127.0.0.1` 后点「保存并生效」，接口 400，toast 完整显示 `https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs` 与 `curl: (7) Failed to connect … port 443`。过程中抓到一个前序遗留：axios 拦截器已把 `response.data` 拆成裸字符串再 reject，`catch` 里再读 `e.response.data` 只会退化成「启用失败」，已抽 `apiErrorText()` 统一处理 `runSave` / `runEnable` / `refreshRuleSets`。
 
 **验证**：`pnpm build`（`vue-tsc` + vite）通过（`index-C8c7aZUh.js` / `index-EFCZKQV-.css`），部署 220；`cargo test -p landscape-webserver apps::insight::tests` 2 通过，release 二进制 22m46s 编完并部署（sha256 `ec174846187192a4…`）；设计门禁 74 条 0 未达标；亮/暗两档 `scrollWidth=innerWidth=1440`，无横向溢出。测试后 sing-box、临时 profile/config/rule-sets/unit 与 hosts 改动均已还原，服务回到 `not-found / inactive`。
+
+### 6.10 规则集刷新按当前表单 + 缓存年龄（220 实机，1440/390）
+
+本轮沿用 DPP-1.0 v1.9.1 的 HIG 单皮肤口径，只复用现有 `block-meta` 的 12/16 与 tiny 按钮，不新增尺寸、间距、圆角、字号或颜色 token。
+
+**刷新语义**：`POST /api/v1/apps/{kind}/rule-sets/refresh` 改为可选 JSON body，带 body 时按当前表单编译，未保存的新勾选也会被下载；无 body 才回落到落盘 profile。实测保存 `ads` 时缓存 3 份，提交未保存的 `ads+google` body 返回 4 项并落盘 `geosite-google.srs`，GET profile 仍只有 `ads`；界面把勾选从 2 项点到 3 项（Telegram）后点「更新缓存」，toast「已更新 5 份规则集，重启应用后生效」，摘要从 4 份变 5 份。
+
+**缓存摘要**：GET profile 返回 `rule_sets_cache[]`，规则区在说明与卡片之间加一行 12/16 `--m3-on-surface-variant` 文案「缓存 4 份 · 最老 9 分钟前」，`title` 逐项列 `tag · size · age`。未勾规则集时隐藏，避免默认 `geosite-cn` / `geoip-cn` 基线被误报为缺缓存。保存/启用成功后只重新拉 profile 的缓存 meta，不 `load()` 整个表单。
+
+**几何**：1440 亮/暗 `scrollWidth=innerWidth=1440`，缓存行 1076×16，按钮 56×16（x 1330–1386）；390 亮/暗 `scrollWidth=innerWidth=390`，缓存行 314×16，规则块 `block-line` 314×57 换行但 `scrollWidth=clientWidth=314`，按钮仍在 314 宽块内（x 296–352），无横向溢出。门禁 74/74 通过。
+
+**错误语义**：下载失败拆成保存「配置未保存」与刷新「缓存未更新」，都保留 tag、URL 与 curl stderr；临时阻断 `raw.githubusercontent.com` 实测刷新 400 文案含「缓存未更新」与 `curl: (7)`，恢复 hosts 后 200/4 项。
