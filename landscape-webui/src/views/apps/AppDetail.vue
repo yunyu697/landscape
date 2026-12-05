@@ -757,32 +757,35 @@ refresh();
   font-weight: 600;
 }
 .app-head__chip {
-  padding: 5px 12px;
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 6px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 500;
-  line-height: 1.2;
-  background: var(--m3-surface-high);
-  color: var(--m3-on-surface-variant);
+  line-height: 13px;
+  background: var(--hig-subtle);
+  color: var(--hig-text2);
 }
 .app-head__chip.is-running {
-  background: color-mix(in srgb, var(--m3-success, #2f9e44) 16%, var(--m3-surface-lowest));
-  color: color-mix(in srgb, var(--m3-success, #2f9e44) 72%, #000);
+  background: color-mix(in srgb, var(--hig-ok) 14%, var(--hig-card));
+  color: color-mix(in srgb, var(--hig-ok) 78%, #000);
 }
 .app-head__chip.is-enabled {
-  background: color-mix(in srgb, #b26a00 16%, var(--m3-surface-lowest));
-  color: #7a4a00;
+  background: color-mix(in srgb, var(--hig-warn) 14%, var(--hig-card));
+  color: var(--hig-warn);
 }
 /* 只剩一份配置：与列表页同一个记号，加一圈细边 */
 .app-head__chip.is-residual {
-  box-shadow: inset 0 0 0 1px var(--m3-outline-variant);
+  box-shadow: inset 0 0 0 1px var(--hig-border);
 }
 .app-head__meta {
   color: var(--m3-on-surface-variant);
   font-size: 12px;
 }
 .app-act {
-  border-radius: 12px;
+  border-radius: 5px;
 }
 
 /* ---- 内核版本弹窗 ---- */
@@ -964,11 +967,18 @@ refresh();
   font-size: 13px;
 }
 /* M3 primary tabs：下划线指示条，不用胶囊——胶囊留给抽屉里的分段控件 */
+/* HIG 分段控件：24 高、外框 6 圆角、选中块 5 圆角 */
 .tabs {
-  display: flex;
-  gap: 4px;
+  display: inline-flex;
+  gap: 2px;
   flex: 0 0 auto;
-  border-bottom: 1px solid var(--m3-outline-variant);
+  padding: 2px;
+  height: 28px;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 6px;
+  background: var(--hig-subtle);
+  box-shadow: inset 0 0 0 0.5px var(--hig-separator);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -978,32 +988,36 @@ refresh();
 .tabs__item {
   position: relative;
   flex: 0 0 auto;
-  height: 48px;
-  padding: 0 16px;
+  height: 24px;
+  padding: 0 10px;
   border: 0;
+  border-radius: 5px !important;
   background: transparent;
-  color: var(--m3-on-surface-variant);
-  font-size: 14px;
+  color: var(--hig-text2);
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   border-radius: 3px 3px 0 0;
 }
 .tabs__item:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
+  background: var(--hig-hover);
+  color: var(--hig-text);
 }
 .tabs__item.is-on {
-  color: var(--m3-primary);
+  background: var(--hig-card);
+  color: var(--hig-text);
   font-weight: 600;
+  box-shadow: 0 0 0 0.5px var(--hig-separator), 0 1px 1px rgba(0, 0, 0, 0.04);
 }
 .tabs__item.is-on::after {
-  content: "";
+  content: none;
   position: absolute;
   left: 0;
   right: 0;
   bottom: -1px;
-  height: 3px;
-  border-radius: 3px 3px 0 0;
-  background: var(--m3-primary);
+  height: 0;
+  border-radius: 0;
+  background: transparent;
 }
 .tabs__item:disabled {
   opacity: 0.38;

@@ -179,9 +179,9 @@ html[data-theme="dark"] { color-scheme: dark; }
   border-bottom: 0 !important;
 }
 .app-header .header-action {
-  width: 40px !important;
-  height: 40px !important;
-  border-radius: 20px !important;
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 6px !important;
   color: var(--m3-on-surface-variant);
 }
 .app-header .header-action:hover { color: var(--m3-primary) !important; }
@@ -189,7 +189,7 @@ html[data-theme="dark"] { color-scheme: dark; }
   background: var(--m3-primary-container) !important;
   color: var(--m3-on-primary-container) !important;
 }
-.app-header .header-action .n-icon svg { max-width: 20px; max-height: 20px; }
+.app-header .header-action .n-icon svg { max-width: 16px; max-height: 16px; }
 .m3-tabs { display: flex; align-items: center; width: 100%; min-width: 0; gap: 8px; height: 48px; border-bottom: 1px solid var(--m3-outline-divider); }
 .m3-tabs .page-location {
   display: flex; min-width: 0; align-items: baseline; gap: 7px;

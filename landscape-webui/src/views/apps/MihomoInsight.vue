@@ -614,17 +614,20 @@ onBeforeUnmount(() => {
 }
 
 .chip {
-  display: inline-block;
-  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 6px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 10px;
+  line-height: 13px;
   font-style: normal;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .chip--good {
-  background: color-mix(in srgb, var(--m3-success) 16%, transparent);
-  color: var(--m3-success);
+  background: color-mix(in srgb, var(--hig-ok) 14%, transparent);
+  color: color-mix(in srgb, var(--hig-ok) 84%, #000);
 }
 .chip--mid {
   background: color-mix(in srgb, var(--m3-primary) 14%, transparent);
