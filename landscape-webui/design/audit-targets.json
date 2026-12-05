@@ -249,6 +249,104 @@
           ]
         }
       ]
+    },
+    {
+      "design": "design-baseline/hig-light-1440.html",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "name": "页面标题 1440",
+      "path": "/apps",
+      "contract": [
+        {
+          "key": "page-title",
+          "sel": ".apps-intro h2",
+          "prop": "fontSize",
+          "token": "text.title"
+        }
+      ]
+    },
+    {
+      "design": "design-baseline/hig-light-1440.html",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "name": "关于页标题 1440",
+      "path": "/about",
+      "contract": [
+        {
+          "key": "page-title",
+          "sel": "h1",
+          "prop": "fontSize",
+          "token": "text.title"
+        },
+        {
+          "key": "section-title",
+          "sel": "h2",
+          "prop": "fontSize",
+          "token": "text.body"
+        }
+      ]
+    },
+    {
+      "design": "design-baseline/hig-light-1440.html",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "name": "卡片标题 1440",
+      "path": "/",
+      "contract": [
+        {
+          "key": "card-title",
+          "sel": ".n-card-header__main",
+          "prop": "fontSize",
+          "token": "text.body"
+        }
+      ]
+    },
+    {
+      "design": "design-baseline/hig-light-1440.html",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "name": "空态 1440",
+      "path": "/mac-binding",
+      "contract": [
+        {
+          "key": "empty-desc",
+          "sel": ".hig-empty-desc",
+          "prop": "fontSize",
+          "token": "text.control.regular"
+        },
+        {
+          "key": "empty-hint",
+          "sel": ".hig-empty-hint",
+          "prop": "fontSize",
+          "token": "text.control.regular"
+        }
+      ]
+    },
+    {
+      "design": "design-baseline/hig-light-1440.html",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "name": "错误页 1440",
+      "path": "/__no_such_route__",
+      "contract": [
+        {
+          "key": "status-title",
+          "sel": ".status-page__title",
+          "prop": "fontSize",
+          "token": "text.title"
+        },
+        {
+          "key": "status-action",
+          "sel": ".status-page__action .n-button",
+          "prop": "height",
+          "token": "control.height.large"
+        }
+      ]
     }
   ]
 }

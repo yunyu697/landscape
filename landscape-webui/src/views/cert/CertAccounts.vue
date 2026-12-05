@@ -49,7 +49,10 @@ onMounted(async () => {
           justify="center"
           style="padding: 40px"
         >
-          <n-empty :description="t('cert.no_accounts')" />
+          <n-empty>
+            <div class="hig-empty-desc">{{ t("cert.no_accounts") }}</div>
+            <div class="hig-empty-hint">{{ t("cert.no_accounts_hint") }}</div>
+          </n-empty>
         </n-flex>
         <n-flex v-else-if="items.length > 0">
           <n-grid x-gap="12" y-gap="10" cols="1 600:2 1200:3">

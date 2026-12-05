@@ -66,9 +66,11 @@ onMounted(async () => {
         />
         <n-empty
           v-else-if="!loading"
-          :description="t('common.no_firewall_rules')"
           style="margin-top: 100px"
-        />
+        >
+          <div class="hig-empty-desc">{{ t("common.no_firewall_rules") }}</div>
+          <div class="hig-empty-hint">{{ t("common.no_firewall_rules_hint") }}</div>
+        </n-empty>
       </div>
     </n-spin>
 

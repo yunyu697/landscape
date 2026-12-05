@@ -39,6 +39,10 @@ const ROLE = {
   monitor: "monitor",
   terminal: "terminal",
   logout: "log-out",
+  // 错误页（2026-12-05）：统一线性图标，替换 n-result 的琥珀圆/emoji
+  warning: "triangle-alert",
+  error: "circle-x",
+  "not-found": "search-x",
 };
 
 function inner(name) {

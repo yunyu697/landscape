@@ -92,7 +92,6 @@ onMounted(async () => {
           :bound="24"
           :ignore-gap="true"
           listen-to=".main-body"
-          style="width: 100%"
         >
           <n-anchor-link :title="t('config.ui_title')" href="#ui-config" />
           <n-anchor-link :title="t('config.dns_title')" href="#dns-config" />
@@ -160,12 +159,14 @@ onMounted(async () => {
 }
 
 .config-toc {
+  box-sizing: border-box;
   padding: 8px;
-  border-radius: 16px;
+  border-radius: var(--hig-r-7, 7px);
   background: var(--m3-surface-container);
   border: 0;
   max-height: calc(100vh - 120px);
   overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .config-toc__title {
@@ -186,9 +187,14 @@ onMounted(async () => {
   }
 }
 
+:deep(.n-anchor) {
+  width: 100%;
+  box-sizing: border-box;
+}
 :deep(.n-anchor-link) {
+  box-sizing: border-box;
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: var(--hig-r-6, 6px);
   font-size: 14px;
   transition: background-color .18s ease, color .18s ease;
 }

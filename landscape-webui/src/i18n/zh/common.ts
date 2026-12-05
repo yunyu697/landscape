@@ -50,6 +50,7 @@ export default {
   ipv6_target: "IPv6 目标",
   updated_at: "更新于",
   no_firewall_rules: "暂无黑名单规则",
+  no_firewall_rules_hint: "在右上角新建规则，把需要拦截的 MAC 或 IP 加进黑名单。",
   list_no_auto_refresh: "目前列表不会自动刷新， 30s 不活跃的 IP 将会被标记为",
   refresh_interval_ms: "设置刷新间隔 (ms):",
   confirm: "确定",

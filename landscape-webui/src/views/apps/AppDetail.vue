@@ -753,7 +753,8 @@ refresh();
 }
 .app-head__id h2 {
   margin: 0;
-  font-size: 24px;
+  font-size: var(--hig-ts-17);
+  line-height: 22px;
   font-weight: 600;
 }
 .app-head__chip {

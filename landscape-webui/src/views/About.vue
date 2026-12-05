@@ -437,15 +437,15 @@ p {
 
 h1 {
   margin-bottom: 8px;
-  font-size: 30px;
-  line-height: 1.2;
-  letter-spacing: 0;
+  font-size: var(--hig-ts-17);
+  line-height: 22px;
+  font-weight: 600;
 }
 
 h2 {
-  font-size: 20px;
-  line-height: 1.3;
-  letter-spacing: 0;
+  font-size: var(--hig-ts-15);
+  line-height: 20px;
+  font-weight: 600;
 }
 
 .product-copy p,

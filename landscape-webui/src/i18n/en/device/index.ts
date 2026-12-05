@@ -47,6 +47,7 @@ export default {
   save: "Save",
 
   empty_desc: "No device bindings yet",
+  empty_hint: "Bind a device MAC to a LAN IP and it will show up here.",
   add_now: "Add now",
   add_btn: "Add Device",
   delete_confirm: "Are you sure you want to delete this device binding?",

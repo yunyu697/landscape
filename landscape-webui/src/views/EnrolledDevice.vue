@@ -72,9 +72,10 @@ async function manualRefresh() {
           enrolledDeviceStore.bindings?.length === 0 &&
           !enrolledDeviceStore.loading
         "
-        :description="t('device.empty_desc')"
         style="margin-top: 100px"
       >
+        <div class="hig-empty-desc">{{ t("device.empty_desc") }}</div>
+        <div class="hig-empty-hint">{{ t("device.empty_hint") }}</div>
         <template #extra>
           <n-button @click="show_edit_modal = true">{{
             t("device.add_now")

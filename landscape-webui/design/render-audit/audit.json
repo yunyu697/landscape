@@ -1,6 +1,6 @@
 {
   "base": "https://127.0.0.1:16443",
-  "at": "2026-12-05T06:00:21.726Z",
+  "at": "2026-12-05T06:29:44.795Z",
   "tolerance": 2,
   "rows": [
     {
@@ -473,6 +473,70 @@
       "prop": "borderTopLeftRadius",
       "design": "7px",
       "app": "7px",
+      "pass": true
+    },
+    {
+      "case": "页面标题 1440",
+      "key": "page-title",
+      "prop": "fontSize",
+      "design": "17 · text.title",
+      "app": "17px",
+      "pass": true
+    },
+    {
+      "case": "关于页标题 1440",
+      "key": "page-title",
+      "prop": "fontSize",
+      "design": "17 · text.title",
+      "app": "17px",
+      "pass": true
+    },
+    {
+      "case": "关于页标题 1440",
+      "key": "section-title",
+      "prop": "fontSize",
+      "design": "15 · text.body",
+      "app": "15px",
+      "pass": true
+    },
+    {
+      "case": "卡片标题 1440",
+      "key": "card-title",
+      "prop": "fontSize",
+      "design": "15 · text.body",
+      "app": "15px",
+      "pass": true
+    },
+    {
+      "case": "空态 1440",
+      "key": "empty-desc",
+      "prop": "fontSize",
+      "design": "13 · text.control.regular",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "空态 1440",
+      "key": "empty-hint",
+      "prop": "fontSize",
+      "design": "13 · text.control.regular",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "错误页 1440",
+      "key": "status-title",
+      "prop": "fontSize",
+      "design": "17 · text.title",
+      "app": "17px",
+      "pass": true
+    },
+    {
+      "case": "错误页 1440",
+      "key": "status-action",
+      "prop": "height",
+      "design": "28 · control.height.large",
+      "app": 28,
       "pass": true
     }
   ]

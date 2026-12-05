@@ -467,7 +467,8 @@ onMounted(reload);
 }
 .apps-intro h2 {
   margin: 0 0 6px;
-  font-size: 24px;
+  font-size: var(--hig-ts-17);
+  line-height: 22px;
   font-weight: 600;
 }
 .apps-intro p {

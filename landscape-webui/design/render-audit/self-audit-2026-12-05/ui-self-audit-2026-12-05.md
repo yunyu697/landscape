@@ -133,13 +133,13 @@ PACES 覆盖率（分母为设计矩阵，非全部可能组合）：
 - **证据**：`/metrics/dns` 11 张卡 `r8 padding 16px 18px`；全站其它页 7 张/6 张卡为 `r7`；根因行 `DNSMetric.vue:720`、`DNSMetricPage.vue:218`、`AppDetail.vue:896` 局部写 `border-radius:8px`。
 - **修复方向**：改 `var(--hig-radius-card)`（7px）与统一内距；把 8px 从局部样式删掉，避免第三套值。
 
-### AUD-07（P2，open）空态图标过淡 + 3 处空态只有「暂无…」
+### AUD-07（P2，fixed）空态图标过淡 + 3 处空态只有「暂无…」
 - **PACES**：`(P=首次进入空模块, A=空态含 why/how 且图标可辨, C=1440 亮, E=0 条, S=空态)`
 - **证据**：`.n-empty__icon` 34×34、`#c2c2c2`（对白底 1.75:1），为 Naive 默认图片占位图形，与 Lucide 体系不一致；`/mac-binding`「暂无设备绑定信息」、`/firewall-nat/firewall`「暂无黑名单规则」、`/domains/cert-accounts`「暂无 ACME 账户」均只有一句。
 - **正面参照**：`/dns/redirect`、`/domains/ddns`、`/network/ipv6-pd` 已写清「为什么没有 + 怎么才会有」。
 - **修复方向**：空态统一用 `AppIcon` + 现有三条文案模板；图标至少 `--hig-text2`（≥4.5:1）。
 
-### AUD-08（P2，open）设置页目录横向溢出
+### AUD-08（P2，fixed）设置页目录横向溢出
 - **PACES**：`(P=跳转设置分区, A=无横向滚动条, C=1440 亮, E=目录长列表, S=右侧 TOC)`
 - **证据**：`.config-toc` `scrollWidth 240 / clientWidth 236`，`overflow-x:auto`，截图底部常显横向滚动条与两端箭头（`config2.png`）。
 - **根因**：`n-anchor` 224 宽 + rail/padding 累计超出容器 4px。
@@ -151,12 +151,12 @@ PACES 覆盖率（分母为设计矩阵，非全部可能组合）：
 - **说明**：40×20 的文字按钮（编辑/删除/详情）命中 HIG small=20 合同，**不按本条报**，见 deferred。
 - **修复方向**：图标按钮外框保持 28×28（顶栏已是 28），图标仍 16；表格行操作可用 28 高透明按钮。
 
-### AUD-10（P2，open）页面标题位置与字重不统一
+### AUD-10（P2，fixed）页面标题位置与字重不统一
 - **PACES**：`(P=定位当前页, A=标题层级一致, C=1440 亮, E=各页, S=顶栏/内容首行)`
 - **证据**：`/config`「系统设置」只在顶栏（内容区无 h1）；`/apps/mihomo`、`/apps/manage`、`/about`、`/geo/*` 在内容区有 h1 24px；`/flow`、`/firewall`、`/domains/*` 内容区无 h1。`/about` h1 `font-weight:700`，其余 600。
 - **修复方向**：定一条：内容页统一「顶栏 breadcrumb + 内容 h1 24/600」；单页模块可省 h1 但需在规范里写明；`/about` 改 600。
 
-### AUD-11（P2，open）两套错误页视觉 + 返回按钮对比度不足
+### AUD-11（P2，fixed）两套错误页视觉 + 返回按钮对比度不足
 - **PACES**：`(P=遇到不可用/404, A=同一体系且 AA, C=1440 亮, E=错误态, S=整页空态)`
 - **证据**：`/unavailable` 用琥珀圆 72px；404 用 72px emoji 🤔；返回按钮 24 高、accent 文字 `#007aff` on 16% accent 底，对比 **3.88:1**（13px，AA 需 4.5）。
 - **修复方向**：统一为 `AppIcon` 线性图标 + 同一色（warn/err）；按钮改 28 高、实心 accent 或 `text` on subtle；对比度入判据。
@@ -214,4 +214,11 @@ PACES 覆盖率（分母为设计矩阵，非全部可能组合）：
 | ② 连接页与 mihomo | AUD-02 / AUD-03 | 导航单行 24 高、链接 18；5 张 KPI 224×78 等距；总上行/下行与 mihomo 状态/版本各 1 处 |
 | ③ 登录页 HIG 化 | AUD-04 | 卡 400×220 / r7 / 哑光无 blur；标题 17/22 600；品牌 13/16 600 内缩 16；标签 13、输入 366×24 r6；按钮 88×24 r6 右对齐；页脚 32/11；暗底 `rgb(38,38,41)` |
 
-第二轮续：AUD-06（DNS 卡片 r7 / pad 16）、AUD-09（图标按钮命中区 24，含表格内搜索钮）已修，门禁扩到 59 条断言 0 未达标。剩余 AUD-07、AUD-08、AUD-10～AUD-14、AUD-D01 未动，状态见台账。
+第三轮：AUD-10（标题两级制）、AUD-07（空态图标 + 三处提示文案）、AUD-08（目录横向溢出）、AUD-11（错误页合并）已修，门禁扩到 67 条断言 0 未达标；剩余 AUD-12～AUD-14 与 AUD-D01，状态见台账。
+
+### 6.1 第三轮实测（220 实机，1440 亮/暗）
+
+- **AUD-10 口径修订**：原提「标题只在顶栏」经 36 路由实测不成立（顶栏 52 高内只有 13px 面包屑，页面身份标题实际落在内容区），改为「内容区页面标题 17/22 600 出现一次 + 卡片标题 15/20 600」。`/apps`、`/apps/mihomo` 24/600→17/22/600；`/about` h1 30/700→17/22/600、h2 20/700→15/20/600；`/geo/domain` 14→15/20；全站 `.n-card-header__main` 由 Naive 默认 18/500 压到 15/20 600（亮 `rgba(0,0,0,.85)`、暗 `rgba(255,255,255,.9)`）。
+- **AUD-07**：空态图标 34px `#c2c2c2`（1.75:1）→ 24px `--hig-text2`（黑 55%，4.7:1）；`/mac-binding`、`/firewall-nat/firewall`、`/domains/cert-accounts` 各补一条操作提示（13/18）。
+- **AUD-08**：`.config-toc` scrollWidth 240→236 = clientWidth 236，横向滚动条消失；目录容器圆角 16→7，链接圆角 10→6。
+- **AUD-11**：新增 `StatusPage.vue`，404（`search-x` 琥珀）与 `/unavailable`（`circle-x` 红）同构：图标 48、标题 17/22 600、说明 13/18、按钮 28 高 `rgba(0,0,0,.85)` 文字；原 3.88:1 的 accent-on-16% 按钮已移除。

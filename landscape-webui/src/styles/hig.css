@@ -451,3 +451,49 @@ html[data-skin="hig"] .n-input__prefix .n-button {
   min-width: 0;
   height: 18px;
 }
+
+/* ---------------- titles ----------------
+ * 标题只有两级：页面标题 17/22 600（合同 text.title），卡片标题 15/20 600（text.body）。
+ * Naive 卡片头默认 18/500，和站内其它卡片标题不一致，统一压到 15/600。
+ */
+html[data-skin="hig"] .n-card .n-card-header__main {
+  font-size: var(--hig-ts-15);
+  line-height: 20px;
+  font-weight: 600;
+}
+
+/* ---------------- empty state ----------------
+ * Naive 空态默认图标 34px #c2c2c2（对白底 1.75:1），既不合图标体系也不可辨；
+ * 统一 28px + 二级文字色，并给「为什么空 / 怎么才会有」的两级文案。
+ */
+html[data-skin="hig"] .n-empty__icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  --n-icon-size: 24px;
+  color: var(--hig-text2);
+}
+html[data-skin="hig"] .n-empty__icon svg {
+  width: 24px !important;
+  height: 24px !important;
+}
+html[data-skin="hig"] .n-empty__description {
+  margin-top: 8px;
+  font-size: var(--hig-ts-13);
+  line-height: 16px;
+  color: var(--hig-text2);
+}
+html[data-skin="hig"] .hig-empty-desc {
+  margin-top: 8px;
+  font-size: var(--hig-ts-13);
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--hig-text2);
+}
+html[data-skin="hig"] .hig-empty-hint {
+  margin-top: 4px;
+  max-width: 320px;
+  font-size: var(--hig-ts-13);
+  line-height: 18px;
+  color: var(--hig-text2);
+}

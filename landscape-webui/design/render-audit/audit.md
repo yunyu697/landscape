@@ -3,8 +3,8 @@
 - 目标：https://127.0.0.1:16443
 - 设计基准：design-baseline/hig-light-1440.html、design-baseline/hig-light-1100.html、design-baseline/hig-dark-1440.html
 - 容差：±2px（几何）/ 其余精确匹配
-- 时间：2026-12-05T06:00:21.724Z
-- 结果：59/59 通过
+- 时间：2026-12-05T06:29:44.793Z
+- 结果：67/67 通过
 
 | 用例 | 映射 | 属性 | 设计稿 | 应用 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -67,5 +67,13 @@
 | 暗色 1440 | rail | borderTopLeftRadius | 0px | 0px | 通过 |
 | 暗色 1440 | rail | fontSize | 13px | 14px | 通过 |
 | 暗色 1440 | panel | borderTopLeftRadius | 7px | 7px | 通过 |
+| 页面标题 1440 | page-title | fontSize | 17 · text.title | 17px | 通过 |
+| 关于页标题 1440 | page-title | fontSize | 17 · text.title | 17px | 通过 |
+| 关于页标题 1440 | section-title | fontSize | 15 · text.body | 15px | 通过 |
+| 卡片标题 1440 | card-title | fontSize | 15 · text.body | 15px | 通过 |
+| 空态 1440 | empty-desc | fontSize | 13 · text.control.regular | 13px | 通过 |
+| 空态 1440 | empty-hint | fontSize | 13 · text.control.regular | 13px | 通过 |
+| 错误页 1440 | status-title | fontSize | 17 · text.title | 17px | 通过 |
+| 错误页 1440 | status-action | height | 28 · control.height.large | 28 | 通过 |
 
 0 项未达标。
