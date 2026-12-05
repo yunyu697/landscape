@@ -142,7 +142,7 @@ export default {
     constellation: "星座",
     aurora: "柔光",
     grid: "网格",
-    off: "关闭",
+    off: "无",
   },
   login_bg_hint: {
     network: "稀疏的点与近邻连线，最接近原版",

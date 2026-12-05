@@ -20,8 +20,8 @@
 | AUD-10 | P2 | 页面标题位置/字重不统一（顶栏 vs 内容 h1；about 700） | fixed | 2026-12-05 | 2026-12-05 | — | 标题规范定稿后 |
 | AUD-11 | P2 | 两套错误页视觉（琥珀圆 vs emoji）；返回按钮对比 3.88:1 | fixed | 2026-12-05 | 2026-12-05 | — | 错误页统一后 |
 | AUD-12 | P2 | 拓扑 4 节点仅 1 条边，WAN/tun 无连线；徽标 `unsupport` 拼写错误 | open | 2026-12-05 | 2026-12-05 | — | 产品确认边模型后 |
-| AUD-13 | P3 | 主题菜单混装外观与登录背景参数，「关闭」语义冲突 | open | 2026-12-05 | 2026-12-05 | — | 主题菜单拆分时 |
-| AUD-14 | P3 | 侧栏父子同时浅蓝 pill，层级被拉平 | open | 2026-12-05 | 2026-12-05 | — | 侧栏选中态调整时 |
+| AUD-13 | P3 | 主题菜单混装外观与登录背景参数，「关闭」语义冲突 | fixed | 2026-12-05 | 2026-12-05 | `ThemeMenu.vue` 背景段独立 + i18n 改「无/None」 | — |
+| AUD-14 | P3 | 侧栏父子同时浅蓝 pill，层级被拉平 | fixed | 2026-12-05 | 2026-12-05 | 父级删 `aria-current` + `hig.css :has(.rail-child)` 去底 | — |
 | AUD-D01 | P3 | 40×20 文字按钮命中区 <24（技能阈值） | deferred | 2026-12-05 | 2026-12-05 | 20 为 HIG kit small 控件合同值，桌面指针场景可接受；改大会破坏已批密度 | 进入触控/遥控器场景，或用户反馈点击困难 |
 
 ## 变更记录
@@ -43,3 +43,7 @@
   - AUD-08：`Config.vue` 目录去内联 `width:100%`，改 `:deep(.n-anchor){width:100%;box-sizing:border-box}`、链接 `border-radius: var(--hig-r-6)`，容器 `overflow-x:hidden`、圆角 16→`var(--hig-r-7)`；实测 `.config-toc` scrollWidth=clientWidth=236，横向滚动条消失。
   - AUD-11：新增 `components/feedback/StatusPage.vue`，两套错误页共用 48px 线性图标（`warning` 琥珀 / `error` 红）、标题 17/22 600、说明 13/18、按钮 28 高实心文字（`rgba(0,0,0,.85)` on 透明，对比 ≫4.5:1）；图标源补 `triangle-alert`/`circle-x`/`search-x` 三角色并重生成 `lucide.gen.ts`（28 角色）。实测 404 与 `/unavailable` 同构，按钮 28 高。
   - 门禁新增 5 个用例（页面标题、关于页标题、卡片标题、空态、错误页）共 8 条断言，总数 67。
+- 2026-12-05 按建议顺序推进第四轮（AUD-14 → AUD-13，220 实机 1440 亮/暗复测）：
+  - AUD-14：`LandscapeSiderBar.vue` 父级按钮删除 `aria-current="page"`（`on` 只留给无子项分组）；`hig.css` 新增 `.rail-group.is-active:has(.rail-child) .rail-parent { background: transparent }`，hover 仍 `--hig-hover`。实测父项 bg 透明、文字 590 + 图标 accent，子项独占 pill；`/config` 的「系统设置」pill 回归通过。
+  - AUD-13：`ThemeMenu.vue` 登录背景整块包进 `.panel-section`（12/12/0.5px separator），与「外观」分段；`common.login_bg_mode.off` zh「关闭」→「无」、en「Off」→「None」。实测面板 352 无溢出、两标签 11/500、5 个背景选项无「关闭」。
+  - 门禁 67 条断言 0 未达标；本轮改动提交后 `git status --porcelain` 为空。

@@ -146,7 +146,7 @@ export default {
     constellation: "Constellation",
     aurora: "Soft glow",
     grid: "Grid",
-    off: "Off",
+    off: "None",
   },
   login_bg_hint: {
     network: "Sparse dots linked to their neighbours, closest to the original",

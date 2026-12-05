@@ -131,7 +131,6 @@ function handleGroup(group: NavigationItem) {
         <button
           class="rail-item rail-parent"
           :class="{ on: isGroupActive(group) && !group.children?.length }"
-          :aria-current="isGroupActive(group) ? 'page' : undefined"
           @click="handleGroup(group)"
         >
           <AppIcon

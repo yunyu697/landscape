@@ -121,9 +121,14 @@ html[data-skin="hig"] .m3-rail .rail-group.is-active .rail-parent .app-icon {
   transform: none;
   color: var(--hig-accent);
 }
-html[data-skin="hig"] .m3-rail .rail-group.is-active .rail-parent {
+/* 父级只做层级提示：图标着色 + 加粗，不铺 pill；pill 只属于真正选中的那一项（AUD-14）。 */
+html[data-skin="hig"] .m3-rail .rail-group.is-active:has(.rail-child) .rail-parent {
+  background: transparent;
   color: var(--hig-text);
   font-weight: 590;
+}
+html[data-skin="hig"] .m3-rail .rail-group.is-active:has(.rail-child) .rail-parent:hover {
+  background: var(--hig-hover);
 }
 html[data-skin="hig"] .m3-rail .rail-item.on {
   font-weight: 590;

@@ -102,45 +102,47 @@ onBeforeUnmount(() => stopLoginBackdrop());
         </button>
       </div>
 
-      <p class="label label-row">
-        <span>{{ t("common.theme.login_bg") }}</span>
-        <span class="saving" v-if="bg.saving">{{ t("common.theme.saving") }}</span>
-      </p>
-      <div class="bg-modes">
-        <button
-          v-for="m in LOGIN_BG_MODES"
-          :key="m.id"
-          :class="{ on: bgCfg.mode === m.id }"
-          @click="setBgMode(m.id)"
-        >
-          {{ t(m.nameKey) }}
-        </button>
-      </div>
-      <p class="hint">{{ bgHint }}</p>
-      <canvas ref="preview" class="preview" aria-hidden="true"></canvas>
+      <section class="panel-section">
+        <p class="label label-row">
+          <span>{{ t("common.theme.login_bg") }}</span>
+          <span class="saving" v-if="bg.saving">{{ t("common.theme.saving") }}</span>
+        </p>
+        <div class="bg-modes">
+          <button
+            v-for="m in LOGIN_BG_MODES"
+            :key="m.id"
+            :class="{ on: bgCfg.mode === m.id }"
+            @click="setBgMode(m.id)"
+          >
+            {{ t(m.nameKey) }}
+          </button>
+        </div>
+        <p class="hint">{{ bgHint }}</p>
+        <canvas ref="preview" class="preview" aria-hidden="true"></canvas>
 
-      <template v-if="bgCfg.mode !== 'off'">
-        <label class="slider-row">
-          <span>{{ t("common.theme.density") }}</span>
-          <input v-model.number="bg.cfg.density" type="range" min="0.3" max="2" step="0.1" @change="commitBg" />
-          <em>{{ bgCfg.density.toFixed(1) }}×</em>
-        </label>
-        <label class="slider-row">
-          <span>{{ t("common.theme.speed") }}</span>
-          <input v-model.number="bg.cfg.speed" type="range" min="0" max="2" step="0.1" @change="commitBg" />
-          <em>{{ bgCfg.speed === 0 ? t("common.theme.still") : bgCfg.speed.toFixed(1) + "×" }}</em>
-        </label>
-        <label class="slider-row">
-          <span>{{ t("common.theme.lines") }}</span>
-          <input v-model.number="bg.cfg.lines" type="range" min="0" max="1.6" step="0.1" @change="commitBg" />
-          <em>{{ bgCfg.lines.toFixed(1) }}</em>
-        </label>
-        <label class="slider-row">
-          <span>{{ t("common.theme.glow") }}</span>
-          <input v-model.number="bg.cfg.glow" type="range" min="0" max="2" step="0.1" @change="commitBg" />
-          <em>{{ bgCfg.glow.toFixed(1) }}</em>
-        </label>
-      </template>
+        <template v-if="bgCfg.mode !== 'off'">
+          <label class="slider-row">
+            <span>{{ t("common.theme.density") }}</span>
+            <input v-model.number="bg.cfg.density" type="range" min="0.3" max="2" step="0.1" @change="commitBg" />
+            <em>{{ bgCfg.density.toFixed(1) }}×</em>
+          </label>
+          <label class="slider-row">
+            <span>{{ t("common.theme.speed") }}</span>
+            <input v-model.number="bg.cfg.speed" type="range" min="0" max="2" step="0.1" @change="commitBg" />
+            <em>{{ bgCfg.speed === 0 ? t("common.theme.still") : bgCfg.speed.toFixed(1) + "×" }}</em>
+          </label>
+          <label class="slider-row">
+            <span>{{ t("common.theme.lines") }}</span>
+            <input v-model.number="bg.cfg.lines" type="range" min="0" max="1.6" step="0.1" @change="commitBg" />
+            <em>{{ bgCfg.lines.toFixed(1) }}</em>
+          </label>
+          <label class="slider-row">
+            <span>{{ t("common.theme.glow") }}</span>
+            <input v-model.number="bg.cfg.glow" type="range" min="0" max="2" step="0.1" @change="commitBg" />
+            <em>{{ bgCfg.glow.toFixed(1) }}</em>
+          </label>
+        </template>
+      </section>
     </div>
   </n-popover>
 </template>
@@ -149,6 +151,12 @@ onBeforeUnmount(() => stopLoginBackdrop());
 /* 数值依据：DPP-1.0 / HIG 合同（面板内控件 24 高、圆角 6、字号 11/13/17、胶囊只用于状态） */
 .hig-theme-panel { width: 320px; padding: 16px; color: var(--hig-text); }
 .hig-theme-panel h3 { margin: 0 0 12px; font-size: 17px; line-height: 22px; font-weight: 600; }
+/* 两段之间用分隔线断开：外观 ≠ 登录页背景，避免「关闭」被读成关掉面板（AUD-13）。 */
+.panel-section {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--hig-separator);
+}
 .hig-theme-panel .label { margin: 14px 0 6px; font-size: 11px; line-height: 13px; font-weight: 500; color: var(--hig-text2); }
 .label-row { display: flex; align-items: center; justify-content: space-between; }
 .saving { font-size: 11px; color: var(--hig-text3); }
