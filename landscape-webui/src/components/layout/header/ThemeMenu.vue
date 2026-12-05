@@ -2,24 +2,17 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { usePreferenceStore } from "@/stores/preference";
+import type { HigThemeMode } from "@/stores/preference";
 import { useLoginBgStore } from "@/stores/login_bg";
 import { LOGIN_BG_MODES, type LoginBgMode } from "@/lib/loginBgPrefs";
 import { drawLoginBackdrop, stopLoginBackdrop } from "@/lib/loginBackdrop";
-import { M3_SCHEMES, type M3SchemeId, type M3ThemeMode } from "@/theme/m3";
-import type { SkinId } from "@/theme/hig";
 import type { IconRole } from "@/icons/lucide.gen";
 import AppIcon from "@/components/icons/AppIcon.vue";
 
 const { t } = useI18n();
 const pref = usePreferenceStore();
 const store = pref as any;
-const themeMode = computed<M3ThemeMode>(() => store.themeMode);
-const colorScheme = computed(() => store.colorScheme as M3SchemeId);
-const currentSkin = computed<SkinId>(() => (store.skin as SkinId) ?? "hig");
-const skins: { id: SkinId; label: string }[] = [
-  { id: "hig", label: "HIG" },
-  { id: "m3", label: "M3" },
-];
+const themeMode = computed<HigThemeMode>(() => store.themeMode);
 
 const bg = useLoginBgStore();
 const bgCfg = computed(() => bg.cfg);
@@ -28,13 +21,12 @@ const bgHint = computed(() => {
   return hintKey ? t(hintKey) : "";
 });
 
-const modes: { id: M3ThemeMode; labelKey: string }[] = [
+const modes: { id: HigThemeMode; labelKey: string }[] = [
   { id: "light", labelKey: "common.theme.light" },
   { id: "dark", labelKey: "common.theme.dark" },
   { id: "system", labelKey: "common.theme.system" },
 ];
 
-const currentScheme = computed(() => colorScheme.value);
 /** 触发器显示的是「点下去会切到哪」：暗色给太阳，跟随系统给显示器，其余给月亮。 */
 const triggerIcon = computed<IconRole>(() => {
   if (themeMode.value === "dark") return "sun";
@@ -96,7 +88,7 @@ onBeforeUnmount(() => stopLoginBackdrop());
         </template>
       </n-button>
     </template>
-    <div class="m3-theme-panel">
+    <div class="hig-theme-panel">
       <h3>{{ t("common.theme.title") }}</h3>
       <p class="label">{{ t("common.theme.appearance") }}</p>
       <div class="mode-seg">
@@ -109,33 +101,6 @@ onBeforeUnmount(() => stopLoginBackdrop());
           {{ t(mode.labelKey) }}
         </button>
       </div>
-      <p class="label">{{ t("common.theme.skin") }}</p>
-      <div class="mode-seg">
-        <button
-          v-for="s in skins"
-          :key="s.id"
-          :class="{ on: currentSkin === s.id }"
-          @click="pref.setSkin(s.id)"
-        >
-          {{ s.label }}
-        </button>
-      </div>
-      <template v-if="currentSkin === 'm3'">
-        <p class="label">{{ t("common.theme.scheme") }}</p>
-        <div class="scheme-grid">
-          <button
-            v-for="scheme in M3_SCHEMES"
-            :key="scheme.id"
-            class="scheme-card"
-            :class="{ on: currentScheme === scheme.id }"
-            @click="pref.setColorScheme(scheme.id)"
-          >
-            <span class="sw" :style="{ background: scheme.swatch }"></span>
-            <span>{{ t(scheme.nameKey) }}</span>
-          </button>
-        </div>
-      </template>
-      <p v-else class="hint">{{ t("common.theme.scheme_hig_hint") }}</p>
 
       <p class="label label-row">
         <span>{{ t("common.theme.login_bg") }}</span>
@@ -181,32 +146,73 @@ onBeforeUnmount(() => stopLoginBackdrop());
 </template>
 
 <style scoped>
-.m3-theme-panel { width: 320px; padding: 16px; }
-.m3-theme-panel h3 { margin: 0 0 12px; font-size: 20px; font-weight: 400; }
-.m3-theme-panel .label { margin: 14px 0 8px; font-size: 12px; opacity: .7; }
+/* 数值依据：DPP-1.0 / HIG 合同（面板内控件 24 高、圆角 6、字号 11/13/17、胶囊只用于状态） */
+.hig-theme-panel { width: 320px; padding: 16px; color: var(--hig-text); }
+.hig-theme-panel h3 { margin: 0 0 12px; font-size: 17px; line-height: 22px; font-weight: 600; }
+.hig-theme-panel .label { margin: 14px 0 6px; font-size: 11px; line-height: 13px; font-weight: 500; color: var(--hig-text2); }
 .label-row { display: flex; align-items: center; justify-content: space-between; }
-.saving { font-size: 11px; opacity: .75; }
-.mode-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 2px; border-radius: 999px; background: var(--m3-surface-container); }
-.mode-seg button { height: 32px; border: 0; border-radius: 10px; background: transparent; color: var(--m3-on-surface-variant); cursor: pointer; font-size: 13px; font-weight: 500; transition: background-color .22s cubic-bezier(.2,0,0,1), border-radius .22s cubic-bezier(.2,0,0,1), color .22s cubic-bezier(.2,0,0,1); }
-.mode-seg button.on { border-radius: 999px; background: var(--m3-primary-container); color: var(--m3-on-primary-container); }
-.scheme-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-/* 选中不描边：换底层的色调，勾选项与外层胶囊不抢注意力 */
-.scheme-card { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--m3-surface-container); color: var(--m3-on-surface); cursor: pointer; text-align: left; transition: background-color .22s cubic-bezier(.2,0,0,1); }
-.scheme-card:hover { background: var(--m3-surface-high); }
-.scheme-card.on { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); font-weight: 500; }
-.scheme-card .sw { width: 22px; height: 22px; border-radius: 50%; }
+.saving { font-size: 11px; color: var(--hig-text3); }
+
+.mode-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--hig-subtle);
+  border: 0.5px solid var(--hig-separator);
+}
+.mode-seg button {
+  height: 24px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--hig-text2);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color .15s ease, color .15s ease;
+}
+.mode-seg button:hover { background: var(--hig-hover); color: var(--hig-text); }
+.mode-seg button.on { background: var(--hig-selected); color: var(--hig-accent); }
 
 .bg-modes { display: flex; flex-wrap: wrap; gap: 6px; }
-.bg-modes button { height: 28px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--m3-surface-container); color: var(--m3-on-surface-variant); font-size: 12px; cursor: pointer; transition: background-color .2s, color .2s; }
-.bg-modes button:hover { background: var(--m3-surface-high); }
-.bg-modes button.on { background: var(--m3-primary-container); color: var(--m3-on-primary-container); font-weight: 500; }
-.hint { margin: 8px 0 4px; font-size: 11px; line-height: 1.5; opacity: .6; }
+.bg-modes button {
+  height: 24px;
+  padding: 0 8px;
+  border: 0.5px solid var(--hig-separator);
+  border-radius: 6px;
+  background: var(--hig-card);
+  color: var(--hig-text2);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color .15s ease, color .15s ease;
+}
+.bg-modes button:hover { background: var(--hig-hover); color: var(--hig-text); }
+.bg-modes button.on { background: var(--hig-selected); border-color: transparent; color: var(--hig-accent); font-weight: 500; }
+.hint { margin: 8px 0 4px; font-size: 11px; line-height: 1.45; color: var(--hig-text3); }
 
-.preview { display: block; width: 100%; height: 96px; margin: 6px 0 4px; border-radius: 12px; background: var(--m3-surface-container); }
+.preview {
+  display: block;
+  width: 100%;
+  height: 96px;
+  margin: 6px 0 4px;
+  border-radius: 7px;
+  border: 0.5px solid var(--hig-separator);
+  background: var(--hig-subtle);
+}
 
-.slider-row { display: grid; grid-template-columns: 30px 1fr 42px; align-items: center; gap: 8px; height: 30px; font-size: 12px; color: var(--m3-on-surface-variant); }
-.slider-row em { font-style: normal; text-align: right; opacity: .7; font-variant-numeric: tabular-nums; }
-.slider-row input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 3px; border-radius: 999px; background: var(--m3-surface-high); outline: none; }
-.slider-row input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--m3-primary); cursor: pointer; border: 0; }
-.slider-row input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--m3-primary); cursor: pointer; }
+.slider-row {
+  display: grid;
+  grid-template-columns: 34px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  font-size: 11px;
+  color: var(--hig-text2);
+}
+.slider-row em { font-style: normal; text-align: right; color: var(--hig-text3); font-variant-numeric: tabular-nums; }
+.slider-row input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 3px; border-radius: 999px; background: var(--hig-separator); outline: none; }
+.slider-row input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--hig-accent); cursor: pointer; border: 0; }
+.slider-row input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--hig-accent); cursor: pointer; }
 </style>

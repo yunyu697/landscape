@@ -7,39 +7,23 @@ import {
   update_ui_config,
 } from "@/api/sys/config";
 import i18n from "@/i18n";
-import type { M3SchemeId, M3ThemeMode } from "@/theme/m3";
-import { DEFAULT_M3_SCHEME } from "@/theme/m3";
-import type { SkinId } from "@/theme/hig";
 
-const M3_PREF_KEY = "landscape.m3.theme";
-const SKIN_KEY = "landscape.skin";
+export type HigThemeMode = "light" | "dark" | "system";
 
-function readSkin(): SkinId {
+/** 只存明暗；M3 时代的 scheme 字段读出来直接丢弃（M3 皮肤已下线） */
+const THEME_PREF_KEY = "landscape.theme";
+const LEGACY_M3_PREF_KEY = "landscape.m3.theme";
+
+function readThemeMode(): HigThemeMode {
   try {
-    return localStorage.getItem(SKIN_KEY) === "m3" ? "m3" : "hig";
+    const raw = JSON.parse(localStorage.getItem(THEME_PREF_KEY) || "{}");
+    if (["light", "dark", "system"].includes(raw.mode)) return raw.mode;
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_M3_PREF_KEY) || "{}");
+    return ["light", "dark", "system"].includes(legacy.mode)
+      ? legacy.mode
+      : "light";
   } catch {
-    return "hig";
-  }
-}
-// 旧存档里的 green / graphite 归到现有的颜色上；紫保留为可选的一支，不再做默认
-const LEGACY_SCHEME: Record<string, M3SchemeId> = {
-  blue: "blue",
-  pine: "pine",
-  green: "pine",
-  indigo: "indigo",
-  amber: "amber",
-  violet: "violet",
-  graphite: "blue",
-};
-
-function readM3Pref(): { mode: M3ThemeMode; scheme: M3SchemeId } {
-  try {
-    const raw = JSON.parse(localStorage.getItem(M3_PREF_KEY) || "{}");
-    const mode: M3ThemeMode = ["light", "dark", "system"].includes(raw.mode) ? raw.mode : "light";
-    const scheme = LEGACY_SCHEME[String(raw.scheme)] ?? DEFAULT_M3_SCHEME;
-    return { mode, scheme };
-  } catch {
-    return { mode: "light", scheme: DEFAULT_M3_SCHEME };
+    return "light";
   }
 }
 
@@ -55,10 +39,7 @@ export const usePreferenceStore = defineStore("preference", () => {
   const timezone = ref<string | undefined>(undefined);
   const theme = ref<string | undefined>(undefined);
   const expectedHash = ref<string>("");
-  const m3Pref = readM3Pref();
-  const themeMode = ref<M3ThemeMode>(m3Pref.mode);
-  const colorScheme = ref<M3SchemeId>(m3Pref.scheme);
-  const skin = ref<SkinId>(readSkin());
+  const themeMode = ref<HigThemeMode>(readThemeMode());
 
   async function loadPreference() {
     try {
@@ -116,41 +97,30 @@ export const usePreferenceStore = defineStore("preference", () => {
     }
   });
 
-  function setThemeMode(mode: M3ThemeMode) {
+  function setThemeMode(mode: HigThemeMode) {
     themeMode.value = mode;
-    saveM3Pref();
+    saveThemePref();
   }
-  function setColorScheme(scheme: M3SchemeId) {
-    colorScheme.value = scheme;
-    saveM3Pref();
-  }
-  function setSkin(next: SkinId) {
-    skin.value = next;
+
+  function saveThemePref() {
     try {
-      localStorage.setItem(SKIN_KEY, next);
+      localStorage.setItem(
+        THEME_PREF_KEY,
+        JSON.stringify({ mode: themeMode.value }),
+      );
     } catch {
       /* storage may be unavailable */
     }
   }
-  function saveM3Pref() {
-    try {
-      localStorage.setItem(M3_PREF_KEY, JSON.stringify({ mode: themeMode.value, scheme: colorScheme.value }));
-    } catch {
-      /* storage may be unavailable */
-    }
-  }
-  watch([themeMode, colorScheme], saveM3Pref);
+
+  watch(themeMode, saveThemePref);
 
   return {
     language,
     timezone,
     theme,
     themeMode,
-    colorScheme,
-    skin,
     setThemeMode,
-    setColorScheme,
-    setSkin,
     expectedHash,
     loadPreference,
     loadPreferenceForEdit,

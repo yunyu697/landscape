@@ -11,10 +11,6 @@
     "preview": "vite preview",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "gen:m3": "node scripts/gen-m3-palette.mjs",
-    "gen:m3-type": "node scripts/gen-m3-typescale.mjs",
-    "check:m3": "node scripts/check-m3-contrast.mjs",
-    "check:m3-type": "node scripts/check-m3-type.mjs",
     "design:audit": "node e2e/design-audit.mjs",
     "design:verify": "node e2e/design-audit.mjs"
   },

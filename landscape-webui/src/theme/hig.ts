@@ -12,8 +12,8 @@ import type { GlobalThemeOverrides } from "naive-ui";
  */
 export type HigThemeMode = "light" | "dark";
 
-/** 界面皮肤：hig（Apple HIG，当前主线）/ m3（旧 Material 3，保留对比） */
-export type SkinId = "hig" | "m3";
+/** 界面皮肤：只剩 hig（Apple HIG）。M3 皮肤已于 2026-12-05 下线。 */
+export type SkinId = "hig";
 
 export interface HigPalette {
   dark: boolean;
@@ -105,7 +105,61 @@ export function applyHigVars(p: HigPalette) {
     "--hig-shadow-card": dark
       ? "0 0 0 .5px rgba(255, 255, 255, .08)"
       : "0 0 0 .5px rgba(0, 0, 0, .08), 0 1px 2px rgba(0, 0, 0, .06)",
+
+    // ---- 过渡桥接（DEVIATIONS D-HIG-07）----
+    // 视图层仍有约 60 个文件消费 --m3-* 名字，值全部由 HIG 调色板提供；
+    // 这些名字逐个改写为 --hig-* 后整段删除。
+    "--m3-surface": p.content,
+    "--m3-surface-lowest": p.card,
+    "--m3-surface-low": p.subtle,
+    "--m3-surface-container": p.subtle,
+    "--m3-surface-container-high": dark ? "#333336" : "#ececef",
+    "--m3-surface-high": dark ? "#2f2f32" : "#f2f2f5",
+    "--m3-surface-highest": dark ? "#3a3a3e" : "#e6e6ea",
+    "--m3-card-bg": p.card,
+    "--m3-card-radius": "7px",
+    "--m3-radius-control": "6px",
+    "--m3-header-inset": "16px",
+    "--m3-on-surface": p.text,
+    "--m3-on-surface-variant": p.text2,
+    "--m3-outline-variant": p.separator,
+    "--m3-outline-divider": p.separator,
+    "--m3-outline-soft": p.separator,
+    "--m3-primary": p.accent,
+    "--m3-on-primary": "#ffffff",
+    "--m3-primary-container": p.selected,
+    "--m3-on-primary-container": p.accent,
+    "--m3-secondary-container": p.subtle,
+    "--m3-on-secondary-container": p.text,
+    "--m3-error": p.err,
+    "--m3-success": p.ok,
+    "--m3-font-mono": '"SF Mono", ui-monospace, "Fira Code", monospace',
   };
+
+  // 尺寸过渡桥接：base.css 里遗留的 --m3-ts-* 用法，值取 HIG 字阶（同 contract）
+  const ts: Record<string, [number, number, number]> = {
+    "display-large": [24, 30, 600],
+    "display-medium": [24, 30, 600],
+    "display-small": [24, 30, 600],
+    "headline-large": [17, 22, 600],
+    "headline-medium": [17, 22, 600],
+    "headline-small": [15, 20, 600],
+    "title-large": [15, 20, 600],
+    "title-medium": [15, 20, 600],
+    "title-small": [13, 16, 600],
+    "body-large": [13, 16, 400],
+    "body-medium": [13, 16, 400],
+    "body-small": [11, 13, 400],
+    "label-large": [13, 16, 500],
+    "label-medium": [11, 13, 500],
+    "label-small": [10, 13, 500],
+  };
+  for (const [role, [size, lh, weight]] of Object.entries(ts)) {
+    map[`--m3-ts-${role}-size`] = `${size}px`;
+    map[`--m3-ts-${role}-line-height`] = `${lh}px`;
+    map[`--m3-ts-${role}-weight`] = `${weight}`;
+    map[`--m3-ts-${role}-tracking`] = "0";
+  }
   for (const [k, v] of Object.entries(map)) s.setProperty(k, v);
 }
 

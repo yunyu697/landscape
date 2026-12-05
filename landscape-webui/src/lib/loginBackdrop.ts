@@ -219,7 +219,7 @@ export function drawLoginBackdrop(
   const pal = readM3();
   if (!pal) return false;
 
-  const dark = document.documentElement.dataset.m3 === "dark";
+  const dark = document.documentElement.dataset.theme === "dark";
   const P = makePal(pal, dark);
   const ctx = canvas.getContext("2d");
   if (!ctx) return false;

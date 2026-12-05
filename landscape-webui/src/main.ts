@@ -9,7 +9,7 @@ import "vfonts/Lato.css";
 import "vfonts/FiraCode.css";
 
 import "./style.css";
-import "./styles/m3.css";
+import "./styles/base.css";
 import "./styles/hig.css";
 
 import App from "./App.vue";

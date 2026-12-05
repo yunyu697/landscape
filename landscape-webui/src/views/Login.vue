@@ -58,11 +58,11 @@ onMounted(() => {
   // 先按本地缓存画，拿到后端存的摆法再重画一次：两帧同构图，切过去不闪
   bg.load().then(() => paint());
   window.addEventListener("resize", paint);
-  // 切主题（data-m3 / data-m3-scheme）时重绘；applyM3Vars 在同一个 watchEffect 里先写完变量
+  // 切明暗（data-theme）时重绘；applyHigVars 在同一个 watchEffect 里先写完变量
   observer = new MutationObserver(paint);
   observer.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ["data-m3", "data-m3-scheme"],
+    attributeFilter: ["data-theme"],
   });
 });
 
@@ -396,7 +396,7 @@ function back_to_password() {
 </style>
 
 <!-- 亮/暗切换的覆盖必须放在非 scoped 块里：scoped 内写
-     :global(html[data-m3="dark"]) .xxx 在本项目的构建链上不会产出规则，
+     :global(html[data-theme="dark"]) .xxx 在本项目的构建链上不会产出规则，
      暗色样式会整条失效（踩过一次，表现为深色文字压白卡看不清）。 -->
 <style>
 .lg-card {
@@ -407,7 +407,7 @@ function back_to_password() {
     0 2px 6px rgba(20, 40, 60, 0.06),
     0 18px 48px rgba(20, 40, 60, 0.1) !important;
 }
-html[data-m3="dark"] .lg-card {
+html[data-theme="dark"] .lg-card {
   background-color: rgba(20, 24, 30, 0.72) !important;
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow:

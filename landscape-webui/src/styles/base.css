@@ -1,3 +1,10 @@
+/* 结构基础层（原 m3.css，2026-12-05 随 M3 皮肤下线改名）
+ *
+ * 现在只承担三件事：rail / header / tabs 等外壳的布局与排版骨架；
+ * 颜色与尺寸的**最终值**一律由 styles/hig.css + theme/hig.ts 覆盖。
+ * 遗留项（清理时连同 --m3-* 变量一起删）：--m3-ts-* 由 applyHigVars 以 HIG 字阶桥接、
+ * --m3-* 颜色由 HIG 调色板桥接，见 DEVIATIONS D-HIG-07。
+ */
 :root {
   --m3-rail-width: 96px;
   --m3-rail-expanded: 256px;
@@ -12,8 +19,8 @@
   --m3-radius-chip: 999px;
 }
 
-html[data-m3="light"] { color-scheme: light; }
-html[data-m3="dark"] { color-scheme: dark; }
+html[data-theme="light"] { color-scheme: light; }
+html[data-theme="dark"] { color-scheme: dark; }
 
 /* M3 type scale：官方 md.sys.typescale 15 个角色，值为 px（由 design/vendor 的 v0_192
    SCSS 解析而来，见 design/m3-typescale.gen.json）。变量由 applyM3Vars 逐角色写入。
