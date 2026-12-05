@@ -12,6 +12,7 @@ import {
   get_profile,
   get_status,
   preview_profile,
+  refresh_rule_sets,
   run_probes,
   save_profile,
   stop_app,
@@ -62,6 +63,15 @@ const busy = ref(false);
 const tab = ref("basic");
 const result = ref<CompileResult | null>(null);
 const plan = ref<TailscalePlanResult | null>(null);
+const rs_refreshing = ref(false);
+
+/// axios 拦截器已经把后端的拒绝理由拆成 `response.data` 再 reject，所以 catch 到的
+/// 可能就是一段裸字符串；只读 `e.response.data` 会把它整个丢掉。
+function apiErrorText(e: any): string {
+  if (typeof e === "string") return e;
+  if (typeof e?.response?.data === "string") return e.response.data;
+  return e?.message ?? "";
+}
 
 // 运行态：装没装、跑没跑、探得通不通
 const status = ref<AppRuntimeStatus | null>(null);
@@ -677,8 +687,8 @@ async function runSave() {
   } catch (e: any) {
     // 后端的拒绝理由（比如"新配置没通过内核校验，已保留上一份可运行的"）在 response.data 里，
     // 只取 e.message 会退化成 "Request failed with status code 400"。
-    const detail = typeof e?.response?.data === "string" ? e.response.data : e?.message;
-    window.$message?.error(detail ?? t("apps.drawer.msg_save_failed"));
+    const detail = apiErrorText(e);
+    window.$message?.error(detail || t("apps.drawer.msg_save_failed"));
   } finally {
     busy.value = false;
   }
@@ -719,8 +729,8 @@ async function runEnable(switchLabel?: string) {
       );
     emit("saved");
   } catch (e: any) {
-    const detail = typeof e?.response?.data === "string" ? e.response.data : e?.message;
-    window.$message?.error(detail ?? t("apps.drawer.msg_enable_failed"));
+    const detail = apiErrorText(e);
+    window.$message?.error(detail || t("apps.drawer.msg_enable_failed"));
     refreshStatus();
   } finally {
     enabling.value = false;
@@ -798,6 +808,26 @@ function setRuleSetTarget(id: string, v: string | null) {
 function resetRuleSetTarget(id: string) {
   const item = (profile.rule_sets ?? []).find((x: any) => x.id === id);
   if (item) item.target = null;
+}
+
+/// 保存时只在缓存缺失时补下，用户想拿规则集的最新版本时走这个入口。
+/// 只改 `rule-sets/` 下的缓存文件，不动 profile，也不重启内核。
+async function refreshRuleSets() {
+  if (rs_refreshing.value) return;
+  rs_refreshing.value = true;
+  try {
+    const r = await refresh_rule_sets(props.kind);
+    if (r.count > 0) {
+      window.$message?.success(t("apps.drawer.rs_refresh_done", { n: r.count }));
+    } else {
+      window.$message?.info(t("apps.drawer.rs_refresh_empty"));
+    }
+  } catch (e: any) {
+    const detail = apiErrorText(e);
+    window.$message?.error(detail || t("apps.drawer.rs_refresh_failed"));
+  } finally {
+    rs_refreshing.value = false;
+  }
 }
 
 function toggleFix(id: string, on: boolean) {
@@ -1170,7 +1200,19 @@ const ruleCount = computed(() => {
                   <div class="block-line">
                     <p class="pane-desc">{{ t("apps.drawer.rules_desc") }}</p>
                     <span class="block-meta">
-                      {{ t("apps.drawer.rules_count", { on: (profile.rule_sets ?? []).length, total: (catalog?.rule_sets ?? []).length }) }}
+                      <n-flex align="center" :size="8" :wrap="false">
+                        <span>{{ t("apps.drawer.rules_count", { on: (profile.rule_sets ?? []).length, total: (catalog?.rule_sets ?? []).length }) }}</span>
+                        <n-button
+                          v-if="kind === 'sing-box' && (profile.rule_sets ?? []).length"
+                          size="tiny"
+                          quaternary
+                          :loading="rs_refreshing"
+                          :title="t('apps.drawer.rs_refresh_hint')"
+                          @click="refreshRuleSets"
+                        >
+                          {{ t("apps.drawer.rs_refresh") }}
+                        </n-button>
+                      </n-flex>
                     </span>
                   </div>
                   <div class="section-body">

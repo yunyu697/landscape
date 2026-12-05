@@ -61,6 +61,7 @@ pub fn get_apps_paths() -> OpenApiRouter<LandscapeApp> {
         .routes(routes!(app_uninstall))
         .routes(routes!(app_insight))
         .routes(routes!(app_insight_speedtest))
+        .routes(routes!(app_rule_sets_refresh))
         .routes(routes!(app_tun_link))
         .routes(routes!(app_kernel))
         .routes(routes!(app_kernel_upgrade))
@@ -563,17 +564,20 @@ fn sweep_origins(id: AppId, p: &MihomoProfile) -> Vec<std::path::PathBuf> {
 async fn ensure_singbox_rule_sets(
     dir: &std::path::Path,
     sets: &[(String, String)],
-) -> Result<(), String> {
+    force: bool,
+) -> Result<Vec<(String, u64)>, String> {
     if sets.is_empty() {
-        return Ok(());
+        return Ok(vec![]);
     }
     let rs_dir = dir.join("rule-sets");
     std::fs::create_dir_all(&rs_dir).map_err(|e| format!("创建规则集目录失败：{e}"))?;
+    let mut updated = vec![];
     for (tag, url) in sets {
         let dest = rs_dir.join(format!("{tag}.srs"));
-        if std::fs::metadata(&dest)
-            .map(|m| m.len() > 0)
-            .unwrap_or(false)
+        if !force
+            && std::fs::metadata(&dest)
+                .map(|m| m.len() > 0)
+                .unwrap_or(false)
         {
             continue;
         }
@@ -597,11 +601,16 @@ async fn ensure_singbox_rule_sets(
         .await?;
         if code != 0 {
             let _ = std::fs::remove_file(&tmp);
-            return Err(format!("下载规则集 {tag} 失败：{}", err.trim()));
+            return Err(format!(
+                "规则集下载失败，配置未保存：下载 {tag} 失败（{url}）：{}。请检查本机到该地址的直连网络，或先取消这条规则集再保存。",
+                err.trim()
+            ));
         }
         std::fs::rename(&tmp, &dest).map_err(|e| format!("保存规则集 {tag} 失败：{e}"))?;
+        let bytes = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+        updated.push((tag.clone(), bytes));
     }
-    Ok(())
+    Ok(updated)
 }
 
 async fn apply_profile(
@@ -653,7 +662,8 @@ async fn apply_profile(
                 (landscape_apps::compile_mihomo(&p).yaml, "config.yaml")
             } else {
                 let out = landscape_apps::compile_singbox(&p);
-                ensure_singbox_rule_sets(&dir, &out.rule_sets)
+                // 首次保存只补缺；手动刷新入口用 `force` 走同一条下载链路。
+                ensure_singbox_rule_sets(&dir, &out.rule_sets, false)
                     .await
                     .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
                 (out.json, "config.json")
@@ -1005,6 +1015,48 @@ async fn app_insight(Path(kind): Path<String>) -> ApiResult {
 async fn app_insight_speedtest(Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
     Ok(Json(insight::speedtest(id).await))
+}
+
+/// 手动刷新 sing-box 的本地规则集缓存。
+///
+/// 保存时只在缓存缺失时下载，用户无法主动更新一份已经存在的规则集；这个入口
+/// 复用同一条直连下载链路，强制重下当前配置引用到的全部 `rule-sets`。
+#[utoipa::path(
+    post,
+    path = "/{kind}/rule-sets/refresh",
+    tag = "Apps",
+    operation_id = "refresh_app_rule_sets",
+    params(("kind" = String, Path, description = "应用标识")),
+    responses((status = 200, description = "Success"))
+)]
+async fn app_rule_sets_refresh(Path(kind): Path<String>) -> ApiResult {
+    let id = resolve(&kind)?;
+    if id != AppId::SingBox {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "只有 sing-box 使用本地规则集缓存".to_string(),
+        ));
+    }
+    let raw = std::fs::read_to_string(profile_file(id.key())).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("读取 sing-box 配置失败：{e}"),
+        )
+    })?;
+    let profile: MihomoProfile =
+        serde_json::from_str(&raw).map_err(|e| bad_req(e.to_string()))?;
+    let out = landscape_apps::compile_singbox(&profile);
+    let items = ensure_singbox_rule_sets(&app_dir(id.key()), &out.rule_sets, true)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "count": items.len(),
+        "items": items
+            .iter()
+            .map(|(tag, bytes)| serde_json::json!({ "tag": tag, "bytes": bytes }))
+            .collect::<Vec<_>>(),
+    })))
 }
 
 // ---------------------------------------------------------------- 内核版本

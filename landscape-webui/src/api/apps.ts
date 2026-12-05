@@ -297,6 +297,8 @@ export interface InsightGroup {
   name: string;
   type: string;
   now: string;
+  /** `now` 顺着嵌套组解析后的叶子节点；为空表示该组还没选中任何出口。 */
+  now_leaf?: string;
   nodes: number;
 }
 
@@ -349,6 +351,13 @@ export async function run_speedtest(
   kind: AppKind,
 ): Promise<{ ok: boolean; reason?: string; results: { name: string; delay: number | null }[] }> {
   return appsAxios.post(`/${kind}/insight/speedtest`, null, { timeout: 60000 });
+}
+
+/// 强制重下 sing-box 当前配置引用的远程规则集，返回实际更新的条目。
+export async function refresh_rule_sets(
+  kind: AppKind,
+): Promise<{ ok: boolean; count: number; items: { tag: string; bytes: number }[] }> {
+  return appsAxios.post(`/${kind}/rule-sets/refresh`, null, { timeout: 60000 });
 }
 
 // ---------------------------------------------------------------- 内核版本

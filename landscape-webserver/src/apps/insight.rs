@@ -306,14 +306,22 @@ pub async fn snapshot(id: AppId) -> Value {
         let mut seen: BTreeMap<String, ()> = BTreeMap::new();
         collect_egress_nodes(proxies, g, &mut leaves, &mut seen, 0);
         let now = str_of(o, "now").to_string();
+        // 组里选中的可能还是下一层组（sing-box 的 LAND-PROXY → LAND-AUTO）。
+        // `now` 保留原值给排障，`now_leaf` 给界面直接显示真正承载流量的节点。
+        let now_leaf = if now.is_empty() {
+            String::new()
+        } else {
+            resolve_egress(proxies, &now)
+        };
         if selected.is_empty() && !now.is_empty() {
-            selected = resolve_egress(proxies, &now);
+            selected = now_leaf.clone();
             selected_group = g.to_string();
         }
         groups.push(json!({
             "name": g,
             "type": str_of(o, "type"),
             "now": now,
+            "now_leaf": now_leaf,
             "nodes": leaves.len(),
         }));
         for n in leaves {
@@ -534,4 +542,32 @@ pub async fn speedtest(id: AppId) -> Value {
             .cmp(&b["delay"].as_i64().unwrap_or(i64::MAX))
     });
     json!({ "ok": true, "results": results })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// sing-box 的组可以嵌套两层：出口解析必须落到真正承载流量的叶子，
+    /// 而不是停在中间那层 urltest 组名上。
+    #[test]
+    fn resolve_egress_walks_nested_groups_to_leaf() {
+        let proxies = json!({
+            "LAND-PROXY": { "type": "Selector", "now": "LAND-AUTO", "all": ["LAND-AUTO"] },
+            "LAND-AUTO": { "type": "URLTest", "now": "probe", "all": ["probe"] },
+            "probe": { "type": "Trojan", "alive": true }
+        });
+        assert_eq!(resolve_egress(&proxies, "LAND-PROXY"), "probe");
+    }
+
+    /// 组没有选中项或指向自己时不能死循环，原样返回起点。
+    #[test]
+    fn resolve_egress_keeps_start_when_chain_is_broken() {
+        let proxies = json!({
+            "LAND-PROXY": { "type": "Selector", "now": "LAND-PROXY" },
+            "LAND-EMPTY": { "type": "Selector", "now": "" }
+        });
+        assert_eq!(resolve_egress(&proxies, "LAND-PROXY"), "LAND-PROXY");
+        assert_eq!(resolve_egress(&proxies, "LAND-EMPTY"), "LAND-EMPTY");
+    }
 }

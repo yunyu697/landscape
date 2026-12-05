@@ -346,3 +346,14 @@ sing-box 与 mihomo 共用同一份分层模型，但运行口径不同：sing-b
 启动成功后，`/configs` 回 `mixed-port:0`，端口改读编译常量；`/proxies` 的策略组是嵌套的（`LAND-PROXY → LAND-AUTO → 节点`），所以节点表与「当前出口」都要递归/顺链解析。实测 `groups=3`、`nodes=1（probe，标记出口）`、`selected=probe`、`errors=[]`、`mode=Rule`、`listen=127.0.0.1:7892`。
 
 **验证**：`sing-box listening:true / active:true`；1440 亮暗截图无横向溢出，页面只出现 sing-box 自身内容（侧栏应用名「mihomo」属导航，不计）；门禁 74 条 0 未达标。测试用的临时 profile、config、rule-sets 与 systemd unit 已删除，服务恢复 `not-found / inactive`。
+### 6.9 sing-box 三项体验收口（220 实机，1440 亮/暗）
+
+本轮只动交互与错误文案，不改尺寸、间距、圆角、字号，按 DPP-1.0 v1.9.1 §6 复核几何与溢出，不新增皮肤数值。
+
+**组 chip 叶子化**：后端 `insight.rs` 为每个组返回 `now_leaf = resolve_egress(proxies, now)`，`selected` 直接取叶子；前端 `MihomoInsight.vue` 的 chip 显示 `now_leaf`，`title` 保留 `原组 → 叶子 · N 个节点`，老数据没有 `now_leaf` 时回落 `now`。220 实测三组 `now` 仍分别是 `LAND-AUTO` / `LAND-PROXY` / `LAND-PROXY`，`now_leaf` 全是 `probe`；页头「当前走 probe」，`LAND-MEDIA · probe` 宽 124.5、`LAND-AI · probe` 宽 98.8，`title=LAND-PROXY → probe · 1 个节点`，最右 737.7 < 内容右缘 1400。
+
+**规则集手动刷新**：`ensure_singbox_rule_sets(..., force)` 强制重下并返回 `(tag, bytes)`，新增 `POST /api/v1/apps/{kind}/rule-sets/refresh`（仅 sing-box）；设置页规则区在「2 / 13 已启用」右侧加「更新缓存」，只在 sing-box 且已勾选规则集时出现。实测按钮 56×16，x 1330–1386 落在 1104 宽区块（296–1400）内；接口 200 返回 4 项，4 个 `.srs` mtime 全部前进，toast「已更新 4 份规则集，重启应用后生效」；`title` 写明只更新本机缓存、不改配置、内核下次启动生效。
+
+**保存失败明细**：下载失败文案带 `tag` / `URL` / `curl stderr`，并提示检查直连或取消该规则集。真机把 `raw.githubusercontent.com` 临时指向 `127.0.0.1` 后点「保存并生效」，接口 400，toast 完整显示 `https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs` 与 `curl: (7) Failed to connect … port 443`。过程中抓到一个前序遗留：axios 拦截器已把 `response.data` 拆成裸字符串再 reject，`catch` 里再读 `e.response.data` 只会退化成「启用失败」，已抽 `apiErrorText()` 统一处理 `runSave` / `runEnable` / `refreshRuleSets`。
+
+**验证**：`pnpm build`（`vue-tsc` + vite）通过（`index-C8c7aZUh.js` / `index-EFCZKQV-.css`），部署 220；`cargo test -p landscape-webserver apps::insight::tests` 2 通过，release 二进制 22m46s 编完并部署（sha256 `ec174846187192a4…`）；设计门禁 74 条 0 未达标；亮/暗两档 `scrollWidth=innerWidth=1440`，无横向溢出。测试后 sing-box、临时 profile/config/rule-sets/unit 与 hosts 改动均已还原，服务回到 `not-found / inactive`。

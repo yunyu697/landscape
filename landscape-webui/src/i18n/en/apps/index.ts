@@ -249,6 +249,12 @@ export default {
     rules_desc:
       "Tick the rule sets you need; each group can pick its own exit, or use the recommended one.",
     rules_count: "{on} / {total} enabled",
+    rs_refresh: "Update cache",
+    rs_refresh_hint:
+      "Save only fills missing rule sets. Click here to fetch the latest versions; it updates the local cache only, does not change the config, and takes effect on the next kernel start.",
+    rs_refresh_done: "Updated {n} rule set(s); restart the app to apply",
+    rs_refresh_empty: "This config has no rule sets to download",
+    rs_refresh_failed: "Failed to update rule sets",
     recommended: "Recommended",
     fixes_desc: "Tick what matches your symptoms; you do not need to write rules.",
     fixes_count: "{n} enabled",

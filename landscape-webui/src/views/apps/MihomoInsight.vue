@@ -6,7 +6,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 
-import type { AppInsight, AppKind, InsightConnection, InsightNode } from "@/api/apps";
+import type { AppInsight, AppKind, InsightConnection, InsightGroup, InsightNode } from "@/api/apps";
 import { get_insight, run_speedtest } from "@/api/apps";
 import { check_domain } from "@/api/dns_service";
 import DnsQueryRecords from "@/components/dns/DnsQueryRecords.vue";
@@ -41,6 +41,17 @@ const other_groups = computed(() =>
   groups.value.filter((g) => g.name !== data.value?.selected_group),
 );
 const connections = computed(() => data.value?.connections ?? []);
+
+/// 组里选中的可能还是下一层组（sing-box 的 LAND-PROXY → LAND-AUTO）。
+/// 后端已给 `now_leaf`，这里只做兼容回落，别再自己猜一层。
+function group_now(g: InsightGroup): string {
+  return g.now_leaf || g.now || "—";
+}
+function group_title(g: InsightGroup): string {
+  const leaf = group_now(g);
+  const chain = g.now && g.now !== leaf ? `${g.now} → ${leaf}` : leaf;
+  return `${chain} · ${t("apps.mihomo_insight.group_count", { n: g.nodes })}`;
+}
 
 /// 连接一多（造一次压测就十几条）靠肉眼找很累：给一个域名过滤 + 排序。
 /// 后端已按 up+down 降序给过一次，这里重排是为了「切了就立刻有变化」，
@@ -400,9 +411,9 @@ onBeforeUnmount(() => {
             v-for="group in other_groups"
             :key="group.name"
             class="egress__tag"
-            :title="`${group.now || '—'} · ${t('apps.mihomo_insight.group_count', { n: group.nodes })}`"
+            :title="group_title(group)"
           >
-            {{ group.name }} · {{ group.now || "—" }}
+            {{ group.name }} · {{ group_now(group) }}
           </span>
         </div>
         <div v-if="visible_connections.length" class="table conns">
