@@ -9,6 +9,8 @@ html[data-skin="hig"] {
   --hig-rail-collapsed: 76px;
   --hig-head-h: 52px;
   --hig-row-h: 32px;
+  /* 合同 control.height.regular = 24：图标按钮的最小命中区 */
+  --hig-ctl-h: 24px;
   --hig-r-4: 4px;
   --hig-r-5: 5px;
   --hig-r-6: 6px;
@@ -427,4 +429,25 @@ html[data-skin="hig"] .login-card .n-input.n-input--focus {
 }
 html[data-theme="dark"][data-skin="hig"] .login-card .n-input {
   color: var(--hig-text);
+}
+
+/* ---------------- icon buttons ----------------
+ * 合同：控件常规档 24，图标按钮命中区不得小于 24（自查 AUD-09：16/18/20 命中区）。
+ * 只认带 aria-label 的按钮（图标钮都有、文字钮没有）；表格单元格里的 20 高动作钮由
+ * 上面 td 规则以更高特异性压住，输入框后缀钮跟随输入框，不在此列。
+ */
+html[data-skin="hig"] .n-button--tiny-type[aria-label],
+html[data-skin="hig"] .n-button--small-type[aria-label],
+html[data-skin="hig"] .n-button--medium-type[aria-label] {
+  min-width: var(--hig-ctl-h);
+  height: var(--hig-ctl-h);
+}
+html[data-skin="hig"] .n-data-table .n-data-table-td .n-button[aria-label] {
+  min-width: var(--hig-ctl-h);
+  height: var(--hig-ctl-h);
+}
+html[data-skin="hig"] .n-input__suffix .n-button,
+html[data-skin="hig"] .n-input__prefix .n-button {
+  min-width: 0;
+  height: 18px;
 }

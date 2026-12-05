@@ -128,7 +128,7 @@ PACES 覆盖率（分母为设计矩阵，非全部可能组合）：
 - **根因**：`hig.ts:246-256` 已写 `tdHeight:32px / tdFontSize:13px`，但行高由单元内容（按钮 20 + 行内 padding）撑到 37，覆盖值没约束住内容。
 - **修复方向**：行内操作按钮保持 20，去掉单元上下额外 padding，或给 `td > .n-ellipsis` 固定 32 行盒；验收加"行高 = 32±1"。
 
-### AUD-06（P2，open）`/metrics/dns` 指标卡 r8 / pad 16 18
+### AUD-06（P2，fixed）`/metrics/dns` 指标卡 r8 / pad 16 18
 - **PACES**：`(P=看 DNS 指标, A=同层卡片四项一致, C=1440 亮, E=有数据, S=卡片)`
 - **证据**：`/metrics/dns` 11 张卡 `r8 padding 16px 18px`；全站其它页 7 张/6 张卡为 `r7`；根因行 `DNSMetric.vue:720`、`DNSMetricPage.vue:218`、`AppDetail.vue:896` 局部写 `border-radius:8px`。
 - **修复方向**：改 `var(--hig-radius-card)`（7px）与统一内距；把 8px 从局部样式删掉，避免第三套值。
@@ -145,7 +145,7 @@ PACES 覆盖率（分母为设计矩阵，非全部可能组合）：
 - **根因**：`n-anchor` 224 宽 + rail/padding 累计超出容器 4px。
 - **修复方向**：容器 `overflow-x:hidden` 并给内层 `padding-right` 或 `scrollbar-width:none`；补一条「TOC scrollWidth ≤ clientWidth」判据。
 
-### AUD-09（P2，open）16–19.5px 图标按钮低于 24 命中区
+### AUD-09（P2，fixed）16–19.5px 图标按钮低于 24 命中区
 - **PACES**：`(P=行内操作/刷新/拓扑工具, A=命中区 ≥24, C=1440 亮, E=列表有数据, S=表格行/工具栏)`
 - **证据**：`/metrics/conn/src` 搜索 18×18 ×2；`/dest` 18×18 + 19.5×19.5；`/metrics/conn/history` 刷新 16×16；`/network/lan-devices` 添加 16×16；`/topology` 工具栏 4 个 16×16；`/config` 开关 24×18。
 - **说明**：40×20 的文字按钮（编辑/删除/详情）命中 HIG small=20 合同，**不按本条报**，见 deferred。
@@ -214,4 +214,4 @@ PACES 覆盖率（分母为设计矩阵，非全部可能组合）：
 | ② 连接页与 mihomo | AUD-02 / AUD-03 | 导航单行 24 高、链接 18；5 张 KPI 224×78 等距；总上行/下行与 mihomo 状态/版本各 1 处 |
 | ③ 登录页 HIG 化 | AUD-04 | 卡 400×220 / r7 / 哑光无 blur；标题 17/22 600；品牌 13/16 600 内缩 16；标签 13、输入 366×24 r6；按钮 88×24 r6 右对齐；页脚 32/11；暗底 `rgb(38,38,41)` |
 
-剩余 AUD-06～AUD-14、AUD-D01 未动，状态见台账。
+第二轮续：AUD-06（DNS 卡片 r7 / pad 16）、AUD-09（图标按钮命中区 24，含表格内搜索钮）已修，门禁扩到 59 条断言 0 未达标。剩余 AUD-07、AUD-08、AUD-10～AUD-14、AUD-D01 未动，状态见台账。

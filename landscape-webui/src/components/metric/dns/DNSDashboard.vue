@@ -387,7 +387,7 @@ defineExpose({ refresh: loadSummary, failed });
 .panel {
   background: v-bind("themeVars.cardColor");
   border: 1px solid v-bind("themeVars.dividerColor");
-  border-radius: 8px;
+  border-radius: var(--hig-r-7, 7px);
 }
 .summary-strip,
 .analytics-grid,
@@ -398,7 +398,7 @@ defineExpose({ refresh: loadSummary, failed });
 }
 .summary-stat {
   min-width: 0;
-  padding: 16px 18px;
+  padding: 16px;
   background: color-mix(
     in srgb,
     var(--accent) 7%,
@@ -467,7 +467,7 @@ defineExpose({ refresh: loadSummary, failed });
   grid-column: span 2;
 }
 .panel {
-  padding: 16px 18px;
+  padding: 16px;
   min-width: 0;
 }
 .panel h3 {

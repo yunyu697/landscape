@@ -1,6 +1,6 @@
 {
   "base": "https://127.0.0.1:16443",
-  "at": "2026-12-05T05:29:04.258Z",
+  "at": "2026-12-05T06:00:21.726Z",
   "tolerance": 2,
   "rows": [
     {
@@ -305,6 +305,38 @@
       "prop": "lineHeight",
       "design": "13px",
       "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "图标按钮 1440",
+      "key": "icon-button",
+      "prop": "height",
+      "design": "24 · control.height.regular",
+      "app": 24,
+      "pass": true
+    },
+    {
+      "case": "图标按钮 mihomo 1440",
+      "key": "icon-button",
+      "prop": "height",
+      "design": "24 · control.height.regular",
+      "app": 24,
+      "pass": true
+    },
+    {
+      "case": "DNS 指标卡 1440",
+      "key": "dns-card",
+      "prop": "borderTopLeftRadius",
+      "design": "7px",
+      "app": "7px",
+      "pass": true
+    },
+    {
+      "case": "DNS 指标卡 1440",
+      "key": "dns-panel",
+      "prop": "borderTopLeftRadius",
+      "design": "7px",
+      "app": "7px",
       "pass": true
     },
     {

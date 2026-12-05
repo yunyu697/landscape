@@ -3,8 +3,8 @@
 - 目标：https://127.0.0.1:16443
 - 设计基准：design-baseline/hig-light-1440.html、design-baseline/hig-light-1100.html、design-baseline/hig-dark-1440.html
 - 容差：±2px（几何）/ 其余精确匹配
-- 时间：2026-12-05T05:29:04.250Z
-- 结果：55/55 通过
+- 时间：2026-12-05T06:00:21.724Z
+- 结果：59/59 通过
 
 | 用例 | 映射 | 属性 | 设计稿 | 应用 | 结论 |
 | --- | --- | --- | --- | --- | --- |
@@ -46,6 +46,10 @@
 | 表格与标签 1440 | tag | borderTopLeftRadius | 9999px | 999px | 通过 |
 | 表格与标签 1440 | tag | fontSize | 10px | 10px | 通过 |
 | 表格与标签 1440 | tag | lineHeight | 13px | 13px | 通过 |
+| 图标按钮 1440 | icon-button | height | 24 · control.height.regular | 24 | 通过 |
+| 图标按钮 mihomo 1440 | icon-button | height | 24 · control.height.regular | 24 | 通过 |
+| DNS 指标卡 1440 | dns-card | borderTopLeftRadius | 7px | 7px | 通过 |
+| DNS 指标卡 1440 | dns-panel | borderTopLeftRadius | 7px | 7px | 通过 |
 | 折叠态 1100 | rail | width | 76 | 76 | 通过 |
 | 折叠态 1100 | rail | height | 900 | 900 | 通过 |
 | 折叠态 1100 | rail | borderTopLeftRadius | 0px | 0px | 通过 |
