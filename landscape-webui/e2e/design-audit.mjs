@@ -224,12 +224,13 @@ try {
         let want = "";
         let pass = false;
         if (s.absentAttr) {
-          const v = await evalJS(`document.querySelector(${sel})?.getAttribute(${JSON.stringify(s.absentAttr)}) ?? null`);
+          // 必须区分「元素不存在」与「属性不存在」，否则选择器写错也会判绿。
+          const v = await evalJS(`(() => { const el = document.querySelector(${sel}); if (!el) return "(无元素)"; return el.getAttribute(${JSON.stringify(s.absentAttr)}) ?? null; })()`);
           got = v === null || v === undefined ? "null" : String(v);
           want = "属性不存在";
           pass = got === "null";
         } else if (s.attr) {
-          const v = await evalJS(`document.querySelector(${sel})?.getAttribute(${JSON.stringify(s.attr)}) ?? null`);
+          const v = await evalJS(`(() => { const el = document.querySelector(${sel}); if (!el) return "(无元素)"; return el.getAttribute(${JSON.stringify(s.attr)}) ?? null; })()`);
           got = v === null || v === undefined ? "null" : String(v);
           want = String(s.equals);
           pass = got === want;
