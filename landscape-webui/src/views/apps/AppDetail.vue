@@ -84,6 +84,17 @@ async function refresh() {
   await catalog.LOAD(true);
 }
 
+/** 页面常驻时状态会过期：「更新于」不刷新、内核挂了页面仍显示运行中。 */
+let statusTimer: ReturnType<typeof setInterval> | undefined;
+async function pollStatus() {
+  if (busy.value) return;
+  try {
+    status.value = await get_status(props.kind);
+  } catch {
+    // 瞬时失败保留上一次读数，不把「运行中」误判成已停
+  }
+}
+
 async function toggle() {
   busy.value = true;
   try {
@@ -412,13 +423,17 @@ watch(
       logTimer = undefined;
     }
   },
+  // 深链 `?tab=log` 时 tab 在初始化阶段就已经是 log，非 immediate 的 watch 永远不会触发
+  { immediate: true },
 );
 
 onBeforeUnmount(() => {
   if (logTimer) clearInterval(logTimer);
+  if (statusTimer) clearInterval(statusTimer);
 });
 
 refresh();
+statusTimer = setInterval(pollStatus, 5000);
 </script>
 
 <template>

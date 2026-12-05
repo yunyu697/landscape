@@ -24,6 +24,9 @@
 | AUD-13 | P3 | 主题菜单混装外观与登录背景参数，「关闭」语义冲突 | fixed | 2026-12-05 | 2026-12-05 | `ThemeMenu.vue` 背景段独立 + i18n 改「无/None」 | — |
 | AUD-14 | P3 | 侧栏父子同时浅蓝 pill，层级被拉平 | fixed | 2026-12-05 | 2026-12-05 | 父级删 `aria-current` + `hig.css :has(.rail-child)` 去底 | — |
 | AUD-D01 | P3 | 40×20 文字按钮命中区 <24（技能阈值） | deferred | 2026-12-05 | 2026-12-05 | 20 为 HIG kit small 控件合同值，桌面指针场景可接受；改大会破坏已批密度 | 进入触控/遥控器场景，或用户反馈点击困难 |
+| AUD-15 | P2 | mihomo 配置文件页动作按钮 22×11，文字被 overflow 裁（`sw 27 > cw 22`） | fixed | 2026-12-05 | 2026-12-05 | `.cfg-actions` gap 10 + `padding:0` 压塌 tiny 钮 → 改 wrap + gap 4 + 24 高 / 12px / r6 | 改配置列表动作行或按钮尺寸后 |
+| AUD-16 | P2 | mihomo 日志页深链 `?tab=log` 恒空（watch 无 immediate，`loadLogs` 0 次，异常被吞） | fixed | 2026-12-05 | 2026-12-05 | watch 加 `{ immediate: true }`；实测复采渲染 201 行 | 改页签切换/日志加载逻辑后 |
+| AUD-17 | P2 | mihomo 状态头不轮询：12.5s 仅 1 次 status 请求，内核停了仍显示运行中 | fixed | 2026-12-05 | 2026-12-05 | 新增 5s `pollStatus()`（busy 跳过、失败保留旧值）；实测 1.8/6.8/11.8s | 改状态刷新策略或加全局轮询后 |
 
 ## 变更记录
 
@@ -59,3 +62,10 @@
   - 实测：节点 4→5、边 1→4、孤立点 2→0；fit 后 zoom 0.859，最右卡 1376 < 1440，无裁切。
   - 顺带修复：`ensureContentWithinView()` 解决 `fitView` 在未测量时锁 1.0 导致右列被裁；`ensureSelectionVisible()` 改为从 `document` 取 `.topology-side-panel`（原 `shell.querySelector` 恒空 → 选中卡被面板盖住）。实测选中卡 712–914 < 面板左边界 916。
   - 测试：`pnpm test` 18 通过；`pnpm build`（含 `vue-tsc`）通过；门禁 74 条 0 未达标。
+- 2026-12-05 第七轮 mihomo 四页签取证（220 实机 1440 亮/暗，HEAD `0c72c273` 之上）：
+  - 新登记 AUD-15 / AUD-16 / AUD-17，均当场修复并复采通过。
+  - AUD-15：`AppDrawer.vue` `.cfg-actions` 改 `flex-wrap:wrap; justify-content:flex-end; gap:4px`，`:deep(.n-button)` 改 `padding:0 6px; min-height:24px; font-size:12px; border-radius:var(--hig-r-6)`；实测动作钮 22×11 → 36–48×24，溢出 5→0。
+  - AUD-16：`AppDetail.vue` 日志 watch 加 `{ immediate: true }`；实测 `logBox=true`、201 行、`.log-box` 1104×564、纵向 3919 可滚。
+  - AUD-17：`AppDetail.vue` 新增 `statusTimer = setInterval(pollStatus, 5000)`（卸载清理、busy 跳过、失败保留旧值）；实测 status 请求 1.8/6.8/11.8s。
+  - 复核：设置 1104×760 / 规则 1104×802 / 配置文件 1104×365.4 溢出均为 0；`.cfg-badge` 对比度亮 21:1、暗 15.09:1；门禁 74 条 0 未达标；`pnpm build` 通过，部署 220（index `index-CbgYBkQl.js`）。
+  - §5「mihomo 只测信息页」缺口关闭；状态来源表 mihomo 行刷新间隔由「未核实」改为 5s 实测；「停内核后界面如何」仍记未验证（未做实验）。

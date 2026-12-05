@@ -2097,11 +2097,17 @@ const ruleCount = computed(() => {
 .cfg-actions {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
 }
 .cfg-actions :deep(.n-button) {
-  padding: 0;
+  /* padding:0 + tiny 文本按钮只剩 11px 高、22px 宽，文字被 overflow 裁掉（如「切换」需 27px） */
+  padding: 0 6px;
+  min-height: 24px;
+  border-radius: var(--hig-r-6);
+  font-size: 12px;
 }
 .cfg-name-input {
   max-width: 220px;
