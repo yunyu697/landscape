@@ -1,30 +1,46 @@
 /**
- * 由 design-baseline/hig.html 生成四份设计基准快照。
+ * 设计基准构建：hig.template.html + design/icons/icons.gen.json -> hig.html + 四份快照
  * 运行：node design-baseline/build.mjs
- * 依赖：无（纯 Node 内置模块）
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const src = readFileSync(join(here, "hig.html"), "utf8");
+const webui = join(here, "..");
+const template = readFileSync(join(here, "hig.template.html"), "utf8");
+const { version, icons } = JSON.parse(
+  readFileSync(join(webui, "design", "icons", "icons.gen.json"), "utf8"),
+);
 
-const views = [1440, 1100];
-const themes = ["light", "dark"];
+function inject(html) {
+  return html.replace(/<!--ICON:([\w-]+)(?::([\w-]+))?-->/g, (_, name, cls) => {
+    const body = icons[name];
+    if (!body) throw new Error(`icon not found: ${name}`);
+    return `<svg class="i${cls ? ` ${cls}` : ""}" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+  });
+}
 
-for (const theme of themes) {
-  for (const width of views) {
+const page = inject(template).replace(
+  "</head>",
+  `<!-- icons: Lucide ${version} (ISC), 24 grid, 1.75 stroke -->\n</head>`,
+);
+writeFileSync(join(here, "hig.html"), page, "utf8");
+console.log("[ok] hig.html");
+
+for (const theme of ["light", "dark"]) {
+  for (const width of [1440, 1100]) {
     const name = `hig-${theme}-${width}.html`;
-    let out = src
+    const out = page
       .replace('data-theme="light"', `data-theme="${theme}"`)
       .replace(
-        "<head>",
-        `<head>\n<!-- 由 hig.html 生成，勿手改。基准视口 ${width}×900，配色 ${theme}。 -->`,
+        'data-skin="hig"',
+        `data-skin="hig" data-chrome="off" data-baseline="${theme}-${width}"`,
       )
-      .replace("<html ", `<html data-baseline="${theme}-${width}" `);
-    // 快照不带预览开关，避免截图混入控件
-    out = out.replace('data-skin="hig"', 'data-skin="hig" data-chrome="off"');
+      .replace(
+        "<head>",
+        `<head>\n<!-- 由 hig.template.html 生成，勿手改。视口 ${width}×900，配色 ${theme}。 -->`,
+      );
     writeFileSync(join(here, name), out, "utf8");
     console.log(`[ok] ${name}`);
   }

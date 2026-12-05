@@ -69,6 +69,21 @@ kit 版本：macOS 27（Sketch 2026.3.1）
 
 ---
 
+## 1.5 图标
+
+| 项 | 值 | 来源 |
+| --- | --- | --- |
+| 图标集 | Lucide 1.87.0（ISC） | `design/icons/lucide-1.87.0/`（vendored） |
+| 网格 / 描边 | 24×24 / 2.0 | 24 网格统一，16px 显示时约 1.33px |
+| 显示尺寸 | 16×16，圆帽圆角连接 | `.i` 类 |
+| 不透明度 | 静默 0.75 / 悬浮 0.9 / 选中 1 + accent | `.rail-item .i` |
+| 登记表 | 14 个角色 → Lucide 名 | `design/icons/icons.gen.json` |
+| 规则 | `settings` 固定齿轮；禁止手写 path；禁止混用其它图标集 | `design/icons/ICON-SPEC.md` |
+
+图标来源换成 Lucide 的原因：SF Symbols 不能随 Web 产物分发，而 Lucide 是同一类 24 网格、圆帽描边的几何风格，可 vendored、可校验。**实现阶段必须把侧栏现用的 `@vicons/material` 按角色表换掉**，否则同一侧栏会出现两种笔触。
+
+---
+
 ## 2. 结构规则
 
 - 外壳：左侧 rail + 右侧内容区。rail 展开 256、折叠为图标轨；两态是同一元素的宽度变化，不换 DOM。

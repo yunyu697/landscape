@@ -62,6 +62,22 @@
    }
   }
  },
+ "icons": {
+  "set": "Lucide",
+  "version": "1.87.0",
+  "license": "ISC",
+  "source": "https://cdn.jsdelivr.net/npm/lucide-static@1.87.0/icons/",
+  "vendoredAt": "design/icons/lucide-1.87.0/",
+  "registry": "design/icons/icons.gen.json",
+  "spec": "design/icons/ICON-SPEC.md",
+  "grid": 24,
+  "stroke": 2,
+  "size": 16,
+  "strokeLinecap": "round",
+  "strokeLinejoin": "round",
+  "opacity": {"idle": 0.75, "hover": 0.9, "active": 1},
+  "rule": "页面内只允许出现本登记表注入的 .i 图标；settings 角色固定齿轮；禁止手写 path、禁止混用其它图标集（含 @vicons/material）"
+ },
  "structure": {
   "shell": "左侧 rail（256 展开 / 96 图标轨）+ 右侧内容区；rail 与内容区同层级，不因皮肤增删 wrapper",
   "density": "控件档由控件用途决定（常规交互用 regular，密集表格内用 small），不做全局密度切换",
