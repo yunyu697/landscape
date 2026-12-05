@@ -3,7 +3,7 @@
 - 目标：http://127.0.0.1:16443
 - 设计基准：design-baseline/hig-light-1440.html、design-baseline/hig-light-1100.html、design-baseline/hig-dark-1440.html
 - 容差：±2px（几何）/ 其余精确匹配
-- 时间：2026-12-05T03:22:11.437Z
+- 时间：2026-12-05T03:33:15.091Z
 - 结果：36/36 通过
 
 | 用例 | 映射 | 属性 | 设计稿 | 应用 | 结论 |

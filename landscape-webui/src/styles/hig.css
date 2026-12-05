@@ -73,6 +73,12 @@ html[data-skin="hig"] .m3-rail .rail-toggle:hover {
 
 html[data-skin="hig"] .m3-rail .rail-scroll {
   padding: 4px 8px 8px;
+  /* 设计基准里没有常驻滚动条，暗色下白色条尤其刺眼 */
+  scrollbar-width: none;
+}
+html[data-skin="hig"] .m3-rail .rail-scroll::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
 html[data-skin="hig"] .m3-rail .rail-group {
   gap: 2px;
@@ -165,12 +171,18 @@ html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-item {
 html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-item .rail-label,
 html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-children,
 html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-foot,
-html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-brand {
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-brand,
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-toggle {
   display: none;
 }
 html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-head {
   justify-content: center;
   padding: 0;
+}
+/* m3.css 的 logo 是 44 宽（带字标），折叠态收成 24 并居中 */
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-logo {
+  width: 24px;
+  flex: 0 0 24px;
 }
 html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-item .app-icon {
   /* 与设计基准 hig-1100 一致：折叠态图标仍是 16 */
