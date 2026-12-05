@@ -82,6 +82,10 @@ const visible_connections = computed(() => {
 });
 /// 分母只算真正的出口节点（后端已把策略组和 DIRECT 滤掉）。
 const okCount = computed(() => nodes.value.filter((n) => n.delay != null).length);
+/// 没有出口节点时，控制器仍可读，但测速没有任何意义；别让按钮点下去只弹一句失败。
+const can_speedtest = computed(
+  () => nodes.value.length > 0 && data.value?.proxy_ready !== false,
+);
 
 /// 上次检查超过这个秒数就当“没测过”：url-test 是 300 秒一轮，两轮没结果就是没在测。
 const FRESH_SECS = 600;
@@ -192,6 +196,7 @@ async function load(silent = false) {
 }
 
 async function speedtest() {
+  if (!can_speedtest.value) return;
   testing.value = true;
   try {
     const res = await run_speedtest(props.kind);
@@ -286,7 +291,7 @@ onBeforeUnmount(() => {
         <header class="card__head">
           <h2 class="card__title">{{ t("apps.mihomo_insight.nodes") }}</h2>
           <span class="card__sub">{{ t("apps.mihomo_insight.nodes_sub", { ok: okCount, total: nodes.length }) }}</span>
-          <n-button size="small" secondary :loading="testing" @click="speedtest">
+          <n-button size="small" secondary :loading="testing" :disabled="!can_speedtest" @click="speedtest">
             <template #icon><n-icon :component="SpeedometerOutline" /></template>
             {{ t("apps.mihomo_insight.speedtest") }}
           </n-button>
