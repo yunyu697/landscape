@@ -201,6 +201,20 @@ fn bad_req(msg: impl Into<String>) -> (StatusCode, String) {
     (StatusCode::BAD_REQUEST, msg.into())
 }
 
+/// 内核作业占着应用时，生命周期动作必须先让路。否则 start 会在 quiescing
+/// 期间把引用恢复回去，stop/uninstall 会把正在替换的进程停掉，核对阶段就会
+/// 看到一半状态。终态 done/failed 不拦，用户仍可正常启停。
+fn ensure_lifecycle_allowed(id: AppId) -> Result<(), (StatusCode, String)> {
+    let Some((job_kind, stage)) = kernel::maintenance_block(id) else {
+        return Ok(());
+    };
+    let kind = if job_kind.is_empty() { "内核" } else { job_kind.as_str() };
+    Err((
+        StatusCode::CONFLICT,
+        format!("E_APP_MAINTENANCE: {kind} 作业停在 {stage}，请先完成核对或等待作业结束"),
+    ))
+}
+
 fn resolve(kind: &str) -> Result<AppId, (StatusCode, String)> {
     AppId::from_key(kind).ok_or_else(|| bad_req(format!("未知的应用：{kind}")))
 }
@@ -810,6 +824,7 @@ struct InstallQuery {
 )]
 async fn app_install(Path(kind): Path<String>, Query(q): Query<InstallQuery>) -> ApiResult {
     let id = resolve(&kind)?;
+    ensure_lifecycle_allowed(id)?;
     let v = runtime::ensure_binary(id, q.force.unwrap_or(false))
         .await
         .map_err(io_err)?;
@@ -827,6 +842,7 @@ async fn app_install(Path(kind): Path<String>, Query(q): Query<InstallQuery>) ->
 )]
 async fn app_start(State(state): State<LandscapeApp>, Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
+    ensure_lifecycle_allowed(id)?;
     let mut report = runtime::start(id).await.map_err(io_err)?;
     // TUN 网卡是 mihomo 自己建的，起来之后才知道它在不在。登记成受管链路
     // 之后，流量规则才能把它选成出口；登记失败不影响应用本身，但要如实说。
@@ -859,6 +875,7 @@ async fn app_start(State(state): State<LandscapeApp>, Path(kind): Path<String>) 
 )]
 async fn app_stop(State(state): State<LandscapeApp>, Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
+    ensure_lifecycle_allowed(id)?;
     let report = runtime::stop(id).await.map_err(io_err)?;
     // 进程停了，TUN 网卡跟着没了。登记留着就是一条指向空气的出口，
     // 规则还会往里导流量。
@@ -879,6 +896,7 @@ async fn app_stop(State(state): State<LandscapeApp>, Path(kind): Path<String>) -
 )]
 async fn app_disable(State(state): State<LandscapeApp>, Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
+    ensure_lifecycle_allowed(id)?;
     // 顺序有意：先撤引用再停进程。反过来的话，规则还指着端口、端口已经空了。
     let impact = impact::quiesce(&state, id).await;
     let mut report = runtime::disable(id).await.map_err(io_err)?;
@@ -988,6 +1006,7 @@ async fn app_enable(
     Json(body): Json<serde_json::Value>,
 ) -> ApiResult {
     let id = resolve(&kind)?;
+    ensure_lifecycle_allowed(id)?;
     let compiled = apply_profile(id, body).await?;
     // 本来就在跑的应用，保存完必须按新配置重来一遍，否则改了等于没改。
     // 没在跑就只登记不启动，启动仍然是应用页自己的按钮。
@@ -1021,6 +1040,7 @@ async fn app_enable(
 )]
 async fn app_reenable(Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
+    ensure_lifecycle_allowed(id)?;
     if !profile_file(id.key()).exists() {
         return Err(bad_req("这个应用还没有配置，先用启用填一份"));
     }
@@ -1046,6 +1066,7 @@ async fn app_reenable(Path(kind): Path<String>) -> ApiResult {
 )]
 async fn app_uninstall(State(state): State<LandscapeApp>, Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
+    ensure_lifecycle_allowed(id)?;
     let report = runtime::uninstall(id).await.map_err(io_err)?;
     if id == AppId::Mihomo {
         tun_link::unregister(&state).await;

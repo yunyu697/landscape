@@ -317,10 +317,11 @@ fn handle(id: AppId) -> Arc<Mutex<JobState>> {
 }
 
 fn set(id: AppId, h: &Arc<Mutex<JobState>>, f: impl FnOnce(&mut JobState)) {
-    let snapshot = {
+    let (snapshot, stage_changed) = {
         let Ok(mut g) = h.lock() else { return };
+        let before = g.stage.clone();
         f(&mut g);
-        g.clone()
+        (g.clone(), g.stage != before)
     };
     let final_state = !snapshot.running;
     let due = {
@@ -334,7 +335,10 @@ fn set(id: AppId, h: &Arc<Mutex<JobState>>, f: impl FnOnce(&mut JobState)) {
             }
         }
     };
-    if due || final_state {
+    // 阶段迁移必须立刻落盘：quiescing/installing/restarting/gating 都可能
+    // 在 1 秒内走完，若被进度节流吞掉，面板此时被杀，重启后读到的还是
+    // backing_up，会误判成“停服前失败”，既不核对也不恢复引用。
+    if due || final_state || stage_changed {
         save_job(id, &snapshot);
     }
 }
@@ -347,6 +351,25 @@ pub fn job_snapshot(id: AppId) -> Value {
     match h.lock() {
         Ok(g) => serde_json::to_value(&*g).unwrap_or_else(|_| json!({})),
         Err(_) => json!({ "running": false }),
+    }
+}
+
+/// 作业进行中时，普通生命周期动作（start/stop/disable/uninstall）必须让路。
+/// `reconciling` 即使 `running` 已被落成 false，也仍然占着应用：此时换版本、
+/// 启停或卸载会让核对看到一半的状态。终态 done/failed 不拦。
+fn lifecycle_blocked(stage: &str, running: bool) -> bool {
+    running || normalize_stage(stage) == "reconciling"
+}
+
+/// 给生命周期接口用：返回作业类型和阶段，调用方据此回 409 `E_APP_MAINTENANCE`。
+pub fn maintenance_block(id: AppId) -> Option<(String, String)> {
+    let v = job_snapshot(id);
+    let stage = v["stage"].as_str().unwrap_or("").to_string();
+    let running = v["running"].as_bool().unwrap_or(false);
+    if lifecycle_blocked(&stage, running) {
+        Some((v["job_kind"].as_str().unwrap_or("").to_string(), stage))
+    } else {
+        None
     }
 }
 
@@ -2870,6 +2893,22 @@ mod tests {
         assert!(!terminal_rolled_back("rollback", false, true));
         assert!(!terminal_rolled_back("upload", false, true));
         assert!(!terminal_rolled_back("upgrade", false, false));
+    }
+
+    #[test]
+    fn maintenance_guard_blocks_running_and_reconcile_only() {
+        assert!(lifecycle_blocked("checking", true));
+        assert!(lifecycle_blocked("quiescing", true));
+        assert!(lifecycle_blocked("installing", true));
+        assert!(lifecycle_blocked("restarting", true));
+        assert!(lifecycle_blocked("gating", true));
+        assert!(lifecycle_blocked("rolling_back", true));
+        // running=false 但还停在 reconciling：仍然占着应用，不能启停/卸载
+        assert!(lifecycle_blocked("reconciling", false));
+        // 终态与停服前失败不拦；下一次作业可以正常发起
+        assert!(!lifecycle_blocked("done", false));
+        assert!(!lifecycle_blocked("failed", false));
+        assert!(!lifecycle_blocked("", false));
     }
 
     #[test]
