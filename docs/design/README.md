@@ -46,6 +46,7 @@ Landscape 的目标是“应用之外零配置”：
 | [scope-failover.md](scope-failover.md) | Scope 解析、主备状态机、故障判定、SystemFlow 编译器、conntrack |
 | [lifecycle-safety.md](lifecycle-safety.md) | quiesce、stop、disable、reenable、uninstall、跨 scope 原子性、失败补偿、影响面预览 |
 | [update-and-maintenance.md](update-and-maintenance.md) | 应用内核升级、镜像校验、维护接管、升级后恢复、作业落库、阶段迁移、重启核对、现有 `kernel.rs` 映射 |
+| [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) | 冻结模型后的编码顺序、代码触点、旧 JSON 迁移、API 兼容、验收矩阵与实施回退 |
 | [addressing-and-ipv6.md](addressing-and-ipv6.md) | 应用 TUN 地址边界、重叠校验、IPv6 策略、DNS AAAA |
 | [dns-and-failover.md](dns-and-failover.md) | DNS 拓扑、scope 标记、缓存失效、direct/drop 行为、应用 DNS 隔离 |
 | [phase-1-migration.md](phase-1-migration.md) | Phase 1 的 DDL、影子 SystemFlow、mihomo 回填、只读 API、错误码边界、验收与回滚 |
@@ -159,3 +160,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-06 | 补 `job_kind`/`error`/`skipped`，校正 `channel` 只用于 upgrade；新增现有 `kernel.rs` 字段/阶段映射与迁移顺序 |
 | 2026-12-06 | 补 `interrupted_stage`：`reconciling` 前记录旧阶段，区分 quiescing 中止补偿与 rolling_back 一律失败 |
 | 2026-12-06 | 冻结 Phase 3.5 作业模型：三种 `job_kind`、各自阶段路径、`done`/`failed` 语义与验收项 |
+| 2026-12-06 | 新增 Phase 3.5 作业模型实施计划：编码顺序、代码触点、旧 JSON 迁移、API 兼容与回退 |
