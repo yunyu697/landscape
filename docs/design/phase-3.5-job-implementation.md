@@ -50,7 +50,7 @@
   - 旧阶段在 `checking`/`downloading`/`verifying`/`backing_up`：直接 `failed`，因为还没替换二进制。
   - 旧阶段在 `quiescing`/`installing`/`restarting`/`gating`/`rolling_back`：写 `stage=reconciling`、`interrupted_stage=旧阶段`，保留 `progress`。
 - `reconcile` 先读 `interrupted_stage`：`quiescing` 做中止补偿后 `failed`；`rolling_back` 一律 `failed`；只有 `installing`/`restarting`/`gating` 才按实际版本和硬检查判 `done`/`failed`。
-- `interrupted_stage=installing` 时先看目标二进制：不存在或 version/sha 不等于 `to_version`，但备份存在，先把备份原子 rename 回目标路径并启动旧版，再记 `failed`；只有目标就是 `to_version` 才按版本和硬检查判。
+- `interrupted_stage=installing` 时先看目标二进制：不存在或 version/sha 不等于 `to_version`，但 `swap_in` 备份存在，先把这份“停服前当前二进制”原子 rename 回目标路径并启动，保证有可启动文件，再按作业类型记 `failed`；这份备份不一定是 `to_version`，不能因为恢复成功就判 `done`。只有目标就是 `to_version` 才按版本和硬检查判。
 - 退出条件：每个阶段杀面板重启，都能得到 7.2 表里的结果；`reconciling` 再中断仍保留原 `interrupted_stage`。
 
 ### Step 6：前端切 `job_kind`
@@ -141,7 +141,7 @@
 | 面板在 `backing_up` 中断 | `failed`，不进入 reconcile |
 | 面板在 `quiescing` 中断 | `reconciling + interrupted_stage=quiescing`，核对后补偿并 `failed` |
 | 面板在 `installing` 中断、目标已是 `to_version` | `reconciling + interrupted_stage=installing`，按版本和硬检查判 `done`/`failed` |
-| 面板在 `installing` 中断、目标缺失或版本不对 | 从备份恢复旧版并启动，`failed`，`rolled_back` 按旧版是否健康判定 |
+| 面板在 `installing` 中断、目标缺失或版本不对 | 从 `swap_in` 备份恢复“停服前当前二进制”并启动，`failed`；不能因为恢复到 `to_version` 就直接判 `done` |
 | 面板在 `rolling_back` 中断 | `reconciling + interrupted_stage=rolling_back`，核对后一律 `failed` |
 | 同应用已有作业 | 返回 409 `E_APP_MAINTENANCE`，不新建行 |
 | 旧 JSON `channel=rollback` | 迁移为 `job_kind=rollback`、`channel=NULL` |

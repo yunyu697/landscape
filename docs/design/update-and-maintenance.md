@@ -376,7 +376,7 @@ WHERE job_id = ? AND stage = ?;
 
 下表只适用于 `interrupted_stage` 为 `installing`/`restarting`/`gating` 的作业：
 
-`interrupted_stage=installing` 时先看目标二进制：如果目标路径不存在或 sha/version 不等于 `to_version`，但备份存在，先把备份原子 rename 回目标路径并启动旧版，再记 `failed`；只有目标二进制就是 `to_version` 才按上表判。`backing_up` 只复制，不移走旧文件，所以新流程不会出现目标路径缺失；这段主要是兜住旧实现或 rename 后崩溃的现场。
+`interrupted_stage=installing` 时先看目标二进制：如果目标路径不存在或 sha/version 不等于 `to_version`，但 `swap_in` 的备份存在，先把这份“停服前当前二进制”原子 rename 回目标路径并启动，保证有可启动文件，再按作业类型记 `failed`；这份备份不一定是作业的 `to_version`（`rollback` 时它是被替换掉的当前版本），所以不能因为恢复成功就判 `done`。只有目标二进制就是 `to_version` 才按上表判。`backing_up` 只复制，不移走旧文件，所以新流程不会出现目标路径缺失；这段主要是兜住旧实现或 rename 后崩溃的现场。
 
 | 实际版本 | 硬检查 | 结论 | 字段与 scope |
 |---|---|---|---|
