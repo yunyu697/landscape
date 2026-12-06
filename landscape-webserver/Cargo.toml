@@ -15,6 +15,7 @@ landscape-apps = { path = "../landscape-apps" }
 landscape-common = { path = "../landscape-common", features = ["openapi"] }
 landscape-core = { path = "../landscape-core" }
 landscape-database = { path = "../landscape-database" }
+sea-orm = { workspace = true }
 landscape-ebpf = { path = "../landscape-ebpf" }
 
 arc-swap = { workspace = true }
@@ -74,7 +75,6 @@ utoipa-scalar = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-sea-orm = { workspace = true }
 
 [features]
 # Optional additional drivers; the application storage remains SQLite-based.

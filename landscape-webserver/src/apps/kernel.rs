@@ -20,7 +20,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use landscape_apps::runtime::Archive;
 use landscape_apps::AppId;
-use once_cell::sync::Lazy;
+use landscape_database::update_job::update_jobs::entity::{
+    ActiveModel as UpdateJobActiveModel, Column as UpdateJobColumn, Entity as UpdateJobEntity,
+};
+use once_cell::sync::{Lazy, OnceCell};
+use sea_orm::{
+    ActiveValue, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, Set,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -121,6 +127,9 @@ pub struct Manifest {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct JobState {
+    /// 一次作业的稳定标识；旧 JSON 没有这个字段，落库时按 app + started_at 派生。
+    #[serde(default)]
+    pub job_id: Option<String>,
     #[serde(default)]
     pub running: bool,
     #[serde(default)]
@@ -348,7 +357,12 @@ fn set(id: AppId, h: &Arc<Mutex<JobState>>, f: impl FnOnce(&mut JobState)) {
     // 在 1 秒内走完，若被进度节流吞掉，面板此时被杀，重启后读到的还是
     // backing_up，会误判成“停服前失败”，既不核对也不恢复引用。
     if due || final_state || stage_changed {
-        save_job(id, &snapshot);
+        write_job_json(id, &snapshot);
+    }
+    // DB 只跟阶段和终态，不跟 400ms 进度：否则一个十分钟作业会往
+    // update_jobs 灌进上千条同样的行，队列和 WAL 都被无意义写放大。
+    if final_state || stage_changed {
+        enqueue_job_db(id, &snapshot);
     }
 }
 
@@ -411,7 +425,142 @@ fn upload_file(id: AppId) -> PathBuf {
     runtime::app_dir(id).join(".kernel-upload")
 }
 
-fn save_job(id: AppId, s: &JobState) {
+// ---------------------------------------------------------------- update_jobs 镜像
+
+/// `kernel-job.json` 仍是同步真源（阶段迁移必须立刻可见）；DB 行是审计镜像。
+/// 落库失败只记日志，绝不能反过来阻断作业——否则数据库一坏，升级也跟着坏。
+static JOB_DB_TX: Lazy<OnceCell<tokio::sync::mpsc::UnboundedSender<(AppId, JobState)>>> =
+    Lazy::new(OnceCell::new);
+
+pub fn init_job_store(db: DatabaseConnection) {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    if JOB_DB_TX.set(tx).is_err() {
+        return;
+    }
+    tokio::spawn(async move {
+        while let Some((id, s)) = rx.recv().await {
+            if let Err(e) = persist_job(&db, id, &s).await {
+                tracing::warn!(app = id.key(), job_id = ?s.job_id, "update_jobs 镜像写入失败: {e}");
+            }
+        }
+    });
+}
+
+fn db_ts(v: u64) -> i64 {
+    i64::try_from(v).unwrap_or(i64::MAX)
+}
+
+fn db_bool(v: bool) -> i32 {
+    i32::from(v)
+}
+
+fn db_opt_bool(v: Option<bool>) -> Option<i32> {
+    v.map(db_bool)
+}
+
+fn db_progress(v: u32) -> i32 {
+    i32::try_from(v.min(100)).unwrap_or(100)
+}
+
+fn job_id_of(id: AppId, s: &JobState) -> String {
+    s.job_id
+        .clone()
+        .unwrap_or_else(|| format!("{}-legacy-{}", id.key(), s.started_at))
+}
+
+fn job_row(id: AppId, s: &JobState) -> UpdateJobActiveModel {
+    let now = db_ts(now_secs());
+    let mut stage = normalize_stage(&s.stage).to_string();
+    if stage.is_empty() {
+        stage = "checking".into();
+    }
+    let job_kind = match s.job_kind.as_str() {
+        "upgrade" | "rollback" | "upload" => s.job_kind.clone(),
+        _ => "upgrade".to_string(),
+    };
+    // DDL 要求终态必须有 finished_at、非终态必须没有；`prepare_*` 会先写一个
+    // 还没经过 `finish` 的 done（skipped 路径），映射时补一个时间戳，避免
+    // 审计镜像因为瞬时状态被 CHECK 约束拒绝。
+    let finished_at = if matches!(stage.as_str(), "done" | "failed") {
+        Some(s.finished_at.map(db_ts).unwrap_or(now))
+    } else {
+        None
+    };
+    let interrupted_stage = s
+        .interrupted_stage
+        .as_deref()
+        .filter(|x| {
+            matches!(
+                *x,
+                "checking"
+                    | "downloading"
+                    | "verifying"
+                    | "backing_up"
+                    | "quiescing"
+                    | "installing"
+                    | "restarting"
+                    | "gating"
+                    | "rolling_back"
+            )
+        })
+        .map(str::to_string)
+        .or_else(|| (stage == "reconciling").then(|| "installing".to_string()));
+    let channel = if job_kind == "upgrade" {
+        s.channel.clone().filter(|c| c == "stable" || c == "preview")
+    } else {
+        None
+    };
+    let progress = if stage == "done" { 100 } else { db_progress(s.progress) };
+
+    UpdateJobActiveModel {
+        job_id: Set(job_id_of(id, s)),
+        job_kind: Set(job_kind),
+        app_id: Set(id.key().to_string()),
+        channel: Set(channel),
+        from_version: Set(s.from.clone()),
+        to_version: Set(s.to.clone()),
+        stage: Set(stage),
+        interrupted_stage: Set(interrupted_stage),
+        progress: Set(progress),
+        mirror: Set(s.mirror.clone()),
+        sha256: Set(s.sha256.clone()),
+        bytes: Set(s.bytes.and_then(|b| i64::try_from(b).ok())),
+        downtime_ms: Set(s.downtime_ms.and_then(|b| i64::try_from(b).ok())),
+        egress_before: Set(db_opt_bool(s.egress_before)),
+        egress_after: Set(db_opt_bool(s.egress_after)),
+        rolled_back: Set(db_bool(s.rolled_back)),
+        restore_active_on_success: Set(1),
+        skipped: Set(db_bool(s.skipped)),
+        message: Set(s.message.clone()),
+        error: Set(s.error.clone()),
+        started_at: Set(db_ts(s.started_at)),
+        finished_at: Set(finished_at),
+        created_at: Set(now),
+        updated_at: Set(now),
+    }
+}
+
+async fn persist_job(
+    db: &DatabaseConnection,
+    id: AppId,
+    s: &JobState,
+) -> Result<(), sea_orm::DbErr> {
+    let job_id = job_id_of(id, s);
+    // created_at 只在首次插入时写；阶段更新不能把审计起点一路推到现在。
+    let mut update_row = job_row(id, s);
+    update_row.created_at = ActiveValue::NotSet;
+    let updated = UpdateJobEntity::update_many()
+        .set(update_row)
+        .filter(UpdateJobColumn::JobId.eq(job_id))
+        .exec(db)
+        .await?;
+    if updated.rows_affected == 0 {
+        UpdateJobEntity::insert(job_row(id, s)).exec(db).await?;
+    }
+    Ok(())
+}
+
+fn write_job_json(id: AppId, s: &JobState) {
     let path = job_file(id);
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -419,6 +568,17 @@ fn save_job(id: AppId, s: &JobState) {
     if let Ok(text) = serde_json::to_string(s) {
         let _ = std::fs::write(path, text);
     }
+}
+
+fn enqueue_job_db(id: AppId, s: &JobState) {
+    if let Some(tx) = JOB_DB_TX.get() {
+        let _ = tx.send((id, s.clone()));
+    }
+}
+
+fn save_job(id: AppId, s: &JobState) {
+    write_job_json(id, s);
+    enqueue_job_db(id, s);
 }
 
 /// 读回来的作业如果还写着「running」，说明上次是半路没的（面板重启/进程被杀）。
@@ -1927,14 +2087,16 @@ fn start_job(
         if s.running {
             return Err("已经有一个升级在进行中".to_string());
         }
+        let started_at = now_secs();
         *s = JobState {
+            job_id: Some(uuid::Uuid::new_v4().to_string()),
             running: true,
             job_kind: job_kind.into(),
             stage: "checking".into(),
             progress: 1,
             message: message.into(),
             channel: channel.map(str::to_string),
-            started_at: now_secs(),
+            started_at,
             ..Default::default()
         };
         let snap = (*s).clone();
@@ -2922,6 +3084,96 @@ mod tests {
         assert!(!terminal_rolled_back("rollback", false, true));
         assert!(!terminal_rolled_back("upload", false, true));
         assert!(!terminal_rolled_back("upgrade", false, false));
+    }
+
+    #[tokio::test]
+    async fn update_jobs_mirror_accepts_all_three_entries() {
+        use landscape_database::provider::LandscapeDBServiceProvider;
+
+        let provider = LandscapeDBServiceProvider::mem_test_db().await;
+        let db = provider.db();
+        let cases = [
+            ("upgrade", Some("stable")),
+            ("rollback", None),
+            ("upload", None),
+        ];
+        for (kind, channel) in cases {
+            let s = JobState {
+                job_id: Some(format!("test-{kind}")),
+                running: false,
+                ok: Some(true),
+                job_kind: kind.into(),
+                stage: "done".into(),
+                progress: 100,
+                message: "ok".into(),
+                channel: channel.map(str::to_string),
+                started_at: 1,
+                // prepare_* 的 skipped 路径会先写 done 再交给 finish；
+                // 镜像层必须自己补 finished_at，不能等 finish。
+                finished_at: None,
+                ..Default::default()
+            };
+            persist_job(&db, AppId::Mihomo, &s).await.unwrap();
+        }
+        let rows = UpdateJobEntity::find().all(&db).await.unwrap();
+        assert_eq!(rows.len(), 3);
+        for row in rows {
+            assert!(row.finished_at.is_some(), "{}", row.job_kind);
+            if row.job_kind == "upgrade" {
+                assert_eq!(row.channel.as_deref(), Some("stable"));
+            } else {
+                assert!(row.channel.is_none(), "{}", row.job_kind);
+            }
+        }
+
+        // 阶段更新只能动 updated_at，created_at 必须保留首次落库的时间。
+        let before = UpdateJobEntity::find()
+            .filter(UpdateJobColumn::JobId.eq("test-upgrade"))
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let mut again = JobState {
+            job_id: Some("test-upgrade".into()),
+            job_kind: "upgrade".into(),
+            stage: "failed".into(),
+            progress: 80,
+            channel: Some("stable".into()),
+            message: "later".into(),
+            started_at: 1,
+            finished_at: Some(2),
+            error: Some("boom".into()),
+            ..Default::default()
+        };
+        again.rolled_back = true;
+        persist_job(&db, AppId::Mihomo, &again).await.unwrap();
+        let after = UpdateJobEntity::find()
+            .filter(UpdateJobColumn::JobId.eq("test-upgrade"))
+            .one(&db)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(after.created_at, before.created_at);
+        assert!(after.updated_at > before.updated_at);
+        assert_eq!(after.rolled_back, 1);
+    }
+
+    #[test]
+    fn db_mirror_repairs_transient_reconcile_stage() {
+        let s = JobState {
+            job_id: Some("reconcile-test".into()),
+            job_kind: "upgrade".into(),
+            stage: "reconciling".into(),
+            progress: 50,
+            channel: Some("stable".into()),
+            started_at: 1,
+            ..Default::default()
+        };
+        let row = job_row(AppId::Mihomo, &s);
+        // DDL 允许 reconciling 但要求 interrupted_stage 非空；旧 JSON 没有时
+        // 镜像层补 installing，不能让整行因为 CHECK 失败而丢掉。
+        assert!(row.interrupted_stage.unwrap().is_some());
     }
 
     #[test]

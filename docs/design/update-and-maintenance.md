@@ -247,6 +247,8 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
 5. 任一 scope 失败：该行 `failed`，其余 `pending` 改 `skipped`；已成功发布的行按 `lifecycle-safety.md` 3.1 补偿回旧 `active`，成功后改 `reverted`；job `failed`；不继续安装。
 6. 不使用“读整段 JSON、改一个字段、整段写回”的方式更新进度。
 
+Phase 3.5 Step 8 已按第 1 条落 `update_jobs`：三条入口首行 + 阶段/终态更新；进度仍只写 `kernel-job.json`，不逐秒写 DB。第 2～5 条的 `update_scope_actions` 行仍待 Phase 1 的 scope 运行时，当前不伪造。
+
 ### 6.3 面板重启后的作业恢复
 
 - `done`/`failed` 是终态，重启后不再自动执行。

@@ -2,7 +2,7 @@
 
 设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
 
-当前 Step 1–7 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）尚未存在，`update_scope_actions` 仍没有写入路径；Step 3 的 `quiescing` 继续复用现有 `impact::quiesce` 快照，不伪造 scope 动作行，active + standby/direct/drop 三种 scope 影响面留到 Phase 1 运行时落地后补测。
+当前 Step 1–8 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通；`upgrade`/`rollback`/`upload` 三条入口现在都会把作业阶段镜像到 `update_jobs`。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）尚未存在，`update_scope_actions` 仍没有写入路径；Step 3 的 `quiescing` 继续复用现有 `impact::quiesce` 快照，不伪造 scope 动作行，active + standby/direct/drop 三种 scope 影响面留到 Phase 1 运行时落地后补测。
 
 ## 1. 边界
 
@@ -20,9 +20,10 @@
 | 2 `JobState` 补字段 | 完成 | `job_kind`、`interrupted_stage`、`channel: Option<String>`；旧 JSON 从 channel 推断；WSL `kernel` 模块 12 个单测通过 |
 | 3 拆 `swap_in` | 完成（`quiescing` 复用 impact 快照） | `backing_up` 复制旧二进制、`quiescing` 撤流量、`installing` 停服后原子覆盖、`restarting`/`gating` 进入正常成功路径；`rollback` 改原子覆盖；WSL `cargo check`、全量 48 通过 + 1 忽略、`npm run build` 通过 |
 | 4 统一三条入口 | 完成 | `run_job` 统一调度三条入口，`prepare_upgrade` / `prepare_rollback` / `prepare_upload` 只负责准备输入，`install_plan` 统一替换、重启、闸门、manifest 与终态；只有 `upgrade` 允许自动回滚，`rollback` / `upload` 失败强制 `rolled_back=0`；`done + skipped=1` 由 `finish` 统一收口；220 三种入口正常/失败路径均已复测 |
-| 5 重启核对 | 完成 | `load_job` 早/后段分流并落 `interrupted_stage`；`reconcile_plan` 判定矩阵、`target_sha256`、`same_version`、`checking` 阶段折叠、按文件名排序的备份列表与 `newest_backup_since`；`reconcile` 主体 + `POST /:kind/kernel/upgrade/reconcile` + 前端核对按钮；WSL `kernel` 17 个单测、全量 53 通过 + 1 忽略 |
+| 5 重启核对 | 完成 | `load_job` 早/后段分流并落 `interrupted_stage`；`reconcile_plan` 判定矩阵、`target_sha256`、`same_version`、`checking` 阶段折叠、按文件名排序的备份列表与 `newest_backup_since`；`reconcile` 主体 + `POST /:kind/kernel/upgrade/reconcile` + 前端核对按钮；WSL `kernel` 19 个单测、全量 55 通过 + 1 忽略 |
 | 6 前端切 `job_kind` | 完成（待联调） | `KernelJob.job_kind`、`channel: string \| null`；`AppDetail.vue` 回滚/上传分支改读 `job_kind`；`npm run build` 通过 |
 | 7 220 实机 | 完成（应用级影响面；scope 运行时待 Phase 1） | 基础作业矩阵、9 条应用级引用影响面、6 个阶段杀面板与 `reconcile`、维护窗口 409 均已通过；`update_scope_actions` 未写入，active + standby/direct/drop 三种 scope 场景待 Phase 1 的 `scope_ownership`/`app_wiring`/`system_flow` 落地 |
+| 8 `update_jobs` 落库 | 完成（本机单测；220 待复测） | `JobState.job_id` 用 UUID；`save_job` 同步写 JSON、非阻塞入队 DB；后台串行 upsert；DB 失败只记日志；只跟阶段/终态，不跟 400ms 进度；`created_at` 首次写入后不再改；瞬时 `done` 补 `finished_at`、`reconciling` 补 `interrupted_stage` 以满足 DDL；单测覆盖三种入口、时间字段与约束 |
 
 ## 3. 落地顺序
 
@@ -149,12 +150,22 @@
 
 仍未做的 Step 7 项：Phase 1 的 `scope_ownership`/`app_wiring`/`system_flow` 运行时不存在，active + standby/direct/drop 三种 scope 影响面无法真实构造；`update_scope_actions` 仍只有迁移与实体，没有运行时写入路径，当前不伪造 scope 动作行。上传/回滚失败且服务原本未运行时，`swap_in` 只替换不启动，是否应自动启动仍待拍板。
 
+### Step 8：`update_jobs` 落库
+
+- `JobState` 新增 `job_id`；三条入口在 `start_job` 生成 UUID，JSON 一并保存，旧作业按 `app-<key>-legacy-<started_at>` 派生。
+- `save_job` 先同步写 `kernel-job.json`（阶段迁移必须立刻可见），再向无界队列投递快照；后台单任务串行 upsert `update_jobs`，避免多个阶段并发写把 `installing` 洗回 `checking`。
+- DB 写失败只 `tracing::warn!`，不返回给作业；数据库坏了不能让升级停在中途。
+- 只写阶段变化和终态，不写 400ms 进度：一个十分钟作业不往 `update_jobs` 灌上千条同阶段行，减少 WAL 与队列压力。
+- `created_at` 只在首次插入时写，后续更新用 `ActiveValue::NotSet`，不把审计起点一路推到现在。
+- DDL 约束的瞬时态修正：`prepare_*` 的 `done + skipped` 可能早于 `finish`，镜像层补 `finished_at`；`reconciling` 缺 `interrupted_stage` 时补 `installing`，否则整行会被 CHECK 拒绝。
+- 退出条件：三种 `job_kind` 各写一行；`upgrade` 的 `channel` 为 `stable`/`preview`，`rollback`/`upload` 为 `NULL`；终态 `finished_at` 非空；`created_at` 不随阶段更新变化。
+
 ## 3. 代码触点
 
 | 位置 | 现状 | 改法 |
 |---|---|---|
 | `landscape-webserver/src/apps/kernel.rs:122` | `JobState` 无 `job_kind`/`interrupted_stage`，`channel` 是 `String` | 补字段，`channel` 改 `Option<String>` |
-| `landscape-webserver/src/apps/kernel.rs:246` | `save_job` 只写 `kernel-job.json` | 迁移期 DB 主写 + JSON 归档；DB 写失败不阻断作业 |
+| `landscape-webserver/src/apps/kernel.rs` `save_job` | 已改为 JSON 同步写 + DB 非阻塞入队；后台串行 upsert `update_jobs` | DB 失败只记日志；只跟阶段/终态；`created_at` 首次后不改；瞬时 `done`/`reconciling` 满足 CHECK |
 | `landscape-webserver/src/apps/kernel.rs:258` | `load_job` 把 `running=true` 一律改 `failed` | 按旧阶段分流：早段 `failed`，后段 `reconciling + interrupted_stage` |
 | `landscape-webserver/src/apps/kernel.rs:1188` | `swap_in` 先 stop、rename 旧文件、rename 新包，再把启动/闸门压在 `installing` | 已改成 `backing_up` 复制、`quiescing`、`installing` 停服后原子覆盖、`restarting`、`gating`；旧文件保留在备份 |
 | `landscape-webserver/src/apps/kernel.rs:1299` | 自动回滚写 `stage="gating"` | 先写 `rolling_back`，结束后 `failed` |
@@ -249,6 +260,7 @@
 ## 9. 完成标准
 
 - 三条入口都写 `update_jobs`，且 `job_kind`/`channel` 约束成立。
+  - 已满足：`start_job` 为三条入口生成 `job_id` 并投递首行；`set` 在阶段变化/终态投递更新；单测 `update_jobs_mirror_accepts_all_three_entries` 覆盖 `upgrade`（`stable`）、`rollback`（`NULL`）、`upload`（`NULL`）。
 - 正常成功路径能看到 `restarting` 和 `gating`，不再只在失败路径出现。
 - `reconciling` 必带 `interrupted_stage`，且三种中断类型判定正确。
 - 前端不再从 `channel` 推断回滚/上传。
