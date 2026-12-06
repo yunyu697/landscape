@@ -41,7 +41,10 @@ CREATE TABLE app_wiring (
   last_health_at       INTEGER,
   created_at           INTEGER NOT NULL,
   updated_at           INTEGER NOT NULL,
-  readonly             INTEGER NOT NULL DEFAULT 1
+  readonly             INTEGER NOT NULL DEFAULT 1,
+  CHECK (wiring_kind IN ('transparent_egress')),
+  CHECK (state IN ('reserved', 'materializing', 'active', 'detached', 'degraded', 'deleting', 'deleted')),
+  CHECK (readonly = 1)
 );
 
 CREATE TABLE scope_ownership (
@@ -61,7 +64,15 @@ CREATE TABLE scope_ownership (
   last_reason              TEXT,
   version                  INTEGER NOT NULL DEFAULT 1,
   created_at               INTEGER NOT NULL,
-  updated_at               INTEGER NOT NULL
+  updated_at               INTEGER NOT NULL,
+  CHECK (scope_kind IN ('default_lan', 'group', 'device')),
+  CHECK (failover_policy IN ('manual', 'on_unexpected_failure')),
+  CHECK (ipv6_policy IN ('direct', 'drop', 'proxy')),
+  CHECK (state IN ('normal', 'standby_active', 'manual_hold', 'both_down', 'flapping')),
+  CHECK (maintenance IN (0, 1)),
+  FOREIGN KEY (preferred_primary_egress) REFERENCES app_wiring(wiring_id) ON DELETE SET NULL,
+  FOREIGN KEY (standby_egress) REFERENCES app_wiring(wiring_id) ON DELETE SET NULL,
+  FOREIGN KEY (active_egress) REFERENCES app_wiring(wiring_id) ON DELETE SET NULL
 );
 
 CREATE UNIQUE INDEX ux_scope_ref
@@ -70,7 +81,9 @@ CREATE UNIQUE INDEX ux_scope_default_lan
   ON scope_ownership(scope_kind) WHERE scope_kind = 'default_lan';
 
 CREATE TABLE system_flow (
-  flow_id             TEXT PRIMARY KEY,
+  system_flow_id      TEXT PRIMARY KEY,
+  flow_id             INTEGER UNIQUE, -- u32，物化后才分配；Phase 1 为 NULL
+  flow_config_id      TEXT UNIQUE, -- flow_configs.id；Phase 1 为 NULL
   scope_id            TEXT NOT NULL UNIQUE,
   target_egress       TEXT,
   fallback_action     TEXT NOT NULL DEFAULT 'direct',
@@ -82,7 +95,13 @@ CREATE TABLE system_flow (
   last_compiled_at    INTEGER,
   last_error          TEXT,
   created_at          INTEGER NOT NULL,
-  updated_at          INTEGER NOT NULL
+  updated_at          INTEGER NOT NULL,
+  CHECK (fallback_action IN ('direct', 'drop')),
+  CHECK (state IN ('pending', 'active', 'disabled', 'error')),
+  CHECK (readonly = 1),
+  FOREIGN KEY (flow_config_id) REFERENCES flow_configs(id) ON DELETE CASCADE,
+  FOREIGN KEY (scope_id) REFERENCES scope_ownership(scope_id) ON DELETE RESTRICT,
+  FOREIGN KEY (target_egress) REFERENCES app_wiring(wiring_id) ON DELETE SET NULL
 );
 
 CREATE TABLE failover_event (
@@ -97,11 +116,21 @@ CREATE TABLE failover_event (
   occurred_at    INTEGER NOT NULL,
   completed_at   INTEGER,
   duration_ms    INTEGER,
-  detail_json    TEXT NOT NULL DEFAULT '{}'
+  detail_json    TEXT NOT NULL DEFAULT '{}',
+  CHECK (actor IN ('system', 'user', 'migration')),
+  CHECK (result IN ('success', 'failed', 'partial', 'skipped'))
 );
 
 CREATE INDEX ix_failover_scope_time
   ON failover_event(scope_id, occurred_at DESC);
+CREATE INDEX ix_app_wiring_state
+  ON app_wiring(state);
+CREATE INDEX ix_scope_state
+  ON scope_ownership(state);
+CREATE INDEX ix_system_flow_state
+  ON system_flow(state);
+CREATE INDEX ix_failover_type_time
+  ON failover_event(event_type, occurred_at DESC);
 ```
 
 说明：
@@ -112,7 +141,40 @@ CREATE INDEX ix_failover_scope_time
 - `scope_ownership.ipv6_policy` 默认 `direct`；v1 只允许 `direct`/`drop`，`proxy` 返回 422。
 - `system_flow.target_egress` 允许为空，表示 direct/drop 保底。
 - `failover_event` 不设更新入口。
-- 增加 `schema_version`，Phase 1 写 1。
+- 版本不另建 `schema_version` 表：沿用仓库现有的 `sea-orm-migration`，版本号就是迁移文件名；Phase 1 的迁移名固定为 `m20261206_000000_app_wiring`。
+
+### 2.1 与现有 schema 的对齐
+
+现有 `flow_configs` 的关键字段是：
+
+```sql
+id UUID PRIMARY KEY,
+flow_id INTEGER UNSIGNED NOT NULL,
+flow_match_rules TEXT NOT NULL,
+packet_handle_iface_name TEXT NOT NULL,
+...
+```
+
+因此 `system_flow` 不能把 `flow_id` 写成 `TEXT`：
+
+- `flow_id` 必须是 `INTEGER`，与 `flow_configs.flow_id` 同为 `u32`，否则 eBPF 侧拿不到同一个编号。
+- Phase 1 只建 `system_flow_id` 影子记录，`flow_id` 和 `flow_config_id` 都留空；这样不会创建真实 `flow_configs` 行，旧路径完全不变。
+- Phase 2 编译器分配 `flow_id`、创建 `flow_configs` 行，再把 `flow_id` / `flow_config_id` 回填。
+- 用户 Flow 仍只写 `flow_configs`；`system_flow` 是托管层，不允许用户直接插入。
+- `flow_id` 的分配必须与现有 Flow 创建走同一个分配器，不能独立自增，否则会撞号。
+
+`scope_ownership` 的三个 egress 字段都指向 `app_wiring.wiring_id`，不指向 `app_id`；这样同一个应用重建接线后，旧 scope 不会误指新接线。
+
+### 2.2 最小事务边界
+
+Phase 1 回填必须在单个事务内完成：
+
+1. 查 mihomo 运行态。
+2. 插 `app_wiring`。
+3. 若 active，插 `scope_ownership`、`system_flow`、`failover_event`。
+4. 提交。
+
+任何一步失败全部回滚，不留下“有接线、没 scope”的半套数据。二次启动按 `app_id` 唯一键判断已回填，直接跳过。
 
 ## 3. mihomo 回填
 
@@ -145,30 +207,36 @@ CREATE INDEX ix_failover_scope_time
 4. 只有 mihomo 为 `active` 时，才建默认 LAN scope：
 
 - `scope_kind=default_lan`
-- `preferred_primary_egress=mihomo`
-- `active_egress=mihomo`
+- `preferred_primary_egress=wiring_id('mihomo')`
+- `active_egress=wiring_id('mihomo')`
 - `state=normal`
 - `failover_policy=on_unexpected_failure`
 - `ipv6_policy=direct`
 
 5. 对应建一条 `system_flow`：
 
-- `target_egress=mihomo`
+- `system_flow_id=新 UUID`
+- `flow_id=null`（Phase 1 不分配）
+- `flow_config_id=null`（Phase 1 不创建 `flow_configs` 行）
+- `target_egress=wiring_id('mihomo')`
 - `fallback_action=direct`
-- `state=active`
+- `state=pending`
 - `match_summary` 为默认 LAN
-- `compiled_revision=1`
+- `match_hash` 先按影子规则计算
+- `compiled_revision=0`
+
+Phase 1 的 `system_flow` 只是影子记录，不创建真实 `flow_configs`，因此不会改变任何流量路径。Phase 2 编译器再分配 `flow_id`、创建 `flow_configs`，把状态从 `pending` 推到 `active`。
 
 6. 写一条 `FailoverEvent`：
 
 - `event_type=migration`
 - `actor=migration`
 - `from_egress=null`
-- `to_egress=mihomo`
+- `to_egress=wiring_id('mihomo')`
 
 如果 mihomo 未运行，不建 scope；等首次启动时再自动接管。
 
-tailscale 按 `wiring_kind=none` 处理：只登记 `tailscale0` 作为影响面，不建 `AppWiring` 的透明出口，不建 scope，不建 SystemFlow。
+tailscale 按 `wiring_kind=none` 处理：只登记 `tailscale0` 作为影响面，不建 `AppWiring` 行（该表只收透明出口），不建 scope，不建 SystemFlow。`wiring_kind=none` 是能力清单里的分类，不是 `app_wiring` 的合法行。
 
 ## 4. 旧用户 Flow 检测
 
@@ -195,27 +263,47 @@ Phase 1 只开读，写接口统一 409。
 | GET | `/api/v1/scopes` | scope 列表 |
 | GET | `/api/v1/scopes/{scope_id}` | scope 详情 |
 | GET | `/api/v1/system-flows` | 系统 Flow 列表 |
-| GET | `/api/v1/system-flows/{flow_id}` | 系统 Flow 详情 |
+| GET | `/api/v1/system-flows/{system_flow_id}` | 系统 Flow 详情 |
 | GET | `/api/v1/failover-events?scope_id=` | 事件列表 |
 | GET | `/api/v1/migration/legacy-flows` | 旧 Flow 诊断 |
 
 写接口示例：
 
-- `PUT /api/v1/system-flows/{id}` → `409 E_SYSTEM_RESOURCE_READONLY`
-- `PUT /api/v1/app-wirings/{id}` → `409 E_SYSTEM_RESOURCE_READONLY`
-- `DELETE /api/v1/app-wirings/{id}` → `409 E_USE_APP_UNINSTALL`
+- `PUT /api/v1/system-flows/{system_flow_id}` → `409 E_SYSTEM_RESOURCE_READONLY`
+- `PUT /api/v1/app-wirings/{app_id}` → `409 E_SYSTEM_RESOURCE_READONLY`
+- `DELETE /api/v1/app-wirings/{app_id}` → `409 E_USE_APP_UNINSTALL`
+
+### 5.1 Phase 1 只读边界
+
+Phase 1 只启用 5 个错误码：
+
+| 错误码 | HTTP | 触发 |
+|---|---|---|
+| `E_SYSTEM_RESOURCE_READONLY` | 409 | 任何写系统资源的请求 |
+| `E_USE_APP_UNINSTALL` | 409 | 直接删除接线 |
+| `E_APP_WIRING_NOT_FOUND` | 404 | `app_id` 无接线 |
+| `E_SCOPE_NOT_FOUND` | 404 | `scope_id` 不存在 |
+| `E_SYSTEM_FLOW_NOT_FOUND` | 404 | `system_flow_id` 不存在 |
+
+其余错误码在 `app-wiring-contract.md` 6.4 先定义，Phase 2 才启用。Phase 1 不返回 `E_SCOPE_DECISION_REQUIRED`，因为还没有启动决策入口。
+
+只读接口的 ID 类型要对齐现有 schema：
+
+- `flow_id` 是 `u32`，JSON 用整数，不用字符串。
+- `scope_id`、`wiring_id`、`flow_config_id` 是 UUID 字符串。
+- `app_id` 是闭集枚举字符串。
 
 返回要点：
 
 - `readonly: true`
 - 接线带 `app_id`、`iface_name`、`state`、`health`
 - scope 带 `preferred_primary`、`standby`、`active`、`state`、`last_event`
-- 系统 Flow 带 `scope_id`、`target_egress`、`fallback_action`、`compiled_revision`
+- 系统 Flow 带 `system_flow_id`、`flow_id`（Phase 1 为 null）、`flow_config_id`（Phase 1 为 null）、`scope_id`、`target_egress`、`fallback_action`、`compiled_revision`、`state`
 - 迁移清单带 `flow_id`、`target`、`reason`
 
 ## 6. 任务清单
 
-1. 增加 `schema_version` 和迁移执行器。
+1. 新增 `m20261206_000000_app_wiring` 迁移；复用 `sea-orm-migration` 记录版本，不另建 `schema_version` 表。
 2. 建四张表及索引。
 3. 实现 mihomo 回填。
 4. 实现旧用户 Flow 检测清单。
@@ -228,10 +316,11 @@ Phase 1 只开读，写接口统一 409。
 ## 7. 验收门禁
 
 - 旧数据库启动后自动迁移，二次执行不重复插入。
-- mihomo 运行中：`AppWiring=active`，默认 scope `normal`，SystemFlow `active`。
+- mihomo 运行中：`AppWiring=active`，默认 scope `normal`，SystemFlow `pending`（影子记录，不发布）。
 - mihomo 未运行：不建 scope，接线为 `reserved` 或 `detached`。
 - 所有写接口返回 409。
 - 旧流量路径完全不变。
+- `flow_configs` 行数在迁移前后相等，Phase 1 不创建真实系统 Flow。
 - 旧用户 Flow 能被列出，但没有被删除或改启用状态。
 - 迁移失败时回滚，服务仍可按旧逻辑启动。
 - API P95 小于 100ms。

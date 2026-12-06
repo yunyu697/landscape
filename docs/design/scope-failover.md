@@ -205,10 +205,11 @@ B 启动后选择默认 LAN，而 A 已接管，显示三个选项：
 5. 取 IPv4 `target = active_egress`。
 6. IPv4 target 为空时按 `fallback_action` 生成 direct 或 drop。
 7. IPv6 按 `ipv6_policy` 生成 direct/drop，v1 不允许编译到应用 TUN。
-8. `compiled_revision + 1`，先写 pending。
-9. 原子发布到 eBPF。
-10. 发布成功后更新 `target_egress`、`state=active`。
-11. 失败则保留旧 revision，`state=error`，写事件。
+8. 若 `flow_id` 为空，按现有 Flow 分配器分配，创建 `flow_configs` 行，回填 `flow_id` / `flow_config_id`；Phase 1 影子记录不执行此步。
+9. `compiled_revision + 1`，先写 pending。
+10. 原子发布到 eBPF。
+11. 发布成功后更新 `target_egress`、`state=active`。
+12. 失败则保留旧 revision，`state=error`，写事件。
 
 IPv6 的地址边界、AAAA 和策略见 [addressing-and-ipv6.md](addressing-and-ipv6.md)。
 

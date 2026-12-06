@@ -58,7 +58,7 @@ scope_ownership 1 ── N failover_event
 |---|---|---|
 | `wiring_id` | UUID | 主键 |
 | `app_id` | enum | 闭集应用 ID，唯一 |
-| `wiring_kind` | enum | `transparent_egress`、`dns_only`、`none` |
+| `wiring_kind` | enum | `transparent_egress`；`dns_only`/`none` 不落本表 |
 | `iface_name` | string | 唯一；安装时确定，不可改 |
 | `subnet` | CIDR | 唯一；不可改；不得与 LAN/WAN/用户 TUN/其他应用 TUN 重叠 |
 | `link_id` | UUID | 唯一；不可改 |
@@ -85,7 +85,7 @@ scope_ownership 1 ── N failover_event
 - `subnet` 必须与 LAN、WAN、用户 TUN、其他应用 TUN 做双向包含校验，冲突拒绝物化。
 - 应用 TUN 不声明 IPv6 默认路由；IPv6 是否直连/阻断由 scope 的 `ipv6_policy` 决定。
 - 只有 `state=active` 才能作为 scope 的主或备。
-- `detached` 保留资源但不承载流量。
+- `detached` 保留数据库资源、端口和子网，内核接口已撤，不承载流量。
 - `deleted` 只保留审计，不参与查询。
 
 ### 4.2 scope_ownership
@@ -126,7 +126,9 @@ scope_ownership 1 ── N failover_event
 
 | 字段 | 类型 | 约束 |
 |---|---|---|
-| `flow_id` | UUID | 主键，系统命名空间 |
+| `system_flow_id` | UUID | 主键，托管层稳定标识 |
+| `flow_id` | u32/null | 与 `flow_configs.flow_id` 同一命名空间；物化后才分配 |
+| `flow_config_id` | UUID/null | 对应 `flow_configs.id`；Phase 1 为空 |
 | `scope_id` | UUID | 唯一，外键到 scope |
 | `target_egress` | UUID/null | 等于 scope 的 `active_egress` |
 | `fallback_action` | enum | `direct`、`drop` |
@@ -143,6 +145,8 @@ scope_ownership 1 ── N failover_event
 约束：
 
 - 一个 scope 只有一条系统 Flow。
+- `system_flow_id` 是托管层主键；`flow_id` 与 `flow_config_id` 在物化前必须为空。
+- 物化后 `flow_id` 必须与 `flow_configs.flow_id` 相同；`flow_config_id` 必须指向真实 `flow_configs.id`。
 - `target_egress` 必须等于 `scope.active_egress`。
 - `target_egress` 为空时按 `fallback_action` 直连或丢包。
 - IPv6 不写入 `target_egress`；按 scope 的 `ipv6_policy` 编译 direct/drop。
@@ -175,10 +179,29 @@ scope_ownership 1 ── N failover_event
 - `reserved`：已安装，未物化。
 - `materializing`：正在创建接口。
 - `active`：接口可用，健康。
-- `detached`：已停止，保留资源。
+- `detached`：已停止或已禁用；数据库里的接线、端口、子网保留，内核接口已撤，不承载流量。
 - `degraded`：进程或节点异常，接口可能还在。
 - `deleting`：正在删除。
 - `deleted`：已删除，仅审计。
+
+状态迁移：
+
+| 从 | 事件 | 到 | 说明 |
+|---|---|---|---|
+| 无 | install | `reserved` | 只建资源预留，不建内核接口 |
+| `reserved` | start | `materializing` | 首次启动才创建 TUN/端口 |
+| `materializing` | 物化+健康通过 | `active` | 才允许进 scope |
+| `materializing` | 物化失败 | `reserved` | 写 `last_error`，不反复重试 |
+| `active` | stop/disable | `detached` | 先 quiesce，再停进程、撤 TUN |
+| `active` | 进程/TUN/端口硬失败 | `detached` | TUN 已不可用，不能继续承载流量 |
+| `active` | 节点/探测失败但 TUN 在 | `degraded` | 仍可保留接口，等待恢复或切换 |
+| `degraded` | 健康恢复 | `active` | 重新可接流量 |
+| `degraded` | stop/disable | `detached` | 同正常停止 |
+| `detached` | start | `materializing` | 重新物化 |
+| `detached` | reenable | `reserved` | 只装回系统，不启动 |
+| 任意非 `deleted` | uninstall | `deleting` → `deleted` | 先处理 scope，再删资源 |
+
+`detached` 不区分“用户停止”和“已禁用”；两者靠应用自身的 `enabled` 标记区分。`manual_hold` 是 scope 状态，不是接线状态。
 
 ### 5.2 ScopeState
 
@@ -187,6 +210,27 @@ scope_ownership 1 ── N failover_event
 - `manual_hold`：用户主动暂停或等待选择。
 - `both_down`：无可用出口。
 - `flapping`：切换过于频繁，已锁定。
+
+状态迁移：
+
+| 从 | 事件 | 到 | 是否自动 |
+|---|---|---|---|
+| 无 | 第一个应用启动且无 owner | `normal` | 是 |
+| 无 | 第二个应用启动且已有 owner | 不建/不改 | 否，返回 `scope_decision_required` |
+| `normal` | 主用硬失败且有健康备位 | `standby_active` | 是 |
+| `normal` | 主用失败且无备位 | `both_down` | 是 |
+| `normal` | 用户手动停止主用 | `manual_hold` | 否 |
+| `standby_active` | 主用恢复 | `standby_active` | 否，保持备 |
+| `standby_active` | 用户 failback | `normal` | 否 |
+| `standby_active` | 备也失败 | `both_down` | 是 |
+| `manual_hold` | 用户 takeover/switch | `normal` 或 `standby_active` | 否 |
+| `manual_hold` | 唯一健康出口恢复 | `manual_hold` | 否，等用户 |
+| `both_down` | 主用恢复 | `normal` | 是，主优先 |
+| `both_down` | 仅备恢复 | `standby_active` | 是 |
+| 任意 | 1 小时内切换超限 | `flapping` | 是 |
+| `flapping` | 冷却结束且用户 reset | `normal`/`manual_hold` | 否 |
+
+`manual_hold` 下 `start` 不自动恢复 active；必须显式 `takeover` 或 `switch`。
 
 ### 5.3 SystemFlowState
 
@@ -270,33 +314,50 @@ scope_ownership 1 ── N failover_event
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/v1/system-flows` | 只读列表 |
-| GET | `/api/v1/system-flows/{flow_id}` | 只读详情 |
-| PUT | `/api/v1/system-flows/{flow_id}` | 409，只读 |
-| DELETE | `/api/v1/system-flows/{flow_id}` | 409，只读 |
+| GET | `/api/v1/system-flows/{system_flow_id}` | 只读详情 |
+| PUT | `/api/v1/system-flows/{system_flow_id}` | 409，只读 |
+| DELETE | `/api/v1/system-flows/{system_flow_id}` | 409，只读 |
 | GET | `/api/v1/failover-events?scope_id=` | 只读审计 |
 | GET | `/api/v1/migration/legacy-flows` | Phase 1 迁移诊断 |
 
 ### 6.4 错误码
 
-| 错误码 | HTTP | 场景 |
-|---|---|---|
-| `E_SYSTEM_RESOURCE_READONLY` | 409 | 改系统 Flow/接线 |
-| `E_USE_APP_UNINSTALL` | 409 | 直接删接线 |
-| `E_DEFAULT_OWNER_CONFLICT` | 409 | 默认 LAN 已有主 |
-| `E_SCOPE_OVERLAP` | 409 | 组/设备范围重叠 |
-| `E_STANDBY_NOT_READY` | 409 | 备位不健康 |
-| `E_FAILOVER_COOLDOWN` | 409 | 冷却中 |
-| `E_FLAPPING_LOCKED` | 409 | 防抖锁定 |
-| `E_UNINSTALL_NEEDS_DECISION` | 409 | 卸载未指定接管方或 fallback |
-| `E_REASSIGN_TARGET_NOT_READY` | 409 | 接管方不健康 |
-| `E_APP_EGRESS_IN_USER_FLOW` | 422 | 用户 Flow 指向应用 TUN |
-| `E_SUBNET_OVERLAP` | 422 | 应用 TUN 与 LAN/WAN/用户 TUN/其他应用 TUN 重叠 |
-| `E_IPV6_PROXY_UNSUPPORTED` | 422 | v1 请求 `ipv6_policy=proxy` |
-| `E_APP_MAINTENANCE` | 409 | 应用升级/维护中，拒绝生命周期操作 |
-| `E_APP_NO_PROFILE` | 400 | reenable 时没有配置 |
-| `E_UPDATE_NEEDS_CONFIRM` | 409 | 升级影响面需要显式确认 |
-| `E_NO_CHAIN` | 422 | 应用串联 |
-| `E_UNKNOWN_APP` | 422 | 闭集外应用 |
+| 错误码 | HTTP | 阶段 | 场景 |
+|---|---|---|---|
+| `E_SYSTEM_RESOURCE_READONLY` | 409 | 1 | 改系统 Flow/接线 |
+| `E_USE_APP_UNINSTALL` | 409 | 1 | 直接删接线 |
+| `E_APP_WIRING_NOT_FOUND` | 404 | 1 | app_id 没有接线 |
+| `E_SCOPE_NOT_FOUND` | 404 | 1 | scope_id 不存在 |
+| `E_SYSTEM_FLOW_NOT_FOUND` | 404 | 1 | system_flow_id 不存在 |
+| `E_DEFAULT_OWNER_CONFLICT` | 409 | 2 | 默认 LAN 已有主 |
+| `E_SCOPE_DECISION_REQUIRED` | 409 | 2 | 第二个应用启动，需选切换/待命/取消 |
+| `E_SCOPE_OVERLAP` | 409 | 2 | 组/设备范围重叠 |
+| `E_STANDBY_NOT_READY` | 409 | 2 | 备位不健康 |
+| `E_FAILOVER_COOLDOWN` | 409 | 2 | 冷却中 |
+| `E_FLAPPING_LOCKED` | 409 | 2 | 防抖锁定 |
+| `E_UNINSTALL_NEEDS_DECISION` | 409 | 2 | 卸载未指定接管方或 fallback |
+| `E_REASSIGN_TARGET_NOT_READY` | 409 | 2 | 接管方不健康 |
+| `E_APP_EGRESS_IN_USER_FLOW` | 422 | 2 | 用户 Flow 指向应用 TUN |
+| `E_SUBNET_OVERLAP` | 422 | 2 | 应用 TUN 与 LAN/WAN/用户 TUN/其他应用 TUN 重叠 |
+| `E_IPV6_PROXY_UNSUPPORTED` | 422 | 2 | v1 请求 `ipv6_policy=proxy` |
+| `E_APP_MAINTENANCE` | 409 | 2 | 应用升级/维护中，拒绝生命周期操作 |
+| `E_APP_NO_PROFILE` | 400 | 2 | reenable 时没有配置 |
+| `E_APP_NOT_INSTALLED` | 409 | 2 | 未安装就 start/enable |
+| `E_APP_NOT_RUNNING` | 409 | 2 | 未运行就 stop/takeover |
+| `E_APP_TUN_UNAVAILABLE` | 409 | 2 | 应用没有可用 TUN，不能接 scope |
+| `E_UPDATE_NEEDS_CONFIRM` | 409 | 2 | 升级影响面需要显式确认 |
+| `E_VERSION_CONFLICT` | 409 | 2 | scope version 不匹配 |
+| `E_IDEMPOTENCY_CONFLICT` | 409 | 2 | 同一 Idempotency-Key 请求体不同 |
+| `E_NO_CHAIN` | 422 | 2 | 应用串联 |
+| `E_UNKNOWN_APP` | 422 | 2 | 闭集外应用 |
+
+规则：
+
+- 同一错误只用一个码，前端按码分支，不解析中文文案。
+- 404 只用于“对象不存在”；“对象存在但状态不允许”一律 409。
+- 422 只用于“请求语义不合法”，包括未知应用、串联、子网重叠、IPv6 proxy。
+- Phase 1 只可能返回前 5 个；其余码先定义，Phase 2 才启用。
+- 所有错误响应统一 `{ "code": "...", "message": "...", "detail": {...} }`，`message` 可本地化，`code` 不可改。
 
 ## 7. 适配器契约
 

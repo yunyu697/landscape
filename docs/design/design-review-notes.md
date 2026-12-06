@@ -1,7 +1,7 @@
 # 设计审阅记录：2026-12-06
 
-- 范围：`docs/design/` 现有 7 份文档 + 当前 `apps` 生命周期/升级代码
-- 结论：设计主线成立，但原文档漏了 10 项会直接影响实现的边界；已补文档，未改代码
+- 范围：`docs/design/` 现有 10 份文档 + 当前 `apps` 生命周期/升级代码
+- 结论：设计主线成立，但原文档漏了 11 项会直接影响实现的边界；已补文档，未改代码
 
 ## 1. 审阅方法
 
@@ -24,6 +24,7 @@
 | 8 | TUN 注销写死 `mihomo` | `app_stop`/`app_disable`/`app_uninstall` 都有 `if id == AppId::Mihomo { tun_link::unregister(...) }` | 补 `lifecycle-safety.md` 第 4 节：按 `AppWiring` 判断，不再写死应用 |
 | 9 | `watch_loop` 发现接口不存在只清 `registered` | 原文档只在背景里提了一句，没有要求触发 failover | 补 `lifecycle-safety.md` 4.1：标 `degraded`，active 触发 failover，不只清登记 |
 | 10 | `health()` 没有统一快照契约 | 原文档只列了健康信号，没有字段级 schema | 补 `app-wiring-contract.md` 适配器契约：`HealthSnapshot` 字段；`proxy_ready` 与 `api_ready` 分开 |
+| 11 | Phase 1 的 `system_flow.flow_id` 写成 `TEXT`，且回填直接建真实 Flow | 现有 `flow_configs.flow_id` 是 `INTEGER UNSIGNED`（`u32`）；Phase 1 要求零行为变更 | 改为 `system_flow_id` UUID 主键、`flow_id`/`flow_config_id` 可空；Phase 1 只建影子行，Phase 2 才物化 `flow_configs` |
 
 ## 3. 已定决策
 

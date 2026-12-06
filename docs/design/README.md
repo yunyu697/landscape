@@ -48,7 +48,7 @@ Landscape 的目标是“应用之外零配置”：
 | [update-and-maintenance.md](update-and-maintenance.md) | 应用内核升级、镜像校验、维护接管、升级后恢复与回滚 |
 | [addressing-and-ipv6.md](addressing-and-ipv6.md) | 应用 TUN 地址边界、重叠校验、IPv6 策略、DNS AAAA |
 | [dns-and-failover.md](dns-and-failover.md) | DNS 拓扑、scope 标记、缓存失效、direct/drop 行为、应用 DNS 隔离 |
-| [phase-1-migration.md](phase-1-migration.md) | Phase 1 的 DDL、mihomo 回填、只读 API、验收与回滚 |
+| [phase-1-migration.md](phase-1-migration.md) | Phase 1 的 DDL、影子 SystemFlow、mihomo 回填、只读 API、错误码边界、验收与回滚 |
 | [app-capability-manifest.md](app-capability-manifest.md) | 闭集应用能力清单、mihomo/sing-box 现状、新应用接入检查表 |
 | [design-review-notes.md](design-review-notes.md) | 2026-12-06 审阅漏项、证据、处理与未覆盖项 |
 
@@ -58,7 +58,7 @@ Landscape 的目标是“应用之外零配置”：
 |---|---|
 | `AppWiring` | 某个应用与 Landscape 的接线资源，包含 TUN、link id、端口、DNS、状态 |
 | `ScopeOwnership` | 一个接管范围的主、备、当前出口关系 |
-| `SystemFlow` | 一个 scope 的系统 Flow，target 永远跟随 active |
+| `SystemFlow` | 一个 scope 的托管 Flow 元数据；物化前 `flow_id`/`flow_config_id` 为空，物化后对应真实 `flow_configs` 行，target 永远跟随 active |
 | `FailoverEvent` | 只追加的故障转移与生命周期审计 |
 | `egress` | 应用提供的透明出口，当前对应一个应用 TUN |
 | `active` | 当前实际承载该 scope 流量的出口 |
@@ -133,6 +133,7 @@ Landscape 的目标是“应用之外零配置”：
 - [ ] 用户 Flow 是否完全不能引用应用 egress。
 - [ ] 应用 TUN 是否在接口、拓扑、Flow 页可见且不可编辑。
 - [ ] `fallback_action`、`maintenance`、`both_down` 语义是否确认。
+- [ ] `system_flow.flow_id` 是否与 `flow_configs.flow_id` 同为 `u32`，且 Phase 1 保持为空。
 - [ ] Phase 1 是否保持零行为变更。
 - [ ] 迁移是否可回滚。
 - [ ] 测试矩阵是否覆盖三选项、手动停止、恢复、卸载。
@@ -143,5 +144,6 @@ Landscape 的目标是“应用之外零配置”：
 |---|---|
 | 2026-12-06 | 建立设计文档集，整理接线契约、Scope 状态机、生命周期安全、Phase 1 迁移和应用能力清单 |
 | 2026-12-06 | 设计审阅补齐：disable/reenable、跨 scope 原子性、升级维护接管、子网重叠与 IPv6、组成员重解析 |
-| 2026-12-06 | 增加 `design-review-notes.md`，记录 10 项漏项、证据与未覆盖项 |
+| 2026-12-06 | 增加 `design-review-notes.md`，记录 11 项漏项、证据与未覆盖项 |
+| 2026-12-06 | Phase 1 DDL 对齐 `flow_configs`：`system_flow_id` 主键，`flow_id`/`flow_config_id` 物化前为空；补错误码阶段列与状态迁移表 |
 | 2026-12-06 | 补 `maintenance_restart`、`probe()` 契约、UpdateJob 结构、生命周期 UI 入口 |
