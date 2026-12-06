@@ -128,6 +128,8 @@ Landscape 的目标是“应用之外零配置”：
 - [ ] 已有 owner 时启动第二个应用是否返回三选项，而不是静默接管。
 - [ ] TUN 失联是否标 `degraded` 并触发 failover，而不是只清 `registered`。
 - [ ] `proxy_ready` 与 `api_ready` 是否分开。
+- [ ] 主动探测是否只在有 standby 时启用，且不经过被测 TUN。
+- [ ] `maintenance_restart` 是否被 `enable` 和升级共用。
 - [ ] 用户 Flow 是否完全不能引用应用 egress。
 - [ ] 应用 TUN 是否在接口、拓扑、Flow 页可见且不可编辑。
 - [ ] `fallback_action`、`maintenance`、`both_down` 语义是否确认。
@@ -142,3 +144,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-06 | 建立设计文档集，整理接线契约、Scope 状态机、生命周期安全、Phase 1 迁移和应用能力清单 |
 | 2026-12-06 | 设计审阅补齐：disable/reenable、跨 scope 原子性、升级维护接管、子网重叠与 IPv6、组成员重解析 |
 | 2026-12-06 | 增加 `design-review-notes.md`，记录 10 项漏项、证据与未覆盖项 |
+| 2026-12-06 | 补 `maintenance_restart`、`probe()` 契约、UpdateJob 结构、生命周期 UI 入口 |

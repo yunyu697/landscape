@@ -44,13 +44,8 @@
 升级前：
 
 1. 获取应用锁。
-2. 查出该应用参与的所有 scope。
-3. 对每个 scope 设置 `maintenance=true`。
-4. 如果应用是 `active`：
-   - 有健康 standby：切到 standby，记 `maintenance` 事件；
-   - 没有 standby：按 `fallback_action` 转 direct/drop。
-5. 如果应用只是 `standby`：只标记维护，不影响流量。
-6. 如果应用未进入 scope：只标记应用维护，不影响流量。
+2. 调用 `maintenance_restart(app_id, kernel_upgrade, replace_and_restart)`。
+3. 该命令负责维护标记、切备/fallback、重启、健康检查和恢复。
 
 所有 scope 必须全部处理成功，才允许停服。任何一个 scope 的 SystemFlow 编译或发布失败，直接中止升级，应用保持运行。
 
@@ -124,6 +119,44 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
   "confirm": true
 }
 ```
+
+### 6.1 UpdateJob 结构
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `job_id` | UUID | 作业 ID |
+| `app_id` | enum | 应用 |
+| `channel` | enum | `stable`/`preview` |
+| `from_version` | string/null | 当前版本 |
+| `to_version` | string/null | 目标版本 |
+| `stage` | enum | 见第 7 节 |
+| `progress` | int | 0–100 |
+| `mirror` | string/null | 实际使用的镜像 |
+| `sha256` | string/null | 下载包 sha256 |
+| `bytes` | int/null | 包大小 |
+| `scope_actions_json` | JSON | 每个 scope 的维护动作 |
+| `downtime_ms` | int/null | 实际断流 |
+| `egress_before` | bool/null | 升级前出口 |
+| `egress_after` | bool/null | 升级后出口 |
+| `rolled_back` | bool | 是否自动回滚 |
+| `restore_active_on_success` | bool | 无备位时是否恢复 active |
+| `message` | string | 当前阶段说明 |
+| `started_at` | timestamp | 开始时间 |
+| `finished_at` | timestamp/null | 结束时间 |
+
+`scope_actions_json` 每项：
+
+```json
+{
+  "scope_id": "scope-default-lan",
+  "before_active": "mihomo",
+  "switched_to": "sing-box",
+  "fallback_action": "direct",
+  "restore_active": false
+}
+```
+
+`restore_active` 在“切到 standby”时必须为 false；只有“无备位、按 fallback 过渡”时才允许 true。
 
 ## 7. 作业阶段
 

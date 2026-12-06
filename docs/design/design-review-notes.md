@@ -38,12 +38,12 @@
 
 ## 4. 仍未覆盖 / 后续
 
-- `tailscale0` 的影响面还没有字段级设计；当前只确定 `wiring_kind=none`，不进入透明出口和主备。
-- 主动探测的探测目标、超时、失败阈值还没有落到 adapter 契约；当前只写了“有 standby 的 scope 默认 60 秒一次”。
+- `tailscale0` 已补 `impact_ifaces`、`health_checks` 和停止/卸载不影响 scope 的规则；实现时仍需核对 systemd unit 与接口名。
+- 主动探测已补 `probe()` 契约和默认阈值；具体控制器接口和 TCP 回退实现还没写。
 - `ipv6_policy=proxy` 需要应用声明 `ipv6_support=true`；当前闭集全为 false，等未来应用再开。
-- `disable`/`reenable` 的前端入口和状态文案尚未设计；当前只定后端语义。
-- 更新作业的 `scope_actions` 持久化结构还没定表；当前只定行为，Phase 3.5 再落 schema。
-- `app_enable` 运行中重启的维护接管与 `update-and-maintenance.md` 共用同一套逻辑，但还没有抽成独立命令。
+- `disable`/`reenable` 的前端入口和状态文案已补；HIG 视觉稿还没做。
+- 更新作业的 `scope_actions_json` 结构已定；落库 DDL 还没写，Phase 3.5 再补。
+- `maintenance_restart` 已抽成共用命令；代码尚未实现。
 
 ## 5. 核对入口
 

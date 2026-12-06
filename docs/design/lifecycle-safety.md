@@ -163,6 +163,28 @@ API 语义：
 - `reenable` 只装回系统，不启动。
 - `start` 才真正拉起进程并恢复 impact。
 
+### 5.5 维护重启共用命令
+
+运行中 `enable` 和内核升级都需要“先撤流量，再重启，再恢复”。抽成同一命令：
+
+```text
+maintenance_restart(app_id, reason, action)
+```
+
+顺序：
+
+1. `lifecycle-impact` 预检，确认所有 scope 的处理方式。
+2. 设置参与 scope 的 `maintenance=true`。
+3. 有健康 standby 则切备；无备则按 `fallback_action`。
+4. 执行 `action`（重启或换内核）。
+5. 等端口和健康检查。
+6. 按恢复规则处理：
+   - 切到 standby 的，不自动 failback；
+   - 只是 fallback 的，按 `restore_active_on_success` 恢复。
+7. `maintenance=false`，写 `maintenance_end`。
+
+`app_enable` 和 `kernel::start_upgrade` 都必须走这个命令，不允许各自复制一套顺序。
+
 ## 6. uninstall 分支
 
 | 应用当前角色 | 卸载条件 | 处理 |
@@ -269,6 +291,7 @@ POST /api/v1/apps/{app_id}/uninstall
 - 多 scope 发布中途失败：已发布 scope 回滚到旧 revision。
 - TUN 被删、进程还在：标 `degraded`，active 触发 failover，不只是清登记。
 - `manual_hold` 后 start：不自动恢复 active。
+- `maintenance_restart` 中途失败：应用保持运行或可回滚，scope 不留下 `maintenance=true`。
 
 ## 10. 完成标准
 
