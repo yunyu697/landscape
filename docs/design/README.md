@@ -164,3 +164,5 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-06 | 修正内核备份/替换顺序：`backing_up` 只复制，`installing` 停服后原子覆盖；`reconcile` 处理目标缺失 |
 | 2026-12-06 | Step 1 落地：新增 `update_jobs` / `update_scope_actions` 迁移与实体，migration crate 约束测试通过 |
 | 2026-12-06 | Step 2 / 6 落地：`JobState` 补 `job_kind`、`interrupted_stage`，`channel` 改可空；前端回滚/上传分支改读 `job_kind` |
+| 2026-12-06 | Step 3 落地：`swap_in` 拆 `backing_up → quiescing → installing → restarting → gating`；`rollback` 改原子覆盖；`quiescing` 暂复用 impact 快照 |
+| 2026-12-06 | Step 4 部分：`finish` 按 `job_kind` 区分升级/回滚/上传的终态文案；自动回滚仍落 `failed + rolled_back=1` |

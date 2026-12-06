@@ -2,7 +2,7 @@
 
 设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
 
-当前 Step 1 已落地（迁移、实体、约束测试），Step 2 起仍按本计划推进；`kernel.rs` 业务逻辑尚未改。
+当前 Step 1、2、3、6 已落地；Step 4 起仍按本计划推进。Step 3 的 `quiescing` 先复用现有 `impact::quiesce` 快照，按 scope 的 `update_scope_actions` 写入仍留到 Step 4/7。
 
 ## 1. 边界
 
@@ -18,8 +18,8 @@
 |---|---|---|
 | 1 迁移与实体 | 完成 | `m20261206_010000_update_jobs`；`update_jobs` / `update_scope_actions` 实体；migration crate 31 个测试通过，含 12 条作业负例、5 条 scope 动作负例和 up/down |
 | 2 `JobState` 补字段 | 完成 | `job_kind`、`interrupted_stage`、`channel: Option<String>`；旧 JSON 从 channel 推断；WSL `kernel` 模块 12 个单测通过 |
-| 3 拆 `swap_in` | 未开始 | — |
-| 4 统一三条入口 | 未开始 | — |
+| 3 拆 `swap_in` | 完成（`quiescing` 复用 impact 快照） | `backing_up` 复制旧二进制、`quiescing` 撤流量、`installing` 停服后原子覆盖、`restarting`/`gating` 进入正常成功路径；`rollback` 改原子覆盖；WSL `cargo check`、49 个单测、`npm run build` 通过 |
+| 4 统一三条入口 | 进行中 | 三条入口已共用 `start_job(kind, channel, ...)`；`finish` 已按 `job_kind` 写 `done`/`failed` 文案，`upgrade` 自动回滚仍是 `failed + rolled_back=1`；`run_job_inner` 分支合并与 `done + skipped=1` 验收未完成 |
 | 5 重启核对 | 未开始 | — |
 | 6 前端切 `job_kind` | 完成（待联调） | `KernelJob.job_kind`、`channel: string \| null`；`AppDetail.vue` 回滚/上传分支改读 `job_kind`；`npm run build` 通过 |
 | 7 220 实机 | 未开始 | — |
@@ -40,7 +40,7 @@
 
 ### Step 3：拆 `swap_in`
 
-- `backing_up`：量 `egress_before`、复制/硬链接旧二进制到备份；不停止服务、不移走旧文件。
+- `backing_up`：量 `egress_before`、复制旧二进制到备份；不停止服务、不移走旧文件。不用硬链接：硬链接继承旧文件 mtime，而备份列表按 mtime 排序。
 - `quiescing`：只对参与 scope 的应用执行维护接管；失败做 `result=reverted` 补偿后 `failed`，不进入回滚。
 - `installing`：停服、原子 rename 新包覆盖目标路径；旧文件已在备份，不再先把旧文件移走。
 - `restarting`：启动并 `wait_listening`。
@@ -48,6 +48,13 @@
 - 退出条件：正常成功路径能观察到 `restarting` 和 `gating`，不再只出现在失败路径。
 
 不要沿用当前 `swap_in` 的“先 stop、再 rename 旧文件”顺序：那会在停服后到新包落位前留下目标路径缺失窗口。新顺序是“先复制备份，再 quiesce，再停服，最后原子覆盖”。
+
+本步已落地的取舍：
+
+- `quiescing` 调 `impact::quiesce`：它扫描 Flow、目的 IP 规则、静态 NAT，落 `impact_snapshot.json` 后逐条置灰；失败时立刻 `impact::restore` 补偿并返回 `failed`，不进入 `rolling_back`。这是现有应用级引用回收，不是按 scope 的 `switch_to_standby`/`fallback_direct`/`fallback_drop`；`update_scope_actions.result` 的 `pending/success/failed/reverted` 行仍留到 Step 4/7。
+- 升级/上传成功过 `gating` 后调 `impact::restore`；自动回滚或替换失败时，只有旧服务确实重新 active 才恢复引用，避免把规则指回一个没起来的服务。
+- `rollback` 不再 `remove_file` 目标：直接 `rename(backup, bin)` 原子覆盖；rename 失败时如实返回“旧内核恢复失败”，不写新的 manifest。
+- `backup_current=false` 只用于手动 `rollback`：不把正在被替换的当前二进制再存一份，否则它会成为最新备份，下一次回滚选中坏包。
 
 ### Step 4：统一三条入口
 
@@ -86,7 +93,7 @@
 | `landscape-webserver/src/apps/kernel.rs:122` | `JobState` 无 `job_kind`/`interrupted_stage`，`channel` 是 `String` | 补字段，`channel` 改 `Option<String>` |
 | `landscape-webserver/src/apps/kernel.rs:246` | `save_job` 只写 `kernel-job.json` | 迁移期 DB 主写 + JSON 归档；DB 写失败不阻断作业 |
 | `landscape-webserver/src/apps/kernel.rs:258` | `load_job` 把 `running=true` 一律改 `failed` | 按旧阶段分流：早段 `failed`，后段 `reconciling + interrupted_stage` |
-| `landscape-webserver/src/apps/kernel.rs:1188` | `swap_in` 先 stop、rename 旧文件、rename 新包，再把启动/闸门压在 `installing` | 改成 `backing_up` 复制/硬链接、`quiescing`、`installing` 停服后原子覆盖、`restarting`、`gating`；保留旧文件到备份 |
+| `landscape-webserver/src/apps/kernel.rs:1188` | `swap_in` 先 stop、rename 旧文件、rename 新包，再把启动/闸门压在 `installing` | 已改成 `backing_up` 复制、`quiescing`、`installing` 停服后原子覆盖、`restarting`、`gating`；旧文件保留在备份 |
 | `landscape-webserver/src/apps/kernel.rs:1299` | 自动回滚写 `stage="gating"` | 先写 `rolling_back`，结束后 `failed` |
 | `landscape-webserver/src/apps/kernel.rs:1560` | `start_job(id, channel, message)` | 改成 `start_job(id, job_kind, channel, message)` |
 | `landscape-webserver/src/apps/kernel.rs:1586` | `finish` 成功统一 `done`、失败统一 `failed` | 按 `job_kind` 写终态和 `rolled_back` |

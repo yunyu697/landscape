@@ -1175,13 +1175,14 @@ struct KernelUpgradeBody {
     responses((status = 200, description = "Success"))
 )]
 async fn app_kernel_upgrade(
+    State(state): State<LandscapeApp>,
     Path(kind): Path<String>,
     body: Option<Json<KernelUpgradeBody>>,
 ) -> ApiResult {
     let id = resolve(&kind)?;
     let body = body.map(|Json(b)| b).unwrap_or_default();
     let ch = kernel::Channel::parse(body.channel.as_deref().unwrap_or("stable")).map_err(bad_req)?;
-    kernel::start_upgrade(id, ch, body.force.unwrap_or(false))
+    kernel::start_upgrade(id, ch, body.force.unwrap_or(false), state)
         .map(Json)
         .map_err(bad_req)
 }
@@ -1210,9 +1211,12 @@ async fn app_kernel_upgrade_status(Path(kind): Path<String>) -> ApiResult {
     params(("kind" = String, Path, description = "应用标识")),
     responses((status = 200, description = "Success"))
 )]
-async fn app_kernel_rollback(Path(kind): Path<String>) -> ApiResult {
+async fn app_kernel_rollback(
+    State(state): State<LandscapeApp>,
+    Path(kind): Path<String>,
+) -> ApiResult {
     let id = resolve(&kind)?;
-    kernel::start_rollback(id).map(Json).map_err(bad_req)
+    kernel::start_rollback(id, state).map(Json).map_err(bad_req)
 }
 
 #[derive(serde::Deserialize, Default)]
@@ -1237,6 +1241,7 @@ struct KernelUploadQuery {
     responses((status = 200, description = "Success"))
 )]
 async fn app_kernel_upload(
+    State(state): State<LandscapeApp>,
     Path(kind): Path<String>,
     Query(q): Query<KernelUploadQuery>,
     body: Bytes,
@@ -1249,6 +1254,7 @@ async fn app_kernel_upload(
         q.filename.unwrap_or_default(),
         sha,
         q.force.unwrap_or(false),
+        state,
     )
     .map(Json)
     .map_err(bad_req)

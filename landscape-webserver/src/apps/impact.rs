@@ -428,8 +428,8 @@ mod tests {
     fn tailscale_declares_its_interface() {
         let ep = endpoints(AppId::Tailscale);
         assert!(ep.ifaces.contains(&"tailscale0"));
-        // 代理应用 tun 固定关闭，不该凭空声明网卡
-        assert!(endpoints(AppId::Mihomo).ifaces.is_empty());
+        // 代理应用只要用户打开 TUN 就可能建出 landscape-tun，按「永远可能建」登记
+        assert_eq!(endpoints(AppId::Mihomo).ifaces, &["landscape-tun"]);
     }
 
     #[test]

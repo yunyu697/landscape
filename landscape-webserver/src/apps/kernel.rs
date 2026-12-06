@@ -25,7 +25,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::runtime;
+use super::{impact, runtime};
+use crate::LandscapeApp;
 
 /// 镜像表。空串代表官方直连。顺序只作兜底，真正用哪条由测速结果决定。
 ///
@@ -1217,11 +1218,66 @@ struct SwapReport {
     egress_after: Option<bool>,
 }
 
-/// 停服 → 备份 → 换新 → 启服 → 出口闸门；任何一步不过就换回旧的那份再启。
+fn backup_binary(bin: &Path, bin_dir: &Path, binary: &str) -> Result<Option<PathBuf>, String> {
+    if !bin.exists() {
+        return Ok(None);
+    }
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
+    let bak = bin_dir.join(format!("{binary}.bak-{stamp}"));
+    // 备份必须是「复制」，不能把唯一副本 rename 走：停服后到新包覆盖前，
+    // 目标路径必须始终有可启动文件。这里不用硬链接：硬链接会继承旧文件的 mtime，
+    // 而 newest_backup/list_backups 按 mtime 排序，会把刚做的备份当成最旧的一份。
+    std::fs::copy(bin, &bak).map_err(|e| format!("备份旧内核失败：{e}"))?;
+    prune_backups(bin_dir, binary);
+    Ok(Some(bak))
+}
+
+async fn quiesce_job(
+    state: &LandscapeApp,
+    id: AppId,
+    job: Option<&Arc<Mutex<JobState>>>,
+) -> Result<(), String> {
+    let report = impact::quiesce(state, id).await;
+    let failed = report["failed"].as_array().map(|items| !items.is_empty()).unwrap_or(false);
+    let error = report.get("error").and_then(Value::as_str);
+    if failed || error.is_some() {
+        // 撤流量失败就恢复已撤的那部分，宁可回到升级前，也不要留下半套规则。
+        let _ = impact::restore(state, id).await;
+        let detail = error.map(str::to_string).unwrap_or_else(|| {
+            report["failed"]
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|v| v["label"].as_str())
+                        .collect::<Vec<_>>()
+                        .join("、")
+                })
+                .unwrap_or_default()
+        });
+        return Err(format!("维护接管失败：{detail}"));
+    }
+    if let Some(h) = job {
+        let disabled = report["disabled"].as_u64().unwrap_or(0);
+        set(id, h, |st| {
+            st.stage = "quiescing".into();
+            st.progress = 95;
+            st.message = format!("维护接管：已撤下 {disabled} 条引用");
+        });
+    }
+    Ok(())
+}
+
+/// 停服 → 替换 → 启服 → 出口闸门；任何一步不过就换回旧的那份再启。
+///
+/// Phase 3.5 顺序：`backing_up` 只复制旧二进制，服务不停、旧文件原位；
+/// `quiescing` 撤流量；`installing` 才停服并用原子 rename 覆盖目标路径。
 async fn swap_in(
     id: AppId,
     new_bin: &Path,
     job: Option<&Arc<Mutex<JobState>>>,
+    backup_current: bool,
+    state: &LandscapeApp,
 ) -> Result<SwapReport, String> {
     let s = runtime::spec(id);
     let bin = runtime::bin_path(id);
@@ -1235,97 +1291,144 @@ async fn swap_in(
     // 升级前先量一次基线。只有「本来通、升级后不通」才说明是新内核的问题。
     let egress_before = if was_active { Some(egress_once(id).await) } else { None };
 
-    if let Some(h) = job {
-        set(id, h, |st| {
-            st.stage = "installing".into();
-            st.progress = 97;
-            st.message = if was_active { "停服并替换内核" } else { "替换内核" }.into();
-            st.egress_before = egress_before;
-        });
+    let backup = if backup_current {
+        if let Some(h) = job {
+            set(id, h, |st| {
+                st.stage = "backing_up".into();
+                st.progress = 94;
+                st.message = "备份旧内核".into();
+                st.egress_before = egress_before;
+            });
+        }
+        backup_binary(&bin, &bin_dir, s.binary)?
+    } else {
+        if let Some(h) = job {
+            set(id, h, |st| {
+                st.egress_before = egress_before;
+            });
+        }
+        None
+    };
+
+    if was_active {
+        if let Some(h) = job {
+            set(id, h, |st| {
+                st.stage = "quiescing".into();
+                st.progress = 95;
+                st.message = "维护接管：撤下指向应用的流量".into();
+            });
+        }
+        quiesce_job(state, id, job).await?;
     }
 
     let t0 = Instant::now();
-    if was_active {
-        let (code, _, err) = runtime::run_timeout("systemctl", &["stop", s.service], 30).await?;
-        if code != 0 {
-            return Err(format!("停止服务失败：{}", err.trim()));
+    let outcome: Result<SwapReport, String> = async {
+        if let Some(h) = job {
+            set(id, h, |st| {
+                st.stage = "installing".into();
+                st.progress = 97;
+                st.message = if was_active { "停服并替换内核" } else { "替换内核" }.into();
+            });
         }
-    }
 
-    let mut backup: Option<PathBuf> = None;
-    if bin.exists() {
-        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
-        let bak = bin_dir.join(format!("{}.bak-{stamp}", s.binary));
-        if let Err(e) = std::fs::rename(&bin, &bak) {
+        if was_active {
+            let (code, _, err) =
+                runtime::run_timeout("systemctl", &["stop", s.service], 30).await?;
+            if code != 0 {
+                return Err(format!("停止服务失败：{}", err.trim()));
+            }
+        }
+
+        // 旧文件已在 backup 里；这里直接原子覆盖目标路径，不再先 remove/rename 旧文件。
+        if let Err(e) = std::fs::rename(new_bin, &bin) {
             if was_active {
                 let _ = runtime::run_timeout("systemctl", &["start", s.service], 60).await;
+                let _ = runtime::wait_listening(id, 30).await;
             }
-            return Err(format!("备份旧内核失败：{e}"));
+            return Err(format!("替换内核失败：{e}"));
         }
-        prune_backups(&bin_dir, s.binary);
-        backup = Some(bak);
-    }
-    if let Err(e) = std::fs::rename(new_bin, &bin) {
-        // 新文件都没放上去，先把旧的还回去
-        if let Some(b) = &backup {
-            let _ = std::fs::rename(b, &bin);
+
+        if !was_active {
+            return Ok(SwapReport { downtime_ms: 0, egress_before, egress_after: None });
         }
-        if was_active {
-            let _ = runtime::run_timeout("systemctl", &["start", s.service], 60).await;
+
+        if let Some(h) = job {
+            set(id, h, |st| {
+                st.stage = "restarting".into();
+                st.progress = 98;
+                st.message = "启动新内核".into();
+            });
         }
-        return Err(format!("替换内核失败：{e}"));
-    }
+        let (code, _, err) = runtime::run_timeout("systemctl", &["start", s.service], 60).await?;
+        if code != 0 {
+            return Err(rollback(id, backup.as_ref(), format!("启动失败：{}", err.trim()), job, state)
+                .await);
+        }
+        let listening = runtime::wait_listening(id, 60).await;
+        let alive = runtime::status(id).await["active"].as_bool().unwrap_or(false);
+        if !listening && !alive {
+            let tail = runtime::logs(id, 15).await;
+            return Err(rollback(
+                id,
+                backup.as_ref(),
+                format!("新内核没起来，已回滚。最近日志：\n{tail}"),
+                job,
+                state,
+            )
+            .await);
+        }
 
-    if !was_active {
-        return Ok(SwapReport { downtime_ms: 0, egress_before, egress_after: None });
-    }
-
-    let (code, _, err) = runtime::run_timeout("systemctl", &["start", s.service], 60).await?;
-    if code != 0 {
-        return Err(rollback(id, backup.as_ref(), format!("启动失败：{}", err.trim()), job).await);
-    }
-    let listening = runtime::wait_listening(id, 60).await;
-    let alive = runtime::status(id).await["active"].as_bool().unwrap_or(false);
-    if !listening && !alive {
-        let tail = runtime::logs(id, 15).await;
-        return Err(rollback(
-            id,
-            backup.as_ref(),
-            format!("新内核没起来，已回滚。最近日志：\n{tail}"),
-            job,
-        )
-        .await);
-    }
-
-    // 端口在听只说明进程活着。还要证明流量真能从它出去。
-    let before_ok = egress_before == Some(true);
-    let tries = if before_ok { 5 } else { 1 };
-    let egress_after = Some(egress_gate(id, tries).await);
-    if let Some(h) = job {
-        set(id, h, |st| {
-            st.egress_after = egress_after;
-            if before_ok && egress_after == Some(false) {
+        if let Some(h) = job {
+            set(id, h, |st| {
                 st.stage = "gating".into();
-                st.message = "新内核起来了但出口不通，准备回滚".into();
-            }
-        });
-    }
-    if before_ok && egress_after == Some(false) {
-        let tail = runtime::logs(id, 15).await;
-        return Err(rollback(
-            id,
-            backup.as_ref(),
-            format!("新内核端口在听但出口不通（升级前是通的），已回滚。最近日志：\n{tail}"),
-            job,
-        )
-        .await);
-    }
+                st.progress = 99;
+                st.message = "检查新内核出口".into();
+            });
+        }
+        // 端口在听只说明进程活着。还要证明流量真能从它出去。
+        let before_ok = egress_before == Some(true);
+        let tries = if before_ok { 5 } else { 1 };
+        let egress_after = Some(egress_gate(id, tries).await);
+        if let Some(h) = job {
+            set(id, h, |st| {
+                st.egress_after = egress_after;
+                if before_ok && egress_after == Some(false) {
+                    st.message = "新内核起来了但出口不通，准备回滚".into();
+                }
+            });
+        }
+        if before_ok && egress_after == Some(false) {
+            let tail = runtime::logs(id, 15).await;
+            return Err(rollback(
+                id,
+                backup.as_ref(),
+                format!("新内核端口在听但出口不通（升级前是通的），已回滚。最近日志：\n{tail}"),
+                job,
+                state,
+            )
+            .await);
+        }
 
-    Ok(SwapReport {
-        downtime_ms: t0.elapsed().as_millis() as u64,
-        egress_before,
-        egress_after,
-    })
+        // 新内核已经通过启动和出口闸门，按快照把维护期间撤下的引用放回去。
+        let _ = impact::restore(state, id).await;
+
+        Ok(SwapReport {
+            downtime_ms: t0.elapsed().as_millis() as u64,
+            egress_before,
+            egress_after,
+        })
+    }
+    .await;
+
+    // 失败路径上如果旧服务仍活着（例如停服失败/替换失败），把维护接管撤掉的引用恢复，
+    // 不要让一次失败的升级把用户规则永久留在禁用状态。
+    if outcome.is_err() && was_active {
+        let active = runtime::status(id).await["active"].as_bool().unwrap_or(false);
+        if active {
+            let _ = impact::restore(state, id).await;
+        }
+    }
+    outcome
 }
 
 /// 换回旧内核并重启。返回的永远是 Err —— 它只在上一步已经失败时才被调用。
@@ -1334,22 +1437,32 @@ async fn rollback(
     backup: Option<&PathBuf>,
     reason: String,
     job: Option<&Arc<Mutex<JobState>>>,
+    state: &LandscapeApp,
 ) -> String {
     let service = runtime::spec(id).service;
     let bin = runtime::bin_path(id);
     if let Some(h) = job {
         set(id, h, |s| {
             s.rolled_back = true;
-            s.stage = "gating".into();
+            s.stage = "rolling_back".into();
+            s.progress = 99;
             s.message = "新内核不可用，正在换回旧内核".into();
         });
     }
     let _ = runtime::run_timeout("systemctl", &["stop", service], 30).await;
-    let _ = std::fs::remove_file(&bin);
     if let Some(b) = backup {
-        let _ = std::fs::rename(b, &bin);
-        let _ = runtime::run_timeout("systemctl", &["start", service], 60).await;
-        let _ = runtime::wait_listening(id, 30).await;
+        // 目标路径上可能还是新包；rename 直接原子覆盖，不要先 remove 出空窗。
+        let restored = std::fs::rename(b, &bin);
+        let (code, _, _) = runtime::run_timeout("systemctl", &["start", service], 60)
+            .await
+            .unwrap_or((1, String::new(), String::new()));
+        let listening = runtime::wait_listening(id, 30).await;
+        if code == 0 && listening {
+            let _ = impact::restore(state, id).await;
+        }
+        if let Err(e) = restored {
+            return format!("{reason}\n旧内核恢复失败：{e}");
+        }
         let v = runtime::binary_version(id).await;
         write_manifest(
             id,
@@ -1365,7 +1478,12 @@ async fn rollback(
         );
         format!("{reason}\n旧内核已恢复并重新启动。")
     } else {
-        let _ = runtime::run_timeout("systemctl", &["start", service], 60).await;
+        let (code, _, _) = runtime::run_timeout("systemctl", &["start", service], 60)
+            .await
+            .unwrap_or((1, String::new(), String::new()));
+        if code == 0 && runtime::wait_listening(id, 30).await {
+            let _ = impact::restore(state, id).await;
+        }
         format!("{reason}\n没有可回滚的旧内核。")
     }
 }
@@ -1608,7 +1726,7 @@ fn start_job(
         *s = JobState {
             running: true,
             job_kind: job_kind.into(),
-            stage: "queued".into(),
+            stage: "checking".into(),
             progress: 1,
             message: message.into(),
             channel: channel.map(str::to_string),
@@ -1624,6 +1742,16 @@ fn start_job(
 
 fn finish(id: AppId, h: Arc<Mutex<JobState>>, r: Result<Value, String>, started: Instant) {
     let ms = started.elapsed().as_millis() as u64;
+    let kind = h.lock().map(|s| s.job_kind.clone()).unwrap_or_default();
+    let skipped_msg = match kind.as_str() {
+        "upload" => "上传包与已装内核字节一致，未替换",
+        _ => "已是最新版本",
+    };
+    let fail_msg = match kind.as_str() {
+        "rollback" => "回滚失败",
+        "upload" => "上传安装失败",
+        _ => "升级失败",
+    };
     match r {
         Ok(v) => {
             let skipped = v["skipped"].as_bool().unwrap_or(false);
@@ -1636,7 +1764,7 @@ fn finish(id: AppId, h: Arc<Mutex<JobState>>, r: Result<Value, String>, started:
                 s.stage = "done".into();
                 s.skipped = skipped;
                 if skipped {
-                    s.message = "已是最新版本".into();
+                    s.message = skipped_msg.into();
                 } else if s.message.is_empty() || s.message.starts_with("准备") {
                     s.message = format!("完成（{ms} ms）");
                 }
@@ -1648,7 +1776,7 @@ fn finish(id: AppId, h: Arc<Mutex<JobState>>, r: Result<Value, String>, started:
             s.finished_at = Some(now_secs());
             s.stage = "failed".into();
             s.error = Some(e.clone());
-            s.message = "升级失败".into();
+            s.message = fail_msg.into();
         }),
     }
     sweep(id);
@@ -1656,15 +1784,20 @@ fn finish(id: AppId, h: Arc<Mutex<JobState>>, r: Result<Value, String>, started:
 
 // ---------------------------------------------------------------- 对外：升级
 
-pub fn start_upgrade(id: AppId, ch: Channel, force: bool) -> Result<Value, String> {
+pub fn start_upgrade(
+    id: AppId,
+    ch: Channel,
+    force: bool,
+    state: LandscapeApp,
+) -> Result<Value, String> {
     let h = start_job(id, "upgrade", Some(ch.as_str()), "准备升级")?;
-    tokio::spawn(async move { run_job(id, ch, force, h).await });
+    tokio::spawn(async move { run_job(id, ch, force, h, state).await });
     Ok(job_snapshot(id))
 }
 
-async fn run_job(id: AppId, ch: Channel, force: bool, h: Arc<Mutex<JobState>>) {
+async fn run_job(id: AppId, ch: Channel, force: bool, h: Arc<Mutex<JobState>>, state: LandscapeApp) {
     let started = Instant::now();
-    let r = run_job_inner(id, ch, force, &h).await;
+    let r = run_job_inner(id, ch, force, &h, &state).await;
     finish(id, h, r, started);
 }
 
@@ -1673,9 +1806,10 @@ async fn run_job_inner(
     ch: Channel,
     force: bool,
     h: &Arc<Mutex<JobState>>,
+    state: &LandscapeApp,
 ) -> Result<Value, String> {
     set(id, h, |s| {
-        s.stage = "resolving".into();
+        s.stage = "checking".into();
         s.progress = 2;
         s.message = "查询上游最新版本".into();
     });
@@ -1719,13 +1853,13 @@ async fn run_job_inner(
 
     set(id, h, |s| {
         s.to = Some(to.clone());
-        s.stage = "installing".into();
-        s.progress = 96;
+        s.stage = "verifying".into();
+        s.progress = 92;
         s.message = format!("新内核自检通过：{real}");
     });
 
     let tmp_bin = runtime::bin_dir(id).join(".kernel-next");
-    let report = swap_in(id, &tmp_bin, Some(h)).await?;
+    let report = swap_in(id, &tmp_bin, Some(h), true, state).await?;
     let now = runtime::binary_version(id).await;
 
     write_manifest(
@@ -1763,17 +1897,17 @@ async fn run_job_inner(
 
 // ---------------------------------------------------------------- 对外：回滚
 
-pub fn start_rollback(id: AppId) -> Result<Value, String> {
+pub fn start_rollback(id: AppId, state: LandscapeApp) -> Result<Value, String> {
     let h = start_job(id, "rollback", None, "准备回滚")?;
-    tokio::spawn(async move { run_rollback(id, h).await });
+    tokio::spawn(async move { run_rollback(id, h, state).await });
     Ok(job_snapshot(id))
 }
 
-async fn run_rollback(id: AppId, h: Arc<Mutex<JobState>>) {
+async fn run_rollback(id: AppId, h: Arc<Mutex<JobState>>, state: LandscapeApp) {
     let started = Instant::now();
     let r: Result<Value, String> = async {
         set(id, &h, |s| {
-            s.stage = "resolving".into();
+            s.stage = "checking".into();
             s.progress = 5;
             s.message = "查找可回滚的内核".into();
         });
@@ -1789,7 +1923,7 @@ async fn run_rollback(id: AppId, h: Arc<Mutex<JobState>>) {
             s.message = format!("回滚到 {}", short_of(&target));
         });
 
-        let report = swap_in(id, &bak, Some(&h)).await?;
+        let report = swap_in(id, &bak, Some(&h), false, &state).await?;
         let now = runtime::binary_version(id).await;
         write_manifest(
             id,
@@ -1857,12 +1991,13 @@ pub fn start_upload(
     filename: String,
     expect_sha: Option<String>,
     force: bool,
+    state: LandscapeApp,
 ) -> Result<Value, String> {
     if bytes.is_empty() {
         return Err("上传内容为空".to_string());
     }
     let h = start_job(id, "upload", None, "准备安装上传的内核包")?;
-    tokio::spawn(async move { run_upload(id, bytes, filename, expect_sha, force, h).await });
+    tokio::spawn(async move { run_upload(id, bytes, filename, expect_sha, force, h, state).await });
     Ok(job_snapshot(id))
 }
 
@@ -1873,6 +2008,7 @@ async fn run_upload(
     expect_sha: Option<String>,
     force: bool,
     h: Arc<Mutex<JobState>>,
+    state: LandscapeApp,
 ) {
     let started = Instant::now();
     let r: Result<Value, String> = async {
@@ -1901,7 +2037,7 @@ async fn run_upload(
         let archive = classify_upload(&pkg, &filename).await;
 
         set(id, &h, |s| {
-            s.stage = "installing".into();
+            s.stage = "verifying".into();
             s.progress = 60;
             s.message = "解包并自检上传的内核".into();
         });
@@ -1933,7 +2069,7 @@ async fn run_upload(
         }
         set(id, &h, |s| s.message = format!("上传包自检通过：{line}"));
 
-        let report = swap_in(id, &tmp_bin, Some(&h)).await?;
+        let report = swap_in(id, &tmp_bin, Some(&h), true, &state).await?;
         let now = runtime::binary_version(id).await;
         write_manifest(
             id,
