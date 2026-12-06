@@ -11,6 +11,7 @@ pub mod insight;
 pub mod kernel;
 pub mod runtime;
 pub mod tun_link;
+pub mod wiring;
 
 use std::path::PathBuf;
 
@@ -852,6 +853,8 @@ async fn app_start(State(state): State<LandscapeApp>, Path(kind): Path<String>) 
             Err(reason) => serde_json::json!({ "registered": false, "reason": reason }),
         };
     }
+    // Phase 1 只更新影子接线/默认 scope 的观测状态；不发布 SystemFlow，也不改流量。
+    wiring::on_app_started(id).await;
     // 端口真的起来了才回放停用时置灰的引用：进程没起来就恢复，等于把流量
     // 重新导进一个没人听的端口。启动失败时快照原样留着，下次启动再试。
     if report["listening"].as_bool().unwrap_or(false) || !is_proxy_app(id) {
@@ -882,6 +885,8 @@ async fn app_stop(State(state): State<LandscapeApp>, Path(kind): Path<String>) -
     if id == AppId::Mihomo {
         tun_link::unregister(&state).await;
     }
+    // Phase 1 只把观测行改成 detached / manual_hold；影子 SystemFlow 不发布。
+    wiring::on_app_stopped(id).await;
     Ok(Json(report))
 }
 
@@ -903,6 +908,7 @@ async fn app_disable(State(state): State<LandscapeApp>, Path(kind): Path<String>
     if id == AppId::Mihomo {
         tun_link::unregister(&state).await;
     }
+    wiring::on_app_stopped(id).await;
     report["impact"] = impact;
     // 停用后配置全留，只把「在不在系统里」这个标记翻过去。写失败不影响停用本身，
     // 但要在返回里说清楚，否则界面会以为已经停用了。
@@ -1073,6 +1079,7 @@ async fn app_uninstall(State(state): State<LandscapeApp>, Path(kind): Path<Strin
     }
     // 应用本体和配置都没了，留着这条「还有 N 条待恢复」的记录只会误导下一次判断。
     impact::drop_snapshot(id.key());
+    wiring::on_app_uninstalled(id).await;
     Ok(Json(report))
 }
 

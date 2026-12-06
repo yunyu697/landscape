@@ -392,6 +392,10 @@ pub(crate) async fn build_app(
     // 作业线程只做非阻塞入队，DB 写失败不会影响升级/回滚/上传本身。
     crate::apps::kernel::init_job_store(db_store_provider.db());
 
+    // Phase 1：按 mihomo 当前运行态幂等回填 app_wiring / 默认 LAN scope /
+    // SystemFlow 影子行。只写观测元数据，不创建 flow_configs，不改旧流量路径。
+    crate::apps::wiring::init(db_store_provider.db()).await;
+
     // 面板自己重启时 mihomo 是独立单元、不会跟着重启：网卡还在，但路由槽是进程内
     // 状态，丢了就会出现「规则指着 TUN、流量却没反应」。mihomo 自己重启还会重建
     // 网卡、ifindex 跟着变，eBPF 只认数字。这活儿必须一直守着，不能只在启动时做一次。

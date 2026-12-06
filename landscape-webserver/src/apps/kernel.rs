@@ -1766,6 +1766,8 @@ async fn swap_in(
 
         // 新内核已经通过启动和出口闸门，按快照把维护期间撤下的引用放回去。
         let _ = impact::restore(state, id).await;
+        // 升级重启不经过 app_start 路由；这里补一次影子接线/scope 观测同步。
+        crate::apps::wiring::on_app_started(id).await;
 
         Ok(SwapReport {
             downtime_ms: t0.elapsed().as_millis() as u64,
@@ -1781,6 +1783,7 @@ async fn swap_in(
         let active = runtime::status(id).await["active"].as_bool().unwrap_or(false);
         if active {
             let _ = impact::restore(state, id).await;
+            crate::apps::wiring::on_app_started(id).await;
         }
     }
     outcome

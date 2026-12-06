@@ -233,6 +233,12 @@ pub fn build_apps_openapi_router() -> OpenApiRouter<LandscapeApp> {
     OpenApiRouter::new().merge(get_apps_paths())
 }
 
+/// /app-wirings、/scopes、/system-flows、/failover-events、/migration —
+/// Phase 1 只读观测面。
+pub fn build_wiring_openapi_router() -> OpenApiRouter<LandscapeApp> {
+    crate::apps::wiring::get_wiring_paths()
+}
+
 /// /metrics — monitoring metrics
 pub fn build_metrics_openapi_router() -> OpenApiRouter<LandscapeApp> {
     OpenApiRouter::new().merge(get_metric_paths())
@@ -334,6 +340,10 @@ pub fn build_full_openapi_spec() -> utoipa::openapi::OpenApi {
     let (_, mut apps_openapi) = build_apps_openapi_router().split_for_parts();
     prefix_paths(&mut apps_openapi, "/api/v1/apps");
     spec.merge(apps_openapi);
+
+    let (_, mut wiring_openapi) = build_wiring_openapi_router().split_for_parts();
+    prefix_paths(&mut wiring_openapi, "/api/v1");
+    spec.merge(wiring_openapi);
 
     // /api/v1/metrics
     let (_, mut metrics_openapi) = build_metrics_openapi_router().split_for_parts();
@@ -437,6 +447,10 @@ pub fn build_full_openapi_spec() -> utoipa::openapi::OpenApi {
         {
             "name": "Gateway",
             "tags": ["Gateway"]
+        },
+        {
+            "name": "App Wiring",
+            "tags": ["AppWiring"]
         }
     ]);
     spec.extensions
