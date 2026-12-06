@@ -165,5 +165,5 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-06 | Step 1 落地：新增 `update_jobs` / `update_scope_actions` 迁移与实体，migration crate 约束测试通过 |
 | 2026-12-06 | Step 2 / 6 落地：`JobState` 补 `job_kind`、`interrupted_stage`，`channel` 改可空；前端回滚/上传分支改读 `job_kind` |
 | 2026-12-06 | Step 3 落地：`swap_in` 拆 `backing_up → quiescing → installing → restarting → gating`；`rollback` 改原子覆盖；`quiescing` 暂复用 impact 快照 |
-| 2026-12-06 | Step 4 部分：`finish` 按 `job_kind` 区分升级/回滚/上传的终态文案；自动回滚仍落 `failed + rolled_back=1` |
+| 2026-12-06 | Step 4 落地：`run_job` 统一三条入口，`install_plan` 收口替换/重启/闸门/manifest；只有 `upgrade` 允许自动回滚，`rollback`/`upload` 失败强制 `rolled_back=0` |
 | 2026-12-06 | Step 5 落地：`load_job` 按早/后段分流并落 `interrupted_stage`；`reconcile` 判定矩阵、备份按文件名排序、`installing` 恢复停服前二进制；新增核对接口与前端按钮 |

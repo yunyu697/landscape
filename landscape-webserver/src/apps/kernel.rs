@@ -1431,6 +1431,7 @@ async fn swap_in(
     new_bin: &Path,
     job: Option<&Arc<Mutex<JobState>>>,
     backup_current: bool,
+    auto_rollback: bool,
     state: &LandscapeApp,
 ) -> Result<SwapReport, String> {
     let s = runtime::spec(id);
@@ -1515,21 +1516,23 @@ async fn swap_in(
         }
         let (code, _, err) = runtime::run_timeout("systemctl", &["start", s.service], 60).await?;
         if code != 0 {
-            return Err(rollback(id, backup.as_ref(), format!("启动失败：{}", err.trim()), job, state)
-                .await);
+            let msg = format!("启动失败：{}", err.trim());
+            return if auto_rollback {
+                Err(rollback(id, backup.as_ref(), msg, job, state).await)
+            } else {
+                Err(msg)
+            };
         }
         let listening = runtime::wait_listening(id, 60).await;
         let alive = runtime::status(id).await["active"].as_bool().unwrap_or(false);
         if !listening && !alive {
             let tail = runtime::logs(id, 15).await;
-            return Err(rollback(
-                id,
-                backup.as_ref(),
-                format!("新内核没起来，已回滚。最近日志：\n{tail}"),
-                job,
-                state,
-            )
-            .await);
+            let msg = format!("新内核没起来。最近日志：\n{tail}");
+            return if auto_rollback {
+                Err(rollback(id, backup.as_ref(), msg, job, state).await)
+            } else {
+                Err(msg)
+            };
         }
 
         if let Some(h) = job {
@@ -1553,14 +1556,12 @@ async fn swap_in(
         }
         if before_ok && egress_after == Some(false) {
             let tail = runtime::logs(id, 15).await;
-            return Err(rollback(
-                id,
-                backup.as_ref(),
-                format!("新内核端口在听但出口不通（升级前是通的），已回滚。最近日志：\n{tail}"),
-                job,
-                state,
-            )
-            .await);
+            let msg = format!("新内核端口在听但出口不通（升级前是通的）。最近日志：\n{tail}");
+            return if auto_rollback {
+                Err(rollback(id, backup.as_ref(), msg, job, state).await)
+            } else {
+                Err(msg)
+            };
         }
 
         // 新内核已经通过启动和出口闸门，按快照把维护期间撤下的引用放回去。
@@ -1597,7 +1598,8 @@ async fn rollback(
     let bin = runtime::bin_path(id);
     if let Some(h) = job {
         set(id, h, |s| {
-            s.rolled_back = true;
+            // 只有确实有备份可恢复，才预置“已回滚”；恢复失败会在下面改回 false。
+            s.rolled_back = backup.is_some();
             s.stage = "rolling_back".into();
             s.progress = 99;
             s.message = "新内核不可用，正在换回旧内核".into();
@@ -1611,11 +1613,18 @@ async fn rollback(
             .await
             .unwrap_or((1, String::new(), String::new()));
         let listening = runtime::wait_listening(id, 30).await;
-        if code == 0 && listening {
+        let restore_ok = restored.is_ok() && code == 0 && listening;
+        if restore_ok {
             let _ = impact::restore(state, id).await;
+        } else if let Some(h) = job {
+            // rename 失败或旧内核起不来：不能声称“已回滚”。
+            set(id, h, |s| s.rolled_back = false);
         }
         if let Err(e) = restored {
             return format!("{reason}\n旧内核恢复失败：{e}");
+        }
+        if !restore_ok {
+            return format!("{reason}\n旧内核已换回但服务没有起来。");
         }
         let v = runtime::binary_version(id).await;
         write_manifest(
@@ -1632,6 +1641,9 @@ async fn rollback(
         );
         format!("{reason}\n旧内核已恢复并重新启动。")
     } else {
+        if let Some(h) = job {
+            set(id, h, |s| s.rolled_back = false);
+        }
         let (code, _, _) = runtime::run_timeout("systemctl", &["start", service], 60)
             .await
             .unwrap_or((1, String::new(), String::new()));
@@ -1890,6 +1902,12 @@ fn start_job(
     Ok(h)
 }
 
+/// 终态不变量：`done` 不能带 `rolled_back=1`；`rollback`/`upload` 失败也不能
+/// 借用升级的 `rolled_back` 语义。只有 `upgrade` 的失败态允许保留自动回滚标记。
+fn terminal_rolled_back(kind: &str, ok: bool, rolled_back: bool) -> bool {
+    !ok && kind == "upgrade" && rolled_back
+}
+
 fn finish(id: AppId, h: Arc<Mutex<JobState>>, r: Result<Value, String>, started: Instant) {
     let ms = started.elapsed().as_millis() as u64;
     let kind = h.lock().map(|s| s.job_kind.clone()).unwrap_or_default();
@@ -1912,6 +1930,9 @@ fn finish(id: AppId, h: Arc<Mutex<JobState>>, r: Result<Value, String>, started:
                 s.error = None;
                 s.progress = 100;
                 s.stage = "done".into();
+                s.interrupted_stage = None;
+                // 只有 upgrade 的自动回滚可以带 rolled_back；成功态永远不能带。
+                s.rolled_back = terminal_rolled_back(&kind, true, s.rolled_back);
                 s.skipped = skipped;
                 if skipped {
                     s.message = skipped_msg.into();
@@ -1925,6 +1946,9 @@ fn finish(id: AppId, h: Arc<Mutex<JobState>>, r: Result<Value, String>, started:
             s.ok = Some(false);
             s.finished_at = Some(now_secs());
             s.stage = "failed".into();
+            s.interrupted_stage = None;
+            // rollback/upload 没有“放弃新版本、恢复旧版本”的升级回滚语义。
+            s.rolled_back = terminal_rolled_back(&kind, false, s.rolled_back);
             s.error = Some(e.clone());
             s.message = fail_msg.into();
         }),
@@ -2223,7 +2247,38 @@ pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> 
     Ok(job_snapshot(id))
 }
 
-// ---------------------------------------------------------------- 对外：升级
+// ---------------------------------------------------------------- 对外：作业
+
+/// 三条入口只决定“准备什么”，替换、重启、闸门和终态收口走同一条 `run_job`。
+enum JobRequest {
+    Upgrade { ch: Channel, force: bool },
+    Rollback,
+    Upload {
+        bytes: Vec<u8>,
+        filename: String,
+        expect_sha: Option<String>,
+        force: bool,
+    },
+}
+
+/// 准备阶段只产出“装什么、怎么装”，替换/重启/闸门/终态由 `install_plan` 统一收口。
+struct JobPlan {
+    from: Option<String>,
+    to: String,
+    tmp_bin: PathBuf,
+    backup_current: bool,
+    auto_rollback: bool,
+    manifest: Manifest,
+    source: String,
+    extra: Value,
+    success_message: String,
+}
+
+enum Prepared {
+    /// 已是最新 / 同字节：不替换，但仍要落 `done + skipped=1`。
+    Skip(Value),
+    Install(JobPlan),
+}
 
 pub fn start_upgrade(
     id: AppId,
@@ -2232,23 +2287,95 @@ pub fn start_upgrade(
     state: LandscapeApp,
 ) -> Result<Value, String> {
     let h = start_job(id, "upgrade", Some(ch.as_str()), "准备升级")?;
-    tokio::spawn(async move { run_job(id, ch, force, h, state).await });
+    tokio::spawn(async move { run_job(id, JobRequest::Upgrade { ch, force }, h, state).await });
     Ok(job_snapshot(id))
 }
 
-async fn run_job(id: AppId, ch: Channel, force: bool, h: Arc<Mutex<JobState>>, state: LandscapeApp) {
+async fn run_job(id: AppId, req: JobRequest, h: Arc<Mutex<JobState>>, state: LandscapeApp) {
     let started = Instant::now();
-    let r = run_job_inner(id, ch, force, &h, &state).await;
+    let r = match req {
+        JobRequest::Upgrade { ch, force } => match prepare_upgrade(id, ch, force, &h).await {
+            Ok(Prepared::Skip(v)) => Ok(v),
+            Ok(Prepared::Install(plan)) => install_plan(id, plan, &h, &state).await,
+            Err(e) => Err(e),
+        },
+        JobRequest::Rollback => match prepare_rollback(id, &h).await {
+            Ok(Prepared::Skip(v)) => Ok(v),
+            Ok(Prepared::Install(plan)) => install_plan(id, plan, &h, &state).await,
+            Err(e) => Err(e),
+        },
+        JobRequest::Upload { bytes, filename, expect_sha, force } => {
+            match prepare_upload(id, bytes, filename, expect_sha, force, &h).await {
+                Ok(Prepared::Skip(v)) => Ok(v),
+                Ok(Prepared::Install(plan)) => install_plan(id, plan, &h, &state).await,
+                Err(e) => Err(e),
+            }
+        }
+    };
     finish(id, h, r, started);
 }
 
-async fn run_job_inner(
+async fn install_plan(
+    id: AppId,
+    plan: JobPlan,
+    h: &Arc<Mutex<JobState>>,
+    state: &LandscapeApp,
+) -> Result<Value, String> {
+    let JobPlan {
+        from,
+        to,
+        tmp_bin,
+        backup_current,
+        auto_rollback,
+        mut manifest,
+        source,
+        extra,
+        success_message,
+    } = plan;
+    let report = swap_in(
+        id,
+        &tmp_bin,
+        Some(h),
+        backup_current,
+        auto_rollback,
+        state,
+    )
+    .await?;
+    let now = runtime::binary_version(id).await;
+    manifest.installed_at = now_secs();
+    write_manifest(id, &manifest);
+    set(id, h, |s| {
+        s.to = Some(to.clone());
+        s.stage = "done".into();
+        s.progress = 100;
+        s.downtime_ms = Some(report.downtime_ms);
+        s.egress_before = report.egress_before;
+        s.egress_after = report.egress_after;
+        s.source = Some(source.clone());
+        s.message = success_message.clone();
+    });
+    let mut out = json!({
+        "from": from,
+        "to": to,
+        "version": now,
+        "downtime_ms": report.downtime_ms,
+        "egress_before": report.egress_before,
+        "egress_after": report.egress_after,
+    });
+    if let Value::Object(extra) = extra {
+        if let Value::Object(map) = &mut out {
+            map.extend(extra);
+        }
+    }
+    Ok(out)
+}
+
+async fn prepare_upgrade(
     id: AppId,
     ch: Channel,
     force: bool,
     h: &Arc<Mutex<JobState>>,
-    state: &LandscapeApp,
-) -> Result<Value, String> {
+) -> Result<Prepared, String> {
     set(id, h, |s| {
         s.stage = "checking".into();
         s.progress = 2;
@@ -2284,9 +2411,14 @@ async fn run_job_inner(
             set(id, h, |s| {
                 s.stage = "done".into();
                 s.progress = 100;
+                s.skipped = true;
                 s.message = format!("已是最新的 {v}");
             });
-            return Ok(json!({ "skipped": true, "reason": "already_latest", "version": v }));
+            return Ok(Prepared::Skip(json!({
+                "skipped": true,
+                "reason": "already_latest",
+                "version": v
+            })));
         }
     }
 
@@ -2294,45 +2426,30 @@ async fn run_job_inner(
 
     set(id, h, |s| {
         s.to = Some(to.clone());
+        s.sha256 = asset.sha256.clone();
         s.stage = "verifying".into();
         s.progress = 92;
         s.message = format!("新内核自检通过：{real}");
     });
 
     let tmp_bin = runtime::bin_dir(id).join(".kernel-next");
-    let report = swap_in(id, &tmp_bin, Some(h), true, state).await?;
-    let now = runtime::binary_version(id).await;
-
-    write_manifest(
-        id,
-        &Manifest {
+    Ok(Prepared::Install(JobPlan {
+        from,
+        to: to.clone(),
+        tmp_bin,
+        backup_current: true,
+        auto_rollback: true,
+        manifest: Manifest {
             version: Some(to.clone()),
             tag: Some(rel.tag.clone()),
             channel: Some(ch.as_str().into()),
             sha256: asset.sha256.clone(),
             source: Some(mirror.clone()),
-            installed_at: now_secs(),
+            installed_at: 0,
         },
-    );
-
-    set(id, h, |s| {
-        s.stage = "done".into();
-        s.progress = 100;
-        s.downtime_ms = Some(report.downtime_ms);
-        s.egress_before = report.egress_before;
-        s.egress_after = report.egress_after;
-        s.source = Some(mirror.clone());
-        s.message = format!("已升级到 {to}");
-    });
-    Ok(json!({
-        "from": from,
-        "to": to,
-        "version": now,
-        "mirror": mirror,
-        "downtime_ms": report.downtime_ms,
-        "egress_before": report.egress_before,
-        "egress_after": report.egress_after,
-        "sha256": asset.sha256,
+        source: mirror.clone(),
+        extra: json!({ "mirror": mirror, "sha256": asset.sha256 }),
+        success_message: format!("已升级到 {to}"),
     }))
 }
 
@@ -2340,60 +2457,51 @@ async fn run_job_inner(
 
 pub fn start_rollback(id: AppId, state: LandscapeApp) -> Result<Value, String> {
     let h = start_job(id, "rollback", None, "准备回滚")?;
-    tokio::spawn(async move { run_rollback(id, h, state).await });
+    tokio::spawn(async move { run_job(id, JobRequest::Rollback, h, state).await });
     Ok(job_snapshot(id))
 }
 
-async fn run_rollback(id: AppId, h: Arc<Mutex<JobState>>, state: LandscapeApp) {
-    let started = Instant::now();
-    let r: Result<Value, String> = async {
-        set(id, &h, |s| {
-            s.stage = "checking".into();
-            s.progress = 5;
-            s.message = "查找可回滚的内核".into();
-        });
-        let bak = newest_backup(id).await.ok_or_else(|| "没有可回滚的备份内核".to_string())?;
-        let target = binary_line(&bak, id)
-            .await
-            .ok_or_else(|| format!("备份内核无法运行，拒绝回滚：{}", bak.display()))?;
-        let from = runtime::binary_version(id).await;
-        set(id, &h, |s| {
-            s.from = from.clone();
-            s.to = Some(target.clone());
-            s.source = Some("rollback".into());
-            s.message = format!("回滚到 {}", short_of(&target));
-        });
+async fn prepare_rollback(
+    id: AppId,
+    h: &Arc<Mutex<JobState>>,
+) -> Result<Prepared, String> {
+    set(id, h, |s| {
+        s.stage = "checking".into();
+        s.progress = 5;
+        s.message = "查找可回滚的内核".into();
+    });
+    let bak = newest_backup(id).await.ok_or_else(|| "没有可回滚的备份内核".to_string())?;
+    let target = binary_line(&bak, id)
+        .await
+        .ok_or_else(|| format!("备份内核无法运行，拒绝回滚：{}", bak.display()))?;
+    let from = runtime::binary_version(id).await;
+    let bak_sha = sha256_file(&bak);
+    set(id, h, |s| {
+        s.from = from.clone();
+        s.to = Some(target.clone());
+        s.sha256 = bak_sha.clone();
+        s.source = Some("rollback".into());
+        s.message = format!("回滚到 {}", short_of(&target));
+    });
 
-        let report = swap_in(id, &bak, Some(&h), false, &state).await?;
-        let now = runtime::binary_version(id).await;
-        write_manifest(
-            id,
-            &Manifest {
-                version: Some(target.clone()),
-                tag: None,
-                channel: Some("rollback".into()),
-                sha256: sha256_file(&runtime::bin_path(id)),
-                source: Some("rollback".into()),
-                installed_at: now_secs(),
-            },
-        );
-        set(id, &h, |s| {
-            s.downtime_ms = Some(report.downtime_ms);
-            s.egress_before = report.egress_before;
-            s.egress_after = report.egress_after;
-            s.message = format!("已回滚到 {}", short_of(&target));
-        });
-        Ok(json!({
-            "from": from,
-            "to": target,
-            "version": now,
-            "downtime_ms": report.downtime_ms,
-            "egress_before": report.egress_before,
-            "egress_after": report.egress_after,
-        }))
-    }
-    .await;
-    finish(id, h, r, started);
+    Ok(Prepared::Install(JobPlan {
+        from,
+        to: target.clone(),
+        tmp_bin: bak,
+        backup_current: false,
+        auto_rollback: false,
+        manifest: Manifest {
+            version: Some(target.clone()),
+            tag: None,
+            channel: Some("rollback".into()),
+            sha256: bak_sha,
+            source: Some("rollback".into()),
+            installed_at: 0,
+        },
+        source: "rollback".into(),
+        extra: json!({}),
+        success_message: format!("已回滚到 {}", short_of(&target)),
+    }))
 }
 
 fn short_of(line: &str) -> String {
@@ -2438,113 +2546,105 @@ pub fn start_upload(
         return Err("上传内容为空".to_string());
     }
     let h = start_job(id, "upload", None, "准备安装上传的内核包")?;
-    tokio::spawn(async move { run_upload(id, bytes, filename, expect_sha, force, h, state).await });
+    tokio::spawn(async move {
+        run_job(
+            id,
+            JobRequest::Upload { bytes, filename, expect_sha, force },
+            h,
+            state,
+        )
+        .await
+    });
     Ok(job_snapshot(id))
 }
 
-async fn run_upload(
+async fn prepare_upload(
     id: AppId,
     bytes: Vec<u8>,
     filename: String,
     expect_sha: Option<String>,
     force: bool,
-    h: Arc<Mutex<JobState>>,
-    state: LandscapeApp,
-) {
-    let started = Instant::now();
-    let r: Result<Value, String> = async {
-        set(id, &h, |s| {
-            s.stage = "verifying".into();
-            s.progress = 4;
-            s.message = "校验上传文件".into();
-        });
-        let got = sha256_hex(&bytes);
-        if let Some(want) = &expect_sha {
-            if !want.eq_ignore_ascii_case(&got) {
-                return Err(format!("sha256 不符：期望 {want}，实际 {got}"));
-            }
+    h: &Arc<Mutex<JobState>>,
+) -> Result<Prepared, String> {
+    set(id, h, |s| {
+        s.stage = "verifying".into();
+        s.progress = 4;
+        s.message = "校验上传文件".into();
+    });
+    let got = sha256_hex(&bytes);
+    if let Some(want) = &expect_sha {
+        if !want.eq_ignore_ascii_case(&got) {
+            return Err(format!("sha256 不符：期望 {want}，实际 {got}"));
         }
-        let from = runtime::binary_version(id).await;
-        set(id, &h, |s| {
-            s.from = from.clone();
-            s.bytes = Some(bytes.len() as u64);
-            s.sha256 = Some(got.clone());
-            s.source = Some("upload".into());
-            s.message = format!("已收到 {}（{}）", filename, fmt_mb(bytes.len() as u64));
-        });
-
-        let pkg = upload_file(id);
-        std::fs::write(&pkg, &bytes).map_err(|e| format!("写临时文件失败：{e}"))?;
-        let archive = classify_upload(&pkg, &filename).await;
-
-        set(id, &h, |s| {
-            s.stage = "verifying".into();
-            s.progress = 60;
-            s.message = "解包并自检上传的内核".into();
-        });
-        let tmp_bin = runtime::bin_dir(id).join(".kernel-next");
-        let line = unpack_and_check(id, archive, &pkg, &tmp_bin, "").await?;
-        let version = pick_version(&line).unwrap_or_else(|| line.clone());
-        let _ = std::fs::remove_file(&pkg);
-
-        // 跳过只有一个正当理由：字节和本机这份完全一样。
-        // 别拿版本号比——同版本号可能是另一种构建（v3 / compatible / 用户自己编的），
-        // 用户特意传上来就是要换掉它，按版本号跳过等于把包丢了还告诉他「已是最新」。
-        if !force {
-            let bin = runtime::bin_path(id);
-            let same_bytes = match (sha256_file(&bin), sha256_file(&tmp_bin)) {
-                (Some(a), Some(b)) => a == b,
-                _ => false,
-            };
-            if same_bytes {
-                let _ = std::fs::remove_file(&tmp_bin);
-                set(id, &h, |s| {
-                    s.to = Some(version.clone());
-                    s.stage = "done".into();
-                    s.progress = 100;
-                    s.skipped = true;
-                    s.message = format!("与本机内核字节一致：{version}");
-                });
-                return Ok(json!({ "skipped": true, "reason": "same_bytes", "version": version }));
-            }
-        }
-        set(id, &h, |s| s.message = format!("上传包自检通过：{line}"));
-
-        let report = swap_in(id, &tmp_bin, Some(&h), true, &state).await?;
-        let now = runtime::binary_version(id).await;
-        write_manifest(
-            id,
-            &Manifest {
-                version: Some(version.clone()),
-                tag: None,
-                channel: Some("upload".into()),
-                sha256: Some(got.clone()),
-                source: Some("upload".into()),
-                installed_at: now_secs(),
-            },
-        );
-        set(id, &h, |s| {
-            s.stage = "done".into();
-            s.progress = 100;
-            s.downtime_ms = Some(report.downtime_ms);
-            s.egress_before = report.egress_before;
-            s.egress_after = report.egress_after;
-            s.to = Some(version.clone());
-            s.message = format!("已安装上传的 {version}");
-        });
-        Ok(json!({
-            "from": from,
-            "to": version,
-            "version": now,
-            "downtime_ms": report.downtime_ms,
-            "egress_before": report.egress_before,
-            "egress_after": report.egress_after,
-            "sha256": got,
-            "source": "upload",
-        }))
     }
-    .await;
-    finish(id, h, r, started);
+    let from = runtime::binary_version(id).await;
+    set(id, h, |s| {
+        s.from = from.clone();
+        s.bytes = Some(bytes.len() as u64);
+        s.sha256 = Some(got.clone());
+        s.source = Some("upload".into());
+        s.message = format!("已收到 {}（{}）", filename, fmt_mb(bytes.len() as u64));
+    });
+
+    let pkg = upload_file(id);
+    std::fs::write(&pkg, &bytes).map_err(|e| format!("写临时文件失败：{e}"))?;
+    let archive = classify_upload(&pkg, &filename).await;
+
+    set(id, h, |s| {
+        s.stage = "verifying".into();
+        s.progress = 60;
+        s.message = "解包并自检上传的内核".into();
+    });
+    let tmp_bin = runtime::bin_dir(id).join(".kernel-next");
+    let line = unpack_and_check(id, archive, &pkg, &tmp_bin, "").await?;
+    let version = pick_version(&line).unwrap_or_else(|| line.clone());
+    let _ = std::fs::remove_file(&pkg);
+
+    // 跳过只有一个正当理由：字节和本机这份完全一样。
+    // 别拿版本号比——同版本号可能是另一种构建（v3 / compatible / 用户自己编的），
+    // 用户特意传上来就是要换掉它，按版本号跳过等于把包丢了还告诉他「已是最新」。
+    if !force {
+        let bin = runtime::bin_path(id);
+        let same_bytes = match (sha256_file(&bin), sha256_file(&tmp_bin)) {
+            (Some(a), Some(b)) => a == b,
+            _ => false,
+        };
+        if same_bytes {
+            let _ = std::fs::remove_file(&tmp_bin);
+            set(id, h, |s| {
+                s.to = Some(version.clone());
+                s.stage = "done".into();
+                s.progress = 100;
+                s.skipped = true;
+                s.message = format!("与本机内核字节一致：{version}");
+            });
+            return Ok(Prepared::Skip(json!({
+                "skipped": true,
+                "reason": "same_bytes",
+                "version": version
+            })));
+        }
+    }
+    set(id, h, |s| s.message = format!("上传包自检通过：{line}"));
+
+    Ok(Prepared::Install(JobPlan {
+        from,
+        to: version.clone(),
+        tmp_bin,
+        backup_current: true,
+        auto_rollback: false,
+        manifest: Manifest {
+            version: Some(version.clone()),
+            tag: None,
+            channel: Some("upload".into()),
+            sha256: Some(got.clone()),
+            source: Some("upload".into()),
+            installed_at: 0,
+        },
+        source: "upload".into(),
+        extra: json!({ "sha256": got, "source": "upload" }),
+        success_message: format!("已安装上传的 {version}"),
+    }))
 }
 
 fn fmt_mb(n: u64) -> String {
@@ -2748,6 +2848,15 @@ mod tests {
         old.normalize_legacy();
         assert_eq!(old.job_kind, "upgrade");
         assert!(old.channel.is_none());
+    }
+
+    #[test]
+    fn terminal_rolled_back_only_for_failed_upgrade() {
+        assert!(terminal_rolled_back("upgrade", false, true));
+        assert!(!terminal_rolled_back("upgrade", true, true));
+        assert!(!terminal_rolled_back("rollback", false, true));
+        assert!(!terminal_rolled_back("upload", false, true));
+        assert!(!terminal_rolled_back("upgrade", false, false));
     }
 
     #[test]

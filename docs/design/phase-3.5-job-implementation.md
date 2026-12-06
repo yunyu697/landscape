@@ -2,7 +2,7 @@
 
 设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
 
-当前 Step 1、2、3、5、6 已落地；Step 3 的 `quiescing` 先复用现有 `impact::quiesce` 快照，按 scope 的 `update_scope_actions` 写入仍留到 Step 4/7。Step 4 的 `run_job_inner` 分支合并与 Step 7 的 220 实机仍未完成。
+当前 Step 1、2、3、4、5、6 已落地；Step 7 的 220 实机仍未开始。Step 3 的 `quiescing` 先复用现有 `impact::quiesce` 快照，按 scope 的 `update_scope_actions` 写入仍留到 Step 7 联调覆盖。
 
 ## 1. 边界
 
@@ -19,8 +19,8 @@
 | 1 迁移与实体 | 完成 | `m20261206_010000_update_jobs`；`update_jobs` / `update_scope_actions` 实体；migration crate 31 个测试通过，含 12 条作业负例、5 条 scope 动作负例和 up/down |
 | 2 `JobState` 补字段 | 完成 | `job_kind`、`interrupted_stage`、`channel: Option<String>`；旧 JSON 从 channel 推断；WSL `kernel` 模块 12 个单测通过 |
 | 3 拆 `swap_in` | 完成（`quiescing` 复用 impact 快照） | `backing_up` 复制旧二进制、`quiescing` 撤流量、`installing` 停服后原子覆盖、`restarting`/`gating` 进入正常成功路径；`rollback` 改原子覆盖；WSL `cargo check`、全量 48 通过 + 1 忽略、`npm run build` 通过 |
-| 4 统一三条入口 | 进行中 | 三条入口已共用 `start_job(kind, channel, ...)`；`finish` 已按 `job_kind` 写 `done`/`failed` 文案，`upgrade` 自动回滚仍是 `failed + rolled_back=1`；`run_job_inner` 分支合并与 `done + skipped=1` 验收未完成 |
-| 5 重启核对 | 完成（待 220 联调） | `load_job` 早/后段分流并落 `interrupted_stage`；`reconcile_plan` 判定矩阵、`same_version`、`checking` 阶段折叠、按文件名排序的备份列表与 `newest_backup_since`；`reconcile` 主体 + `POST /:kind/kernel/upgrade/reconcile` + 前端核对按钮；WSL `kernel` 15 个单测、全量 51 通过 + 1 忽略 |
+| 4 统一三条入口 | 完成（待 220 联调） | `run_job` 统一调度三条入口，`prepare_upgrade` / `prepare_rollback` / `prepare_upload` 只负责准备输入，`install_plan` 统一替换、重启、闸门、manifest 与终态；只有 `upgrade` 允许自动回滚，`rollback` / `upload` 失败强制 `rolled_back=0`；`done + skipped=1` 由 `finish` 统一收口 |
+| 5 重启核对 | 完成（待 220 联调） | `load_job` 早/后段分流并落 `interrupted_stage`；`reconcile_plan` 判定矩阵、`same_version`、`checking` 阶段折叠、按文件名排序的备份列表与 `newest_backup_since`；`reconcile` 主体 + `POST /:kind/kernel/upgrade/reconcile` + 前端核对按钮；WSL `kernel` 16 个单测、全量 52 通过 + 1 忽略 |
 | 6 前端切 `job_kind` | 完成（待联调） | `KernelJob.job_kind`、`channel: string \| null`；`AppDetail.vue` 回滚/上传分支改读 `job_kind`；`npm run build` 通过 |
 | 7 220 实机 | 未开始 | — |
 
@@ -62,6 +62,17 @@
 - `run_job_inner` 只保留必要的分支：是否下载、是否备份、是否可回滚。
 - `finish` 按 `job_kind` 写终态：`upgrade` 自动回滚成功是 `failed + rolled_back=1`；手动 `rollback` 成功是 `done`；`upload` 同字节是 `done + skipped=1`。
 - 退出条件：三条入口的状态路径与 7.5.3 一致；不存在 `done + rolled_back=1`。
+
+本步已落地的实现细节：
+
+- `JobRequest` 只描述入口意图；`run_job` 统一计时和 `finish`。三条入口不再各自实现一遍“启动 → 收尾”。
+- `prepare_upgrade` / `prepare_rollback` / `prepare_upload` 返回 `Prepared::Skip` 或 `JobPlan`；`JobPlan` 只带 `tmp_bin`、`backup_current`、`auto_rollback`、manifest、来源和成功文案。
+- `install_plan` 统一执行 `swap_in → 读回版本 → 写 manifest → 落 done`，升级/回滚/上传的差异不再复制到三份成功路径里。
+- `swap_in` 新增 `auto_rollback`：只有 `upgrade` 为 true；`rollback` / `upload` 启动或出口失败直接返回 `Err`，不进入 `rolling_back`，也不把 `rolled_back` 置 1。
+- `finish` 统一收口 `done` / `failed`：成功态永远清 `rolled_back`；失败态只有 `upgrade` 保留自动回滚标记；`rollback` / `upload` 失败强制 `rolled_back=0`。
+- 自动回滚只有旧内核真的换回并启动成功才落 `rolled_back=1`；没有备份、rename 失败或旧内核起不来都落 `rolled_back=0`，避免“失败但声称已回滚”。
+- `done + skipped=1` 的两条来源保持独立判据：`upgrade` 比上游版本与 manifest sha，`upload` 只比字节 sha；两者都经 `finish` 落 `done + skipped=1`。
+- 单测 `terminal_rolled_back_only_for_failed_upgrade` 固定终态不变量；WSL `kernel` 16 个单测通过。
 
 ### Step 5：重启核对
 
