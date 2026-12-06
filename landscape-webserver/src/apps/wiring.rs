@@ -64,13 +64,19 @@ fn db() -> Option<DatabaseConnection> {
     WIRING_DB.get().cloned()
 }
 
-/// 注入连接池并做一次启动回填。失败只记日志，不能让旧服务起不来。
+/// 注入连接池并在后台做一次启动回填。失败只记日志，不能让旧服务起不来。
+///
+/// 回填会查 `systemctl` 和内核二进制版本，最坏要等多个 60 秒超时。它只是
+/// Phase 1 的影子观测数据，不能挡在面板 6443 前面；否则一次内核探测卡住
+/// 就会被 `Restart=always` 放大成启动循环。
 pub async fn init(db: DatabaseConnection) {
     let _ = WIRING_DB.set(db.clone());
-    match backfill(&db).await {
-        Ok(report) => tracing::info!(report = %report, "app wiring shadow backfill done"),
-        Err(e) => tracing::warn!("app wiring shadow backfill failed: {e}"),
-    }
+    tokio::spawn(async move {
+        match backfill(&db).await {
+            Ok(report) => tracing::info!(report = %report, "app wiring shadow backfill done"),
+            Err(e) => tracing::warn!("app wiring shadow backfill failed: {e}"),
+        }
+    });
 }
 
 /// mihomo 启动成功后补建/更新接线与默认 scope。只写影子元数据。
