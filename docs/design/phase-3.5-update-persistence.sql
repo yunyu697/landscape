@@ -10,6 +10,8 @@
 -- 3. scope_id / wiring_id 不建外键，保留应用卸载后的历史快照。
 -- 4. stage 迁移图见 update-and-maintenance.md 7.1；SQL 只保证枚举和终态字段，迁移用 Rust CAS 保证。
 -- 5. result=reverted 表示动作已执行、又被中止补偿恢复；noop 不能 reverted。
+-- 6. job_kind 决定作业语义；channel 只用于 upgrade；rollback/upload 的 channel 必须为空。
+-- 7. interrupted_stage 记录进入 reconciling 前的阶段；没有它，quiescing 中止补偿和 rolling_back 失败判定都无从区分。
 
 PRAGMA foreign_keys = ON;
 
@@ -17,11 +19,13 @@ BEGIN;
 
 CREATE TABLE update_jobs (
   job_id                       TEXT PRIMARY KEY,
+  job_kind                     TEXT NOT NULL,
   app_id                       TEXT NOT NULL,
-  channel                      TEXT NOT NULL,
+  channel                      TEXT,
   from_version                 TEXT,
   to_version                   TEXT,
   stage                        TEXT NOT NULL,
+  interrupted_stage            TEXT,
   progress                     INTEGER NOT NULL DEFAULT 0,
   mirror                       TEXT,
   sha256                       TEXT,
@@ -31,15 +35,24 @@ CREATE TABLE update_jobs (
   egress_after                 INTEGER,
   rolled_back                  INTEGER NOT NULL DEFAULT 0,
   restore_active_on_success    INTEGER NOT NULL DEFAULT 1,
+  skipped                      INTEGER NOT NULL DEFAULT 0,
   message                      TEXT NOT NULL DEFAULT '',
+  error                        TEXT,
   started_at                   INTEGER NOT NULL,
   finished_at                  INTEGER,
   created_at                   INTEGER NOT NULL,
   updated_at                   INTEGER NOT NULL,
-  CHECK (channel IN ('stable', 'preview')),
+  CHECK (job_kind IN ('upgrade', 'rollback', 'upload')),
+  CHECK (
+    (job_kind = 'upgrade' AND channel IS NOT NULL AND channel IN ('stable', 'preview'))
+    OR (job_kind IN ('rollback', 'upload') AND channel IS NULL)
+  ),
   CHECK (stage IN ('checking', 'downloading', 'verifying', 'backing_up', 'quiescing',
                    'installing', 'restarting', 'gating', 'rolling_back',
                    'reconciling', 'done', 'failed')),
+  CHECK (interrupted_stage IS NULL OR interrupted_stage IN ('checking', 'downloading', 'verifying', 'backing_up', 'quiescing',
+                   'installing', 'restarting', 'gating', 'rolling_back')),
+  CHECK (stage <> 'reconciling' OR interrupted_stage IS NOT NULL),
   CHECK (progress BETWEEN 0 AND 100),
   CHECK (stage <> 'done' OR progress = 100),
   CHECK (
@@ -49,7 +62,8 @@ CREATE TABLE update_jobs (
   CHECK (egress_before IS NULL OR egress_before IN (0, 1)),
   CHECK (egress_after IS NULL OR egress_after IN (0, 1)),
   CHECK (rolled_back IN (0, 1)),
-  CHECK (restore_active_on_success IN (0, 1))
+  CHECK (restore_active_on_success IN (0, 1)),
+  CHECK (skipped IN (0, 1))
 );
 
 CREATE TABLE update_scope_actions (

@@ -45,7 +45,7 @@ Landscape 的目标是“应用之外零配置”：
 | [app-wiring-contract.md](app-wiring-contract.md) | 闭集应用模型、四张核心表、枚举、API、适配器契约、UI 只读规则 |
 | [scope-failover.md](scope-failover.md) | Scope 解析、主备状态机、故障判定、SystemFlow 编译器、conntrack |
 | [lifecycle-safety.md](lifecycle-safety.md) | quiesce、stop、disable、reenable、uninstall、跨 scope 原子性、失败补偿、影响面预览 |
-| [update-and-maintenance.md](update-and-maintenance.md) | 应用内核升级、镜像校验、维护接管、升级后恢复、作业落库、阶段迁移与重启核对 |
+| [update-and-maintenance.md](update-and-maintenance.md) | 应用内核升级、镜像校验、维护接管、升级后恢复、作业落库、阶段迁移、重启核对、现有 `kernel.rs` 映射 |
 | [addressing-and-ipv6.md](addressing-and-ipv6.md) | 应用 TUN 地址边界、重叠校验、IPv6 策略、DNS AAAA |
 | [dns-and-failover.md](dns-and-failover.md) | DNS 拓扑、scope 标记、缓存失效、direct/drop 行为、应用 DNS 隔离 |
 | [phase-1-migration.md](phase-1-migration.md) | Phase 1 的 DDL、影子 SystemFlow、mihomo 回填、只读 API、错误码边界、验收与回滚 |
@@ -152,3 +152,5 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-06 | 固定 v1 默认：`fallback_action=direct`、`ipv6_policy=direct`；新增 `phase-1-migration.sql`，SQLite 建表、约束与回滚验证通过 |
 | 2026-12-06 | 补 `update_jobs` / `update_scope_actions` DDL 与 `reconciling` 恢复；`scope_actions_json` 改为 API 读模型 |
 | 2026-12-06 | 补作业阶段迁移表、scope 动作 `reverted` 补偿态、重启恢复表与 reconcile 判定；终态字段约束进 SQL |
+| 2026-12-06 | 补 `job_kind`/`error`/`skipped`，校正 `channel` 只用于 upgrade；新增现有 `kernel.rs` 字段/阶段映射与迁移顺序 |
+| 2026-12-06 | 补 `interrupted_stage`：`reconciling` 前记录旧阶段，区分 quiescing 中止补偿与 rolling_back 一律失败 |

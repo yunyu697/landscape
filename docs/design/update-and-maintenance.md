@@ -126,24 +126,34 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `job_id` | UUID | 作业 ID |
+| `job_kind` | enum | `upgrade`/`rollback`/`upload`；决定 `done` 的语义 |
 | `app_id` | enum | 应用 |
-| `channel` | enum | `stable`/`preview` |
-| `from_version` | string/null | 当前版本 |
-| `to_version` | string/null | 目标版本 |
+| `channel` | enum/null | 仅 `upgrade` 使用：`stable`/`preview`；`rollback`/`upload` 为空 |
+| `from_version` | string/null | 操作前版本 |
+| `to_version` | string/null | 本次作业目标版本；`upgrade` 是新包，`rollback` 是备份版本，`upload` 是上传包版本 |
 | `stage` | enum | 见第 7 节 |
-| `progress` | int | 0–100 |
-| `mirror` | string/null | 实际使用的镜像 |
-| `sha256` | string/null | 下载包 sha256 |
+| `interrupted_stage` | enum/null | 进入 `reconciling` 前的阶段；只用于重启核对，终态可保留审计 |
+| `progress` | int | 0–100，仅显示 |
+| `mirror` | string/null | 实际使用的下载镜像；`upload`/`rollback` 为空 |
+| `sha256` | string/null | 目标包 sha256 |
 | `bytes` | int/null | 包大小 |
 | `scope_actions_json` | JSON | 每个 scope 的维护动作；由 `update_scope_actions` 拼出 |
 | `downtime_ms` | int/null | 实际断流 |
 | `egress_before` | bool/null | 升级前出口 |
 | `egress_after` | bool/null | 升级后出口 |
-| `rolled_back` | bool | 是否自动回滚 |
-| `restore_active_on_success` | bool | 无备位时是否恢复 active |
+| `rolled_back` | bool | 是否因升级失败自动回滚；手动 rollback 作业为 false |
+| `restore_active_on_success` | bool | 无备位时是否恢复 active；仅 upgrade 有意义 |
+| `skipped` | bool | 没有替换二进制：已是最新、或上传包与已装字节一致 |
 | `message` | string | 当前阶段说明 |
+| `error` | string/null | 失败原因；UI 展开明细用 |
 | `started_at` | timestamp | 开始时间 |
 | `finished_at` | timestamp/null | 结束时间 |
+
+`running`、`ok`、`mirrors` 不落库：
+
+- `running` = `stage` 不是 `done`/`failed`。
+- `ok` = `stage=done`；`failed` 即使 `rolled_back=true` 也不是 `ok`。
+- `mirrors` 是本次下载的候选测速结果，只存在内存；面板重启后不再展示，避免把过期候选当现状。
 
 `scope_actions_json` 每项：
 
@@ -176,20 +186,24 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `job_id` | TEXT PK | 作业 ID |
+| `job_kind` | TEXT | `upgrade`/`rollback`/`upload` |
 | `app_id` | TEXT | 应用 |
-| `channel` | TEXT | `stable`/`preview` |
-| `from_version` | TEXT/null | 当前版本 |
-| `to_version` | TEXT/null | 目标版本 |
+| `channel` | TEXT/null | 仅 `upgrade`：`stable`/`preview` |
+| `from_version` | TEXT/null | 操作前版本 |
+| `to_version` | TEXT/null | 本次目标版本 |
 | `stage` | TEXT | 见第 7 节 |
+| `interrupted_stage` | TEXT/null | 进入 `reconciling` 前的阶段 |
 | `progress` | INTEGER | 0–100 |
 | `mirror` | TEXT/null | 实际镜像 |
-| `sha256` | TEXT/null | 包校验值 |
+| `sha256` | TEXT/null | 目标包校验值 |
 | `bytes` | INTEGER/null | 包大小 |
 | `downtime_ms` | INTEGER/null | 实际断流 |
 | `egress_before` / `egress_after` | INTEGER/null | 0/1，出口闸门前后 |
 | `rolled_back` | INTEGER | 0/1 |
 | `restore_active_on_success` | INTEGER | 0/1，默认 1 |
+| `skipped` | INTEGER | 0/1，默认 0，表示未替换二进制 |
 | `message` | TEXT | 当前阶段说明 |
+| `error` | TEXT/null | 失败原因 |
 | `started_at` / `finished_at` | INTEGER/null | 起止时间 |
 | `created_at` / `updated_at` | INTEGER | 行时间 |
 
@@ -213,6 +227,8 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
 约束：
 
 - `(job_id, scope_id)` 唯一。
+- `stage=reconciling` 时 `interrupted_stage` 必须非空；它决定核对走“中止补偿”还是“版本判定”。
+- `job_kind=upgrade` 时 `channel` 必须非空且是 `stable`/`preview`；`rollback`/`upload` 时 `channel` 必须为空。SQL 里要写 `channel IS NOT NULL AND channel IN (...)`，只写 `IN` 时 NULL 会让 CHECK 整体变 NULL 而放行。
 - `update_jobs` 不存 `scope_actions_json`；API 的 JSON 由 `update_scope_actions` 拼出。
 - `scope_id`、`before_active`、`switched_to` 不建外键，保留应用卸载后的历史快照。
 - `action_kind=switch_to_standby` 必须有 `switched_to`；fallback/noop 必须为空。
@@ -224,7 +240,7 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
 
 写入顺序：
 
-1. 开始作业：插 `update_jobs(stage=checking)`。
+1. 开始作业：插 `update_jobs(job_kind, stage=checking)`；`upgrade` 同时写 `channel`，`rollback`/`upload` 的 `channel` 为空。
 2. 影响面预览后：按 scope 插 `update_scope_actions(result=pending)`，先确定 `action_kind`。
 3. 进入 `quiescing`：先更新 job stage，再逐 scope 发布 SystemFlow、清缓存/conntrack，成功后把该行 `result` 改为 `success`。
 4. 所有 scope 都 `success`，才允许停服、替换、重启。
@@ -280,33 +296,47 @@ WHERE job_id = ? AND stage = ?;
 
 | 从 → 到 | 触发 | 守卫 / 副作用 |
 |---|---|---|
-| `— → checking` | 接受升级请求 | 建 job；`started_at`；`progress=0`；不碰 scope |
-| `checking → downloading` | 确认有新版本 | 写入 `to_version`；`downloading` 内部可多镜像重试，不换 stage |
-| `checking → done` | 已是最新且 `force=false` | `progress=100`；`finished_at`；`message=already_latest`；不建 scope 行 |
-| `checking → failed` | 上游/版本解析失败 | `finished_at`；不建 scope 行；服务未动 |
-| `downloading → verifying` | 候选包落盘 | 记录 `mirror`、`sha256`、`bytes`；不碰服务 |
-| `downloading → failed` | 所有镜像失败 | `finished_at`；服务未动 |
-| `verifying → backing_up` | 大小、sha256、gzip、版本号全部通过 | 仍不碰服务 |
+| `— → checking` | 接受内核作业 | 建 job；`job_kind` 已定；`started_at`；`progress=0`；不碰 scope |
+| `checking → downloading` | `upgrade` 确认有新版本 | 写入 `to_version`；`downloading` 内部可多镜像重试，不换 stage |
+| `checking → verifying` | `upload` 收到上传包 | 记录候选 `bytes`/`sha256`；不碰服务 |
+| `checking → quiescing` | `rollback` 找到可运行备份，且应用参与 scope | 写入 `to_version`；建 scope 行 `pending` |
+| `checking → installing` | `rollback` 找到可运行备份，且应用不参与 scope | 不建 scope 行；直接替换 |
+| `checking → done` | `upgrade` 已是最新且 `force=false` | `progress=100`；`finished_at`；`skipped=1`；`message=already_latest`；不建 scope 行 |
+| `checking → failed` | 上游、备份或上传包解析失败 | `finished_at`；不建 scope 行；服务未动 |
+| `downloading → verifying` | `upgrade` 候选包落盘 | 记录 `mirror`、`sha256`、`bytes`；不碰服务 |
+| `downloading → failed` | `upgrade` 所有镜像失败 | `finished_at`；服务未动 |
+| `verifying → backing_up` | `upgrade` 大小、sha256、gzip、版本号全部通过 | 仍不碰服务 |
+| `verifying → quiescing` | `upload` 校验通过，且应用参与 scope | 建 scope 行 `pending` |
+| `verifying → installing` | `upload` 校验通过，且应用不参与 scope | 不建 scope 行 |
+| `verifying → done` | `upload` 与已装内核字节一致且 `force=false` | `progress=100`；`finished_at`；`skipped=1`；不替换 |
 | `verifying → failed` | 任一校验失败 | 丢弃候选包；`finished_at`；不重试同一个包 |
-| `backing_up → quiescing` | 备份完成且可读 | 应用参与至少一个 scope；先按影响面建全部 scope 行 `pending` |
-| `backing_up → installing` | 应用不参与任何 scope | 不建 scope 行；直接进入替换 |
-| `backing_up → failed` | 备份失败 | `finished_at`；服务未动 |
+| `backing_up → quiescing` | `upgrade` 备份完成且可读，应用参与 scope | 先按影响面建全部 scope 行 `pending` |
+| `backing_up → installing` | `upgrade` 备份完成，应用不参与任何 scope | 不建 scope 行；直接进入替换 |
+| `backing_up → failed` | `upgrade` 备份失败 | `finished_at`；服务未动 |
 | `quiescing → installing` | 全部 scope 发布成功 | 按 `lifecycle-safety.md` 3.1：先全部编译，再按 `scope_id` 顺序发布；每行 `success`；应用仍在运行 |
 | `quiescing → failed` | 预编译失败或发布失败 | 未发布则无副作用；已发布按 3.1 回滚到旧 revision，并清 DNS 缓存/conntrack；成功过的行改 `reverted`，补偿失败的行走 `failed` 且 `error=compensation_failed`，其余 `skipped`；应用保持运行 |
 | `installing → restarting` | 原子替换成功 | 旧二进制保留；`downtime_ms` 从这里开始计 |
-| `installing → rolling_back` | 替换失败但旧备份可用 | 不启动新版本 |
+| `installing → rolling_back` | `upgrade` 替换失败但旧备份可用 | 不启动新版本 |
 | `installing → failed` | 替换失败且无可用旧备份 | 保留 `maintenance`；scope 按 standby/fallback 现状处理 |
 | `restarting → gating` | 进程、监听端口、TUN 就绪 | 任一不满足不得进入 `gating` |
-| `restarting → rolling_back` | 启动、端口或 TUN 失败 | 旧备份可用才允许 |
-| `gating → done` | 控制器、出口闸门通过 | `progress=100`；`finished_at`；`rolled_back=0`；按第 4 节恢复 |
-| `gating → rolling_back` | 出口闸门失败 | 不允许标 `done` |
-| `rolling_back → failed` | 回滚结束 | 旧版健康：`rolled_back=1`，按第 4 节恢复；旧版也失败：`rolled_back=0`，保留 `maintenance`，scope `degraded`/`both_down` |
+| `restarting → rolling_back` | `upgrade` 启动、端口或 TUN 失败 | 旧备份可用才允许 |
+| `restarting → failed` | `upload`/`rollback` 启动、端口或 TUN 失败；或 `upgrade` 失败且无可用旧备份 | `finished_at`；保留 `maintenance`；scope 按现状处理 |
+| `gating → done` | 控制器、出口闸门通过 | `progress=100`；`finished_at`；按第 4 节恢复；`done` 语义见下 |
+| `gating → rolling_back` | `upgrade` 出口闸门失败 | 不允许标 `done` |
+| `gating → failed` | `upload`/`rollback` 出口闸门失败；或 `upgrade` 失败且无可用旧备份 | `finished_at`；保留 `maintenance`；scope 按现状处理 |
+| `rolling_back → failed` | `upgrade` 自动回滚结束 | 旧版健康：`rolled_back=1`，按第 4 节恢复；旧版也失败：`rolled_back=0`，保留 `maintenance`，scope `degraded`/`both_down` |
 | `rolling_back → reconciling` | 回滚中面板重启 | 不自动续跑；等待核对 |
-| `reconciling → done` | 实际版本等于 `to_version`，且全部检查通过 | `progress=100`；`finished_at`；`rolled_back=0`；按第 4 节恢复 |
-| `reconciling → failed` | 实际版本不等于 `to_version`，或任一检查失败 | `finished_at`；`rolled_back` 按 7.3 判定；保留 `maintenance`，直到人工确认 |
+| `reconciling → done` | `interrupted_stage` 是 `installing`/`restarting`/`gating`，实际版本等于 `to_version`，且全部检查通过 | `progress=100`；`finished_at`；`rolled_back=0`；按第 4 节恢复 |
+| `reconciling → failed` | `interrupted_stage` 是 `quiescing`/`rolling_back`，或实际版本不等于 `to_version`，或任一检查失败 | `finished_at`；`rolled_back` 按 7.3 判定；保留 `maintenance`，直到人工确认 |
 | `done → 任意` / `failed → 任意` | 不允许 | 终态；重试必须新建 job |
 
-`failed` 只表示“升级没有成功”，不表示应用当前不可用；是否已回到旧版由 `rolled_back` 和 `message` 说明。回滚成功也是 `failed`，不能写成 `done`。
+`done` 表示“本次作业目标达成”，按 `job_kind` 分：
+
+- `upgrade`：目标新版本已安装并过出口闸门。
+- `upload`：上传包已安装并过出口闸门；同字节跳过时 `skipped=1`，不替换二进制。
+- `rollback`：备份版本已安装并过出口闸门。
+
+`failed` 表示“作业目标未达成”，不表示应用当前不可用。`upgrade` 自动回滚成功仍是 `failed` + `rolled_back=1`，不能写成 `done`；手动 `rollback` 作业失败也是 `failed`，但 `rolled_back=0`，因为它本身就是回滚操作。
 
 `update_scope_actions.result` 的合法迁移：
 
@@ -325,46 +355,127 @@ WHERE job_id = ? AND stage = ?;
 | 中断时 stage | 恢复后 stage | 处理 |
 |---|---|---|
 | `checking` / `downloading` / `verifying` / `backing_up` | `failed` | `message=panel_restart_before_quiesce`；`finished_at`；服务未停；scope 行（若已建）全部 `skipped`；可直接新建作业 |
-| `quiescing` | `reconciling` | 不自动继续安装；核对 scope `active`、SystemFlow `target`、`scope_actions.result`。应用仍健康则把已切 scope 恢复到 `before_active`，行改 `reverted`，job 转 `failed`；恢复失败则保留 `maintenance`，job `failed` |
-| `installing` / `restarting` / `gating` | `reconciling` | 不自动续跑下载、安装或重启；按 7.3 核对实际版本、进程、TUN、端口、控制器、出口闸门和 scope 现状 |
-| `rolling_back` | `reconciling` | 不自动继续回滚；核对实际版本和健康状态；无论新版是否可用，本次作业都记 `failed`，不记 `done` |
-| `reconciling` | `reconciling` | 核对本身再次中断时保持 `reconciling`，不要降级成 `failed`；也不允许同时开新作业 |
+| `quiescing` | `reconciling` | 写 `interrupted_stage=quiescing`；不自动继续安装；核对 scope `active`、SystemFlow `target`、`scope_actions.result`。应用仍健康则把已切 scope 恢复到 `before_active`，行改 `reverted`，job 转 `failed`；恢复失败则保留 `maintenance`，job `failed` |
+| `installing` / `restarting` / `gating` | `reconciling` | 写 `interrupted_stage=旧 stage`；不自动续跑下载、安装或重启；按 7.3 核对实际版本、进程、TUN、端口、控制器、出口闸门和 scope 现状 |
+| `rolling_back` | `reconciling` | 写 `interrupted_stage=rolling_back`；不自动继续回滚；按 7.3 核对，但本次作业一律记 `failed`，不记 `done` |
+| `reconciling` | `reconciling` | 核对本身再次中断时保持 `reconciling`，保留原 `interrupted_stage` 不变；不降级成 `failed`，也不允许同时开新作业 |
 | `done` / `failed` | 不变 | 终态，不自动执行 |
 
 `quiescing` 中断后的恢复属于“中止补偿”，不是 failback：它把流量还给升级前的 `active`，不计 `switch_count_1h`，也不产生 `failback` 事件。
 
 ### 7.3 reconcile 判定
 
-`POST /api/v1/apps/{app_id}/kernel/upgrade/reconcile` 只读实际状态并落最终 stage，不隐式替换二进制、不隐式回滚、不隐式 failback。
+`POST /api/v1/apps/{app_id}/kernel/upgrade/reconcile` 只读实际状态并落最终 stage，不隐式替换二进制、不隐式回滚、不隐式 failback。`to_version` 是本次作业目标：`upgrade` 是新包，`upload` 是上传包，`rollback` 是备份版本。
+
+先读 `interrupted_stage`，它决定走哪条判定：
+
+- `quiescing`：不按版本判 `done`；先做中止补偿，把已切 scope 恢复到 `before_active`，job 记 `failed`。
+- `rolling_back`：一律 `failed`，即使实际版本已经是 `to_version`，也不能把“已决定放弃新版本”洗成成功。
+- `installing` / `restarting` / `gating`：按下面表判定。
+
+下表只适用于 `interrupted_stage` 为 `installing`/`restarting`/`gating` 的作业：
 
 | 实际版本 | 硬检查 | 结论 | 字段与 scope |
 |---|---|---|---|
 | `to_version` | 进程、TUN、端口、控制器、出口闸门全过 | `done` | `rolled_back=0`；按第 4 节恢复 active |
-| `from_version` | 全过 | `failed` | `message=upgrade_not_applied`；`quiescing` 中断的做中止补偿，行 `reverted`；`rolling_back` 中断的 `rolled_back=1` |
+| `from_version` | 全过 | `failed` | `message=job_not_applied`；旧版健康；`rolled_back=1` 仅当 `upgrade` 且旧版确实恢复 |
 | `to_version` | 任一失败 | `failed` | `rolled_back=0`；保留 `maintenance`；scope 按 standby/fallback 现状，不自动切回 |
 | `from_version` | 任一失败 | `failed` | `rolled_back=1` 仅当旧版确实恢复且健康；否则 `0`；保留 `maintenance`，scope `degraded`/`both_down` |
 | 两者都不是 | 任意 | `failed` | `rolled_back=0`；保留 `maintenance`；UI 要求人工处理 |
 
 `reconciling` 期间不能开始新的升级、停止、卸载或手动切换；这些操作返回 `409 E_APP_MAINTENANCE`。
 
+### 7.4 与现有 `kernel.rs` 作业的映射
+
+现有实现是内存 `JobState` + `kernel-job.json`，一份作业复用于 upgrade、rollback、upload；`channel` 同时承载 `stable`/`preview`/`rollback`/`upload`。迁移到 `update_jobs` 不是换存储，而是先把作业类型和阶段拆开。
+
+#### 7.4.1 字段映射
+
+| 现有 `JobState` | `update_jobs` | 处理 |
+|---|---|---|
+| `running` | 不落库 | 由 `stage` 是否终态派生 |
+| `ok` | 不落库 | `stage=done` 才是 true；`failed` 即使 `rolled_back=true` 也是 false |
+| `stage` | `stage` | 见 7.4.2，需要拆分和补阶段 |
+| 无对应字段 | `interrupted_stage` | 现有 `load_job` 不记录中断前阶段；新表必须补，否则 reconcile 分不清 `quiescing`、`rolling_back` 和其他中断 |
+| `progress` | `progress` | 直接映射；只作显示 |
+| `message` | `message` | 直接映射 |
+| `channel` | `channel` / `job_kind` | `stable`/`preview` 进 `channel`；`rollback`/`upload` 改 `job_kind`，`channel` 置空 |
+| `from` | `from_version` | 直接映射 |
+| `to` | `to_version` | 直接映射 |
+| `mirror` | `mirror` | 直接映射 |
+| `mirrors` | 不落库 | 候选测速结果只存在内存；重启后不展示 |
+| `bytes` | `bytes` | 直接映射 |
+| `sha256` | `sha256` | 直接映射 |
+| `started_at` / `finished_at` | 同名字段 | 秒级时间戳 |
+| `downtime_ms` | `downtime_ms` | 直接映射 |
+| `egress_before` / `egress_after` | 同名字段 | bool → 0/1 |
+| `rolled_back` | `rolled_back` | 自动回滚标记；手动 rollback 作业为 false |
+| `source` | 不落库 | 由 `job_kind` + `mirror` 派生：升级用镜像名，upload/rollback 用作业类型 |
+| `skipped` | `skipped` | 已是最新或上传同字节 |
+| `error` | `error` | 失败原因；不要塞进 `message` |
+
+#### 7.4.2 阶段映射
+
+| 现有 stage | 新 stage | 说明 |
+|---|---|---|
+| `queued` | `checking` | 三种作业都从这里开始；upload 的 `checking` 表示接收并解析上传包 |
+| `resolving` | `checking` | upgrade 查上游、rollback 找备份 |
+| `probing` | `downloading` | 测速是下载的一部分，不再单独占阶段 |
+| `downloading` | `downloading` | 直接映射；多镜像重试仍在 stage 内 |
+| `verifying` | `verifying` | 直接映射 |
+| `installing` | `backing_up` + `quiescing` + `installing` + `restarting` | 现有 `swap_in` 一个阶段覆盖停服、备份、替换、启动、闸门，必须拆开 |
+| `gating` | `gating` | 现有代码只在“出口失败/自动回滚”时写，正常成功不写；新流程成功也必须经过 |
+| `done` | `done` | 语义按 `job_kind`，见 7.1 |
+| `failed` | `failed` | 终态；自动回滚成功用 `failed + rolled_back=1` |
+| `rolled_back=true` 且 stage 非终态 | `rolling_back` → `failed` | 自动回滚要先进入 `rolling_back`，再落终态 |
+| `load_job` 读到 `running=true` | `reconciling` 或 `failed` | `quiescing` 之后的中断进 `reconciling`；之前的进 `failed`；不能一律 `failed` |
+
+#### 7.4.3 现有代码缺口
+
+| # | 缺口 | 证据 | 处理 |
+|---|---|---|---|
+| 1 | 没有 `job_kind`，`channel` 兼职作业类型 | `start_job` 收 `channel`；`start_rollback` 传 `"rollback"`、`start_upload` 传 `"upload"`；前端按 `kernelJob.channel === 'rollback'/'upload'` 分支 | 加 `job_kind`；`channel` 只留给 upgrade；前端改读 `job_kind`，`KernelJob.channel` 类型改 `string \| null` |
+| 2 | 作业表缺 `error`、`skipped` | `JobState` 有这两个字段；`AppDetail.vue` 用 `kernelJob.error`、`kernelJob.skipped` | `update_jobs` 加 `error`、`skipped`，不能只靠 `message` 猜 |
+| 3 | 停服前没有 scope quiesce | `swap_in` 在 `systemctl stop` 前只测 `egress_before`，没有 `impact::quiesce` | `installing` 之前必须完成 `quiescing`；无 scope 才允许直接进 `installing` |
+| 4 | 一个 `installing` 覆盖备份、替换、启动、闸门 | `swap_in` 内部先 stop、rename 备份、rename 新包、start、等端口、测出口 | 拆成 `backing_up`、`quiescing`、`installing`、`restarting`、`gating` 五个可观测阶段 |
+| 5 | 自动回滚写成 `stage=gating` | `rollback()` 里 `s.stage = "gating"`，随后 `finish` 落 `failed` | 改成 `rolling_back`，终态 `failed`；`rolled_back=1` |
+| 6 | 正常成功没有 `restarting` / `gating` | `swap_in` 只在出口失败时写 `gating`，成功直接由调用方写 `done` | 成功路径也写 `restarting`、`gating`，否则 UI 无法显示“正在验证出口” |
+| 7 | `load_job` 把所有 `running` 一律标 `failed`，且不记中断前阶段 | `load_job` 见 `running` 就改 `failed`，无法区分中断在下载还是安装 | 先写 `interrupted_stage=旧 stage`，再按 7.2 分阶段恢复：`quiescing` 之后进 `reconciling` |
+| 8 | rollback / upload 不走维护接管 | `run_rollback`、`run_upload` 直接调 `swap_in` | 两种作业也先 `quiescing`；应用未接入 scope 才跳过 |
+| 9 | `install_latest` 不建作业 | 首次安装直接返回，不复用 `JobState` | 不纳入 `update_jobs`；若以后要审计，另加 `job_kind=install`，不要硬塞进 upgrade |
+| 10 | `mirrors` 重启后丢失 | 只在内存 `JobState.mirrors` | 接受；面板重启后不显示候选列表，不把旧候选当现状 |
+
+#### 7.4.4 迁移顺序
+
+1. `JobState` 和 `update_jobs` 同时加 `job_kind`/`error`/`skipped`；旧 `kernel-job.json` 读入时按 `channel` 回填 `job_kind`，`channel=rollback/upload` 置空。
+2. 加 `interrupted_stage`；`load_job` 发现 `running=true` 时先保存旧 `stage`，再决定 `reconciling` 还是 `failed`。
+3. 拆 `swap_in`：先备份旧内核，再 quiesce scope，再停服替换，再启动等端口，最后出口闸门；每一步写 stage。
+4. upgrade、rollback、upload 三条入口统一调 `maintenance_restart`；无 scope 应用允许跳过 `quiescing`。
+5. 把 `load_job` 的“一律 failed”改成阶段感知恢复；`quiescing` 之后进 `reconciling`。
+6. 前端 `AppDetail.vue` 从 `channel` 分支切到 `job_kind`；`channel` 只用于显示 stable/preview。
+7. 最后接 `reconcile` 接口和 `update_scope_actions` 行；不要在还没拆阶段时先写 scope 动作，否则无法判断中断点。
+
 ## 8. 与生命周期互斥
 
-- 升级中禁止 stop/uninstall/switch/failback。
-- stop/uninstall 中禁止升级。
-- 同一应用同一时刻只允许一个升级作业。
-- 升级作业持有应用锁，scope 操作按 scope_id 排序加锁，避免死锁。
-- 升级中用户点停止，返回 `409 E_APP_MAINTENANCE`。
+- 内核作业（upgrade/rollback/upload）中禁止 stop/uninstall/switch/failback。
+- stop/uninstall 中禁止开始内核作业。
+- 同一应用同一时刻只允许一个内核作业。
+- 内核作业持有应用锁，scope 操作按 scope_id 排序加锁，避免死锁。
+- 内核作业中用户点停止，返回 `409 E_APP_MAINTENANCE`。
 
 ## 9. UI
 
 - 更新卡片显示：当前版本、最新版本、镜像、包大小、是否已校验。
+- 作业卡片按 `job_kind` 显示“升级/回滚/上传”，不再从 `channel` 推断。
 - 升级前弹影响面：哪些 scope 会切备、哪些会直连/断网。
-- 进度显示阶段和预计断流。
+- 进度显示阶段和预计断流；`backing_up`、`quiescing`、`installing`、`restarting`、`gating` 分开显示。
 - 完成后显示：
   - “升级完成，保持主用”；
   - “升级完成，保持备用”；
   - “升级失败，已回滚”；
-  - “回滚失败，需要处理”。
+  - “回滚失败，需要处理”；
+  - “上传包与已装内核一致，未替换”；
+  - “回滚完成”。
 
 ## 10. 测试矩阵
 
@@ -376,6 +487,8 @@ WHERE job_id = ? AND stage = ?;
 - 维护接管中某个 scope 编译失败：升级中止，应用继续运行。
 - 升级后出口闸门失败：自动回滚，旧版本恢复。
 - 回滚失败：scope 进入 both_down，UI 提示人工处理。
+- 手动回滚成功：`job_kind=rollback`、`done`、`rolled_back=0`；失败：`failed`。
+- 上传同字节：`job_kind=upload`、`done`、`skipped=1`，不替换、不停服。
 - 升级中 stop/uninstall：返回 409。
 - 面板重启：`quiescing` 后中断的作业进入 `reconciling`，不自动续跑；核对通过才 `done`。
 - 升级完成后不自动 failback。
@@ -387,4 +500,5 @@ WHERE job_id = ? AND stage = ?;
 - 有备切备，无备按 direct/drop。
 - 升级成功不自动抢回 active。
 - 失败能回滚，回滚失败有明确状态。
+- `job_kind` 能区分 upgrade/rollback/upload，`done` 的语义不混。
 - 所有维护和升级动作有审计。
