@@ -263,10 +263,16 @@ fn reconcile_plan(
             message: "quiescing_aborted",
         },
         // 已经决定放弃新版本，即使目标版本恰好已经在盘上，也不能洗成成功。
+        // 但如果核对时盘上已经是 from_version 且服务健康，说明旧内核确实
+        // 已经被换回并跑起来了，不能再把它标成“未回滚”。
         "rolling_back" => ReconcilePlan {
             done: false,
-            rolled_back: false,
-            message: "rolling_back_interrupted",
+            rolled_back: job_kind == "upgrade" && actual_is_from && checks_ok,
+            message: if job_kind == "upgrade" && actual_is_from && checks_ok {
+                "rolling_back_completed"
+            } else {
+                "rolling_back_interrupted"
+            },
         },
         _ if actual_is_target && checks_ok => ReconcilePlan {
             done: true,
@@ -2170,21 +2176,12 @@ pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> 
     }
 
     // rolling_back 已经决定放弃新版本：无论盘上是哪个版本，都不能判成功。
-    if prev == "rolling_back" {
-        // 回滚已把服务停过；如果它自己已经起来，就把维护接管撤掉的引用放回，
-        // 避免作业失败后规则永久停在禁用状态。服务没起来时不动引用。
-        if runtime::status(id).await["active"].as_bool().unwrap_or(false) {
-            let _ = impact::restore(&state, id).await;
-        }
-        let plan = reconcile_plan(&prev, &job_kind, false, false, false);
-        finish_reconcile(
-            id,
-            &h,
-            plan,
-            Some("自动回滚过程中面板重启，未自动继续；请检查当前内核后重试".into()),
-            None,
-        );
-        return Ok(job_snapshot(id));
+    // 但不能在这里直接返回——需要先确认旧内核是否已经被换回并健康运行，
+    // 否则会把“确实回滚成功”误报成“未回滚”。下面只允许恢复引用，不主动启动。
+    if prev == "rolling_back"
+        && runtime::status(id).await["active"].as_bool().unwrap_or(false)
+    {
+        let _ = impact::restore(&state, id).await;
     }
 
     let bin = runtime::bin_path(id);
@@ -2246,7 +2243,9 @@ pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> 
 
     // restarting/gating 中断时，二进制可能已经是对的，但服务停在 failed start 之后。
     // 版本可认就把它拉起来，再交给硬检查；拉不起来仍然判失败。
-    if !runtime::status(id).await["active"].as_bool().unwrap_or(false)
+    // rolling_back 例外：这里不主动续跑回滚，只核对它是否已经自己恢复。
+    if prev != "rolling_back"
+        && !runtime::status(id).await["active"].as_bool().unwrap_or(false)
         && (target_is_current || from_is_current)
     {
         if start_existing(id).await {
@@ -2269,6 +2268,17 @@ pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> 
     let actual_text = actual.clone().unwrap_or_else(|| "无法执行".into());
     let error = if plan.done {
         None
+    } else if prev == "rolling_back" {
+        let mut msg = if plan.rolled_back {
+            "自动回滚过程中面板重启；旧内核已恢复并运行，本次升级按失败记录".to_string()
+        } else {
+            "自动回滚过程中面板重启，未自动继续；请检查当前内核后重试".to_string()
+        };
+        if !detail.is_empty() {
+            msg.push_str("；");
+            msg.push_str(&detail.join("；"));
+        }
+        Some(msg)
     } else {
         let mut msg = format!(
             "重启核对：{}（当前 {}，目标 {}，中断于 {}）",
@@ -2957,6 +2967,19 @@ mod tests {
         // quiescing / rolling_back 无论版本如何都不能判 done
         assert!(!reconcile_plan("quiescing", "upgrade", true, false, true).done);
         assert!(!reconcile_plan("rolling_back", "upgrade", true, false, true).done);
+
+        // rolling_back 中断时，旧内核已经恢复且健康：失败态但必须记 rolled_back
+        let p = reconcile_plan("rolling_back", "upgrade", false, true, true);
+        assert!(!p.done && p.rolled_back);
+        // 目标版本也在盘上（同版本重装）不能掩盖“已回滚”这个事实
+        let p = reconcile_plan("rolling_back", "upgrade", true, true, true);
+        assert!(!p.done && p.rolled_back);
+        // 旧内核恢复但服务不健康：不能声称回滚成功
+        let p = reconcile_plan("rolling_back", "upgrade", false, true, false);
+        assert!(!p.done && !p.rolled_back);
+        // 非 upgrade 不借用 rolled_back 语义
+        let p = reconcile_plan("rolling_back", "rollback", false, true, true);
+        assert!(!p.done && !p.rolled_back);
 
         // 两边都不是：失败且不能声称回滚成功
         let p = reconcile_plan("installing", "upgrade", false, false, true);
