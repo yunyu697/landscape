@@ -49,6 +49,7 @@ Landscape 的目标是“应用之外零配置”：
 | [addressing-and-ipv6.md](addressing-and-ipv6.md) | 应用 TUN 地址边界、重叠校验、IPv6 策略、DNS AAAA |
 | [dns-and-failover.md](dns-and-failover.md) | DNS 拓扑、scope 标记、缓存失效、direct/drop 行为、应用 DNS 隔离 |
 | [phase-1-migration.md](phase-1-migration.md) | Phase 1 的 DDL、影子 SystemFlow、mihomo 回填、只读 API、错误码边界、验收与回滚 |
+| [phase-1-migration.sql](phase-1-migration.sql) | Phase 1 参考建表脚本；SQLite 可执行，未接入迁移 crate |
 | [app-capability-manifest.md](app-capability-manifest.md) | 闭集应用能力清单、mihomo/sing-box 现状、新应用接入检查表 |
 | [design-review-notes.md](design-review-notes.md) | 2026-12-06 审阅漏项、证据、处理与未覆盖项 |
 
@@ -90,16 +91,16 @@ Landscape 的目标是“应用之外零配置”：
 - 主动探测只在存在 standby 的 scope 开启，默认 60 秒一次。
 - DNS 出口跟随 scope active；切换时按 scope 清 DNS 缓存，再清 conntrack。
 
-## 7. 待确认项与建议
+## 7. 已定默认与仍需确认
 
-| 待确认项 | 建议 |
+| 项目 | 状态 |
 |---|---|
-| `fail_policy` 默认值 | 默认 `direct`，避免代理挂掉后全家断网；需要防泄漏的 scope 显式切 `drop` |
-| 节点级故障是否探测 | 先依赖 `proxy_ready` 和控制器；有 standby 的 scope 再加轻量主动探测 |
-| IPv6 是否支持透明代理 | v1 不支持，`ipv6_policy=proxy` 返回 422；等应用声明 `ipv6_support=true` 再开 |
-| 手动停止是否允许“切备后停” | 不隐式做；UI 可以先调用 switch，再调用 stop |
-| group/device 嵌套优先级 | `default < group < device`；组之间成员不重叠，device 覆盖必须显式 |
-| 非代理应用 | `wiring_kind=none`，不进入 scope，不建系统 Flow |
+| `fallback_action` 默认值 | 已定：v1 默认 `direct`，避免代理挂掉后全家断网；防泄漏 scope 必须显式改 `drop` |
+| `ipv6_policy` 默认值 | 已定：v1 默认 `direct`；防泄漏 scope 可选 `drop`；`proxy` v1 返回 422 |
+| 节点级故障是否探测 | 已定：先依赖 `proxy_ready` 和控制器；有 standby 的 scope 再加轻量主动探测 |
+| 手动停止是否允许“切备后停” | 待确认：不隐式做；UI 可以先调用 switch，再调用 stop |
+| group/device 嵌套优先级 | 待确认：`default < group < device`；组之间成员不重叠，device 覆盖必须显式 |
+| 非代理应用清单 | 待确认：tailscale 已定 `wiring_kind=none`；其他应用接入前逐个核对 |
 
 ## 8. 实施阶段
 
@@ -132,7 +133,7 @@ Landscape 的目标是“应用之外零配置”：
 - [ ] `maintenance_restart` 是否被 `enable` 和升级共用。
 - [ ] 用户 Flow 是否完全不能引用应用 egress。
 - [ ] 应用 TUN 是否在接口、拓扑、Flow 页可见且不可编辑。
-- [ ] `fallback_action`、`maintenance`、`both_down` 语义是否确认。
+- [ ] `maintenance`、`both_down` 语义是否确认；`fallback_action` 已定 `direct`。
 - [ ] `system_flow.flow_id` 是否与 `flow_configs.flow_id` 同为 `u32`，且 Phase 1 保持为空。
 - [ ] Phase 1 是否保持零行为变更。
 - [ ] 迁移是否可回滚。
@@ -147,3 +148,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-06 | 增加 `design-review-notes.md`，记录 11 项漏项、证据与未覆盖项 |
 | 2026-12-06 | Phase 1 DDL 对齐 `flow_configs`：`system_flow_id` 主键，`flow_id`/`flow_config_id` 物化前为空；补错误码阶段列与状态迁移表 |
 | 2026-12-06 | 补 `maintenance_restart`、`probe()` 契约、UpdateJob 结构、生命周期 UI 入口 |
+| 2026-12-06 | 固定 v1 默认：`fallback_action=direct`、`ipv6_policy=direct`；新增 `phase-1-migration.sql`，SQLite 建表、约束与回滚验证通过 |

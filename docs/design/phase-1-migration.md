@@ -1,8 +1,9 @@
 # Phase 1：数据模型与只读观测
 
-- 状态：Draft v1.0
+- 状态：Draft v1.1
 - 目标：零行为变更，只建表、回填、开只读接口
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[lifecycle-safety.md](lifecycle-safety.md)
+- 参考脚本：[phase-1-migration.sql](phase-1-migration.sql)
 
 ## 1. 目标
 
@@ -15,9 +16,9 @@ Phase 1 只做四件事：
 
 旧流量路径完全不变。
 
-## 2. 示意 DDL
+## 2. 参考 DDL
 
-只示意，不在本文执行。
+对应 [phase-1-migration.sql](phase-1-migration.sql)。该文件是 SQL 级对照与测试脚本，不是已接入 `sea-orm-migration` 的迁移文件；正式落地时仍以 Rust migration 为准。
 
 ```sql
 CREATE TABLE app_wiring (
@@ -135,6 +136,7 @@ CREATE INDEX ix_failover_type_time
 
 说明：
 
+- 参考脚本已在 SQLite 上跑过建表、`CHECK`、部分唯一索引和外键删除限制，均按预期拒绝非法写入。
 - `app_wiring.readonly` 固定 1。
 - `app_wiring.subnet UNIQUE` 只防重复，不防包含；运行时必须做双向包含校验。
 - `scope_ownership.maintenance` 为 Phase 2 预留。
@@ -364,8 +366,8 @@ Phase 1 的完成标准是“能看清，但还不能改”。
 SQL 断言：
 
 ```sql
--- 只允许一条 mihomo 接线
-SELECT COUNT(*) = 1 FROM app_wiring WHERE app_id = 'mihomo';
+-- 只允许一条 mihomo 接线；未安装时允许 0 条
+SELECT COUNT(*) <= 1 FROM app_wiring WHERE app_id = 'mihomo';
 
 -- 默认 LAN 最多一条
 SELECT COUNT(*) <= 1 FROM scope_ownership WHERE scope_kind = 'default_lan';
@@ -398,6 +400,6 @@ SELECT COUNT(*) FROM flow_configs;
 - 第 10 节 12 条全过。
 - `flow_id` 分配器与现有 Flow 创建共用，且有并发测试。
 - `system_flow` 的 `pending → active` 发布路径有失败回滚。
-- 默认 LAN 的 `fallback_action` 已拍板 `direct` 或 `drop`。
+- 默认 LAN 的 `fallback_action` 已固定为 `direct`；需要防泄漏的 scope 必须显式改 `drop`。
 - 旧用户 Flow 的 `legacy_invalid` 清单有人工确认入口。
 
