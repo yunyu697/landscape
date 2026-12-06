@@ -1422,6 +1422,12 @@ async fn quiesce_job(
     Ok(())
 }
 
+/// systemd 的 start-limit 会把「连续启动失败」记在服务上；换回旧内核时
+/// 如果不清掉，旧内核本身没问题也会被拒绝启动。每次 start 前都清一次。
+async fn reset_failed(service: &str) {
+    let _ = runtime::run_timeout("systemctl", &["reset-failed", service], 10).await;
+}
+
 /// 停服 → 替换 → 启服 → 出口闸门；任何一步不过就换回旧的那份再启。
 ///
 /// Phase 3.5 顺序：`backing_up` 只复制旧二进制，服务不停、旧文件原位；
@@ -1497,6 +1503,7 @@ async fn swap_in(
         // 旧文件已在 backup 里；这里直接原子覆盖目标路径，不再先 remove/rename 旧文件。
         if let Err(e) = std::fs::rename(new_bin, &bin) {
             if was_active {
+                reset_failed(&s.service).await;
                 let _ = runtime::run_timeout("systemctl", &["start", s.service], 60).await;
                 let _ = runtime::wait_listening(id, 30).await;
             }
@@ -1514,6 +1521,7 @@ async fn swap_in(
                 st.message = "启动新内核".into();
             });
         }
+        reset_failed(&s.service).await;
         let (code, _, err) = runtime::run_timeout("systemctl", &["start", s.service], 60).await?;
         if code != 0 {
             let msg = format!("启动失败：{}", err.trim());
@@ -1609,6 +1617,7 @@ async fn rollback(
     if let Some(b) = backup {
         // 目标路径上可能还是新包；rename 直接原子覆盖，不要先 remove 出空窗。
         let restored = std::fs::rename(b, &bin);
+        reset_failed(service).await;
         let (code, _, _) = runtime::run_timeout("systemctl", &["start", service], 60)
             .await
             .unwrap_or((1, String::new(), String::new()));
@@ -1644,6 +1653,7 @@ async fn rollback(
         if let Some(h) = job {
             set(id, h, |s| s.rolled_back = false);
         }
+        reset_failed(service).await;
         let (code, _, _) = runtime::run_timeout("systemctl", &["start", service], 60)
             .await
             .unwrap_or((1, String::new(), String::new()));
@@ -2008,6 +2018,7 @@ async fn start_existing(id: AppId) -> bool {
     if active {
         return runtime::wait_listening(id, 5).await;
     }
+    reset_failed(&service).await;
     let (code, _, _) = runtime::run_timeout("systemctl", &["start", service], 60)
         .await
         .unwrap_or((1, String::new(), String::new()));
@@ -2032,6 +2043,7 @@ async fn restore_backup_since(
     std::fs::copy(&bak, &tmp).map_err(|e| format!("恢复备份失败：{e}"))?;
     let _ = runtime::run_timeout("systemctl", &["stop", s.service], 30).await;
     std::fs::rename(&tmp, &bin).map_err(|e| format!("恢复备份失败：{e}"))?;
+    reset_failed(&s.service).await;
     let (code, _, err) = runtime::run_timeout("systemctl", &["start", s.service], 60)
         .await
         .unwrap_or((1, String::new(), String::new()));
@@ -2598,6 +2610,7 @@ async fn prepare_upload(
     let tmp_bin = runtime::bin_dir(id).join(".kernel-next");
     let line = unpack_and_check(id, archive, &pkg, &tmp_bin, "").await?;
     let version = pick_version(&line).unwrap_or_else(|| line.clone());
+    set(id, h, |s| s.to = Some(version.clone()));
     let _ = std::fs::remove_file(&pkg);
 
     // 跳过只有一个正当理由：字节和本机这份完全一样。

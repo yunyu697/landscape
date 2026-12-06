@@ -2,7 +2,7 @@
 
 设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
 
-当前 Step 1、2、3、4、5、6 已落地；Step 7 的 220 实机仍未开始。Step 3 的 `quiescing` 先复用现有 `impact::quiesce` 快照，按 scope 的 `update_scope_actions` 写入仍留到 Step 7 联调覆盖。
+当前 Step 1、2、3、4、5、6 已落地；Step 7 的 220 基础作业矩阵已跑通，影响面与“各阶段杀面板”仍未完成。Step 3 的 `quiescing` 先复用现有 `impact::quiesce` 快照，按 scope 的 `update_scope_actions` 写入仍留到 Step 7 联调覆盖。
 
 ## 1. 边界
 
@@ -22,7 +22,7 @@
 | 4 统一三条入口 | 完成（待 220 联调） | `run_job` 统一调度三条入口，`prepare_upgrade` / `prepare_rollback` / `prepare_upload` 只负责准备输入，`install_plan` 统一替换、重启、闸门、manifest 与终态；只有 `upgrade` 允许自动回滚，`rollback` / `upload` 失败强制 `rolled_back=0`；`done + skipped=1` 由 `finish` 统一收口 |
 | 5 重启核对 | 完成（待 220 联调） | `load_job` 早/后段分流并落 `interrupted_stage`；`reconcile_plan` 判定矩阵、`same_version`、`checking` 阶段折叠、按文件名排序的备份列表与 `newest_backup_since`；`reconcile` 主体 + `POST /:kind/kernel/upgrade/reconcile` + 前端核对按钮；WSL `kernel` 16 个单测、全量 52 通过 + 1 忽略 |
 | 6 前端切 `job_kind` | 完成（待联调） | `KernelJob.job_kind`、`channel: string \| null`；`AppDetail.vue` 回滚/上传分支改读 `job_kind`；`npm run build` 通过 |
-| 7 220 实机 | 未开始 | — |
+| 7 220 实机 | 进行中 | 基础作业矩阵已通过；active + standby/direct/drop 影响面、各阶段杀面板、`update_scope_actions` 仍未做 |
 
 ## 3. 落地顺序
 
@@ -106,6 +106,23 @@
 - 回滚成功/失败；上传同字节/新包。
 - 在 `backing_up`、`quiescing`、`installing`、`restarting`、`gating`、`rolling_back` 各中断一次面板，核对恢复结果。
 - 退出条件：不误触发 failover；面板重启不假装升级成功；回滚/上传不落普通升级文案。
+
+2026-12-06 已跑的基础矩阵（220，mihomo，面板 `https://127.0.0.1:6443`）：
+
+| 场景 | 终态 | 结果 |
+|---|---|---|
+| `upgrade stable force=true` 成功 | `done`、`job_kind=upgrade`、`channel=stable`、`rolled_back=0` | 通过；`backing_up` 生成旧内核备份，`restarting` 后 `gating` 通过 |
+| 手动 `rollback` 成功 | `done`、`job_kind=rollback`、`channel=null`、`rolled_back=0` | 通过；旧备份被原子换回并启动 |
+| `upgrade` 启动失败自动回滚 | `failed`、`job_kind=upgrade`、`channel=stable`、`rolled_back=1` | 通过；旧内核恢复并监听 |
+| `upload` 同字节 | `done`、`job_kind=upload`、`channel=null`、`skipped=1`、`rolled_back=0` | 通过；未替换 |
+| `upgrade stable` 已最新 | `done`、`skipped=1`、`rolled_back=0` | 通过 |
+| `upload` 坏包（自检前失败） | `failed`、`job_kind=upload`、`channel=null`、`rolled_back=0` | 通过；服务保持运行 |
+| `upload` 坏包（自检后启动失败） | `failed`、`job_kind=upload`、`channel=null`、`rolled_back=0` | 通过；没有冒充回滚，服务停住，需手动回滚/启动恢复 |
+| 手动 `rollback` 目标起不来 | `failed`、`job_kind=rollback`、`channel=null`、`rolled_back=0` | 通过；没有写 `rolling_back`，恢复需上传原包并 `app/start` |
+
+本轮 220 暴露并修复：`systemd` 的 start-limit 会让“已经换回旧内核”的自动回滚在 `systemctl start` 时被拒绝（`start request repeated too quickly`），原实现因此落 `rolled_back=0`。现在 `swap_in` 新内核启动、`rollback` 旧内核启动、`start_existing` 和 `restore_backup_since` 每次 start 前都先 `systemctl reset-failed`，自动回滚才能稳定落 `failed + rolled_back=1`。
+
+仍需补的 Step 7 项：`quiescing` 的 standby/direct/drop 三种影响面、各阶段杀面板后的 `reconcile`、上传/回滚失败后 `was_active=false` 时是否应自动启动服务。当前 `swap_in` 对原本未运行的服务只替换不启动，手动回滚/上传失败后需要 `app/start` 才恢复监听。
 
 ## 3. 代码触点
 
