@@ -13,6 +13,7 @@ pub mod iface;
 pub mod lan_ipv6_v2;
 pub mod provider;
 pub mod rollback;
+pub mod update_job;
 pub mod wan_link;
 pub mod wifi;
 
