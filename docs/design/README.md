@@ -45,11 +45,12 @@ Landscape 的目标是“应用之外零配置”：
 | [app-wiring-contract.md](app-wiring-contract.md) | 闭集应用模型、四张核心表、枚举、API、适配器契约、UI 只读规则 |
 | [scope-failover.md](scope-failover.md) | Scope 解析、主备状态机、故障判定、SystemFlow 编译器、conntrack |
 | [lifecycle-safety.md](lifecycle-safety.md) | quiesce、stop、disable、reenable、uninstall、跨 scope 原子性、失败补偿、影响面预览 |
-| [update-and-maintenance.md](update-and-maintenance.md) | 应用内核升级、镜像校验、维护接管、升级后恢复与回滚 |
+| [update-and-maintenance.md](update-and-maintenance.md) | 应用内核升级、镜像校验、维护接管、升级后恢复、作业落库与重启核对 |
 | [addressing-and-ipv6.md](addressing-and-ipv6.md) | 应用 TUN 地址边界、重叠校验、IPv6 策略、DNS AAAA |
 | [dns-and-failover.md](dns-and-failover.md) | DNS 拓扑、scope 标记、缓存失效、direct/drop 行为、应用 DNS 隔离 |
 | [phase-1-migration.md](phase-1-migration.md) | Phase 1 的 DDL、影子 SystemFlow、mihomo 回填、只读 API、错误码边界、验收与回滚 |
 | [phase-1-migration.sql](phase-1-migration.sql) | Phase 1 参考建表脚本；SQLite 可执行，未接入迁移 crate |
+| [phase-3.5-update-persistence.sql](phase-3.5-update-persistence.sql) | Phase 3.5 更新作业与 scope 动作参考 DDL；SQLite 可执行 |
 | [app-capability-manifest.md](app-capability-manifest.md) | 闭集应用能力清单、mihomo/sing-box 现状、新应用接入检查表 |
 | [design-review-notes.md](design-review-notes.md) | 2026-12-06 审阅漏项、证据、处理与未覆盖项 |
 
@@ -109,7 +110,7 @@ Landscape 的目标是“应用之外零配置”：
 | Phase 1 | 建表、mihomo 回填、只读 API | 能看清，但不能改；旧流量不变 |
 | Phase 2 | quiesce、stop、disable、uninstall 安全改造 | 停止/卸载不产生黑洞和孤儿 Flow |
 | Phase 3 | Scope 状态机、failover、SystemFlow 编译 | 异常能切备，手动停止不自动切 |
-| Phase 3.5 | 更新维护接管、地址边界与 IPv6 策略 | 升级不误触发 failover；子网冲突可拒绝；IPv6 行为一致 |
+| Phase 3.5 | 更新维护接管、作业落库、地址边界与 IPv6 策略 | 升级不误触发 failover；面板重启不假装升级；子网冲突可拒绝；IPv6 行为一致 |
 | Phase 4 | UI 只读展示、状态标签、事件时间线 | 应用 TUN 可见、可跳转、不可编辑 |
 | Phase 5 | sing-box TUN 接入 | 与 mihomo 双活、主备、手动切换可用 |
 | Phase 6 | 全应用能力清单 | 每个应用有 manifest，非代理应用不进入 scope |
@@ -149,3 +150,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-06 | Phase 1 DDL 对齐 `flow_configs`：`system_flow_id` 主键，`flow_id`/`flow_config_id` 物化前为空；补错误码阶段列与状态迁移表 |
 | 2026-12-06 | 补 `maintenance_restart`、`probe()` 契约、UpdateJob 结构、生命周期 UI 入口 |
 | 2026-12-06 | 固定 v1 默认：`fallback_action=direct`、`ipv6_policy=direct`；新增 `phase-1-migration.sql`，SQLite 建表、约束与回滚验证通过 |
+| 2026-12-06 | 补 `update_jobs` / `update_scope_actions` DDL 与 `reconciling` 恢复；`scope_actions_json` 改为 API 读模型 |

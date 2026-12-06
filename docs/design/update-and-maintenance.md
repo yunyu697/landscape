@@ -108,6 +108,7 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
 | POST | `/api/v1/apps/{app_id}/kernel/upgrade` | 开始升级 |
 | GET | `/api/v1/apps/{app_id}/kernel/upgrade` | 轮询作业 |
 | POST | `/api/v1/apps/{app_id}/kernel/rollback` | 手动回滚 |
+| POST | `/api/v1/apps/{app_id}/kernel/upgrade/reconcile` | 面板重启后核对中断作业 |
 | POST | `/api/v1/apps/{app_id}/kernel/upload` | 离线包上传 |
 
 升级请求：
@@ -134,7 +135,7 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
 | `mirror` | string/null | 实际使用的镜像 |
 | `sha256` | string/null | 下载包 sha256 |
 | `bytes` | int/null | 包大小 |
-| `scope_actions_json` | JSON | 每个 scope 的维护动作 |
+| `scope_actions_json` | JSON | 每个 scope 的维护动作；由 `update_scope_actions` 拼出 |
 | `downtime_ms` | int/null | 实际断流 |
 | `egress_before` | bool/null | 升级前出口 |
 | `egress_after` | bool/null | 升级后出口 |
@@ -149,14 +150,91 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
 ```json
 {
   "scope_id": "scope-default-lan",
-  "before_active": "mihomo",
-  "switched_to": "sing-box",
-  "fallback_action": "direct",
-  "restore_active": false
+  "action_kind": "switch_to_standby",
+  "before_active": "wiring-mihomo",
+  "before_active_app": "mihomo",
+  "switched_to": "wiring-singbox",
+  "switched_to_app": "sing-box",
+  "fallback_action": null,
+  "restore_active": false,
+  "result": "success"
 }
 ```
 
 `restore_active` 在“切到 standby”时必须为 false；只有“无备位、按 fallback 过渡”时才允许 true。
+
+`scope_actions_json` 是 API 读模型，不落 `update_jobs`；持久化拆到 `update_scope_actions`，避免 JSON 与行双写不一致。
+
+### 6.2 作业落库
+
+参考脚本：[phase-3.5-update-persistence.sql](phase-3.5-update-persistence.sql)；迁移名暂定 `m20261206_010000_update_jobs`，实际按落地日期调整。
+
+`update_jobs`：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `job_id` | TEXT PK | 作业 ID |
+| `app_id` | TEXT | 应用 |
+| `channel` | TEXT | `stable`/`preview` |
+| `from_version` | TEXT/null | 当前版本 |
+| `to_version` | TEXT/null | 目标版本 |
+| `stage` | TEXT | 见第 7 节 |
+| `progress` | INTEGER | 0–100 |
+| `mirror` | TEXT/null | 实际镜像 |
+| `sha256` | TEXT/null | 包校验值 |
+| `bytes` | INTEGER/null | 包大小 |
+| `downtime_ms` | INTEGER/null | 实际断流 |
+| `egress_before` / `egress_after` | INTEGER/null | 0/1，出口闸门前后 |
+| `rolled_back` | INTEGER | 0/1 |
+| `restore_active_on_success` | INTEGER | 0/1，默认 1 |
+| `message` | TEXT | 当前阶段说明 |
+| `started_at` / `finished_at` | INTEGER/null | 起止时间 |
+| `created_at` / `updated_at` | INTEGER | 行时间 |
+
+`update_scope_actions`：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `job_id` | TEXT | 作业 |
+| `scope_id` | TEXT | scope |
+| `action_kind` | TEXT | `switch_to_standby`/`fallback_direct`/`fallback_drop`/`noop` |
+| `before_active` | TEXT/null | 切换前 active 的 wiring_id |
+| `before_active_app` | TEXT/null | 切换前 active 的应用快照 |
+| `switched_to` | TEXT/null | 切换后的 wiring_id；fallback 行为空 |
+| `switched_to_app` | TEXT/null | 切换后的应用快照 |
+| `fallback_action` | TEXT/null | `direct`/`drop` |
+| `restore_active` | INTEGER | 0/1；切备行必须 0 |
+| `result` | TEXT | `pending`/`success`/`failed`/`skipped` |
+| `error` | TEXT/null | 失败原因 |
+| `created_at` / `updated_at` | INTEGER | 行时间 |
+
+约束：
+
+- `(job_id, scope_id)` 唯一。
+- `update_jobs` 不存 `scope_actions_json`；API 的 JSON 由 `update_scope_actions` 拼出。
+- `scope_id`、`before_active`、`switched_to` 不建外键，保留应用卸载后的历史快照。
+- `action_kind=switch_to_standby` 必须有 `switched_to`；fallback/noop 必须为空。
+- `action_kind=fallback_direct/drop` 的 `fallback_action` 必须与动作一致。
+- `restore_active=1` 只允许 fallback 行；切备行必须 0。
+- 参考脚本已在 SQLite 验证：`reconciling` 阶段可写入，非法 stage/progress、切备行 `restore_active=1`、fallback 动作与 `fallback_action` 不一致、重复 `(job_id, scope_id)` 均被拒绝。
+
+写入顺序：
+
+1. 开始作业：插 `update_jobs(stage=checking)`。
+2. 影响面预览后：按 scope 插 `update_scope_actions(result=pending)`，先确定 `action_kind`。
+3. 进入 `quiescing`：先更新 job stage，再逐 scope 发布 SystemFlow、清缓存/conntrack，成功后把该行 `result` 改为 `success`。
+4. 所有 scope 都 `success`，才允许停服、替换、重启。
+5. 任一 scope 失败：该行 `failed`，其余 `pending` 改 `skipped`，job `failed`；不继续安装。
+6. 不使用“读整段 JSON、改一个字段、整段写回”的方式更新进度。
+
+### 6.3 面板重启后的作业恢复
+
+- `done`/`failed` 是终态，重启后不再自动执行。
+- `checking`/`downloading`/`verifying`/`backing_up` 中断：job 改 `failed`，`message=panel_restart_before_quiesce`；服务未停，可直接重新发起新作业。
+- `quiescing`/`installing`/`restarting`/`gating`/`rolling_back` 中断：job 改 `reconciling`，不自动续跑下载或安装，不自动 failback。
+- `reconciling` 必须核对：已安装版本、二进制 sha256、进程、TUN、端口、控制器、出口闸门。
+- 核对通过：job `done`，按第 4 节恢复规则处理；核对失败：job `failed`，保留 scope `maintenance`，UI 提示“升级中断，待人工确认”。
+- 新增 `POST /api/v1/apps/{app_id}/kernel/upgrade/reconcile`，只做核对，不隐式重装。
 
 ## 7. 作业阶段
 
@@ -171,6 +249,7 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
 | `restarting` | 启动并等端口 |
 | `gating` | 出口闸门 |
 | `rolling_back` | 自动回滚 |
+| `reconciling` | 面板重启或进程异常后核对实际状态 |
 | `done` | 完成 |
 | `failed` | 失败，需人工处理 |
 
@@ -179,7 +258,7 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
 - 下载和校验必须在停服前完成。
 - 停服前必须完成维护接管。
 - 出口闸门失败必须自动回滚。
-- 作业状态落盘，面板重启不能假装“还在升级”。
+- 作业状态写入 `update_jobs` / `update_scope_actions`；面板重启不得把 `reconciling` 当成 `done`。
 
 ## 8. 与生命周期互斥
 
@@ -211,7 +290,7 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
 - 升级后出口闸门失败：自动回滚，旧版本恢复。
 - 回滚失败：scope 进入 both_down，UI 提示人工处理。
 - 升级中 stop/uninstall：返回 409。
-- 面板重启后作业状态可恢复。
+- 面板重启：`quiescing` 后中断的作业进入 `reconciling`，不自动续跑；核对通过才 `done`。
 - 升级完成后不自动 failback。
 
 ## 11. 完成标准
