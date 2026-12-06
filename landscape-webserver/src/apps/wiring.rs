@@ -835,9 +835,14 @@ async fn delete_system_flow(Path(_system_flow_id): Path<String>) -> ApiResult<Js
 
 pub fn get_wiring_paths() -> OpenApiRouter<LandscapeApp> {
     OpenApiRouter::new()
-        .routes(routes!(list_app_wirings, get_app_wiring, put_app_wiring, delete_app_wiring))
-        .routes(routes!(list_scopes, get_scope))
-        .routes(routes!(list_system_flows, get_system_flow, put_system_flow, delete_system_flow))
+        // `routes!` 把同一组里的所有 handler 注册到组内每个 path；列表和详情是
+        // 两个 path，必须分组，否则 `/app-wirings` 会同时挂两个 GET 而 panic。
+        .routes(routes!(list_app_wirings))
+        .routes(routes!(get_app_wiring, put_app_wiring, delete_app_wiring))
+        .routes(routes!(list_scopes))
+        .routes(routes!(get_scope))
+        .routes(routes!(list_system_flows))
+        .routes(routes!(get_system_flow, put_system_flow, delete_system_flow))
         .routes(routes!(list_failover_events))
         .routes(routes!(list_legacy_flows))
 }
@@ -845,6 +850,11 @@ pub fn get_wiring_paths() -> OpenApiRouter<LandscapeApp> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn router_builds_without_overlapping_methods() {
+        let _ = get_wiring_paths().split_for_parts();
+    }
 
     #[test]
     fn legacy_flow_detects_tun_name_and_link_id() {
