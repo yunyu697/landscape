@@ -161,3 +161,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-06 | 补 `interrupted_stage`：`reconciling` 前记录旧阶段，区分 quiescing 中止补偿与 rolling_back 一律失败 |
 | 2026-12-06 | 冻结 Phase 3.5 作业模型：三种 `job_kind`、各自阶段路径、`done`/`failed` 语义与验收项 |
 | 2026-12-06 | 新增 Phase 3.5 作业模型实施计划：编码顺序、代码触点、旧 JSON 迁移、API 兼容与回退 |
+| 2026-12-06 | 修正内核备份/替换顺序：`backing_up` 只复制，`installing` 停服后原子覆盖；`reconcile` 处理目标缺失 |
