@@ -2,7 +2,7 @@
 
 设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
 
-当前 Step 1、2、3、6 已落地；Step 4 起仍按本计划推进。Step 3 的 `quiescing` 先复用现有 `impact::quiesce` 快照，按 scope 的 `update_scope_actions` 写入仍留到 Step 4/7。
+当前 Step 1、2、3、5、6 已落地；Step 3 的 `quiescing` 先复用现有 `impact::quiesce` 快照，按 scope 的 `update_scope_actions` 写入仍留到 Step 4/7。Step 4 的 `run_job_inner` 分支合并与 Step 7 的 220 实机仍未完成。
 
 ## 1. 边界
 
@@ -18,9 +18,9 @@
 |---|---|---|
 | 1 迁移与实体 | 完成 | `m20261206_010000_update_jobs`；`update_jobs` / `update_scope_actions` 实体；migration crate 31 个测试通过，含 12 条作业负例、5 条 scope 动作负例和 up/down |
 | 2 `JobState` 补字段 | 完成 | `job_kind`、`interrupted_stage`、`channel: Option<String>`；旧 JSON 从 channel 推断；WSL `kernel` 模块 12 个单测通过 |
-| 3 拆 `swap_in` | 完成（`quiescing` 复用 impact 快照） | `backing_up` 复制旧二进制、`quiescing` 撤流量、`installing` 停服后原子覆盖、`restarting`/`gating` 进入正常成功路径；`rollback` 改原子覆盖；WSL `cargo check`、49 个单测、`npm run build` 通过 |
+| 3 拆 `swap_in` | 完成（`quiescing` 复用 impact 快照） | `backing_up` 复制旧二进制、`quiescing` 撤流量、`installing` 停服后原子覆盖、`restarting`/`gating` 进入正常成功路径；`rollback` 改原子覆盖；WSL `cargo check`、全量 48 通过 + 1 忽略、`npm run build` 通过 |
 | 4 统一三条入口 | 进行中 | 三条入口已共用 `start_job(kind, channel, ...)`；`finish` 已按 `job_kind` 写 `done`/`failed` 文案，`upgrade` 自动回滚仍是 `failed + rolled_back=1`；`run_job_inner` 分支合并与 `done + skipped=1` 验收未完成 |
-| 5 重启核对 | 未开始 | — |
+| 5 重启核对 | 完成（待 220 联调） | `load_job` 早/后段分流并落 `interrupted_stage`；`reconcile_plan` 判定矩阵、`same_version`、`checking` 阶段折叠、按文件名排序的备份列表与 `newest_backup_since`；`reconcile` 主体 + `POST /:kind/kernel/upgrade/reconcile` + 前端核对按钮；WSL `kernel` 15 个单测、全量 51 通过 + 1 忽略 |
 | 6 前端切 `job_kind` | 完成（待联调） | `KernelJob.job_kind`、`channel: string \| null`；`AppDetail.vue` 回滚/上传分支改读 `job_kind`；`npm run build` 通过 |
 | 7 220 实机 | 未开始 | — |
 
@@ -69,8 +69,18 @@
   - 旧阶段在 `checking`/`downloading`/`verifying`/`backing_up`：直接 `failed`，因为还没替换二进制。
   - 旧阶段在 `quiescing`/`installing`/`restarting`/`gating`/`rolling_back`：写 `stage=reconciling`、`interrupted_stage=旧阶段`，保留 `progress`。
 - `reconcile` 先读 `interrupted_stage`：`quiescing` 做中止补偿后 `failed`；`rolling_back` 一律 `failed`；只有 `installing`/`restarting`/`gating` 才按实际版本和硬检查判 `done`/`failed`。
-- `interrupted_stage=installing` 时先看目标二进制：不存在或 version/sha 不等于 `to_version`，但 `swap_in` 备份存在，先把这份“停服前当前二进制”原子 rename 回目标路径并启动，保证有可启动文件，再按作业类型记 `failed`；这份备份不一定是 `to_version`，不能因为恢复成功就判 `done`。只有目标就是 `to_version` 才按版本和硬检查判。
+- `interrupted_stage=installing` 时先看目标二进制：不存在或 version/sha 不等于 `to_version`，但 `swap_in` 备份存在，先把这份“停服前当前二进制”复制到同目录临时名、再 rename 覆盖目标路径并启动，保证有可启动文件，再按作业类型记 `failed`；这份备份不一定是 `to_version`，不能因为恢复成功就判 `done`。只有目标就是 `to_version` 才按版本和硬检查判。
 - 退出条件：每个阶段杀面板重启，都能得到 7.2 表里的结果；`reconciling` 再中断仍保留原 `interrupted_stage`。
+
+本步已落地的实现细节：
+
+- `normalize_stage` 先把旧值折叠：`queued`/`resolving` → `checking`，`probing` → `downloading`；`restart_action` 再把阶段分成 `BeforeReplace` / `Reconcile` / `Terminal` / `Unknown`。`load_job` 在 `running=true` 时按这四类收口，并立即回写，避免下一次重启重复推断。
+- `reconciling` 再次中断时保留原 `interrupted_stage`；缺失时回落 `installing`，不允许把 `installing` 洗成 `reconciling` 再拿 `reconciling` 当恢复来源。
+- `reconcile` 只读实际状态，不隐式重装、不隐式回滚、不隐式 failback。`quiescing` 只做 `impact::restore` 补偿后记 `failed`；`rolling_back` 无论盘上是什么都记 `failed`；`installing` 只在目标二进制不可用时恢复“停服前当前二进制”，恢复成功也不判 `done`。
+- `installing` 的恢复源只认本次作业开始后的备份：`newest_backup_since(id, started_at)` 先按文件名倒序，再用 mtime 过滤“太旧”的遗留备份。恢复走 `copy → 同目录临时名 → rename`，启动失败时原备份仍在。
+- `done` 需要同时满足：盘上版本与 `to_version` 一致、`sha256` 与作业记录一致、`active`/`listening`/`binary_ok` 全过、控制器端口响应；升级前出口是通的才再过 `egress_gate`。升级前出口本来不通时，不用出口卡重启核对。
+- 对外入口：`POST /api/v1/apps/{kind}/kernel/upgrade/reconcile`，返回同一个 `KernelJob` 快照；前端只在 `stage=reconciling` 时显示“核对并收口”按钮。
+- 备份列表排序改为按文件名（内含毫秒时间戳），不再按 mtime；`newest_backup` 与 `newest_backup_since` 共用 `backup_entries`，避免硬链接/同步工具继承旧 mtime 后选错包（DP-62）。
 
 ### Step 6：前端切 `job_kind`
 

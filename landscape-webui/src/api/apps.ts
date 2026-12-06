@@ -499,6 +499,11 @@ export async function get_kernel_upgrade(kind: AppKind): Promise<KernelJob> {
   return appsAxios.get(`/${kind}/kernel/upgrade`);
 }
 
+/** 面板重启后核对中断的作业。只读取实际状态，不自动重装/回滚。 */
+export async function reconcile_kernel(kind: AppKind): Promise<KernelJob> {
+  return appsAxios.post(`/${kind}/kernel/upgrade/reconcile`);
+}
+
 /** 回滚到上一份备份。同样起一个后台作业，进度用 `get_kernel_upgrade` 轮询。 */
 export async function start_kernel_rollback(kind: AppKind): Promise<KernelJob> {
   return appsAxios.post(`/${kind}/kernel/rollback`);

@@ -66,6 +66,7 @@ pub fn get_apps_paths() -> OpenApiRouter<LandscapeApp> {
         .routes(routes!(app_kernel))
         .routes(routes!(app_kernel_upgrade))
         .routes(routes!(app_kernel_upgrade_status))
+        .routes(routes!(app_kernel_reconcile))
         .routes(routes!(app_kernel_rollback))
         .merge(kernel_upload)
 }
@@ -1199,6 +1200,23 @@ async fn app_kernel_upgrade(
 async fn app_kernel_upgrade_status(Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
     Ok(Json(kernel::job_snapshot(id)))
+}
+
+/// 面板重启后核对中断的内核作业：只读实际状态并落终态，不隐式重装/回滚。
+#[utoipa::path(
+    post,
+    path = "/{kind}/kernel/upgrade/reconcile",
+    tag = "Apps",
+    operation_id = "reconcile_app_kernel_job",
+    params(("kind" = String, Path, description = "应用标识")),
+    responses((status = 200, description = "Success"))
+)]
+async fn app_kernel_reconcile(
+    State(state): State<LandscapeApp>,
+    Path(kind): Path<String>,
+) -> ApiResult {
+    let id = resolve(&kind)?;
+    kernel::reconcile(id, state).await.map(Json).map_err(bad_req)
 }
 
 /// 回滚到上一份内核备份。和升级走同一套「备份 → 替换 → 出口闸门」，

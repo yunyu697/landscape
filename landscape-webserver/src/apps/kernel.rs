@@ -203,6 +203,109 @@ impl JobState {
     }
 }
 
+/// 旧版本用过 `queued` / `resolving` / `probing` 这几个 stage；它们不属于
+/// Phase 3.5 的枚举，读回时先折叠成新阶段，别让重启恢复表漏判。
+fn normalize_stage(stage: &str) -> &str {
+    match stage {
+        "queued" | "resolving" => "checking",
+        "probing" => "downloading",
+        other => other,
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum RestartAction {
+    /// 还没替换二进制，服务没停，直接失败，允许重新发起作业。
+    BeforeReplace,
+    /// 可能已经停服或替换，必须进入 reconciling，等人工/接口核对。
+    Reconcile,
+    /// done / failed 是终态，重启后不再执行。
+    Terminal,
+    /// 不认识的阶段：按中断处理，宁可要求人工核对，也不要假装还在跑。
+    Unknown,
+}
+
+fn restart_action(stage: &str) -> RestartAction {
+    match normalize_stage(stage) {
+        "checking" | "downloading" | "verifying" | "backing_up" => RestartAction::BeforeReplace,
+        "quiescing" | "installing" | "restarting" | "gating" | "rolling_back" | "reconciling" => {
+            RestartAction::Reconcile
+        }
+        "done" | "failed" => RestartAction::Terminal,
+        _ => RestartAction::Unknown,
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ReconcilePlan {
+    done: bool,
+    rolled_back: bool,
+    message: &'static str,
+}
+
+/// 重启核对的纯判定。IO 只负责把“实际版本/版本是否等于目标/硬检查是否全过”
+/// 三件事测出来，这里只回答终态，方便把决策矩阵写成单测。
+fn reconcile_plan(
+    prev: &str,
+    job_kind: &str,
+    actual_is_target: bool,
+    actual_is_from: bool,
+    checks_ok: bool,
+) -> ReconcilePlan {
+    match prev {
+        // 还没停服就被打断：先把维护接管撤掉，作业只能失败，不能判 done。
+        "quiescing" => ReconcilePlan {
+            done: false,
+            rolled_back: false,
+            message: "quiescing_aborted",
+        },
+        // 已经决定放弃新版本，即使目标版本恰好已经在盘上，也不能洗成成功。
+        "rolling_back" => ReconcilePlan {
+            done: false,
+            rolled_back: false,
+            message: "rolling_back_interrupted",
+        },
+        _ if actual_is_target && checks_ok => ReconcilePlan {
+            done: true,
+            rolled_back: false,
+            message: "reconciled",
+        },
+        _ if actual_is_target => ReconcilePlan {
+            done: false,
+            rolled_back: false,
+            message: "job_unhealthy",
+        },
+        _ if actual_is_from => ReconcilePlan {
+            done: false,
+            // 只有 upgrade 存在“放弃新版本、旧版恢复”的语义；手动回滚/上传失败
+            // 不是 rolled_back，否则界面会把失败说成“已回滚”。
+            rolled_back: job_kind == "upgrade" && checks_ok,
+            message: "job_not_applied",
+        },
+        _ => ReconcilePlan {
+            done: false,
+            rolled_back: false,
+            message: "unknown_binary",
+        },
+    }
+}
+
+/// 版本比较要同时认两种输入：数字版本（`1.19.34`）和滚动 alpha 的
+/// `alpha-<短哈希>`。前者走 `version_key`，后者退化成包含判断。
+fn same_version(a: &str, b: &str) -> bool {
+    let (a, b) = (a.trim(), b.trim());
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    if a == b {
+        return true;
+    }
+    match (version_key(a), version_key(b)) {
+        (Some(x), Some(y)) => x == y,
+        _ => a.contains(b) || b.contains(a),
+    }
+}
+
 static JOBS: Lazy<Mutex<HashMap<&'static str, Arc<Mutex<JobState>>>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
@@ -287,17 +390,68 @@ fn save_job(id: AppId, s: &JobState) {
 }
 
 /// 读回来的作业如果还写着「running」，说明上次是半路没的（面板重启/进程被杀）。
-/// 这种情况必须如实标成中断，不能让界面以为还在升级、把人挡在门外。
+/// Phase 3.5 不能一律标 failed：`checking`〜`backing_up` 还没停服，可以直接失败；
+/// `quiescing` 之后可能已经停服或换过二进制，必须进入 `reconciling` 等核对。
 fn load_job(id: AppId) -> Option<JobState> {
     let raw = std::fs::read_to_string(job_file(id)).ok()?;
     let mut s: JobState = serde_json::from_str(&raw).ok()?;
     s.normalize_legacy();
+    let original_stage = s.stage.clone();
+    let stage = normalize_stage(&original_stage).to_string();
+    s.stage = stage.clone();
+
     if s.running {
-        s.running = false;
-        s.ok = Some(false);
-        s.stage = "failed".into();
-        s.error = Some("上一次升级作业被中断（面板重启或进程退出），请重新执行".into());
-        s.message = "作业中断".into();
+        match restart_action(&stage) {
+            RestartAction::BeforeReplace => {
+                s.running = false;
+                s.ok = Some(false);
+                s.stage = "failed".into();
+                s.progress = s.progress.min(99);
+                s.finished_at = Some(now_secs());
+                s.error = Some("面板重启或进程退出发生在停服/替换之前，作业已中止，可直接重新执行".into());
+                s.message = "作业中断（停服前）".into();
+            }
+            RestartAction::Reconcile => {
+                // 已经进入 reconciling 的作业再次被打断：保留原 interrupted_stage，
+                // 不能把 installing 洗成 reconciling 后再用 reconciling 当来源。
+                let prev = if stage == "reconciling" {
+                    s.interrupted_stage.clone().unwrap_or_else(|| "installing".into())
+                } else {
+                    stage.clone()
+                };
+                s.running = true;
+                s.ok = None;
+                s.stage = "reconciling".into();
+                s.interrupted_stage = Some(prev);
+                s.finished_at = None;
+                s.error = Some("面板重启或进程退出，作业停在替换/重启/闸门阶段，等待核对".into());
+                s.message = "面板重启，等待核对".into();
+            }
+            RestartAction::Terminal => {
+                // 落盘里 done/failed 还带 running=true 属于旧版本的脏数据，按终态收口。
+                s.running = false;
+                s.ok = Some(s.stage == "done");
+                if s.stage == "done" {
+                    s.progress = 100;
+                }
+                if s.finished_at.is_none() {
+                    s.finished_at = Some(now_secs());
+                }
+            }
+            RestartAction::Unknown => {
+                s.running = false;
+                s.ok = Some(false);
+                s.stage = "failed".into();
+                s.finished_at = Some(now_secs());
+                s.error = Some(format!("上一次作业停在未知阶段 {stage}，已中止，请重新执行"));
+                s.message = "作业中断（未知阶段）".into();
+            }
+        }
+        // 读回时已经把 running 改成了 reconciling/failed/done，必须落盘；
+        // 否则下一次重启还会从旧的 running=true + installing 重新推断一遍。
+        save_job(id, &s);
+    } else if original_stage != s.stage {
+        save_job(id, &s);
     }
     Some(s)
 }
@@ -1490,7 +1644,10 @@ async fn rollback(
 
 // ---------------------------------------------------------------- 备份列表
 
-async fn list_backups(id: AppId) -> Vec<Value> {
+/// 备份文件名自带毫秒级时间戳（`{binary}.bak-YYYYMMDD-HHMMSS-mmm`）。
+/// 排序一律按文件名，不按 mtime：复制/同步工具可能保留旧 mtime，硬链接更是
+/// 与原文件共享 inode，按 mtime 会把刚做的备份当成最旧的一份（DP-62）。
+fn backup_entries(id: AppId) -> Vec<(PathBuf, u64, u64)> {
     let binary = runtime::spec(id).binary;
     let dir = runtime::bin_dir(id);
     let prefix = format!("{binary}.bak-");
@@ -1515,7 +1672,12 @@ async fn list_backups(id: AppId) -> Vec<Value> {
                 .collect()
         })
         .unwrap_or_default();
-    items.sort_by(|a, b| b.2.cmp(&a.2));
+    items.sort_by(|a, b| b.0.file_name().cmp(&a.0.file_name()));
+    items
+}
+
+async fn list_backups(id: AppId) -> Vec<Value> {
+    let mut items = backup_entries(id);
     items.truncate(3);
 
     let mut out = vec![];
@@ -1531,32 +1693,20 @@ async fn list_backups(id: AppId) -> Vec<Value> {
 }
 
 async fn newest_backup(id: AppId) -> Option<PathBuf> {
-    let binary = runtime::spec(id).binary;
-    let prefix = format!("{binary}.bak-");
-    let mut items: Vec<(PathBuf, u64)> = std::fs::read_dir(runtime::bin_dir(id))
-        .map(|rd| {
-            rd.filter_map(|e| e.ok())
-                .filter_map(|e| {
-                    let p = e.path();
-                    let name = p.file_name()?.to_str()?.to_string();
-                    if !name.starts_with(&prefix) {
-                        return None;
-                    }
-                    let secs = e
-                        .metadata()
-                        .ok()?
-                        .modified()
-                        .ok()?
-                        .duration_since(UNIX_EPOCH)
-                        .ok()?
-                        .as_secs();
-                    Some((p, secs))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    items.sort_by(|a, b| b.1.cmp(&a.1));
-    items.first().map(|(p, _)| p.clone())
+    backup_entries(id).into_iter().next().map(|(p, _, _)| p)
+}
+
+/// 只认本次作业开始之后写下的备份，避免把上一轮遗留的旧备份当成本次
+/// `installing` 的恢复源。文件名时间戳是主判据，mtime 只用来过滤“太旧”。
+async fn newest_backup_since(id: AppId, since: u64) -> Option<PathBuf> {
+    if since == 0 {
+        // 旧作业没有 started_at，不能把任意历史备份当成本次恢复源。
+        return None;
+    }
+    backup_entries(id)
+        .into_iter()
+        .find(|(_, _, secs)| *secs >= since.saturating_sub(5))
+        .map(|(p, _, _)| p)
 }
 
 // ---------------------------------------------------------------- 对外：信息
@@ -1780,6 +1930,297 @@ fn finish(id: AppId, h: Arc<Mutex<JobState>>, r: Result<Value, String>, started:
         }),
     }
     sweep(id);
+}
+
+// ---------------------------------------------------------------- 对外：重启核对
+
+fn controller_port(id: AppId) -> Option<u16> {
+    match id {
+        // external-controller / clash-api 的默认回环端口（与 impact::endpoints 同源）
+        AppId::Mihomo => Some(9095),
+        AppId::SingBox => Some(9096),
+        _ => None,
+    }
+}
+
+/// 核对“服务真的可用”的硬检查。这里不重复探测业务域名（那属于 insight），
+/// 只回答进程、端口、控制器和出口闸门；任何一项不过都不能判 `done`。
+async fn reconcile_checks(
+    id: AppId,
+    expect_egress: bool,
+) -> (bool, Vec<String>, Option<bool>) {
+    let mut bad = vec![];
+    let st = runtime::status(id).await;
+    if !st["active"].as_bool().unwrap_or(false) {
+        bad.push("服务未运行".to_string());
+    }
+    if !st["listening"].as_bool().unwrap_or(false) {
+        bad.push("监听端口未就绪".to_string());
+    }
+    if !st["binary_ok"].as_bool().unwrap_or(false) {
+        bad.push("内核无法执行".to_string());
+    }
+    if let Some(port) = controller_port(id) {
+        if !runtime::tcp_ok("127.0.0.1", port).await {
+            bad.push(format!("控制器 127.0.0.1:{port} 未响应"));
+        }
+    }
+    let mut egress_after = None;
+    if expect_egress {
+        // 升级前出口就是不通的（egress_before=false）时不再拿出口卡它；
+        // 否则重启核对会把“本来就不通”误判成新内核的问题。
+        let ok = egress_gate(id, 3).await;
+        egress_after = Some(ok);
+        if !ok {
+            bad.push("出口闸门未通过".to_string());
+        }
+    }
+    (bad.is_empty(), bad, egress_after)
+}
+
+async fn start_existing(id: AppId) -> bool {
+    let service = runtime::spec(id).service;
+    let active = runtime::status(id).await["active"].as_bool().unwrap_or(false);
+    if active {
+        return runtime::wait_listening(id, 5).await;
+    }
+    let (code, _, _) = runtime::run_timeout("systemctl", &["start", service], 60)
+        .await
+        .unwrap_or((1, String::new(), String::new()));
+    code == 0 && runtime::wait_listening(id, 30).await
+}
+
+/// `installing` 中断后的兜底：目标路径没有可启动的 `to_version` 时，把本次作业
+/// 开始后做的备份复制回目标并启动。不能直接把备份 rename 走——启动失败时
+/// 备份就没了；先复制到同目录临时名，再 rename 覆盖。
+async fn restore_backup_since(
+    id: AppId,
+    since: u64,
+    state: &LandscapeApp,
+) -> Result<Option<String>, String> {
+    let Some(bak) = newest_backup_since(id, since).await else {
+        return Ok(None);
+    };
+    let s = runtime::spec(id);
+    let bin = runtime::bin_path(id);
+    let tmp = runtime::bin_dir(id).join(".kernel-recover");
+    let _ = std::fs::remove_file(&tmp);
+    std::fs::copy(&bak, &tmp).map_err(|e| format!("恢复备份失败：{e}"))?;
+    let _ = runtime::run_timeout("systemctl", &["stop", s.service], 30).await;
+    std::fs::rename(&tmp, &bin).map_err(|e| format!("恢复备份失败：{e}"))?;
+    let (code, _, err) = runtime::run_timeout("systemctl", &["start", s.service], 60)
+        .await
+        .unwrap_or((1, String::new(), String::new()));
+    if code != 0 {
+        return Err(format!("恢复备份后启动失败：{}", err.trim()));
+    }
+    let listening = runtime::wait_listening(id, 30).await;
+    let active = runtime::status(id).await["active"].as_bool().unwrap_or(false);
+    if !listening && !active {
+        return Err("恢复备份后服务没有起来".to_string());
+    }
+    let _ = impact::restore(state, id).await;
+    Ok(Some(
+        bak.file_name().and_then(|n| n.to_str()).unwrap_or("备份").to_string(),
+    ))
+}
+
+fn finish_reconcile(
+    id: AppId,
+    h: &Arc<Mutex<JobState>>,
+    plan: ReconcilePlan,
+    error: Option<String>,
+    egress_after: Option<bool>,
+) {
+    set(id, h, |s| {
+        s.running = false;
+        s.ok = Some(plan.done);
+        s.stage = if plan.done { "done".into() } else { "failed".into() };
+        s.finished_at = Some(now_secs());
+        s.rolled_back = plan.rolled_back;
+        s.egress_after = egress_after;
+        if plan.done {
+            s.progress = 100;
+            s.error = None;
+            s.message = "重启核对通过".into();
+        } else {
+            s.error = error;
+            s.message = "重启核对未通过".into();
+        }
+    });
+}
+
+/// 面板重启后的核对入口。只读实际状态并落终态：不隐式重装、不隐式回滚、
+/// 不隐式 failback。唯一的破坏性动作是 `installing` 中断时把备份恢复成
+/// 可启动文件并拉起服务，避免目标路径没有可执行文件。
+pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> {
+    let h = handle(id);
+    let (stage, job_kind, prev, target, from, want_sha, started_at, egress_before) = {
+        let g = h.lock().map_err(|_| "状态锁异常".to_string())?;
+        (
+            g.stage.clone(),
+            g.job_kind.clone(),
+            g.interrupted_stage.clone(),
+            g.to.clone(),
+            g.from.clone(),
+            g.sha256.clone(),
+            g.started_at,
+            g.egress_before,
+        )
+    };
+    if stage != "reconciling" {
+        return Err("当前没有待核对的内核作业".to_string());
+    }
+    let prev = prev.ok_or_else(|| "作业缺少 interrupted_stage，无法核对".to_string())?;
+    if !matches!(
+        prev.as_str(),
+        "quiescing" | "installing" | "restarting" | "gating" | "rolling_back"
+    ) {
+        let plan = ReconcilePlan {
+            done: false,
+            rolled_back: false,
+            message: "unknown_interrupted_stage",
+        };
+        finish_reconcile(
+            id,
+            &h,
+            plan,
+            Some(format!("中断阶段 {prev} 不在可核对范围内，已标记失败")),
+            None,
+        );
+        return Ok(job_snapshot(id));
+    }
+
+    // quiescing 还没停服：唯一要做的补偿是把维护接管撤下的引用放回去。
+    if prev == "quiescing" {
+        let _ = impact::restore(&state, id).await;
+        let plan = reconcile_plan(&prev, &job_kind, false, false, false);
+        finish_reconcile(
+            id,
+            &h,
+            plan,
+            Some("维护接管阶段被中断，已恢复引用；本次作业未完成，请重新执行".into()),
+            None,
+        );
+        return Ok(job_snapshot(id));
+    }
+
+    // rolling_back 已经决定放弃新版本：无论盘上是哪个版本，都不能判成功。
+    if prev == "rolling_back" {
+        // 回滚已把服务停过；如果它自己已经起来，就把维护接管撤掉的引用放回，
+        // 避免作业失败后规则永久停在禁用状态。服务没起来时不动引用。
+        if runtime::status(id).await["active"].as_bool().unwrap_or(false) {
+            let _ = impact::restore(&state, id).await;
+        }
+        let plan = reconcile_plan(&prev, &job_kind, false, false, false);
+        finish_reconcile(
+            id,
+            &h,
+            plan,
+            Some("自动回滚过程中面板重启，未自动继续；请检查当前内核后重试".into()),
+            None,
+        );
+        return Ok(job_snapshot(id));
+    }
+
+    let bin = runtime::bin_path(id);
+    let mut notes: Vec<String> = vec![];
+    let mut actual = runtime::binary_version(id).await;
+    let sha_ok = |p: &Path| {
+        want_sha
+            .as_deref()
+            .map(|want| {
+                sha256_file(p)
+                    .map(|got| got.eq_ignore_ascii_case(want))
+                    .unwrap_or(false)
+            })
+            .unwrap_or(true)
+    };
+    let target_ok = |actual: &Option<String>| {
+        target
+            .as_deref()
+            .filter(|t| !t.trim().is_empty())
+            .and_then(|t| actual.as_deref().map(|a| same_version(t, a)))
+            .unwrap_or(false)
+            && sha_ok(&bin)
+    };
+    let from_ok = |actual: &Option<String>| {
+        from.as_deref()
+            .filter(|f| !f.trim().is_empty())
+            .and_then(|f| actual.as_deref().map(|a| same_version(f, a)))
+            .unwrap_or(false)
+    };
+
+    let mut target_is_current = target_ok(&actual);
+    let mut from_is_current = from_ok(&actual);
+
+    if prev == "installing" && !target_is_current {
+        // 目标路径已经不可用：优先把「停服前当前二进制」恢复回来。
+        // 回滚作业没有 swap_in 备份（backup_current=false），它的“备份”是待安装目标，
+        // 不能在这里被误当成恢复源；只拉起现有文件。
+        if from_is_current && bin.is_file() {
+            if start_existing(id).await {
+                notes.push("已启动停服前的当前内核".to_string());
+            } else {
+                notes.push("停服前的当前内核无法启动".to_string());
+            }
+        } else if job_kind != "rollback" {
+            match restore_backup_since(id, started_at, &state).await {
+                Ok(Some(name)) => {
+                    notes.push(format!("目标二进制不可用，已恢复备份 {name} 并启动"));
+                    actual = runtime::binary_version(id).await;
+                    target_is_current = target_ok(&actual);
+                    from_is_current = from_ok(&actual);
+                }
+                Ok(None) => notes.push("目标二进制不可用，且没有本次作业的备份".to_string()),
+                Err(e) => notes.push(e),
+            }
+        } else {
+            notes.push("回滚作业停在替换阶段，目标不可用且没有可恢复的当前内核".to_string());
+        }
+    }
+
+    // restarting/gating 中断时，二进制可能已经是对的，但服务停在 failed start 之后。
+    // 版本可认就把它拉起来，再交给硬检查；拉不起来仍然判失败。
+    if !runtime::status(id).await["active"].as_bool().unwrap_or(false)
+        && (target_is_current || from_is_current)
+    {
+        if start_existing(id).await {
+            notes.push("服务未运行，已按当前内核启动".to_string());
+        } else {
+            notes.push("服务未运行，且按当前内核启动失败".to_string());
+        }
+    }
+
+    let expect_egress = egress_before == Some(true);
+    let (checks_ok, mut bad, egress_after) = reconcile_checks(id, expect_egress).await;
+    // 版本和目标一致但 sha 不符时，target_ok 已经是 false，不会判 done；
+    // 这里把原因补进错误里，免得用户只看到一句“未知版本”。
+    if actual.is_some() && !target_is_current && !from_is_current {
+        bad.push("盘上版本既不是 to_version 也不是 from_version".to_string());
+    }
+    let plan = reconcile_plan(&prev, &job_kind, target_is_current, from_is_current, checks_ok);
+    let mut detail = notes;
+    detail.extend(bad);
+    let actual_text = actual.clone().unwrap_or_else(|| "无法执行".into());
+    let error = if plan.done {
+        None
+    } else {
+        let mut msg = format!(
+            "重启核对：{}（当前 {}，目标 {}，中断于 {}）",
+            plan.message,
+            actual_text,
+            target.as_deref().unwrap_or("—"),
+            prev
+        );
+        if !detail.is_empty() {
+            msg.push_str("；");
+            msg.push_str(&detail.join("；"));
+        }
+        Some(msg)
+    };
+    finish_reconcile(id, &h, plan, error, egress_after);
+    Ok(job_snapshot(id))
 }
 
 // ---------------------------------------------------------------- 对外：升级
@@ -2307,6 +2748,55 @@ mod tests {
         old.normalize_legacy();
         assert_eq!(old.job_kind, "upgrade");
         assert!(old.channel.is_none());
+    }
+
+    #[test]
+    fn restart_action_splits_before_and_after_replace() {
+        // 还没停服：直接 failed，允许重新发起
+        for s in ["checking", "downloading", "verifying", "backing_up", "queued", "resolving", "probing"] {
+            assert_eq!(restart_action(s), RestartAction::BeforeReplace, "{s}");
+        }
+        // 可能已停服/换包：必须进 reconciling
+        for s in ["quiescing", "installing", "restarting", "gating", "rolling_back", "reconciling"] {
+            assert_eq!(restart_action(s), RestartAction::Reconcile, "{s}");
+        }
+        assert_eq!(restart_action("done"), RestartAction::Terminal);
+        assert_eq!(restart_action("failed"), RestartAction::Terminal);
+        assert_eq!(restart_action("probing-old-unknown"), RestartAction::Unknown);
+    }
+
+    #[test]
+    fn reconcile_plan_never_washes_failures_into_done() {
+        // 目标版本 + 硬检查全过才是 done
+        let p = reconcile_plan("gating", "upgrade", true, false, true);
+        assert!(p.done && !p.rolled_back);
+
+        // 目标版本但服务/出口不过：失败，不能因为版本对了就 done
+        let p = reconcile_plan("restarting", "upgrade", true, false, false);
+        assert!(!p.done && !p.rolled_back);
+
+        // 盘上还是 from_version：失败；只有 upgrade 且旧版健康才记 rolled_back
+        let p = reconcile_plan("installing", "upgrade", false, true, true);
+        assert!(!p.done && p.rolled_back);
+        let p = reconcile_plan("installing", "rollback", false, true, true);
+        assert!(!p.done && !p.rolled_back);
+
+        // quiescing / rolling_back 无论版本如何都不能判 done
+        assert!(!reconcile_plan("quiescing", "upgrade", true, false, true).done);
+        assert!(!reconcile_plan("rolling_back", "upgrade", true, false, true).done);
+
+        // 两边都不是：失败且不能声称回滚成功
+        let p = reconcile_plan("installing", "upgrade", false, false, true);
+        assert!(!p.done && !p.rolled_back);
+    }
+
+    #[test]
+    fn reconcile_version_match_handles_banners_and_alpha_tags() {
+        assert!(same_version("1.19.34", "Mihomo Meta v1.19.34 linux amd64"));
+        assert!(!same_version("1.19.34", "Mihomo Meta v1.19.33 linux amd64"));
+        assert!(same_version("alpha-faf5a5e", "Mihomo Meta v1.19.34-alpha-faf5a5e"));
+        assert!(!same_version("alpha-faf5a5e", "Mihomo Meta v1.19.34-alpha-ffffffff"));
+        assert!(!same_version("", "1.19.34"));
     }
 
     #[test]

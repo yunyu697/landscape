@@ -172,6 +172,11 @@ export default {
     stage_gating: "Re-testing egress, ready to roll back",
     stage_rolling_back: "Rolling back to the old kernel",
     stage_reconciling: "Reconciling an interrupted job",
+    reconcile_btn: "Reconcile",
+    reconcile_hint:
+      "A panel restart interrupted this job. Verify the installed version, process, port and egress before closing it.",
+    reconcile_ok: "Reconciled; the job is complete",
+    reconcile_fail: "Reconciliation failed; the job is marked failed",
     stage_done: "Done",
     stage_failed: "Failed",
     already: "Already on the latest {v}",

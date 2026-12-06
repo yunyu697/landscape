@@ -376,7 +376,7 @@ WHERE job_id = ? AND stage = ?;
 
 下表只适用于 `interrupted_stage` 为 `installing`/`restarting`/`gating` 的作业：
 
-`interrupted_stage=installing` 时先看目标二进制：如果目标路径不存在或 sha/version 不等于 `to_version`，但 `swap_in` 的备份存在，先把这份“停服前当前二进制”原子 rename 回目标路径并启动，保证有可启动文件，再按作业类型记 `failed`；这份备份不一定是作业的 `to_version`（`rollback` 时它是被替换掉的当前版本），所以不能因为恢复成功就判 `done`。只有目标二进制就是 `to_version` 才按上表判。`backing_up` 只复制，不移走旧文件，所以新流程不会出现目标路径缺失；这段主要是兜住旧实现或 rename 后崩溃的现场。
+`interrupted_stage=installing` 时先看目标二进制：如果目标路径不存在或 sha/version 不等于 `to_version`，但本次作业的 `swap_in` 备份存在，先把这份“停服前当前二进制”复制到同目录临时名、再 rename 覆盖目标路径并启动，保证有可启动文件，再按作业类型记 `failed`；这份备份不一定是作业的 `to_version`，所以不能因为恢复成功就判 `done`。只有目标二进制就是 `to_version` 才按上表判。`backing_up` 只复制，不移走旧文件，所以新流程不会出现目标路径缺失；这段主要是兜住旧实现或 rename 后崩溃的现场。手动 `rollback` 的 `backup_current=false`，不会产生“停服前当前二进制”备份；它的目标是待安装旧版本，不能把目标包误当恢复源。
 
 | 实际版本 | 硬检查 | 结论 | 字段与 scope |
 |---|---|---|---|
@@ -387,6 +387,8 @@ WHERE job_id = ? AND stage = ?;
 | 两者都不是 | 任意 | `failed` | `rolled_back=0`；保留 `maintenance`；UI 要求人工处理 |
 
 `reconciling` 期间不能开始新的升级、停止、卸载或手动切换；这些操作返回 `409 E_APP_MAINTENANCE`。
+
+实现说明：v1 的核对硬检查是 `active`、`listening`、`binary_ok`、控制器回环端口和“升级前出口通才复验出口”。mihomo 的 `landscape-tun` 是可选开关，未启用时不存在，不能作为无条件失败项；TUN 相关的 Flow/引用影响面继续由 `impact::quiesce`/`restore` 和 Step 7 的 scope 场景覆盖。
 
 ### 7.4 与现有 `kernel.rs` 作业的映射
 

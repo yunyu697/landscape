@@ -9,6 +9,7 @@ import {
   get_kernel_upgrade,
   get_logs,
   get_status,
+  reconcile_kernel,
   start_app,
   start_kernel_rollback,
   start_kernel_upgrade,
@@ -318,6 +319,23 @@ async function doUpgrade(force = false) {
     kernelJob.value = await start_kernel_upgrade(props.kind, kernelChannel.value, force);
     kernelNotified = 0;
     startKernelPoll();
+  } catch (e: any) {
+    const msg = e?.response?.data ?? e?.message ?? String(e);
+    message.error(typeof msg === "string" ? msg : JSON.stringify(msg));
+  } finally {
+    kernelBusy.value = false;
+  }
+}
+
+async function doReconcile() {
+  kernelBusy.value = true;
+  try {
+    kernelJob.value = await reconcile_kernel(props.kind);
+    kernelNotified = 0;
+    if (kernelJob.value.running) startKernelPoll();
+    if (kernelJob.value.ok === true) message.success(t("apps.kernel.reconcile_ok"));
+    else message.warning(t("apps.kernel.reconcile_fail"));
+    await loadKernel(true);
   } catch (e: any) {
     const msg = e?.response?.data ?? e?.message ?? String(e);
     message.error(typeof msg === "string" ? msg : JSON.stringify(msg));
@@ -668,6 +686,9 @@ statusTimer = setInterval(pollStatus, 5000);
             }}
           </p>
           <pre v-if="kernelJob.error" class="kh-err">{{ kernelJob.error }}</pre>
+          <p v-if="kernelJob.stage === 'reconciling'" class="kh-dim">
+            {{ t("apps.kernel.reconcile_hint") }}
+          </p>
 
           <details v-if="kernelJob.mirrors && kernelJob.mirrors.length" class="kh-mirrors">
             <summary>
@@ -720,6 +741,15 @@ statusTimer = setInterval(pollStatus, 5000);
         </div>
 
         <div class="kh-acts">
+          <n-button
+            v-if="kernelJob?.stage === 'reconciling'"
+            size="small"
+            type="primary"
+            :loading="kernelBusy"
+            @click="doReconcile"
+          >
+            {{ t("apps.kernel.reconcile_btn") }}
+          </n-button>
           <n-button size="small" quaternary :loading="kernelBusy || kernelChecking" :disabled="kernelRunning" @click="loadKernel(true)">
             {{ t("apps.kernel.recheck") }}
           </n-button>
