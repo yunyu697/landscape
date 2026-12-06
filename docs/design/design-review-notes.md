@@ -37,6 +37,8 @@
 | 防泄漏 scope | `ipv6_policy=drop` | DNS AAAA 抑制 + 数据面丢弃，避免超时假象 |
 | Phase 1 系统 Flow | 只建 `system_flow_id` 影子行，`flow_id`/`flow_config_id` 为空 | 不创建真实 `flow_configs`，保证零行为变更 |
 | 更新作业进度 | `update_scope_actions` 按 scope 拆行，`update_jobs` 不存 JSON | 避免整段 JSON 双写；单 scope 失败可单独记录 |
+| 作业阶段迁移 | 只允许 7.1 表内迁移，CAS 写 stage；`done`/`failed` 终态 | 防止 worker 任意跳阶段；也避免“回滚成功”被写成“升级成功” |
+| 中止补偿后的 scope 行 | `success → reverted` | 升级中止后流量已还给旧 active，不能继续显示 success |
 | 应用 TUN 子网冲突 | 拒绝物化，不静默改段 | 应用 TUN 是固定段，改段会破坏闭集契约 |
 | 组成员变化 | `scope_reassign`，不算 failover | 计划变更不应进入防抖计数 |
 
@@ -46,7 +48,7 @@
 - 主动探测已补 `probe()` 契约和默认阈值；具体控制器接口和 TCP 回退实现还没写。
 - `ipv6_policy=proxy` 需要应用声明 `ipv6_support=true`；当前闭集全为 false，等未来应用再开。
 - `disable`/`reenable` 的前端入口和状态文案已补；HIG 视觉稿还没做。
-- 更新作业的 `scope_actions_json` 已拆成 `update_scope_actions` 行，`update_jobs` 不存 JSON；DDL 与恢复状态已补，Phase 3.5 再落代码。
+- 更新作业的 `scope_actions_json` 已拆成 `update_scope_actions` 行，`update_jobs` 不存 JSON；DDL、阶段迁移表、重启恢复表和 `reverted` 补偿态已补，Phase 3.5 再落代码。
 - `maintenance_restart` 已抽成共用命令；代码尚未实现。
 
 ## 5. 核对入口

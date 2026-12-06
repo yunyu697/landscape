@@ -8,6 +8,8 @@
 -- 1. update_jobs 不存 scope_actions_json；API 的 scope_actions_json 由 update_scope_actions 读模型拼出。
 -- 2. 每个 scope 一行，切备/fallback 过程逐行更新，不整体重写 JSON。
 -- 3. scope_id / wiring_id 不建外键，保留应用卸载后的历史快照。
+-- 4. stage 迁移图见 update-and-maintenance.md 7.1；SQL 只保证枚举和终态字段，迁移用 Rust CAS 保证。
+-- 5. result=reverted 表示动作已执行、又被中止补偿恢复；noop 不能 reverted。
 
 PRAGMA foreign_keys = ON;
 
@@ -39,6 +41,11 @@ CREATE TABLE update_jobs (
                    'installing', 'restarting', 'gating', 'rolling_back',
                    'reconciling', 'done', 'failed')),
   CHECK (progress BETWEEN 0 AND 100),
+  CHECK (stage <> 'done' OR progress = 100),
+  CHECK (
+    (stage IN ('done', 'failed') AND finished_at IS NOT NULL)
+    OR (stage NOT IN ('done', 'failed') AND finished_at IS NULL)
+  ),
   CHECK (egress_before IS NULL OR egress_before IN (0, 1)),
   CHECK (egress_after IS NULL OR egress_after IN (0, 1)),
   CHECK (rolled_back IN (0, 1)),
@@ -64,7 +71,8 @@ CREATE TABLE update_scope_actions (
   CHECK (action_kind IN ('switch_to_standby', 'fallback_direct', 'fallback_drop', 'noop')),
   CHECK (fallback_action IS NULL OR fallback_action IN ('direct', 'drop')),
   CHECK (restore_active IN (0, 1)),
-  CHECK (result IN ('pending', 'success', 'failed', 'skipped')),
+  CHECK (result IN ('pending', 'success', 'failed', 'skipped', 'reverted')),
+  CHECK (result <> 'reverted' OR action_kind <> 'noop'),
   CHECK (
     (action_kind = 'switch_to_standby' AND switched_to IS NOT NULL)
     OR (action_kind <> 'switch_to_standby' AND switched_to IS NULL)
