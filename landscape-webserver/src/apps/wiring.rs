@@ -5,6 +5,7 @@
 //! 扫描旧用户 Flow 是否指向应用 TUN。不创建真实 `flow_configs`，不改任何
 //! 现有流量路径；写接口一律 409。
 
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -13,6 +14,12 @@ use axum::http::StatusCode;
 use axum::Json;
 use landscape::get_iface_by_name;
 use landscape_apps::AppId;
+use landscape_common::flow::config::FlowConfig;
+use landscape_common::flow::{
+    FlowEntryMatchMode, FlowEntryRule, FlowTarget, WeightedFlowTarget,
+};
+use landscape_common::sys_service::route_service::RouteOwner;
+use landscape_common::service::controller::ConfigStoreController;
 use landscape_common::wan_link::{MIHOMO_TUN_IFACE, MIHOMO_TUN_LINK_ID};
 use landscape_database::app_wiring::entity::{
     ActiveModel as WiringActive, Column as WiringColumn, Entity as WiringEntity,
@@ -46,6 +53,14 @@ type ApiError = (StatusCode, Json<Value>);
 type ApiResult<T> = Result<T, ApiError>;
 
 static WIRING_DB: OnceLock<DatabaseConnection> = OnceLock::new();
+/// Scope publication is a read-modify-publish sequence across `system_flow`,
+/// `flow_configs` and the eBPF maps; serialize it per process so two switches
+/// cannot both allocate a revision from the same snapshot.
+static SCOPE_PUBLISH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Sentinel prefix for "the target has no dedicated WAN egress chain" errors.
+/// `apply_scope_switch` maps it to `E_SYSTEM_FLOW_UNSUPPORTED_TARGET` instead of
+/// the generic publish failure code.
+const UNSUPPORTED_TARGET_PREFIX: &str = "unsupported system flow target";
 
 const MIHOMO_APP: &str = "mihomo";
 const MIHOMO_SUBNET: &str = "198.18.0.1/30";
@@ -420,7 +435,835 @@ async fn sync_system_flow(
     Ok(())
 }
 
+// ------------------------------------------------------- Phase 2 发布器
+
+fn flow_match_rules(cidrs: &[(std::net::Ipv4Addr, u8)]) -> Vec<FlowEntryRule> {
+    cidrs
+        .iter()
+        .map(|(ip, prefix_len)| FlowEntryRule {
+            qos: None,
+            mode: FlowEntryMatchMode::Ip {
+                ip: std::net::IpAddr::V4(*ip),
+                prefix_len: *prefix_len,
+            },
+        })
+        .collect()
+}
+
+fn match_summary(scope_kind: &str, cidrs: &[(std::net::Ipv4Addr, u8)]) -> Value {
+    json!({
+        "scope_kind": scope_kind,
+        "ipv4_cidrs": cidrs.iter().map(|(ip, p)| format!("{ip}/{p}")).collect::<Vec<_>>(),
+    })
+}
+
+fn match_hash(summary: &Value) -> String {
+    Sha256::digest(summary.to_string().as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn ipv4_cidr_contains(network: Ipv4Addr, prefix: u8, ip: Ipv4Addr) -> bool {
+    if prefix > 32 {
+        return false;
+    }
+    let mask = if prefix == 0 { 0 } else { u32::MAX << (32 - prefix) };
+    (u32::from(network) & mask) == (u32::from(ip) & mask)
+}
+
+/// Refuse to compile a SystemFlow whose LAN match covers a WAN or management
+/// address. `get_ipv4_lan_cidrs()` already excludes `WanReachable` routes, but
+/// this guard is the last line of defense: a misclassified interface or a
+/// future caller must not be able to redirect the management plane into the
+/// app TUN.
+async fn reject_wan_overlap(
+    state: &LandscapeApp,
+    cidrs: &[(Ipv4Addr, u8)],
+) -> Result<(), String> {
+    let wan_routes = state.route_service.get_all_ipv4_wan_routes().await;
+    for (network, prefix) in cidrs {
+        for target in wan_routes.values() {
+            if target.info.is_docker {
+                continue;
+            }
+            for addr in [target.info.iface_ip, target.info.gateway_ip] {
+                let IpAddr::V4(ip) = addr else { continue };
+                if ipv4_cidr_contains(*network, *prefix, ip) {
+                    return Err(format!(
+                        "SystemFlow CIDR {network}/{prefix} overlaps WAN/management address {ip} on {}; refusing to publish",
+                        target.info.iface_name
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A SystemFlow target must have a dedicated WAN egress chain. App TUN links
+/// register with `link_chain_id = 0` on purpose: LAN packets are redirected
+/// into the TUN from `tc_lan_ingress`, not re-routed through the generic WAN
+/// egress slot path. Publishing a SystemFlow against chain 0 installs a slot
+/// that has no egress root and can blackhole the LAN and management plane.
+fn ensure_supported_target_chain(link_chain_id: u16, iface_name: &str) -> Result<(), String> {
+    if link_chain_id == 0 {
+        return Err(format!(
+            "{UNSUPPORTED_TARGET_PREFIX}: {iface_name} has no dedicated WAN egress chain (link_chain_id=0); publishing would blackhole LAN traffic"
+        ));
+    }
+    Ok(())
+}
+
+fn publish_error_code(error: &str) -> &'static str {
+    if error.starts_with(UNSUPPORTED_TARGET_PREFIX) {
+        "E_SYSTEM_FLOW_UNSUPPORTED_TARGET"
+    } else {
+        "E_SYSTEM_FLOW_PUBLISH_FAILED"
+    }
+}
+
+async fn mixed_proxy_ready(port: i32) -> bool {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    if !(1..=65535).contains(&port) {
+        return false;
+    }
+    let probe = async {
+        let mut stream =
+            tokio::net::TcpStream::connect(("127.0.0.1", port as u16)).await.ok()?;
+        stream
+            .write_all(
+                b"CONNECT www.gstatic.com:443 HTTP/1.1\r\nHost: www.gstatic.com:443\r\n\r\n",
+            )
+            .await
+            .ok()?;
+        let mut buf = [0u8; 64];
+        let n = stream.read(&mut buf).await.ok()?;
+        Some(String::from_utf8_lossy(&buf[..n]).starts_with("HTTP/1.1 200"))
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(4), probe)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(false)
+}
+
+/// Compile the scope's current active egress into a real `flow_configs` row
+/// and publish it through `FlowRuleService`.
+///
+/// This is intentionally the only write path for `system_flow`: it validates
+/// that the TUN route slot exists before creating a flow (otherwise the eBPF
+/// target would resolve to nothing and drop LAN traffic), and it rolls the
+/// flow back if the `system_flow` row cannot be moved to `active`.
+pub async fn publish_active_scope(
+    state: &LandscapeApp,
+    scope_id: &str,
+) -> Result<Value, String> {
+    let _guard = SCOPE_PUBLISH_LOCK.lock().await;
+    publish_active_scope_locked(state, scope_id).await
+}
+
+/// Same as [`publish_active_scope`], but the caller already holds
+/// `SCOPE_PUBLISH_LOCK`. Scope switching updates `scope_ownership` and then
+/// publishes; it must hold the lock across both steps so a second switch
+/// cannot interleave between the row update and the compiler read.
+async fn publish_active_scope_locked(
+    state: &LandscapeApp,
+    scope_id: &str,
+) -> Result<Value, String> {
+    let db = db().ok_or_else(|| "wiring store unavailable".to_string())?;
+
+    let scope = ScopeEntity::find_by_id(scope_id.to_string())
+        .one(&db)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("scope {scope_id} not found"))?;
+    let target = scope
+        .active_egress
+        .clone()
+        .ok_or_else(|| format!("scope {scope_id} has no active egress"))?;
+    let wiring = WiringEntity::find_by_id(target.clone())
+        .one(&db)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("active egress {target} not found"))?;
+    if wiring.state != "active" {
+        return Err(format!("active egress {target} is {}, not active", wiring.state));
+    }
+    if wiring.app_id == MIHOMO_APP {
+        let health = crate::apps::insight::snapshot(AppId::Mihomo).await;
+        // `proxy_ready` only means the config has node entries. For publishing a
+        // LAN default route we need at least one node that actually passed its
+        // delay test, otherwise every LAN packet would be sent into a dead TUN.
+        let has_alive_node = health["nodes"]
+            .as_array()
+            .is_some_and(|nodes| nodes.iter().any(|n| n["alive"].as_bool() == Some(true)));
+        // `alive` is the last cached delay-test result and can be stale after a
+        // controller restart. A real CONNECT through the mixed port is the
+        // authoritative check before we point the LAN default at this TUN.
+        let mixed_ok = mixed_proxy_ready(wiring.mixed_port).await;
+        if !health["proxy_ready"].as_bool().unwrap_or(false) || (!has_alive_node && !mixed_ok) {
+            return Err(
+                "mihomo has no reachable proxy node; publishing would blackhole LAN traffic"
+                    .to_string(),
+            );
+        }
+    }
+
+    let link_id = uuid::Uuid::parse_str(&wiring.link_id)
+        .map_err(|e| format!("wiring link_id is not a uuid: {e}"))?;
+    let routes = state.route_service.get_all_ipv4_wan_routes().await;
+    let Some(route) = routes.get(&RouteOwner::Link(link_id)) else {
+        return Err(format!(
+            "app egress route {} ({}) is not registered in the dataplane",
+            wiring.iface_name, wiring.link_id
+        ));
+    };
+    ensure_supported_target_chain(route.link_chain_id, &wiring.iface_name)?;
+
+    let cidrs = state.route_service.get_ipv4_lan_cidrs().await;
+    if cidrs.is_empty() {
+        return Err("no IPv4 LAN CIDR is registered; refusing to compile an empty match".to_string());
+    }
+    reject_wan_overlap(state, &cidrs).await?;
+    tracing::info!(scope_id = %scope_id, ?cidrs, "publishing SystemFlow after CIDR guard");
+
+    let system_flow = SystemFlowEntity::find()
+        .filter(SystemFlowColumn::ScopeId.eq(scope_id.to_string()))
+        .one(&db)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("system_flow for scope {scope_id} not found"))?;
+    let old_flow = match system_flow.flow_config_id.as_deref() {
+        Some(id) => {
+            let uuid = uuid::Uuid::parse_str(id).map_err(|e| e.to_string())?;
+            state
+                .managed
+                .flow_rule_service
+                .find_by_id(uuid)
+                .await
+                .map_err(|e| e.to_string())?
+        }
+        None => None,
+    };
+
+    let summary = match_summary(&scope.scope_kind, &cidrs);
+    let hash = match_hash(&summary);
+    let rules = flow_match_rules(&cidrs);
+    let target = WeightedFlowTarget::new(
+        FlowTarget::Interface { link_id, name: wiring.iface_name.clone() },
+        1,
+    );
+
+    let mut created_flow = None;
+    let saved = if let Some(mut flow) = old_flow.clone() {
+        flow.enable = true;
+        flow.flow_match_rules = rules;
+        flow.flow_targets = vec![target];
+        flow.name = format!("system-{}", scope.scope_kind);
+        flow.remark = format!("SystemFlow for scope {scope_id}");
+        state
+            .managed
+            .flow_rule_service
+            .checked_set(flow)
+            .await
+            .map_err(|e| format!("update flow_configs failed: {e}"))?
+    } else {
+        let flow = FlowConfig {
+            id: uuid::Uuid::new_v4(),
+            enable: true,
+            flow_id: 0,
+            flow_match_rules: rules,
+            flow_targets: vec![target],
+            name: format!("system-{}", scope.scope_kind),
+            remark: format!("SystemFlow for scope {scope_id}"),
+            update_at: 0.0,
+        };
+        let saved = state
+            .managed
+            .flow_rule_service
+            .create_with_allocated_flow_id(flow)
+            .await
+            .map_err(|e| format!("create flow_configs failed: {e}"))?;
+        created_flow = Some(saved.clone());
+        saved
+    };
+
+    let next_revision = system_flow.compiled_revision.saturating_add(1);
+    let updated = SystemFlowActive {
+        system_flow_id: sea_orm::Set(system_flow.system_flow_id.clone()),
+        flow_id: sea_orm::Set(Some(saved.flow_id as i32)),
+        flow_config_id: sea_orm::Set(Some(saved.id.to_string())),
+        target_egress: sea_orm::Set(Some(wiring.wiring_id.clone())),
+        match_summary_json: sea_orm::Set(summary.clone()),
+        match_hash: sea_orm::Set(hash),
+        compiled_revision: sea_orm::Set(next_revision),
+        state: sea_orm::Set("active".to_string()),
+        last_compiled_at: sea_orm::Set(Some(now_secs())),
+        last_error: sea_orm::Set(None),
+        updated_at: sea_orm::Set(now_secs()),
+        ..Default::default()
+    }
+    .update(&db)
+    .await;
+
+    if let Err(e) = updated {
+        // The flow already reached the dataplane. Put the previous config
+        // back before returning; if there was no previous config, delete the
+        // newly created one so a failed publish cannot leave a live flow.
+        if let Some(old) = old_flow {
+            if let Err(restore) = state.managed.flow_rule_service.checked_set(old).await {
+                tracing::error!(error = %restore, "failed to restore old flow after system_flow write error");
+            }
+        } else if let Some(created) = created_flow {
+            if let Err(cleanup) =
+                state.managed.flow_rule_service.delete_flow_cascade(created.id).await
+            {
+                tracing::error!(error = %cleanup, "failed to delete new flow after system_flow write error");
+            }
+        }
+        return Err(format!("system_flow update failed: {e}"));
+    }
+
+    // The new flow replaced the old one for this scope. Delete the old row
+    // only after the system_flow pointer moved, so a crash leaves an orphan
+    // (harmless) rather than a pointer to a deleted flow.
+    if let Some(old) = old_flow {
+        if old.id != saved.id {
+            let _ = state.managed.flow_rule_service.delete_flow_cascade(old.id).await;
+        }
+    }
+
+    let _ = EventActive {
+        event_id: sea_orm::Set(uuid::Uuid::new_v4().to_string()),
+        scope_id: sea_orm::Set(scope_id.to_string()),
+        event_type: sea_orm::Set("system_flow_publish".to_string()),
+        from_egress: sea_orm::Set(system_flow.target_egress.clone()),
+        to_egress: sea_orm::Set(Some(wiring.wiring_id.clone())),
+        reason: sea_orm::Set("system_flow_publish".to_string()),
+        actor: sea_orm::Set("system".to_string()),
+        result: sea_orm::Set("success".to_string()),
+        occurred_at: sea_orm::Set(now_secs()),
+        completed_at: sea_orm::Set(Some(now_secs())),
+        detail_json: sea_orm::Set(json!({
+            "flow_id": saved.flow_id,
+            "flow_config_id": saved.id,
+            "compiled_revision": next_revision,
+        })),
+        ..Default::default()
+    }
+    .insert(&db)
+    .await
+    .map_err(|e| tracing::warn!("failed to write system_flow_publish event: {e}"));
+
+    Ok(json!({
+        "scope_id": scope_id,
+        "flow_id": saved.flow_id,
+        "flow_config_id": saved.id,
+        "compiled_revision": next_revision,
+        "target_egress": wiring.wiring_id,
+        "ipv4_cidrs": summary["ipv4_cidrs"],
+    }))
+}
+
+// -------------------------------------------------------- Phase 2 切换 API
+
+const SWITCH_COOLDOWN_SECS: i64 = 30;
+const SWITCH_WINDOW_SECS: i64 = 3600;
+const SWITCH_LIMIT_PER_WINDOW: i32 = 3;
+
+#[derive(Debug, Deserialize, Default)]
+struct SwitchScopeBody {
+    /// `standby` (default) or `primary`.
+    to: Option<String>,
+    expected_version: Option<i32>,
+}
+
+async fn ready_egress(
+    state: &LandscapeApp,
+    egress_id: &str,
+    error_code: &str,
+    label: &str,
+) -> ApiResult<uuid::Uuid> {
+    let db = db_state()?;
+    let wiring = WiringEntity::find_by_id(egress_id.to_string())
+        .one(&db)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(|| conflict(error_code, &format!("{label} {egress_id} 不存在")))?;
+    if wiring.state != "active" {
+        return Err(conflict(
+            error_code,
+            &format!("{label} {} 当前状态为 {}，不是 active", wiring.app_id, wiring.state),
+        ));
+    }
+    let link_id = uuid::Uuid::parse_str(&wiring.link_id)
+        .map_err(|e| conflict(error_code, &format!("{label} 的 link_id 不是 UUID: {e}")))?;
+    let present = state
+        .route_service
+        .get_ipv4_wan_route(&RouteOwner::Link(link_id))
+        .await
+        .is_some();
+    if !present {
+        return Err(conflict(
+            error_code,
+            &format!("{label} 的 {} 尚未注册到数据面", wiring.iface_name),
+        ));
+    }
+    Ok(link_id)
+}
+
+fn conflict(code: &str, message: &str) -> ApiError {
+    (
+        StatusCode::CONFLICT,
+        Json(json!({ "code": code, "message": message, "detail": {} })),
+    )
+}
+
+fn db_error(e: sea_orm::DbErr) -> ApiError {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(json!({ "code": "E_DB", "message": e.to_string(), "detail": {} })),
+    )
+}
+
+async fn update_scope_row(
+    db: &DatabaseConnection,
+    active: ScopeActive,
+    expected_version: Option<i32>,
+    scope_id: &str,
+) -> ApiResult<()> {
+    let mut query = ScopeEntity::update_many()
+        .set(active)
+        .filter(ScopeColumn::ScopeId.eq(scope_id.to_string()));
+    if let Some(version) = expected_version {
+        query = query.filter(ScopeColumn::Version.eq(version));
+    }
+    let result = query.exec(db).await.map_err(db_error)?;
+    if result.rows_affected != 1 {
+        return Err(conflict("E_VERSION_CONFLICT", "scope 版本已变化，请刷新后重试"));
+    }
+    Ok(())
+}
+
+async fn write_switch_event(
+    db: &DatabaseConnection,
+    scope_id: &str,
+    event_type: &str,
+    reason: &str,
+    from_egress: Option<String>,
+    to_egress: Option<String>,
+    detail: Value,
+) {
+    let _ = EventActive {
+        event_id: sea_orm::Set(uuid::Uuid::new_v4().to_string()),
+        scope_id: sea_orm::Set(scope_id.to_string()),
+        event_type: sea_orm::Set(event_type.to_string()),
+        from_egress: sea_orm::Set(from_egress),
+        to_egress: sea_orm::Set(to_egress),
+        reason: sea_orm::Set(reason.to_string()),
+        actor: sea_orm::Set("user".to_string()),
+        result: sea_orm::Set("success".to_string()),
+        occurred_at: sea_orm::Set(now_secs()),
+        completed_at: sea_orm::Set(Some(now_secs())),
+        detail_json: sea_orm::Set(detail),
+        ..Default::default()
+    }
+    .insert(db)
+    .await
+    .map_err(|e| tracing::warn!("failed to write {event_type} event: {e}"));
+}
+
+async fn scope_switch_result(
+    db: &DatabaseConnection,
+    scope_id: &str,
+    published: Value,
+    noop: bool,
+) -> ApiResult<Json<Value>> {
+    let scope = ScopeEntity::find_by_id(scope_id.to_string())
+        .one(db)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(|| not_found("E_SCOPE_NOT_FOUND", "scope 不存在"))?;
+    let flow = SystemFlowEntity::find()
+        .filter(SystemFlowColumn::ScopeId.eq(scope_id.to_string()))
+        .one(db)
+        .await
+        .map_err(db_error)?;
+    let mut value = scope_json(&scope, flow.as_ref());
+    value["published"] = published;
+    value["noop"] = json!(noop);
+    Ok(Json(value))
+}
+
+async fn apply_scope_switch(
+    state: &LandscapeApp,
+    scope_id: &str,
+    target_kind: &str,
+    event_type: &str,
+    reason: &str,
+    expected_version: Option<i32>,
+    only_manual_hold: bool,
+) -> ApiResult<Json<Value>> {
+    let db = db_state()?;
+    let _guard = SCOPE_PUBLISH_LOCK.lock().await;
+
+    let scope = ScopeEntity::find_by_id(scope_id.to_string())
+        .one(&db)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(|| not_found("E_SCOPE_NOT_FOUND", "scope 不存在"))?;
+
+    if scope.state == "flapping" {
+        return Err(conflict("E_FLAPPING_LOCKED", "scope 处于 flapping 锁定，请先 reset-flapping"));
+    }
+    if only_manual_hold && scope.state != "manual_hold" {
+        return Err(conflict(
+            "E_SCOPE_DECISION_REQUIRED",
+            &format!("takeover 只允许在 manual_hold 下执行，当前状态为 {}", scope.state),
+        ));
+    }
+    if let Some(expected) = expected_version {
+        if expected != scope.version {
+            return Err(conflict("E_VERSION_CONFLICT", "scope 版本已变化，请刷新后重试"));
+        }
+    }
+
+    let target = match target_kind {
+        "primary" => scope
+            .preferred_primary_egress
+            .clone()
+            .ok_or_else(|| conflict("E_APP_TUN_UNAVAILABLE", "scope 没有 preferred primary"))?,
+        "standby" => scope
+            .standby_egress
+            .clone()
+            .ok_or_else(|| conflict("E_STANDBY_NOT_READY", "scope 没有 standby"))?,
+        other => {
+            return Err(conflict(
+                "E_SCOPE_DECISION_REQUIRED",
+                &format!("未知切换目标 {other}"),
+            ))
+        }
+    };
+
+    if scope.active_egress.as_deref() == Some(target.as_str()) {
+        let flow = SystemFlowEntity::find()
+            .filter(SystemFlowColumn::ScopeId.eq(scope_id.to_string()))
+            .one(&db)
+            .await
+            .map_err(db_error)?;
+        // Same egress is not automatically a no-op: a backfilled `system_flow`
+        // can still be `pending` with no compiled flow. An explicit switch to
+        // the current owner is also the reconcile path that publishes it.
+        let already_published = flow.as_ref().is_some_and(|f| {
+            f.state == "active" && f.flow_config_id.is_some() && f.flow_id.is_some()
+        });
+        if already_published {
+            let published = json!({
+                "noop": true,
+                "flow_id": flow.as_ref().and_then(|f| f.flow_id),
+                "flow_config_id": flow.as_ref().and_then(|f| f.flow_config_id.clone()),
+                "compiled_revision": flow.as_ref().map(|f| f.compiled_revision),
+            });
+            return scope_switch_result(&db, scope_id, published, true).await;
+        }
+        let published = publish_active_scope_locked(state, scope_id)
+            .await
+            .map_err(|e| conflict(publish_error_code(&e), &e))?;
+        return scope_switch_result(&db, scope_id, published, false).await;
+    }
+
+    let now = now_secs();
+    if let Some(last) = scope.last_switch_at {
+        if now.saturating_sub(last) < SWITCH_COOLDOWN_SECS {
+            return Err(conflict("E_FAILOVER_COOLDOWN", "切换冷却中，请稍后再试"));
+        }
+        if now.saturating_sub(last) < SWITCH_WINDOW_SECS
+            && scope.switch_count_1h >= SWITCH_LIMIT_PER_WINDOW
+        {
+            return Err(conflict("E_FLAPPING_LOCKED", "1 小时内切换次数已达上限"));
+        }
+    }
+
+    let error_code =
+        if target_kind == "primary" { "E_APP_TUN_UNAVAILABLE" } else { "E_STANDBY_NOT_READY" };
+    let label = if target_kind == "primary" { "preferred primary" } else { "standby" };
+    ready_egress(state, &target, error_code, label).await?;
+
+    let old = scope.clone();
+    let next_count = if scope
+        .last_switch_at
+        .is_some_and(|ts| now.saturating_sub(ts) < SWITCH_WINDOW_SECS)
+    {
+        scope.switch_count_1h.saturating_add(1)
+    } else {
+        1
+    };
+    let next_state = if target_kind == "primary" { "normal" } else { "standby_active" };
+
+    let mut active: ScopeActive = scope.into();
+    active.active_egress = sea_orm::Set(Some(target.clone()));
+    active.state = sea_orm::Set(next_state.to_string());
+    active.last_switch_at = sea_orm::Set(Some(now));
+    active.switch_count_1h = sea_orm::Set(next_count);
+    active.version = sea_orm::Set(old.version.saturating_add(1));
+    active.last_reason = sea_orm::Set(Some(reason.to_string()));
+    active.updated_at = sea_orm::Set(now);
+
+    update_scope_row(&db, active, Some(old.version), scope_id).await?;
+
+    let published = match publish_active_scope_locked(state, scope_id).await {
+        Ok(value) => value,
+        Err(e) => {
+            // The scope row already points at the new egress. Restore it before
+            // returning so the observable owner and the compiled SystemFlow do
+            // not diverge after a failed publish.
+            let mut restore: ScopeActive = old.clone().into();
+            restore.updated_at = sea_orm::Set(now_secs());
+            if let Err(restore_err) = ScopeEntity::update_many()
+                .set(restore)
+                .filter(ScopeColumn::ScopeId.eq(scope_id.to_string()))
+                .exec(&db)
+                .await
+            {
+                tracing::error!(error = %restore_err, "failed to restore scope after publish error");
+            }
+            write_switch_event(
+                &db,
+                scope_id,
+                event_type,
+                reason,
+                old.active_egress.clone(),
+                Some(target.clone()),
+                json!({ "error": e, "restored": true }),
+            )
+            .await;
+            return Err(conflict(publish_error_code(&e), &e));
+        }
+    };
+
+    write_switch_event(
+        &db,
+        scope_id,
+        event_type,
+        reason,
+        old.active_egress.clone(),
+        Some(target.clone()),
+        json!({
+            "from_state": old.state,
+            "to_state": next_state,
+            "switch_count_1h": next_count,
+            "flow_id": published["flow_id"],
+            "compiled_revision": published["compiled_revision"],
+        }),
+    )
+    .await;
+
+    scope_switch_result(&db, scope_id, published, false).await
+}
+
+#[utoipa::path(
+    get,
+    path = "/scopes/{scope_id}/system-flow/preview",
+    tag = "AppWiring",
+    operation_id = "preview_system_flow",
+    params(("scope_id" = String, Path, description = "scope ID")),
+    responses((status = 200, description = "Success"), (status = 409, description = "Rejected"))
+)]
+async fn preview_system_flow(
+    State(state): State<LandscapeApp>,
+    Path(scope_id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let db = db_state()?;
+    let scope = ScopeEntity::find_by_id(scope_id.clone())
+        .one(&db)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(|| conflict("E_SCOPE_DECISION_REQUIRED", "scope 不存在"))?;
+    let target = scope
+        .active_egress
+        .clone()
+        .ok_or_else(|| conflict("E_STANDBY_NOT_READY", "scope 没有 active egress"))?;
+    let wiring = WiringEntity::find_by_id(target.clone())
+        .one(&db)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(|| conflict("E_STANDBY_NOT_READY", "active egress 不存在"))?;
+    let link_id = uuid::Uuid::parse_str(&wiring.link_id)
+        .map_err(|e| conflict("E_SYSTEM_FLOW_PUBLISH_FAILED", &format!("wiring link_id is not a uuid: {e}")))?;
+
+    let cidrs = state.route_service.get_ipv4_lan_cidrs().await;
+    if cidrs.is_empty() {
+        return Err(conflict(
+            "E_SYSTEM_FLOW_PUBLISH_FAILED",
+            "no IPv4 LAN CIDR is registered; refusing to compile an empty match",
+        ));
+    }
+    reject_wan_overlap(&state, &cidrs)
+        .await
+        .map_err(|e| conflict("E_MANAGEMENT_CIDR_OVERLAP", &e))?;
+
+    let routes = state.route_service.get_all_ipv4_wan_routes().await;
+    let (target_chain_id, publishable, reason) = match routes.get(&RouteOwner::Link(link_id)) {
+        Some(route) => match ensure_supported_target_chain(route.link_chain_id, &wiring.iface_name) {
+            Ok(()) => (Some(route.link_chain_id), true, Value::Null),
+            Err(e) => (Some(route.link_chain_id), false, Value::String(e)),
+        },
+        None => (
+            None,
+            false,
+            Value::String(format!(
+                "app egress route {} ({}) is not registered in the dataplane",
+                wiring.iface_name, wiring.link_id
+            )),
+        ),
+    };
+
+    Ok(Json(json!({
+        "scope_id": scope_id,
+        "target_egress": target,
+        "target_iface": wiring.iface_name,
+        "target_chain_id": target_chain_id,
+        "ipv4_cidrs": cidrs.iter().map(|(ip, p)| format!("{ip}/{p}")).collect::<Vec<_>>(),
+        "publishable": publishable,
+        "reason": reason,
+    })))
+}
+
+#[utoipa::path(
+    post,
+    path = "/scopes/{scope_id}/switch",
+    tag = "AppWiring",
+    operation_id = "switch_scope",
+    params(("scope_id" = String, Path, description = "scope ID")),
+    responses((status = 200, description = "Success"), (status = 409, description = "Rejected"))
+)]
+async fn switch_scope(
+    State(state): State<LandscapeApp>,
+    Path(scope_id): Path<String>,
+    body: Option<Json<SwitchScopeBody>>,
+) -> ApiResult<Json<Value>> {
+    let body = body.map(|Json(b)| b).unwrap_or_default();
+    let target_kind = body.to.unwrap_or_else(|| "standby".to_string());
+    if target_kind != "standby" && target_kind != "primary" {
+        return Err(conflict(
+            "E_SCOPE_DECISION_REQUIRED",
+            "switch 的 to 只能是 standby 或 primary",
+        ));
+    }
+    apply_scope_switch(
+        &state,
+        &scope_id,
+        &target_kind,
+        "manual_switch",
+        "manual_switch",
+        body.expected_version,
+        false,
+    )
+    .await
+}
+
+#[utoipa::path(
+    post,
+    path = "/scopes/{scope_id}/failback",
+    tag = "AppWiring",
+    operation_id = "failback_scope",
+    params(("scope_id" = String, Path, description = "scope ID")),
+    responses((status = 200, description = "Success"), (status = 409, description = "Rejected"))
+)]
+async fn failback_scope(
+    State(state): State<LandscapeApp>,
+    Path(scope_id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    apply_scope_switch(
+        &state,
+        &scope_id,
+        "primary",
+        "failback",
+        "manual_switch",
+        None,
+        false,
+    )
+    .await
+}
+
+#[utoipa::path(
+    post,
+    path = "/scopes/{scope_id}/takeover",
+    tag = "AppWiring",
+    operation_id = "takeover_scope",
+    params(("scope_id" = String, Path, description = "scope ID")),
+    responses((status = 200, description = "Success"), (status = 409, description = "Rejected"))
+)]
+async fn takeover_scope(
+    State(state): State<LandscapeApp>,
+    Path(scope_id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    apply_scope_switch(
+        &state,
+        &scope_id,
+        "standby",
+        "manual_takeover",
+        "manual_switch",
+        None,
+        true,
+    )
+    .await
+}
+
+#[utoipa::path(
+    post,
+    path = "/scopes/{scope_id}/reset-flapping",
+    tag = "AppWiring",
+    operation_id = "reset_scope_flapping",
+    params(("scope_id" = String, Path, description = "scope ID")),
+    responses((status = 200, description = "Success"), (status = 404, description = "Not found"))
+)]
+async fn reset_scope_flapping(
+    State(_state): State<LandscapeApp>,
+    Path(scope_id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let db = db_state()?;
+    let scope = ScopeEntity::find_by_id(scope_id.to_string())
+        .one(&db)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(|| not_found("E_SCOPE_NOT_FOUND", "scope 不存在"))?;
+    let next_state =
+        if scope.active_egress.is_some() && scope.active_egress == scope.preferred_primary_egress {
+            "normal"
+        } else if scope.active_egress.is_some() && scope.active_egress == scope.standby_egress {
+            "standby_active"
+        } else if scope.active_egress.is_none() {
+            "manual_hold"
+        } else {
+            "normal"
+        };
+    let now = now_secs();
+    let mut active: ScopeActive = scope.clone().into();
+    active.state = sea_orm::Set(next_state.to_string());
+    active.switch_count_1h = sea_orm::Set(0);
+    active.last_switch_at = sea_orm::Set(None);
+    active.last_reason = sea_orm::Set(Some("reset_flapping".to_string()));
+    active.version = sea_orm::Set(scope.version.saturating_add(1));
+    active.updated_at = sea_orm::Set(now);
+    update_scope_row(&db, active, Some(scope.version), &scope_id).await?;
+    write_switch_event(
+        &db,
+        &scope_id,
+        "recovery",
+        "flapping",
+        scope.active_egress.clone(),
+        scope.active_egress.clone(),
+        json!({ "action": "reset_flapping", "from_state": scope.state, "to_state": next_state }),
+    )
+    .await;
+    scope_switch_result(&db, &scope_id, json!({ "noop": false }), false).await
+}
+
 // ---------------------------------------------------------------- 只读 API
+
 
 fn readonly_error(code: &str, message: &str) -> ApiError {
     (
@@ -841,6 +1684,11 @@ pub fn get_wiring_paths() -> OpenApiRouter<LandscapeApp> {
         .routes(routes!(get_app_wiring, put_app_wiring, delete_app_wiring))
         .routes(routes!(list_scopes))
         .routes(routes!(get_scope))
+        .routes(routes!(preview_system_flow))
+        .routes(routes!(switch_scope))
+        .routes(routes!(failback_scope))
+        .routes(routes!(takeover_scope))
+        .routes(routes!(reset_scope_flapping))
         .routes(routes!(list_system_flows))
         .routes(routes!(get_system_flow, put_system_flow, delete_system_flow))
         .routes(routes!(list_failover_events))
@@ -854,6 +1702,34 @@ mod tests {
     #[test]
     fn router_builds_without_overlapping_methods() {
         let _ = get_wiring_paths().split_for_parts();
+    }
+
+    #[test]
+    fn management_cidr_overlap_detection() {
+        let management = Ipv4Addr::new(10, 0, 0, 220);
+        assert!(ipv4_cidr_contains(Ipv4Addr::new(10, 0, 0, 0), 24, management));
+        assert!(ipv4_cidr_contains(Ipv4Addr::new(0, 0, 0, 0), 0, management));
+        assert!(!ipv4_cidr_contains(
+            Ipv4Addr::new(192, 168, 5, 0),
+            24,
+            management
+        ));
+        assert!(!ipv4_cidr_contains(
+            Ipv4Addr::new(10, 0, 1, 0),
+            24,
+            management
+        ));
+    }
+
+    #[test]
+    fn system_flow_chain_zero_is_rejected() {
+        let error = ensure_supported_target_chain(0, "landscape-tun").unwrap_err();
+        assert_eq!(publish_error_code(&error), "E_SYSTEM_FLOW_UNSUPPORTED_TARGET");
+        assert!(ensure_supported_target_chain(3, "ens18").is_ok());
+        assert_eq!(
+            publish_error_code("some other publish error"),
+            "E_SYSTEM_FLOW_PUBLISH_FAILED"
+        );
     }
 
     #[test]

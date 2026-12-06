@@ -61,6 +61,7 @@ mod m20261008_240001_wan_link_health_check;
 mod m20261031_053957_ddns_per_record_limit;
 mod m20261206_010000_update_jobs;
 mod m20261206_020000_app_wiring;
+mod m20261206_030000_system_flow_pointer_fk;
 mod tables;
 
 pub struct Migrator;
@@ -128,6 +129,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261031_053957_ddns_per_record_limit::Migration),
             Box::new(m20261206_010000_update_jobs::Migration),
             Box::new(m20261206_020000_app_wiring::Migration),
+            Box::new(m20261206_030000_system_flow_pointer_fk::Migration),
         ]
     }
 }

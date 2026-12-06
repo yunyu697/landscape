@@ -1293,6 +1293,44 @@ fn ipv4_wan_reachable_overlapping_lpm_and_colliding_host_32_precedence() {
 }
 
 #[test]
+fn get_ipv4_lan_cidrs_skips_wan_reachable() {
+    run_async_test(async {
+        let dataplane = std::sync::Arc::new(RecordingRouteDataplane::default());
+        let service = IpRouteService::new(dataplane);
+
+        service
+            .insert_ipv4_lan_route(
+                "br-lan",
+                ipv4_lan_route(
+                    1,
+                    "br-lan",
+                    Ipv4Addr::new(192, 168, 5, 1),
+                    24,
+                    LanRouteMode::Reachable,
+                ),
+            )
+            .await;
+        service
+            .insert_ipv4_lan_route(
+                "ens18",
+                ipv4_lan_route(
+                    2,
+                    "ens18",
+                    Ipv4Addr::new(10, 0, 0, 220),
+                    24,
+                    LanRouteMode::WanReachable,
+                ),
+            )
+            .await;
+
+        assert_eq!(
+            service.get_ipv4_lan_cidrs().await,
+            vec![(Ipv4Addr::new(192, 168, 5, 0), 24)]
+        );
+    });
+}
+
+#[test]
 fn ipv4_reachable_and_nexthop_do_not_synthesize_host_32() {
     run_async_test(async {
         let dataplane = std::sync::Arc::new(RecordingRouteDataplane::default());

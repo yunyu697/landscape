@@ -106,6 +106,22 @@ impl FlowRuleService {
         }
         Ok(old)
     }
+
+    /// Create a new flow with the next free `flow_id`.
+    ///
+    /// The allocation and insert happen inside the repository's process-wide
+    /// allocator, so a SystemFlow compiler and a manual `POST /rules` cannot
+    /// hand out the same id. The normal change notification is still sent so
+    /// the eBPF match map and WAN target slots observe the new flow exactly
+    /// like an explicit-id create.
+    pub async fn create_with_allocated_flow_id(
+        &self,
+        config: FlowConfig,
+    ) -> Result<FlowConfig, FlowRuleError> {
+        let change = self.store.create_with_next_flow_id(config).await?;
+        self.notify_changed(vec![change.clone()]).await;
+        Ok(change.new)
+    }
 }
 
 impl FlowRuleService {

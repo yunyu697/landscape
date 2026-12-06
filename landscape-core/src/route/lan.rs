@@ -161,6 +161,47 @@ impl IpRouteService {
         }
         removed
     }
+}
+
+impl IpRouteService {
+    /// Collect the IPv4 LAN networks currently registered by LAN services.
+    ///
+    /// The SystemFlow compiler needs the same view the dataplane has when it
+    /// decides which packets entered from LAN. Returning networks (not host
+    /// /32s) keeps the generated flow match list bounded; duplicate owners of
+    /// the same prefix collapse to one entry.
+    pub async fn get_ipv4_lan_cidrs(&self) -> Vec<(Ipv4Addr, u8)> {
+        let routes = self.ipv4_lan_ifaces.read().await;
+        let mut result = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+
+        for route in routes.values().flatten() {
+            // `ipv4_lan_ifaces` also carries WAN subnets published as
+            // `WanReachable` (for example the management uplink). Those are
+            // reachable from the router, not LAN ingress; compiling them into
+            // a SystemFlow match would redirect the management plane into the
+            // app TUN and cut remote access.
+            if route.mode == LanRouteMode::WanReachable {
+                continue;
+            }
+            let IpAddr::V4(ip) = route.iface_ip else { continue };
+            if route.prefix > 32 {
+                continue;
+            }
+            let mask = if route.prefix == 0 {
+                0
+            } else {
+                u32::MAX << (32 - route.prefix)
+            };
+            let network = Ipv4Addr::from(u32::from(ip) & mask);
+            if seen.insert((network, route.prefix)) {
+                result.push((network, route.prefix));
+            }
+        }
+
+        result.sort_unstable_by_key(|(ip, prefix)| (u32::from(*ip), *prefix));
+        result
+    }
 
     pub async fn insert_ipv4_lan_route(&self, key: &str, info: LanRouteInfo) {
         let mut routes = self.ipv4_lan_ifaces.write().await;

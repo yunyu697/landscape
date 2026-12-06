@@ -92,7 +92,15 @@ async fn add_flow_rule(
     State(state): State<LandscapeApp>,
     JsonBody(flow_rule): JsonBody<ApiFlowConfig>,
 ) -> LandscapeApiResult<ApiFlowConfig> {
-    let result = state.managed.flow_rule_service.checked_set(flow_rule.into()).await?;
+    let flow: landscape_common::flow::config::FlowConfig = flow_rule.into();
+    // `flow_id = 0` is never a valid stored id (the default flow owns it).
+    // Treat it as an explicit request for the shared allocator instead of
+    // making callers guess the next free slot.
+    let result = if flow.flow_id == 0 {
+        state.managed.flow_rule_service.create_with_allocated_flow_id(flow).await?
+    } else {
+        state.managed.flow_rule_service.checked_set(flow).await?
+    };
     LandscapeApiResp::success(result.into())
 }
 
