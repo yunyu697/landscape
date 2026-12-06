@@ -23,7 +23,7 @@
 | 5 重启核对 | 完成 | `load_job` 早/后段分流并落 `interrupted_stage`；`reconcile_plan` 判定矩阵、`target_sha256`、`same_version`、`checking` 阶段折叠、按文件名排序的备份列表与 `newest_backup_since`；`reconcile` 主体 + `POST /:kind/kernel/upgrade/reconcile` + 前端核对按钮；WSL `kernel` 19 个单测、全量 55 通过 + 1 忽略 |
 | 6 前端切 `job_kind` | 完成（待联调） | `KernelJob.job_kind`、`channel: string \| null`；`AppDetail.vue` 回滚/上传分支改读 `job_kind`；`npm run build` 通过 |
 | 7 220 实机 | 完成（应用级影响面；scope 运行时待 Phase 1） | 基础作业矩阵、9 条应用级引用影响面、6 个阶段杀面板与 `reconcile`、维护窗口 409 均已通过；`update_scope_actions` 未写入，active + standby/direct/drop 三种 scope 场景待 Phase 1 的 `scope_ownership`/`app_wiring`/`system_flow` 落地 |
-| 8 `update_jobs` 落库 | 完成（本机单测；220 待复测） | `JobState.job_id` 用 UUID；`save_job` 同步写 JSON、非阻塞入队 DB；后台串行 upsert；DB 失败只记日志；只跟阶段/终态，不跟 400ms 进度；`created_at` 首次写入后不再改；瞬时 `done` 补 `finished_at`、`reconciling` 补 `interrupted_stage` 以满足 DDL；单测覆盖三种入口、时间字段与约束 |
+| 8 `update_jobs` 落库 | 完成 | `JobState.job_id` 用 UUID；`save_job` 同步写 JSON、非阻塞入队 DB；后台串行 upsert；DB 失败只记日志；只跟阶段/终态，不跟 400ms 进度；`created_at` 首次写入后不再改；瞬时 `done` 补 `finished_at`、`reconciling` 补 `interrupted_stage` 以满足 DDL；本机 19 个 kernel 单测/55 个 webserver 单测通过；220 实测 `upgrade`、`rollback`、`upload` 三行与上传失败行均落库 |
 
 ## 3. 落地顺序
 
@@ -159,6 +159,7 @@
 - `created_at` 只在首次插入时写，后续更新用 `ActiveValue::NotSet`，不把审计起点一路推到现在。
 - DDL 约束的瞬时态修正：`prepare_*` 的 `done + skipped` 可能早于 `finish`，镜像层补 `finished_at`；`reconciling` 缺 `interrupted_stage` 时补 `installing`，否则整行会被 CHECK 拒绝。
 - 退出条件：三种 `job_kind` 各写一行；`upgrade` 的 `channel` 为 `stable`/`preview`，`rollback`/`upload` 为 `NULL`；终态 `finished_at` 非空；`created_at` 不随阶段更新变化。
+- 220 实测（面板 `b543509d`，SQLite `/root/.landscape-router/landscape_db.sqlite`）：`upgrade` 行 `channel=stable`、`done`、`progress=100`、`created_at=1796547106`、`updated_at=finished_at=1796547293`；`rollback` 行 `channel=NULL`、`done`；`upload` 同字节行 `channel=NULL`、`done`、`skipped=1`；垃圾上传行 `failed`、`rolled_back=0`、`finished_at` 非空。`update_scope_actions` 仍为 0。
 
 ## 3. 代码触点
 

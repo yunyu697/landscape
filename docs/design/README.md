@@ -170,4 +170,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-06 | Step 7 基础矩阵：220 跑通 upgrade/rollback/upload 的 `done`、`done + skipped=1`、`failed + rolled_back=1`、`failed + rolled_back=0`；补 `systemctl reset-failed`，避免自动回滚被 start-limit 拒绝启动 |
 | 2026-12-06 | Step 7 收口：补阶段迁移强制落盘、`target_sha256`、`impact::restore` 已恢复项按成功、`rolling_back` 中断按旧内核健康记 `rolled_back=1`、后段 `reconcile` 恢复影响面；220 六个阶段杀面板与 9 条应用级影响面全部通过 |
 | 2026-12-06 | 维护窗口互斥实测：作业 `running` 或 `reconciling` 时 install/start/stop/disable/uninstall/enable/reenable 共用 409 `E_APP_MAINTENANCE`；scope 级 standby/direct/drop 影响面与 `update_scope_actions` 留待 Phase 1 运行时 |
-| 2026-12-06 | Step 8 `update_jobs` 落库：三条入口生成 `job_id`，JSON 同步写 + DB 非阻塞队列串行 upsert；DB 失败不阻断作业；只跟阶段/终态，`created_at` 首次后不改；瞬时 `done`/`reconciling` 补 DDL 必填字段 |
+| 2026-12-06 | Step 8 `update_jobs` 落库：三条入口生成 `job_id`，JSON 同步写 + DB 非阻塞队列串行 upsert；DB 失败不阻断作业；只跟阶段/终态，`created_at` 首次后不改；瞬时 `done`/`reconciling` 补 DDL 必填字段；220 实测 upgrade/rollback/upload 三行与上传失败行均落库 |
