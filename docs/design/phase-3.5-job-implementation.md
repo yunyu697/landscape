@@ -2,7 +2,7 @@
 
 设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
 
-当前 Step 1、2、3、4、5、6 已落地；Step 7 的 220 基础作业矩阵已跑通，影响面与“各阶段杀面板”仍未完成。Step 3 的 `quiescing` 先复用现有 `impact::quiesce` 快照，按 scope 的 `update_scope_actions` 写入仍留到 Step 7 联调覆盖。
+当前 Step 1–7 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）尚未存在，`update_scope_actions` 仍没有写入路径；Step 3 的 `quiescing` 继续复用现有 `impact::quiesce` 快照，不伪造 scope 动作行，active + standby/direct/drop 三种 scope 影响面留到 Phase 1 运行时落地后补测。
 
 ## 1. 边界
 
@@ -19,10 +19,10 @@
 | 1 迁移与实体 | 完成 | `m20261206_010000_update_jobs`；`update_jobs` / `update_scope_actions` 实体；migration crate 31 个测试通过，含 12 条作业负例、5 条 scope 动作负例和 up/down |
 | 2 `JobState` 补字段 | 完成 | `job_kind`、`interrupted_stage`、`channel: Option<String>`；旧 JSON 从 channel 推断；WSL `kernel` 模块 12 个单测通过 |
 | 3 拆 `swap_in` | 完成（`quiescing` 复用 impact 快照） | `backing_up` 复制旧二进制、`quiescing` 撤流量、`installing` 停服后原子覆盖、`restarting`/`gating` 进入正常成功路径；`rollback` 改原子覆盖；WSL `cargo check`、全量 48 通过 + 1 忽略、`npm run build` 通过 |
-| 4 统一三条入口 | 完成（待 220 联调） | `run_job` 统一调度三条入口，`prepare_upgrade` / `prepare_rollback` / `prepare_upload` 只负责准备输入，`install_plan` 统一替换、重启、闸门、manifest 与终态；只有 `upgrade` 允许自动回滚，`rollback` / `upload` 失败强制 `rolled_back=0`；`done + skipped=1` 由 `finish` 统一收口 |
-| 5 重启核对 | 完成（待 220 联调） | `load_job` 早/后段分流并落 `interrupted_stage`；`reconcile_plan` 判定矩阵、`same_version`、`checking` 阶段折叠、按文件名排序的备份列表与 `newest_backup_since`；`reconcile` 主体 + `POST /:kind/kernel/upgrade/reconcile` + 前端核对按钮；WSL `kernel` 16 个单测、全量 52 通过 + 1 忽略 |
+| 4 统一三条入口 | 完成 | `run_job` 统一调度三条入口，`prepare_upgrade` / `prepare_rollback` / `prepare_upload` 只负责准备输入，`install_plan` 统一替换、重启、闸门、manifest 与终态；只有 `upgrade` 允许自动回滚，`rollback` / `upload` 失败强制 `rolled_back=0`；`done + skipped=1` 由 `finish` 统一收口；220 三种入口正常/失败路径均已复测 |
+| 5 重启核对 | 完成 | `load_job` 早/后段分流并落 `interrupted_stage`；`reconcile_plan` 判定矩阵、`target_sha256`、`same_version`、`checking` 阶段折叠、按文件名排序的备份列表与 `newest_backup_since`；`reconcile` 主体 + `POST /:kind/kernel/upgrade/reconcile` + 前端核对按钮；WSL `kernel` 17 个单测、全量 53 通过 + 1 忽略 |
 | 6 前端切 `job_kind` | 完成（待联调） | `KernelJob.job_kind`、`channel: string \| null`；`AppDetail.vue` 回滚/上传分支改读 `job_kind`；`npm run build` 通过 |
-| 7 220 实机 | 进行中 | 基础作业矩阵已通过；active + standby/direct/drop 影响面、各阶段杀面板、`update_scope_actions` 仍未做 |
+| 7 220 实机 | 完成（应用级影响面；scope 运行时待 Phase 1） | 基础作业矩阵、9 条应用级引用影响面、6 个阶段杀面板与 `reconcile`、维护窗口 409 均已通过；`update_scope_actions` 未写入，active + standby/direct/drop 三种 scope 场景待 Phase 1 的 `scope_ownership`/`app_wiring`/`system_flow` 落地 |
 
 ## 3. 落地顺序
 
@@ -92,6 +92,10 @@
 - `done` 需要同时满足：盘上版本与 `to_version` 一致、`sha256` 与作业记录一致、`active`/`listening`/`binary_ok` 全过、控制器端口响应；升级前出口是通的才再过 `egress_gate`。升级前出口本来不通时，不用出口卡重启核对。
 - 对外入口：`POST /api/v1/apps/{kind}/kernel/upgrade/reconcile`，返回同一个 `KernelJob` 快照；前端只在 `stage=reconciling` 时显示“核对并收口”按钮。
 - 备份列表排序改为按文件名（内含毫秒时间戳），不再按 mtime；`newest_backup` 与 `newest_backup_since` 共用 `backup_entries`，避免硬链接/同步工具继承旧 mtime 后选错包（DP-62）。
+- `JobState.sha256` 是升级包/上传字节哈希，不是盘上内核哈希。新增 `target_sha256`：`prepare_upgrade` / `prepare_upload` 对 `.kernel-next` 计算二进制 sha，`prepare_rollback` 复用备份 sha；`reconcile` 只拿 `target_sha256` 比对目标二进制，旧作业没有该字段时才退回版本比对。否则 `installing` 中断、磁盘已是目标版本且服务健康时，会被包哈希误判成 `job_not_applied` 并错误记 `failed + rolled_back=1`。
+- `set()` 记录调用前后的 `stage`，阶段变化时强制 `save_job`，进度刷新仍按 1 秒节流。`backing_up` 后 1 秒内连续经过的 `quiescing`/`installing`/`restarting`/`gating` 不再被节流吞掉；面板被杀后不会读回旧阶段、误判成“停服前失败”。
+- `impact::restore` 处理“当前值已等于 `was_enabled`”的项时按成功，而不是 skipped；全部项处理完即删除 `impact_snapshot.json`，避免快照删不掉、`pending_restore` 永久为 1。
+- `reconcile` 的硬检查通过后，只要目标或 `from` 二进制已成为当前运行版本，就调用 `impact::restore`。`quiescing` 之外的中断（`installing`/`restarting`/`gating`/`rolling_back`）也不会把引用永久留在 disabled。
 
 ### Step 6：前端切 `job_kind`
 
@@ -122,7 +126,28 @@
 
 本轮 220 暴露并修复：`systemd` 的 start-limit 会让“已经换回旧内核”的自动回滚在 `systemctl start` 时被拒绝（`start request repeated too quickly`），原实现因此落 `rolled_back=0`。现在 `swap_in` 新内核启动、`rollback` 旧内核启动、`start_existing` 和 `restore_backup_since` 每次 start 前都先 `systemctl reset-failed`，自动回滚才能稳定落 `failed + rolled_back=1`。
 
-仍需补的 Step 7 项：`quiescing` 的 standby/direct/drop 三种影响面、各阶段杀面板后的 `reconcile`、上传/回滚失败后 `was_active=false` 时是否应自动启动服务。当前 `swap_in` 对原本未运行的服务只替换不启动，手动回滚/上传失败后需要 `app/start` 才恢复监听。
+2026-12-06 Step 7 深挖又修了 5 个只在真机中断场景暴露的缺陷：
+
+1. 阶段迁移被进度节流吞掉：`backing_up` 后 1 秒内经过的 `quiescing`/`installing`/`restarting`/`gating` 没写进作业文件，面板重启读回旧阶段，误判成“停服前失败”；修法是 `set()` 在 `stage_changed` 时强制落盘。
+2. 作业互斥缺失：`app_install`/`app_start`/`app_stop`/`app_disable`/`app_uninstall`/`app_enable`/`app_reenable` 共用 `ensure_lifecycle_allowed`，作业 `running=true` 或 `stage=reconciling` 时返回 `409 E_APP_MAINTENANCE: {job_kind} 作业停在 {stage}，请先完成核对或等待作业结束`。
+3. 包哈希被当成二进制哈希：`JobState.sha256` 存的是升级包/上传字节哈希，`reconcile` 却拿它比对盘上二进制；改用 `target_sha256` 后，`installing` 中断且磁盘已是目标版本、服务健康时可以正确判 `done`。
+4. `impact::restore` 把已恢复项当 skipped，快照永远删不掉、`pending_restore` 永久为 1；改为已恢复项按成功，全部处理完删除快照。
+5. `rolling_back` 中断后旧逻辑一律记 `failed + rolled_back=0`，即使旧内核已经换回并健康运行；现在按 `actual_is_from && checks_ok && job_kind=="upgrade"` 记 `rolled_back=1`，错误文案明确区分“旧内核已恢复并运行”和“未自动继续”。
+
+6 个阶段杀面板矩阵（220，mihomo，影响面 total=9：7 条静态 NAT + 1 条 Flow + 1 条目的 IP；其中 `ls-impact-test` 是测试前就 disabled 的遗留项，`ls-impact-0..5`、Flow、目的 IP 共 8 条为 active 引用）：
+
+| 中断阶段 | 重启后处理 | 终态 | 引用与服务 |
+|---|---|---|---|
+| `backing_up` | `load_job` 直接判停服前失败，不进 `reconciling` | `failed`、`interrupted_stage=null`、`rolled_back=0` | 服务保持 active；引用未动 |
+| `quiescing` | `reconcile` 做中止补偿 | `failed`、`interrupted_stage=quiescing`、`rolled_back=0` | 9 条全部处理完，8 条恢复 enabled，`ls-impact-test` 保持原 disabled；`pending_restore=0`，快照删除 |
+| `installing` | `reconcile` 核对目标二进制与硬检查 | `done`、`interrupted_stage=installing`、`rolled_back=0` | 同上：9 条处理完，8 条 enabled，快照删除；mihomo active/listening |
+| `restarting` | 同上 | `done`、`interrupted_stage=restarting`、`rolled_back=0` | 同上；mihomo active/listening |
+| `gating` | 同上；升级前出口通，复验出口 | `done`、`interrupted_stage=gating`、`rolled_back=0` | 同上；mihomo active/listening |
+| `rolling_back` | 旧内核已换回并健康，`reconcile` 按 upgrade 记已回滚 | `failed`、`interrupted_stage=rolling_back`、`rolled_back=1`、`error=“自动回滚过程中面板重启；旧内核已恢复并运行，本次升级按失败记录”` | 同上：9 条处理完，8 条 enabled，快照删除；mihomo active/listening，版本 1.19.34 |
+
+维护窗口互斥实测：作业停在 `checking` 时，`POST /start`、`POST /stop`、`POST /disable` 均返回 409，body 为 `E_APP_MAINTENANCE: upgrade 作业停在 checking，请先完成核对或等待作业结束`。`install`、`uninstall`、`enable`、`reenable` 未逐一真实调用，但代码路径已插入同一个 `ensure_lifecycle_allowed` helper，单测 `maintenance_guard_blocks_running_and_reconcile_only` 覆盖 `running` 与 `reconciling` 两种拦截条件。
+
+仍未做的 Step 7 项：Phase 1 的 `scope_ownership`/`app_wiring`/`system_flow` 运行时不存在，active + standby/direct/drop 三种 scope 影响面无法真实构造；`update_scope_actions` 仍只有迁移与实体，没有运行时写入路径，当前不伪造 scope 动作行。上传/回滚失败且服务原本未运行时，`swap_in` 只替换不启动，是否应自动启动仍待拍板。
 
 ## 3. 代码触点
 
