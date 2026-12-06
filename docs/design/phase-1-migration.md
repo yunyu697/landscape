@@ -403,3 +403,64 @@ SELECT COUNT(*) FROM flow_configs;
 - 默认 LAN 的 `fallback_action` 已固定为 `direct`；需要防泄漏的 scope 必须显式改 `drop`。
 - 旧用户 Flow 的 `legacy_invalid` 清单有人工确认入口。
 
+## 12. 实施记录（2026-12-06）
+
+Phase 1 已在 220 落地，保持零行为变更：没有创建真实 `flow_configs`，没有改旧流量路径，`update_scope_actions` 仍无写入。
+
+### 12.1 迁移与回填
+
+- 迁移版本：`m20261206_020000_app_wiring`，排在 `m20261206_010000_update_jobs` 之后。
+- 220 落库后 `seaql_migrations` 最新两行是 `020000`、`010000`。
+- 启动回填生成 1 条 `app_wiring`：
+  - `app_id=mihomo`
+  - `state=active`
+  - `iface_name=landscape-tun`
+  - `subnet=198.18.0.1/30`
+  - `link_id=6d3f0e2a-9b41-4c07-8a55-1f2d6c0b7e91`
+  - `mixed_port=7891`、`controller_port=9095`、`dns_port=1053`
+  - `last_ifindex=4`
+- 生成 1 条默认 LAN `scope_ownership`：`scope_kind=default_lan`、`state=normal`、`preferred/active` 都指向当前接线。
+- 生成 1 条 `system_flow`：`state=pending`、`fallback_action=direct`、`flow_id=NULL`、`flow_config_id=NULL`。
+- 生成 1 条 `failover_event`：`actor=migration`、`result=success`、`detail_json.phase=phase_1_backfill`。
+- 回填幂等：面板重启不会重复插入；再次启动仍保持四表各 1 条。
+
+### 12.2 只读 API（220 实测）
+
+- `GET /api/v1/app-wirings` → 200，返回 1 条 active 接线。
+- `GET /api/v1/app-wirings/mihomo` → 200，附带 `participating_scopes`。
+- `GET /api/v1/app-wirings/nope` → 404 `E_APP_WIRING_NOT_FOUND`。
+- `GET /api/v1/scopes`、`GET /api/v1/scopes/{id}` → 200。
+- `GET /api/v1/system-flows`、`GET /api/v1/system-flows/{id}` → 200。
+- `GET /api/v1/failover-events` → 200，返回 migration 事件。
+- `GET /api/v1/migration/legacy-flows` → 200，返回空数组；当前 `flow_configs=0`，没有可诊断的旧 Flow。
+- `PUT /api/v1/app-wirings/mihomo` → 409 `E_SYSTEM_RESOURCE_READONLY`。
+- `DELETE /api/v1/system-flows/{id}` → 409 `E_SYSTEM_RESOURCE_READONLY`。
+
+### 12.3 部署事故与修正
+
+首次部署的 `2691599d` 在启动时 panic：
+
+```text
+thread 'main' panicked at landscape-webserver/src/apps/wiring.rs:832:17:
+Overlapping method route. Cannot add two method routes that both handle GET
+```
+
+根因不是迁移版本，而是 `utoipa-axum` 的 `routes!` 行为：同一个 `routes!` 分组内的所有 handler 会被注册到组内**每一个 path**。原代码把列表和详情放在同一组，导致 `/app-wirings` 和 `/app-wirings/{app_id}` 都挂上两个 GET，axum 启动即 panic。`scopes` 与 `system-flows` 同样受影响。
+
+修正：
+
+- 按 path 拆分 `routes!`：列表单独一组，详情 + PUT + DELETE 一组。
+- 新增 `router_builds_without_overlapping_methods` 与全量 OpenAPI 组装测试，防止再次出现重复 method route。
+- 修复提交：`ffeb0f0f`；防回归测试提交：`46d25237`。
+- 本机验证：`cargo test -p landscape-webserver` 为 `59 passed、1 ignored`。
+- 220 部署二进制：`54,799,904 B`，SHA256 `87a008326b62ea6bd8ff7b84c95944f109d0f21fb636b81dfb59ef59f47fbee0`。
+
+事故恢复中还确认了一条部署约束：新二进制在 panic 前已经把 `020000` 写进数据库，旧备份二进制因缺少该迁移文件无法启动，表现为 `activating` 重启循环。回退必须同时恢复部署前数据库备份，不能只换二进制。220 已用 `landscape_db.sqlite.bak-phase1-20261206-173159` 回到 `010000`，再用修复版重新应用 `020000`。
+
+### 12.4 未覆盖项
+
+- `update_scope_actions` 仍为 0；真实 scope 切换与 SystemFlow 发布属于 Phase 2，Phase 1 不伪造。
+- 没有在 220 主动停止 mihomo 测试 `detached/manual_hold`，避免切断管理面；生命周期钩子只做了代码接入与单测，实机停止/启动矩阵留到 Phase 2。
+- 旧 Flow 诊断只验证了空数组；要验证 `legacy_invalid=true`，需要先造一条引用 `landscape-tun` 或 link UUID 的旧 `flow_configs`，再确认 API 能列出且不改其 `enable`。
+- 数据面只验证了 `ens18`、`landscape-tun`、`br-lan` 与旧面板可用，没有做 LAN 客户端流量注入；Phase 1 不以数据面变更作为验收项。
+

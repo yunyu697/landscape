@@ -249,6 +249,8 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
 
 Phase 3.5 Step 8 已按第 1 条落 `update_jobs`：三条入口首行 + 阶段/终态更新；进度仍只写 `kernel-job.json`，不逐秒写 DB。第 2～5 条的 `update_scope_actions` 行仍待 Phase 1 的 scope 运行时，当前不伪造。
 
+Phase 1 已在 220 落地默认 LAN 的 `app_wiring`、`scope_ownership`、`system_flow`、`failover_event` 影子行，并开只读 API；但 `update_scope_actions` 仍为 0。Phase 1 只回答“当前默认 LAN 指向哪个 active 出口”，不执行 scope 切换，也不发布 SystemFlow。只有 Phase 2 的真实 `quiescing` / scope 发布路径才允许写第 2～5 条，不能把默认 LAN 的单条影子行当作 scope 动作已完成。
+
 ### 6.3 面板重启后的作业恢复
 
 - `done`/`failed` 是终态，重启后不再自动执行。
