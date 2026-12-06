@@ -83,7 +83,8 @@ Landscape 的目标是“应用之外零配置”：
 - `fallback_action` 默认 `direct`，需要防泄漏的 scope 单独开 `drop`。
 - `disable` 撤流量并取消开机自启；`reenable` 只装回系统，不启动、不回放 impact。
 - 运行中保存配置或升级内核，先走维护接管，再停服/重启。
-- 升级按“检查 → 下载 → 校验 → 安装 → 重启 → 出口闸门 → 回滚”执行；镜像必须校验最新包。
+- 内核作业按 `job_kind=upgrade/rollback/upload` 分型；upgrade 走“检查 → 下载 → 校验 → 备份 → 维护接管 → 安装 → 重启 → 出口闸门”，rollback/upload 跳过下载/备份；`done` 表示本作业目标达成，upgrade 自动回滚记 `failed + rolled_back=1`。
+- 镜像必须校验最新包；`channel` 只用于 upgrade，rollback/upload 的 `channel` 为空。
 - 应用 TUN 子网与 LAN/WAN/用户 TUN/其他应用 TUN 做双向包含校验，冲突拒绝物化。
 - v1 只透明代理 IPv4；IPv6 按 `ipv6_policy` 默认直连，可设阻断，`proxy` 预留。
 - 设备/组成员变化触发 scope 重解析，记 `scope_reassign`，不算 failover。
@@ -99,6 +100,7 @@ Landscape 的目标是“应用之外零配置”：
 | `fallback_action` 默认值 | 已定：v1 默认 `direct`，避免代理挂掉后全家断网；防泄漏 scope 必须显式改 `drop` |
 | `ipv6_policy` 默认值 | 已定：v1 默认 `direct`；防泄漏 scope 可选 `drop`；`proxy` v1 返回 422 |
 | 节点级故障是否探测 | 已定：先依赖 `proxy_ready` 和控制器；有 standby 的 scope 再加轻量主动探测 |
+| Phase 3.5 作业模型 | 已定：`job_kind=upgrade/rollback/upload`；`channel` 只给 upgrade；`done` 按作业类型；`reconciling` 必带 `interrupted_stage` |
 | 手动停止是否允许“切备后停” | 待确认：不隐式做；UI 可以先调用 switch，再调用 stop |
 | group/device 嵌套优先级 | 待确认：`default < group < device`；组之间成员不重叠，device 覆盖必须显式 |
 | 非代理应用清单 | 待确认：tailscale 已定 `wiring_kind=none`；其他应用接入前逐个核对 |
@@ -110,7 +112,7 @@ Landscape 的目标是“应用之外零配置”：
 | Phase 1 | 建表、mihomo 回填、只读 API | 能看清，但不能改；旧流量不变 |
 | Phase 2 | quiesce、stop、disable、uninstall 安全改造 | 停止/卸载不产生黑洞和孤儿 Flow |
 | Phase 3 | Scope 状态机、failover、SystemFlow 编译 | 异常能切备，手动停止不自动切 |
-| Phase 3.5 | 更新维护接管、作业落库、地址边界与 IPv6 策略 | 升级不误触发 failover；面板重启不假装升级；子网冲突可拒绝；IPv6 行为一致 |
+| Phase 3.5 | 更新维护接管、作业落库、地址边界与 IPv6 策略 | 升级不误触发 failover；面板重启不假装升级；三种作业类型的 `done`/`failed` 可审计；子网冲突可拒绝；IPv6 行为一致 |
 | Phase 4 | UI 只读展示、状态标签、事件时间线 | 应用 TUN 可见、可跳转、不可编辑 |
 | Phase 5 | sing-box TUN 接入 | 与 mihomo 双活、主备、手动切换可用 |
 | Phase 6 | 全应用能力清单 | 每个应用有 manifest，非代理应用不进入 scope |
@@ -124,6 +126,8 @@ Landscape 的目标是“应用之外零配置”：
 - [ ] `disable`/`reenable`/运行中 `enable` 是否都按生命周期语义处理。
 - [ ] 一个应用跨多个 scope 时，quiesce 是否原子。
 - [ ] 应用升级是否先维护接管，再停服。
+- [ ] 三种 `job_kind` 是否共用同一作业表、但各自有合法阶段路径和 `done` 语义。
+- [ ] `reconciling` 是否保留 `interrupted_stage`，并区分 quiescing 中止补偿与 rolling_back 失败。
 - [ ] 应用 TUN 子网是否做双向包含校验。
 - [ ] IPv6 是否按 `ipv6_policy` 在数据面、DNS、UI 三处一致。
 - [ ] 设备/组成员变化是否触发 `scope_reassign`。
@@ -154,3 +158,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-06 | 补作业阶段迁移表、scope 动作 `reverted` 补偿态、重启恢复表与 reconcile 判定；终态字段约束进 SQL |
 | 2026-12-06 | 补 `job_kind`/`error`/`skipped`，校正 `channel` 只用于 upgrade；新增现有 `kernel.rs` 字段/阶段映射与迁移顺序 |
 | 2026-12-06 | 补 `interrupted_stage`：`reconciling` 前记录旧阶段，区分 quiescing 中止补偿与 rolling_back 一律失败 |
+| 2026-12-06 | 冻结 Phase 3.5 作业模型：三种 `job_kind`、各自阶段路径、`done`/`failed` 语义与验收项 |

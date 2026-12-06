@@ -455,6 +455,63 @@ WHERE job_id = ? AND stage = ?;
 6. 前端 `AppDetail.vue` 从 `channel` 分支切到 `job_kind`；`channel` 只用于显示 stable/preview。
 7. 最后接 `reconcile` 接口和 `update_scope_actions` 行；不要在还没拆阶段时先写 scope 动作，否则无法判断中断点。
 
+### 7.5 作业模型冻结
+
+以下从 Phase 3.5 起作为实现契约：字段名、枚举值和终态语义不再改；要改必须另开设计变更，不能边写 Rust 边改口径。
+
+#### 7.5.1 作业类型
+
+| `job_kind` | 入口 | `channel` | `to_version` | `done` 条件 | `skipped` |
+|---|---|---|---|---|---|
+| `upgrade` | `POST /kernel/upgrade` | 必须 `stable`/`preview` | 上游新包 | 新版本安装并通过出口闸门 | 已是最新时允许 `done + skipped=1` |
+| `rollback` | `POST /kernel/rollback` | 必须为空 | 本地备份版本 | 备份版本安装并通过出口闸门 | 不允许 |
+| `upload` | `POST /kernel/upload` | 必须为空 | 上传包版本 | 上传包安装并通过出口闸门 | 同字节时允许 `done + skipped=1` |
+
+首次安装 `install_latest` 不建 `update_jobs` 行：它没有旧版本可回滚，也不参与 `done` 语义。以后若要审计首装，另加 `job_kind=install`，不要塞进 `upgrade`。
+
+#### 7.5.2 终态
+
+| `stage` | 含义 | 必要字段 |
+|---|---|---|
+| `done` | 本作业目标达成 | `progress=100`、`finished_at`；`skipped` 按 7.5.1 |
+| `failed` | 本作业目标未达成 | `finished_at`；失败原因写 `error`；`upgrade` 自动回滚成功写 `rolled_back=1`，`rollback`/`upload` 失败写 `rolled_back=0` |
+
+不允许 `done + rolled_back=1`：自动回滚说明升级目标没有达成，只能是 `failed + rolled_back=1`。也不允许 `failed` 没有 `finished_at`。
+
+#### 7.5.3 阶段路径
+
+| `job_kind` | 正常路径 | 失败 / 回滚 |
+|---|---|---|
+| `upgrade` | `checking → downloading → verifying → backing_up → [quiescing] → installing → restarting → gating → done` | 备份前失败直接 `failed`；`quiescing` 失败做中止补偿后 `failed`；替换/启动/闸门失败且有旧备份 → `rolling_back → failed`；无旧备份 → `failed` |
+| `rollback` | `checking → [quiescing] → installing → restarting → gating → done` | `quiescing` 失败做中止补偿后 `failed`；其余任一步失败 → `failed`，不进入 `rolling_back` |
+| `upload` | `checking → verifying → [quiescing] → installing → restarting → gating → done`；同字节 `verifying → done + skipped=1` | `quiescing` 失败做中止补偿后 `failed`；其余任一步失败 → `failed`，不进入 `rolling_back` |
+
+方括号表示“应用参与 scope 时才走”；不参与 scope 的应用跳过 `quiescing`。`quiescing` 失败不是回滚触发条件：此时还没有替换二进制，只需把已切备的 scope 按 `result=reverted` 补偿回原 active，然后 `failed`。`reconciling` 不是正常路径，只用于面板重启后的恢复；进入时必须写 `interrupted_stage`，且只允许 `checking`/`downloading`/`verifying`/`backing_up`/`quiescing`/`installing`/`restarting`/`gating`/`rolling_back`。
+
+#### 7.5.4 API 读模型
+
+| 字段 | 来源 | 规则 |
+|---|---|---|
+| `job_kind` | `update_jobs.job_kind` | 作业类型的唯一真源；UI 不再从 `channel` 推断 |
+| `channel` | `update_jobs.channel` | 可空；只有 `upgrade` 有值 |
+| `running` | 派生 | `stage` 不是 `done`/`failed` |
+| `ok` | 派生 | `stage=done` 才是 true；`failed + rolled_back=1` 仍是 false |
+| `source` | 派生 | `upgrade` 用 `mirror`，`rollback`/`upload` 用 `job_kind` |
+| `mirrors` | 内存 | 不持久化；面板重启后不展示候选明细 |
+| `scope_actions_json` | `update_scope_actions` | 按 `(job_id, scope_id)` 拼出，不落 `update_jobs` |
+
+前端 `KernelJob.channel` 类型必须是 `string | null`；`AppDetail.vue` 的 `channel === 'rollback'/'upload'` 分支全部改读 `job_kind`。
+
+#### 7.5.5 冻结后的验收
+
+1. SQL：`phase-3.5-update-persistence.sql` 在 SQLite 重建通过；三种 `job_kind` 各插一条合法行；10 条负例（channel 错配、未知 kind、done 进度/终态、skipped、interrupted_stage 缺失/未知等）全部被拒。
+2. API：旧 `kernel-job.json` 里 `channel=rollback/upload` 能回填 `job_kind` 并把 `channel` 置空；`install_latest` 不产生 `update_jobs` 行。
+3. 恢复：`load_job` 能按 `interrupted_stage` 区分 `quiescing` 中止补偿、`rolling_back` 一律失败、`installing/restarting/gating` 按版本判定。
+4. UI：rollback/upload 的完成文案不再走普通升级分支；`done + skipped=1` 显示“未替换”而不是“已升级”。
+5. 非目标：不持久化 `mirrors`；不新增 `install` kind；不改变 `install_latest` 行为；不自动 failback。
+
+以上仍是设计，不改 Rust 代码；下一阶段按 7.4.4 的顺序实现。
+
 ## 8. 与生命周期互斥
 
 - 内核作业（upgrade/rollback/upload）中禁止 stop/uninstall/switch/failback。

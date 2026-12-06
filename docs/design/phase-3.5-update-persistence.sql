@@ -12,6 +12,7 @@
 -- 5. result=reverted 表示动作已执行、又被中止补偿恢复；noop 不能 reverted。
 -- 6. job_kind 决定作业语义；channel 只用于 upgrade；rollback/upload 的 channel 必须为空。
 -- 7. interrupted_stage 记录进入 reconciling 前的阶段；没有它，quiescing 中止补偿和 rolling_back 失败判定都无从区分。
+-- 8. job_kind/阶段路径/终态语义已冻结在 update-and-maintenance.md 7.5；本脚本只负责约束，不替代实现契约。
 
 PRAGMA foreign_keys = ON;
 
