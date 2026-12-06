@@ -343,3 +343,61 @@ Phase 1 的完成标准是“能看清，但还不能改”。
 - 能看到旧 Flow 冲突。
 - 不能通过 API 改任何系统资源。
 - 旧流量完全不变。
+
+## 10. 验收矩阵
+
+| # | 初始状态 | 操作 | 期望 |
+|---|---|---|---|
+| 1 | 全新库，mihomo 未安装 | 启动迁移 | `app_wiring` 空；不建 scope；不建 SystemFlow |
+| 2 | mihomo 已安装未启动 | 启动迁移 | `app_wiring.state=reserved`；不建 scope；不建 SystemFlow |
+| 3 | mihomo 运行、TUN 存在 | 启动迁移 | `app_wiring.state=active`；默认 scope `normal`；SystemFlow `pending` |
+| 4 | mihomo 运行、TUN 不存在 | 启动迁移 | `app_wiring.state=degraded`；不建 scope；不建 SystemFlow |
+| 5 | 已迁移过一次 | 再启动 | 行数不变；`app_wiring.app_id` 唯一键不重复插入 |
+| 6 | 旧用户 Flow 指向 mihomo TUN | 启动迁移 | `/migration/legacy-flows` 列出；`flow_configs` 行数、`enable` 值不变 |
+| 7 | 任意状态 | `PUT /system-flows/{id}` | `409 E_SYSTEM_RESOURCE_READONLY` |
+| 8 | 任意状态 | `DELETE /app-wirings/{app_id}` | `409 E_USE_APP_UNINSTALL` |
+| 9 | 迁移后 | `SELECT COUNT(*) FROM flow_configs` | 与迁移前相等 |
+| 10 | 迁移后 | `SELECT flow_id, flow_config_id FROM system_flow` | 两列均为 `NULL` |
+| 11 | 迁移失败 | 回滚 | 新表删除；旧服务按原逻辑启动；`flow_configs` 未被改 |
+| 12 | 迁移后 | 旧 LAN 客户端访问 | 解析、TCP、UDP 路径与迁移前一致 |
+
+SQL 断言：
+
+```sql
+-- 只允许一条 mihomo 接线
+SELECT COUNT(*) = 1 FROM app_wiring WHERE app_id = 'mihomo';
+
+-- 默认 LAN 最多一条
+SELECT COUNT(*) <= 1 FROM scope_ownership WHERE scope_kind = 'default_lan';
+
+-- 默认 LAN 的 active 必须指向 active 接线
+SELECT COUNT(*) = 0
+FROM scope_ownership s
+WHERE s.scope_kind = 'default_lan'
+  AND s.active_egress IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM app_wiring w
+    WHERE w.wiring_id = s.active_egress AND w.state = 'active'
+  );
+
+-- Phase 1 的系统 Flow 必须是影子记录
+SELECT COUNT(*) = 0
+FROM system_flow
+WHERE flow_id IS NOT NULL OR flow_config_id IS NOT NULL;
+
+-- 旧 Flow 不得被迁移删除
+SELECT COUNT(*) FROM flow_configs;
+```
+
+前 6 条是迁移行为，7-10 是只读边界，11-12 是回滚与旧路径。任何一条失败都不允许进入 Phase 2。
+
+## 11. Phase 2 入口条件
+
+只有以下条件全部满足，才允许开始写真实 `flow_configs`：
+
+- 第 10 节 12 条全过。
+- `flow_id` 分配器与现有 Flow 创建共用，且有并发测试。
+- `system_flow` 的 `pending → active` 发布路径有失败回滚。
+- 默认 LAN 的 `fallback_action` 已拍板 `direct` 或 `drop`。
+- 旧用户 Flow 的 `legacy_invalid` 清单有人工确认入口。
+

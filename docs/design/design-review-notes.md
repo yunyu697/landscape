@@ -34,6 +34,7 @@
 | 升级后是否自动恢复 active | 有备位接管则保持备用；无备位默认恢复 | 有备时避免抢回；无备时用户升级的就是原应用 |
 | IPv6 默认 | `direct` | 不破坏 IPv6 网络；UI 明确标注“未代理” |
 | 防泄漏 scope | `ipv6_policy=drop` | DNS AAAA 抑制 + 数据面丢弃，避免超时假象 |
+| Phase 1 系统 Flow | 只建 `system_flow_id` 影子行，`flow_id`/`flow_config_id` 为空 | 不创建真实 `flow_configs`，保证零行为变更 |
 | 应用 TUN 子网冲突 | 拒绝物化，不静默改段 | 应用 TUN 是固定段，改段会破坏闭集契约 |
 | 组成员变化 | `scope_reassign`，不算 failover | 计划变更不应进入防抖计数 |
 
