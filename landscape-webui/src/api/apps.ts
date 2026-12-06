@@ -426,11 +426,14 @@ export interface KernelBackup {
 export interface KernelJob {
   running: boolean;
   ok: boolean | null;
-  /** queued / resolving / probing / downloading / verifying / installing / gating / done / failed */
+  /** upgrade / rollback / upload */
+  job_kind: string;
+  /** queued / resolving / probing / downloading / verifying / backing_up / quiescing / installing / restarting / gating / rolling_back / reconciling / done / failed */
   stage: string;
   progress: number;
   message: string;
-  channel: string;
+  /** 只有 upgrade 有值；rollback/upload 为 null */
+  channel: string | null;
   from: string | null;
   to: string | null;
   mirror: string | null;

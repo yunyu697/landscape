@@ -124,15 +124,22 @@ pub struct JobState {
     pub running: bool,
     #[serde(default)]
     pub ok: Option<bool>,
+    /// upgrade / rollback / upload。旧 JSON 没有这个字段，读回时从 channel 推断。
+    #[serde(default)]
+    pub job_kind: String,
     #[serde(default)]
     pub stage: String,
+    /// 进入 reconciling 前停在哪个阶段（面板重启/进程退出时记录）
+    #[serde(default)]
+    pub interrupted_stage: Option<String>,
     /// 0..=100
     #[serde(default)]
     pub progress: u32,
     #[serde(default)]
     pub message: String,
+    /// 只有 upgrade 有值；rollback/upload 为空
     #[serde(default)]
-    pub channel: String,
+    pub channel: Option<String>,
     #[serde(default)]
     pub from: Option<String>,
     #[serde(default)]
@@ -168,6 +175,31 @@ pub struct JobState {
     pub skipped: bool,
     #[serde(default)]
     pub error: Option<String>,
+}
+
+impl JobState {
+    /// 兼容 Phase 3.5 之前落盘的 `kernel-job.json`：旧文件没有 `job_kind`，
+    /// 只能从 `channel` 推断。`rollback`/`upload` 原先借用 channel 传作业类型，
+    /// 读回后要把类型搬进 `job_kind` 并清空 channel。
+    fn normalize_legacy(&mut self) {
+        if !self.job_kind.is_empty() {
+            return;
+        }
+        self.job_kind = match self.channel.as_deref() {
+            Some("rollback") => {
+                self.channel = None;
+                "rollback".into()
+            }
+            Some("upload") => {
+                self.channel = None;
+                "upload".into()
+            }
+            Some("stable") | Some("preview") => "upgrade".into(),
+            // 旧文件里没有 channel 或出现未知值：按 upgrade 处理，保留原值，
+            // 让后续的 DB 迁移/接口校验把它暴露出来，而不是在这里静默删掉。
+            _ => "upgrade".into(),
+        };
+    }
 }
 
 static JOBS: Lazy<Mutex<HashMap<&'static str, Arc<Mutex<JobState>>>>> =
@@ -258,6 +290,7 @@ fn save_job(id: AppId, s: &JobState) {
 fn load_job(id: AppId) -> Option<JobState> {
     let raw = std::fs::read_to_string(job_file(id)).ok()?;
     let mut s: JobState = serde_json::from_str(&raw).ok()?;
+    s.normalize_legacy();
     if s.running {
         s.running = false;
         s.ok = Some(false);
@@ -1557,7 +1590,12 @@ fn compare_version(a: &str, b: &str) -> i32 {
 
 // ---------------------------------------------------------------- 作业公共部分
 
-fn start_job(id: AppId, channel: &str, message: &str) -> Result<Arc<Mutex<JobState>>, String> {
+fn start_job(
+    id: AppId,
+    job_kind: &str,
+    channel: Option<&str>,
+    message: &str,
+) -> Result<Arc<Mutex<JobState>>, String> {
     if !matches!(id, AppId::Mihomo | AppId::SingBox) {
         return Err("这个应用没有可升级的内核".to_string());
     }
@@ -1569,10 +1607,11 @@ fn start_job(id: AppId, channel: &str, message: &str) -> Result<Arc<Mutex<JobSta
         }
         *s = JobState {
             running: true,
+            job_kind: job_kind.into(),
             stage: "queued".into(),
             progress: 1,
             message: message.into(),
-            channel: channel.into(),
+            channel: channel.map(str::to_string),
             started_at: now_secs(),
             ..Default::default()
         };
@@ -1618,7 +1657,7 @@ fn finish(id: AppId, h: Arc<Mutex<JobState>>, r: Result<Value, String>, started:
 // ---------------------------------------------------------------- 对外：升级
 
 pub fn start_upgrade(id: AppId, ch: Channel, force: bool) -> Result<Value, String> {
-    let h = start_job(id, ch.as_str(), "准备升级")?;
+    let h = start_job(id, "upgrade", Some(ch.as_str()), "准备升级")?;
     tokio::spawn(async move { run_job(id, ch, force, h).await });
     Ok(job_snapshot(id))
 }
@@ -1725,7 +1764,7 @@ async fn run_job_inner(
 // ---------------------------------------------------------------- 对外：回滚
 
 pub fn start_rollback(id: AppId) -> Result<Value, String> {
-    let h = start_job(id, "rollback", "准备回滚")?;
+    let h = start_job(id, "rollback", None, "准备回滚")?;
     tokio::spawn(async move { run_rollback(id, h).await });
     Ok(job_snapshot(id))
 }
@@ -1822,7 +1861,7 @@ pub fn start_upload(
     if bytes.is_empty() {
         return Err("上传内容为空".to_string());
     }
-    let h = start_job(id, "upload", "准备安装上传的内核包")?;
+    let h = start_job(id, "upload", None, "准备安装上传的内核包")?;
     tokio::spawn(async move { run_upload(id, bytes, filename, expect_sha, force, h).await });
     Ok(job_snapshot(id))
 }
@@ -2106,6 +2145,32 @@ mod tests {
             sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn legacy_job_kind_is_inferred_from_channel() {
+        let mut rollback: JobState =
+            serde_json::from_str(r#"{"running":false,"stage":"done","channel":"rollback"}"#).unwrap();
+        rollback.normalize_legacy();
+        assert_eq!(rollback.job_kind, "rollback");
+        assert!(rollback.channel.is_none());
+
+        let mut upload: JobState =
+            serde_json::from_str(r#"{"running":false,"stage":"done","channel":"upload"}"#).unwrap();
+        upload.normalize_legacy();
+        assert_eq!(upload.job_kind, "upload");
+        assert!(upload.channel.is_none());
+
+        let mut stable: JobState =
+            serde_json::from_str(r#"{"running":false,"stage":"done","channel":"stable"}"#).unwrap();
+        stable.normalize_legacy();
+        assert_eq!(stable.job_kind, "upgrade");
+        assert_eq!(stable.channel.as_deref(), Some("stable"));
+
+        let mut old: JobState = serde_json::from_str(r#"{"running":false,"stage":"done"}"#).unwrap();
+        old.normalize_legacy();
+        assert_eq!(old.job_kind, "upgrade");
+        assert!(old.channel.is_none());
     }
 
     #[test]

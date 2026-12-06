@@ -17,11 +17,11 @@
 | Step | 状态 | 证据 |
 |---|---|---|
 | 1 迁移与实体 | 完成 | `m20261206_010000_update_jobs`；`update_jobs` / `update_scope_actions` 实体；migration crate 31 个测试通过，含 12 条作业负例、5 条 scope 动作负例和 up/down |
-| 2 `JobState` 补字段 | 未开始 | — |
+| 2 `JobState` 补字段 | 完成 | `job_kind`、`interrupted_stage`、`channel: Option<String>`；旧 JSON 从 channel 推断；WSL `kernel` 模块 12 个单测通过 |
 | 3 拆 `swap_in` | 未开始 | — |
 | 4 统一三条入口 | 未开始 | — |
 | 5 重启核对 | 未开始 | — |
-| 6 前端切 `job_kind` | 未开始 | — |
+| 6 前端切 `job_kind` | 完成（待联调） | `KernelJob.job_kind`、`channel: string \| null`；`AppDetail.vue` 回滚/上传分支改读 `job_kind`；`npm run build` 通过 |
 | 7 220 实机 | 未开始 | — |
 
 ## 3. 落地顺序

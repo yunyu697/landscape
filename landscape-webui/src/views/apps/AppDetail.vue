@@ -615,7 +615,7 @@ statusTimer = setInterval(pollStatus, 5000);
             <template v-else-if="!kernelJob.from">
               {{ t("apps.kernel.done_install", { v: shortVersion(kernelJob.to) || "—" }) }}
             </template>
-            <template v-else-if="kernelJob.channel === 'rollback'">
+            <template v-else-if="kernelJob.job_kind === 'rollback'">
               {{
                 t("apps.kernel.done_rollback", {
                   v: shortVersion(kernelJob.to) || "—",
@@ -623,7 +623,7 @@ statusTimer = setInterval(pollStatus, 5000);
                 })
               }}
             </template>
-            <template v-else-if="kernelJob.channel === 'upload'">
+            <template v-else-if="kernelJob.job_kind === 'upload'">
               {{
                 t("apps.kernel.done_upload", {
                   v: shortVersion(kernelJob.to) || "—",
