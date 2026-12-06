@@ -2257,6 +2257,13 @@ pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> 
 
     let expect_egress = egress_before == Some(true);
     let (checks_ok, mut bad, egress_after) = reconcile_checks(id, expect_egress).await;
+    // `installing`/`restarting`/`gating` 中断后，如果核对确认当前内核可用，
+    // 必须把维护接管期间撤下的引用放回去；否则作业虽落 done，用户的静态 NAT /
+    // FLOW 规则会永久停在 disabled。只在“当前内核能认出来且硬检查全过”时恢复，
+    // 服务没起来或出口不通时继续留着，避免把流量导进坏入口。
+    if checks_ok && (target_is_current || from_is_current) {
+        let _ = impact::restore(&state, id).await;
+    }
     // 版本和目标一致但 sha 不符时，target_ok 已经是 false，不会判 done；
     // 这里把原因补进错误里，免得用户只看到一句“未知版本”。
     if actual.is_some() && !target_is_current && !from_is_current {
