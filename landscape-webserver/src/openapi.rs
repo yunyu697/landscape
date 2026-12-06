@@ -465,6 +465,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn full_spec_assembles_without_route_conflicts() {
+        let _ = build_full_openapi_spec();
+    }
+
+    #[test]
     #[ignore = "writes the OpenAPI schema for client generation"]
     fn export_openapi_json() {
         let openapi = build_full_openapi_spec();
