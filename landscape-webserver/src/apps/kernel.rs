@@ -153,6 +153,9 @@ pub struct JobState {
     pub bytes: Option<u64>,
     #[serde(default)]
     pub sha256: Option<String>,
+    /// 目标二进制的 sha256（解包自检后算），用于重启核对；`sha256` 是包/上传字节的哈希。
+    #[serde(default)]
+    pub target_sha256: Option<String>,
     #[serde(default)]
     pub started_at: u64,
     #[serde(default)]
@@ -2122,7 +2125,9 @@ pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> 
             g.interrupted_stage.clone(),
             g.to.clone(),
             g.from.clone(),
-            g.sha256.clone(),
+            // `sha256` 是包/上传字节的哈希，不能拿来比二进制；只有目标二进制哈希
+            // 才是重启核对该看的值。旧作业没有这个字段时退回版本比对。
+            g.target_sha256.clone(),
             g.started_at,
             g.egress_before,
         )
@@ -2458,16 +2463,18 @@ async fn prepare_upgrade(
     }
 
     let (asset, mirror, to, real) = prepare_binary(id, &rel, Some(h)).await?;
+    let tmp_bin = runtime::bin_dir(id).join(".kernel-next");
+    let target_sha256 = sha256_file(&tmp_bin);
 
     set(id, h, |s| {
         s.to = Some(to.clone());
         s.sha256 = asset.sha256.clone();
+        s.target_sha256 = target_sha256.clone();
         s.stage = "verifying".into();
         s.progress = 92;
         s.message = format!("新内核自检通过：{real}");
     });
 
-    let tmp_bin = runtime::bin_dir(id).join(".kernel-next");
     Ok(Prepared::Install(JobPlan {
         from,
         to: to.clone(),
@@ -2515,6 +2522,7 @@ async fn prepare_rollback(
         s.from = from.clone();
         s.to = Some(target.clone());
         s.sha256 = bak_sha.clone();
+        s.target_sha256 = bak_sha.clone();
         s.source = Some("rollback".into());
         s.message = format!("回滚到 {}", short_of(&target));
     });
@@ -2633,7 +2641,11 @@ async fn prepare_upload(
     let tmp_bin = runtime::bin_dir(id).join(".kernel-next");
     let line = unpack_and_check(id, archive, &pkg, &tmp_bin, "").await?;
     let version = pick_version(&line).unwrap_or_else(|| line.clone());
-    set(id, h, |s| s.to = Some(version.clone()));
+    let target_sha256 = sha256_file(&tmp_bin);
+    set(id, h, |s| {
+        s.to = Some(version.clone());
+        s.target_sha256 = target_sha256.clone();
+    });
     let _ = std::fs::remove_file(&pkg);
 
     // 跳过只有一个正当理由：字节和本机这份完全一样。

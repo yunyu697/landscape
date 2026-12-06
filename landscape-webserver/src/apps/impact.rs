@@ -345,6 +345,7 @@ pub async fn restore(state: &LandscapeApp, id: AppId) -> serde_json::Value {
         };
         let done = match item.source.as_str() {
             "flow" => match state.managed.flow_rule_service.find_by_id(uuid).await {
+                Ok(Some(f)) if f.enable == item.was_enabled => true,
                 Ok(Some(mut f)) if !f.enable => {
                     f.enable = item.was_enabled;
                     state.managed.flow_rule_service.checked_set(f).await.is_ok()
@@ -353,6 +354,7 @@ pub async fn restore(state: &LandscapeApp, id: AppId) -> serde_json::Value {
                 Err(_) => false,
             },
             "dst_ip" => match state.managed.dst_ip_rule_service.find_by_id(uuid).await {
+                Ok(Some(r)) if r.enable == item.was_enabled => true,
                 Ok(Some(mut r)) if !r.enable => {
                     r.enable = item.was_enabled;
                     state.managed.dst_ip_rule_service.checked_set(r).await.is_ok()
@@ -361,6 +363,7 @@ pub async fn restore(state: &LandscapeApp, id: AppId) -> serde_json::Value {
                 Err(_) => false,
             },
             "static_nat4" => match state.managed.static_nat4_mapping_service.find_by_id(uuid).await {
+                Ok(Some(c)) if c.enable == item.was_enabled => true,
                 Ok(Some(mut c)) if !c.enable => {
                     c.enable = item.was_enabled;
                     state.managed.static_nat4_mapping_service.checked_set(c).await.is_ok()
