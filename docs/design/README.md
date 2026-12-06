@@ -1,0 +1,144 @@
+# Landscape 应用接线与故障接管设计
+
+- 状态：Draft v1.0（设计冻结候选）
+- 最后更新：2026-12-06
+- 范围：只做设计，不改代码
+- 适用分支：`feat/m3-redesign`
+
+## 1. 目标
+
+Landscape 的目标是“应用之外零配置”：
+
+1. 用户只安装、启动、停止、卸载内置应用。
+2. 应用与 Landscape 之间的 TUN、端口、DNS、系统 Flow 自动创建。
+3. 应用连接对用户可见，但不可编辑。
+4. 多个代理应用可以双活，不做串联。
+5. 默认 LAN 同一时刻只有一个主用出口；允许显式主备和异常接管。
+6. 应用是闭集，用户不能添加未实现应用，因此可以做强全局控制。
+
+当前闭集：`mihomo`、`sing-box`、`tailscale`。其中 tailscale 为非代理应用，不进入透明出口和主备体系。
+
+## 2. 非目标
+
+- 不做用户自定义应用接入。
+- 不做应用串联。
+- 不做安装即启动。
+- 不做应用 TUN 的用户编辑。
+- 不做自动 failback（维护期间因无备位而 fallback 的恢复除外）。
+- 不把系统 Flow 隐藏起来。
+
+## 3. 核心不变式
+
+1. 一个 scope 同一时刻只有一个 `active_egress`。
+2. `SystemFlow.target_egress` 永远等于 scope 的 `active_egress`，用户不能单独改。
+3. 应用 TUN 只能被系统 Flow 引用，不能被用户 Flow 引用，也不能被另一个应用当作上游。
+4. 先撤流量，再停进程；不允许“进程已停、Flow 仍指向该应用”。
+5. 用户主动停止进入 `manual_hold`，不自动切备；只有非计划异常才自动接管。
+6. 应用 TUN 对用户可见，但所有写入口关闭。
+7. 应用 TUN 子网不得与 LAN/WAN/用户 TUN/其他应用 TUN 重叠。
+8. IPv6 必须按 scope 的 `ipv6_policy` 明确处理，不允许静默绕过。
+
+## 4. 文档地图
+
+| 文档 | 内容 |
+|---|---|
+| [app-wiring-contract.md](app-wiring-contract.md) | 闭集应用模型、四张核心表、枚举、API、适配器契约、UI 只读规则 |
+| [scope-failover.md](scope-failover.md) | Scope 解析、主备状态机、故障判定、SystemFlow 编译器、conntrack |
+| [lifecycle-safety.md](lifecycle-safety.md) | quiesce、stop、disable、reenable、uninstall、跨 scope 原子性、失败补偿、影响面预览 |
+| [update-and-maintenance.md](update-and-maintenance.md) | 应用内核升级、镜像校验、维护接管、升级后恢复与回滚 |
+| [addressing-and-ipv6.md](addressing-and-ipv6.md) | 应用 TUN 地址边界、重叠校验、IPv6 策略、DNS AAAA |
+| [dns-and-failover.md](dns-and-failover.md) | DNS 拓扑、scope 标记、缓存失效、direct/drop 行为、应用 DNS 隔离 |
+| [phase-1-migration.md](phase-1-migration.md) | Phase 1 的 DDL、mihomo 回填、只读 API、验收与回滚 |
+| [app-capability-manifest.md](app-capability-manifest.md) | 闭集应用能力清单、mihomo/sing-box 现状、新应用接入检查表 |
+| [design-review-notes.md](design-review-notes.md) | 2026-12-06 审阅漏项、证据、处理与未覆盖项 |
+
+## 5. 术语
+
+| 术语 | 含义 |
+|---|---|
+| `AppWiring` | 某个应用与 Landscape 的接线资源，包含 TUN、link id、端口、DNS、状态 |
+| `ScopeOwnership` | 一个接管范围的主、备、当前出口关系 |
+| `SystemFlow` | 一个 scope 的系统 Flow，target 永远跟随 active |
+| `FailoverEvent` | 只追加的故障转移与生命周期审计 |
+| `egress` | 应用提供的透明出口，当前对应一个应用 TUN |
+| `active` | 当前实际承载该 scope 流量的出口 |
+| `standby` | 已接入但待命的出口 |
+| `manual_hold` | 用户主动暂停后的状态，不自动恢复 |
+| `fallback_action` | active 为空时走 direct 还是 drop |
+| `ipv6_policy` | IPv6 走 direct、drop 还是 proxy；v1 只支持前两者 |
+| `maintenance` | 计划维护标记，抑制自动 failover |
+
+## 6. 已定默认
+
+- 双活，不串联。
+- 安装只建持久资源，首次启动才物化内核接口。
+- 默认 LAN 第一个启动的应用自动接管；第二个应用选择 LAN 时弹三个选项。
+- 三个选项：切换到 B、A 异常时自接管、取消。
+- 主恢复后不自动切回，需手动 failback。
+- 用户停止进入 `manual_hold`，不自动切备。
+- 应用 TUN 可见、只读、带应用徽标和锁。
+- 用户 Flow 不能指向应用 egress；用户 Flow 不能与 scope 匹配范围重叠。
+- `fallback_action` 默认 `direct`，需要防泄漏的 scope 单独开 `drop`。
+- `disable` 撤流量并取消开机自启；`reenable` 只装回系统，不启动、不回放 impact。
+- 运行中保存配置或升级内核，先走维护接管，再停服/重启。
+- 升级按“检查 → 下载 → 校验 → 安装 → 重启 → 出口闸门 → 回滚”执行；镜像必须校验最新包。
+- 应用 TUN 子网与 LAN/WAN/用户 TUN/其他应用 TUN 做双向包含校验，冲突拒绝物化。
+- v1 只透明代理 IPv4；IPv6 按 `ipv6_policy` 默认直连，可设阻断，`proxy` 预留。
+- 设备/组成员变化触发 scope 重解析，记 `scope_reassign`，不算 failover。
+- 计划升级走 `maintenance`，有健康备位时可切备，不触发 flapping。
+- `both_down` 恢复时主优先、备其次。
+- 主动探测只在存在 standby 的 scope 开启，默认 60 秒一次。
+- DNS 出口跟随 scope active；切换时按 scope 清 DNS 缓存，再清 conntrack。
+
+## 7. 待确认项与建议
+
+| 待确认项 | 建议 |
+|---|---|
+| `fail_policy` 默认值 | 默认 `direct`，避免代理挂掉后全家断网；需要防泄漏的 scope 显式切 `drop` |
+| 节点级故障是否探测 | 先依赖 `proxy_ready` 和控制器；有 standby 的 scope 再加轻量主动探测 |
+| IPv6 是否支持透明代理 | v1 不支持，`ipv6_policy=proxy` 返回 422；等应用声明 `ipv6_support=true` 再开 |
+| 手动停止是否允许“切备后停” | 不隐式做；UI 可以先调用 switch，再调用 stop |
+| group/device 嵌套优先级 | `default < group < device`；组之间成员不重叠，device 覆盖必须显式 |
+| 非代理应用 | `wiring_kind=none`，不进入 scope，不建系统 Flow |
+
+## 8. 实施阶段
+
+| 阶段 | 内容 | 完成标准 |
+|---|---|---|
+| Phase 1 | 建表、mihomo 回填、只读 API | 能看清，但不能改；旧流量不变 |
+| Phase 2 | quiesce、stop、disable、uninstall 安全改造 | 停止/卸载不产生黑洞和孤儿 Flow |
+| Phase 3 | Scope 状态机、failover、SystemFlow 编译 | 异常能切备，手动停止不自动切 |
+| Phase 3.5 | 更新维护接管、地址边界与 IPv6 策略 | 升级不误触发 failover；子网冲突可拒绝；IPv6 行为一致 |
+| Phase 4 | UI 只读展示、状态标签、事件时间线 | 应用 TUN 可见、可跳转、不可编辑 |
+| Phase 5 | sing-box TUN 接入 | 与 mihomo 双活、主备、手动切换可用 |
+| Phase 6 | 全应用能力清单 | 每个应用有 manifest，非代理应用不进入 scope |
+
+## 9. 评审清单
+
+- [ ] 四个核心对象字段是否完整。
+- [ ] `active_egress` 唯一性是否在所有写路径成立。
+- [ ] `SystemFlow.target` 是否只由 active 驱动。
+- [ ] stop/uninstall 是否都先 quiesce。
+- [ ] `disable`/`reenable`/运行中 `enable` 是否都按生命周期语义处理。
+- [ ] 一个应用跨多个 scope 时，quiesce 是否原子。
+- [ ] 应用升级是否先维护接管，再停服。
+- [ ] 应用 TUN 子网是否做双向包含校验。
+- [ ] IPv6 是否按 `ipv6_policy` 在数据面、DNS、UI 三处一致。
+- [ ] 设备/组成员变化是否触发 `scope_reassign`。
+- [ ] 已有 owner 时启动第二个应用是否返回三选项，而不是静默接管。
+- [ ] TUN 失联是否标 `degraded` 并触发 failover，而不是只清 `registered`。
+- [ ] `proxy_ready` 与 `api_ready` 是否分开。
+- [ ] 用户 Flow 是否完全不能引用应用 egress。
+- [ ] 应用 TUN 是否在接口、拓扑、Flow 页可见且不可编辑。
+- [ ] `fallback_action`、`maintenance`、`both_down` 语义是否确认。
+- [ ] Phase 1 是否保持零行为变更。
+- [ ] 迁移是否可回滚。
+- [ ] 测试矩阵是否覆盖三选项、手动停止、恢复、卸载。
+
+## 10. 变更记录
+
+| 日期 | 变更 |
+|---|---|
+| 2026-12-06 | 建立设计文档集，整理接线契约、Scope 状态机、生命周期安全、Phase 1 迁移和应用能力清单 |
+| 2026-12-06 | 设计审阅补齐：disable/reenable、跨 scope 原子性、升级维护接管、子网重叠与 IPv6、组成员重解析 |
+| 2026-12-06 | 增加 `design-review-notes.md`，记录 10 项漏项、证据与未覆盖项 |
