@@ -28,12 +28,14 @@
 
 ### Step 3：拆 `swap_in`
 
-- `backing_up`：量 `egress_before`、rename 备份。
+- `backing_up`：量 `egress_before`、复制/硬链接旧二进制到备份；不停止服务、不移走旧文件。
 - `quiescing`：只对参与 scope 的应用执行维护接管；失败做 `result=reverted` 补偿后 `failed`，不进入回滚。
-- `installing`：停服、rename 新二进制。
+- `installing`：停服、原子 rename 新包覆盖目标路径；旧文件已在备份，不再先把旧文件移走。
 - `restarting`：启动并 `wait_listening`。
 - `gating`：`egress_gate`；失败才进入 `rolling_back`。
 - 退出条件：正常成功路径能观察到 `restarting` 和 `gating`，不再只出现在失败路径。
+
+不要沿用当前 `swap_in` 的“先 stop、再 rename 旧文件”顺序：那会在停服后到新包落位前留下目标路径缺失窗口。新顺序是“先复制备份，再 quiesce，再停服，最后原子覆盖”。
 
 ### Step 4：统一三条入口
 
@@ -48,6 +50,7 @@
   - 旧阶段在 `checking`/`downloading`/`verifying`/`backing_up`：直接 `failed`，因为还没替换二进制。
   - 旧阶段在 `quiescing`/`installing`/`restarting`/`gating`/`rolling_back`：写 `stage=reconciling`、`interrupted_stage=旧阶段`，保留 `progress`。
 - `reconcile` 先读 `interrupted_stage`：`quiescing` 做中止补偿后 `failed`；`rolling_back` 一律 `failed`；只有 `installing`/`restarting`/`gating` 才按实际版本和硬检查判 `done`/`failed`。
+- `interrupted_stage=installing` 时先看目标二进制：不存在或 version/sha 不等于 `to_version`，但备份存在，先把备份原子 rename 回目标路径并启动旧版，再记 `failed`；只有目标就是 `to_version` 才按版本和硬检查判。
 - 退出条件：每个阶段杀面板重启，都能得到 7.2 表里的结果；`reconciling` 再中断仍保留原 `interrupted_stage`。
 
 ### Step 6：前端切 `job_kind`
@@ -71,7 +74,7 @@
 | `landscape-webserver/src/apps/kernel.rs:122` | `JobState` 无 `job_kind`/`interrupted_stage`，`channel` 是 `String` | 补字段，`channel` 改 `Option<String>` |
 | `landscape-webserver/src/apps/kernel.rs:246` | `save_job` 只写 `kernel-job.json` | 迁移期 DB 主写 + JSON 归档；DB 写失败不阻断作业 |
 | `landscape-webserver/src/apps/kernel.rs:258` | `load_job` 把 `running=true` 一律改 `failed` | 按旧阶段分流：早段 `failed`，后段 `reconciling + interrupted_stage` |
-| `landscape-webserver/src/apps/kernel.rs:1188` | `swap_in` 把备份/停服/替换/启动/闸门压在 `installing` | 拆成 `backing_up → quiescing → installing → restarting → gating` |
+| `landscape-webserver/src/apps/kernel.rs:1188` | `swap_in` 先 stop、rename 旧文件、rename 新包，再把启动/闸门压在 `installing` | 改成 `backing_up` 复制/硬链接、`quiescing`、`installing` 停服后原子覆盖、`restarting`、`gating`；保留旧文件到备份 |
 | `landscape-webserver/src/apps/kernel.rs:1299` | 自动回滚写 `stage="gating"` | 先写 `rolling_back`，结束后 `failed` |
 | `landscape-webserver/src/apps/kernel.rs:1560` | `start_job(id, channel, message)` | 改成 `start_job(id, job_kind, channel, message)` |
 | `landscape-webserver/src/apps/kernel.rs:1586` | `finish` 成功统一 `done`、失败统一 `failed` | 按 `job_kind` 写终态和 `rolled_back` |
@@ -96,7 +99,7 @@
 | `channel` 为空或未知 | 不猜 | 迁移失败，保留原 JSON，写迁移日志，人工处理 |
 | `stage=queued/resolving` | `checking` | 仅用于旧作业展示；运行中按下一行处理 |
 | `stage=probing` | `downloading` | 探测属于准备下载 |
-| `stage=installing` | `installing` | 旧阶段含义太宽；中断时记 `interrupted_stage=installing`，交给版本判定 |
+| `stage=installing` | `installing` | 旧阶段含义太宽；中断时记 `interrupted_stage=installing`，目标缺失先从备份恢复旧版，再按版本判定 |
 | `stage=gating` | `gating` | 出口闸门 |
 | `stage=done/failed` | 原样 | 终态保留 |
 | `running=true` + 早段 | `stage=failed` | `checking/downloading/verifying/backing_up` 中断没有替换二进制，不进入 reconcile |
@@ -137,7 +140,8 @@
 | `quiescing` 失败 | scope 行 `reverted`，作业 `failed`，不进入 `rolling_back` |
 | 面板在 `backing_up` 中断 | `failed`，不进入 reconcile |
 | 面板在 `quiescing` 中断 | `reconciling + interrupted_stage=quiescing`，核对后补偿并 `failed` |
-| 面板在 `installing` 中断 | `reconciling + interrupted_stage=installing`，按实际版本判 `done`/`failed` |
+| 面板在 `installing` 中断、目标已是 `to_version` | `reconciling + interrupted_stage=installing`，按版本和硬检查判 `done`/`failed` |
+| 面板在 `installing` 中断、目标缺失或版本不对 | 从备份恢复旧版并启动，`failed`，`rolled_back` 按旧版是否健康判定 |
 | 面板在 `rolling_back` 中断 | `reconciling + interrupted_stage=rolling_back`，核对后一律 `failed` |
 | 同应用已有作业 | 返回 409 `E_APP_MAINTENANCE`，不新建行 |
 | 旧 JSON `channel=rollback` | 迁移为 `job_kind=rollback`、`channel=NULL` |

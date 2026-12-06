@@ -40,6 +40,7 @@
 | 作业阶段迁移 | 只允许 7.1 表内迁移，CAS 写 stage；`done`/`failed` 终态 | 防止 worker 任意跳阶段；也避免“回滚成功”被写成“升级成功” |
 | 作业类型与通道 | `job_kind=upgrade/rollback/upload`；`channel` 只用于 `upgrade` 的 `stable/preview` | 现有 `channel` 兼职作业类型，导致 `done` 语义和前端分支都分叉 |
 | Phase 3.5 作业模型 | 冻结为 7.5：三种 `job_kind`、各自阶段路径、`done`/`failed` 语义、`interrupted_stage` 必填 | 先固定口径再写 Rust，避免边实现边改枚举和终态 |
+| 备份不能移走旧二进制 | `backing_up` 只复制/硬链接；`installing` 停服后原子 rename 覆盖 | 先 stop 再 rename 旧文件会留下目标路径缺失窗口，崩溃后旧版本起不来 |
 | 重启核对的入口 | `reconciling` 必须记录 `interrupted_stage` | 只落 `reconciling` 会丢掉“中断前是 quiescing 还是 rolling_back”，无法决定中止补偿还是一律失败 |
 | 中止补偿后的 scope 行 | `success → reverted` | 升级中止后流量已还给旧 active，不能继续显示 success |
 | 应用 TUN 子网冲突 | 拒绝物化，不静默改段 | 应用 TUN 是固定段，改段会破坏闭集契约 |

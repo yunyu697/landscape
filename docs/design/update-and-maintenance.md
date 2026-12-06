@@ -263,9 +263,9 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
 | `checking` | 查上游最新版本 |
 | `downloading` | 多镜像测速并下载 |
 | `verifying` | 大小、sha256、gzip、版本号 |
-| `backing_up` | 备份旧内核 |
+| `backing_up` | 复制/硬链接旧内核到备份；旧文件留在原位，不停服 |
 | `quiescing` | 维护接管，撤流量 |
-| `installing` | 原子替换二进制 |
+| `installing` | 停服后原子 rename 新包覆盖目标路径；旧文件已在备份 |
 | `restarting` | 启动并等端口 |
 | `gating` | 出口闸门 |
 | `rolling_back` | 自动回滚 |
@@ -276,6 +276,7 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
 约束：
 
 - 下载和校验必须在停服前完成。
+- 备份必须在停服前完成，且只能复制/硬链接，不能把旧二进制移走；替换统一用原子 rename 覆盖目标路径。
 - 停服前必须完成维护接管。
 - 出口闸门失败必须自动回滚。
 - 作业状态写入 `update_jobs` / `update_scope_actions`；面板重启不得把 `reconciling` 当成 `done`。
@@ -375,6 +376,8 @@ WHERE job_id = ? AND stage = ?;
 
 下表只适用于 `interrupted_stage` 为 `installing`/`restarting`/`gating` 的作业：
 
+`interrupted_stage=installing` 时先看目标二进制：如果目标路径不存在或 sha/version 不等于 `to_version`，但备份存在，先把备份原子 rename 回目标路径并启动旧版，再记 `failed`；只有目标二进制就是 `to_version` 才按上表判。`backing_up` 只复制，不移走旧文件，所以新流程不会出现目标路径缺失；这段主要是兜住旧实现或 rename 后崩溃的现场。
+
 | 实际版本 | 硬检查 | 结论 | 字段与 scope |
 |---|---|---|---|
 | `to_version` | 进程、TUN、端口、控制器、出口闸门全过 | `done` | `rolled_back=0`；按第 4 节恢复 active |
@@ -437,7 +440,7 @@ WHERE job_id = ? AND stage = ?;
 | 1 | 没有 `job_kind`，`channel` 兼职作业类型 | `start_job` 收 `channel`；`start_rollback` 传 `"rollback"`、`start_upload` 传 `"upload"`；前端按 `kernelJob.channel === 'rollback'/'upload'` 分支 | 加 `job_kind`；`channel` 只留给 upgrade；前端改读 `job_kind`，`KernelJob.channel` 类型改 `string \| null` |
 | 2 | 作业表缺 `error`、`skipped` | `JobState` 有这两个字段；`AppDetail.vue` 用 `kernelJob.error`、`kernelJob.skipped` | `update_jobs` 加 `error`、`skipped`，不能只靠 `message` 猜 |
 | 3 | 停服前没有 scope quiesce | `swap_in` 在 `systemctl stop` 前只测 `egress_before`，没有 `impact::quiesce` | `installing` 之前必须完成 `quiescing`；无 scope 才允许直接进 `installing` |
-| 4 | 一个 `installing` 覆盖备份、替换、启动、闸门 | `swap_in` 内部先 stop、rename 备份、rename 新包、start、等端口、测出口 | 拆成 `backing_up`、`quiescing`、`installing`、`restarting`、`gating` 五个可观测阶段 |
+| 4 | 一个 `installing` 覆盖备份、替换、启动、闸门 | `swap_in` 内部先 stop、rename 旧到备份、rename 新包、start、等端口、测出口；停服后到新包落位前目标路径有缺失窗口 | `backing_up` 只复制/硬链接，不停服、不移走旧文件；`installing` 停服后原子 rename 新包覆盖；再拆 `restarting`、`gating` |
 | 5 | 自动回滚写成 `stage=gating` | `rollback()` 里 `s.stage = "gating"`，随后 `finish` 落 `failed` | 改成 `rolling_back`，终态 `failed`；`rolled_back=1` |
 | 6 | 正常成功没有 `restarting` / `gating` | `swap_in` 只在出口失败时写 `gating`，成功直接由调用方写 `done` | 成功路径也写 `restarting`、`gating`，否则 UI 无法显示“正在验证出口” |
 | 7 | `load_job` 把所有 `running` 一律标 `failed`，且不记中断前阶段 | `load_job` 见 `running` 就改 `failed`，无法区分中断在下载还是安装 | 先写 `interrupted_stage=旧 stage`，再按 7.2 分阶段恢复：`quiescing` 之后进 `reconciling` |
@@ -449,7 +452,7 @@ WHERE job_id = ? AND stage = ?;
 
 1. `JobState` 和 `update_jobs` 同时加 `job_kind`/`error`/`skipped`；旧 `kernel-job.json` 读入时按 `channel` 回填 `job_kind`，`channel=rollback/upload` 置空。
 2. 加 `interrupted_stage`；`load_job` 发现 `running=true` 时先保存旧 `stage`，再决定 `reconciling` 还是 `failed`。
-3. 拆 `swap_in`：先备份旧内核，再 quiesce scope，再停服替换，再启动等端口，最后出口闸门；每一步写 stage。
+3. 拆 `swap_in`：先复制/硬链接备份，再 quiesce scope，再停服原子 rename 覆盖，再启动等端口，最后出口闸门；每一步写 stage。不要沿用“先停服再 rename 旧文件”的顺序。
 4. upgrade、rollback、upload 三条入口统一调 `maintenance_restart`；无 scope 应用允许跳过 `quiescing`。
 5. 把 `load_job` 的“一律 failed”改成阶段感知恢复；`quiescing` 之后进 `reconciling`。
 6. 前端 `AppDetail.vue` 从 `channel` 分支切到 `job_kind`；`channel` 只用于显示 stable/preview。
@@ -486,7 +489,7 @@ WHERE job_id = ? AND stage = ?;
 | `rollback` | `checking → [quiescing] → installing → restarting → gating → done` | `quiescing` 失败做中止补偿后 `failed`；其余任一步失败 → `failed`，不进入 `rolling_back` |
 | `upload` | `checking → verifying → [quiescing] → installing → restarting → gating → done`；同字节 `verifying → done + skipped=1` | `quiescing` 失败做中止补偿后 `failed`；其余任一步失败 → `failed`，不进入 `rolling_back` |
 
-方括号表示“应用参与 scope 时才走”；不参与 scope 的应用跳过 `quiescing`。`quiescing` 失败不是回滚触发条件：此时还没有替换二进制，只需把已切备的 scope 按 `result=reverted` 补偿回原 active，然后 `failed`。`reconciling` 不是正常路径，只用于面板重启后的恢复；进入时必须写 `interrupted_stage`，且只允许 `checking`/`downloading`/`verifying`/`backing_up`/`quiescing`/`installing`/`restarting`/`gating`/`rolling_back`。
+方括号表示“应用参与 scope 时才走”；不参与 scope 的应用跳过 `quiescing`。`backing_up` 只复制/硬链接旧二进制，不停止服务、不移走旧文件；`installing` 才停服并用原子 rename 覆盖目标路径。`quiescing` 失败不是回滚触发条件：此时还没有替换二进制，只需把已切备的 scope 按 `result=reverted` 补偿回原 active，然后 `failed`。`reconciling` 不是正常路径，只用于面板重启后的恢复；进入时必须写 `interrupted_stage`，且只允许 `checking`/`downloading`/`verifying`/`backing_up`/`quiescing`/`installing`/`restarting`/`gating`/`rolling_back`。
 
 #### 7.5.4 API 读模型
 
