@@ -1,6 +1,6 @@
 # Phase 2：SystemFlow 发布与应用 TUN 默认 LAN 出口
 
-- 状态：Implemented v1.0（2026-12-07，220 实测）
+- 状态：已实现记录 v1.0（2026-12-07，220 实测）
 - 适用分支：`feat/m3-redesign`
 - 关联文档：[scope-failover.md](scope-failover.md)、[app-wiring-contract.md](app-wiring-contract.md)、[addressing-and-ipv6.md](addressing-and-ipv6.md)
 - 实现提交：`6ebb834a`（发布与 chain-0 门禁）、`645fbd9e`（LAN cache 绕过与重启保护）

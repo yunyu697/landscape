@@ -1,6 +1,6 @@
 # 地址边界与 IPv6 设计
 
-- 状态：Draft v1.0
+- 状态：目标契约 v1.1（sing-box TUN 地址未实现；现状见 [README.md](README.md) 的“当前状态”）
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[scope-failover.md](scope-failover.md)
 
 ## 1. 为什么单写一份

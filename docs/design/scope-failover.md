@@ -1,7 +1,9 @@
 # Scope 主备与故障接管设计
 
-- 状态：Draft v1.1（Phase 2 已实施）
+- 状态：目标契约 v1.2（手动 switch/failback/takeover 已实现，自动故障转移未实现）
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[phase-2-system-flow.md](phase-2-system-flow.md)、[lifecycle-safety.md](lifecycle-safety.md)、[addressing-and-ipv6.md](addressing-and-ipv6.md)
+
+> 本文的三选项、自动接管、flapping、`both_down` 是目标设计；当前代码只到手动切换 API。实现边界以 [README.md](README.md) 的“当前状态”为准。
 
 ## 1. Scope 解析
 

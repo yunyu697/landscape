@@ -1,11 +1,11 @@
 # 生命周期安全设计：quiesce、stop、disable、uninstall
 
-- 状态：Draft v1.0
+- 状态：目标契约 v1.1（`disable` 已接 quiesce；`app_stop` / `app_uninstall` 未接，截至 2026-12-07）
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[scope-failover.md](scope-failover.md)、[update-and-maintenance.md](update-and-maintenance.md)
 
 ## 1. 背景
 
-当前代码里存在几条会导致断网或黑洞的路径：
+截至 2026-12-07，代码里仍有几条会导致断网或黑洞的路径（`disable` 已接 quiesce，`stop` / `uninstall` 未接）：
 
 - `app_stop` 只停进程并 `unregister`，不做 quiesce。
 - `app_uninstall` 卸载后不 quiesce，SystemFlow 可能还指向已删除的 TUN。

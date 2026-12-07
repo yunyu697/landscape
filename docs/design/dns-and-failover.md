@@ -1,6 +1,6 @@
 # DNS 与故障接管设计
 
-- 状态：Draft v1.0
+- 状态：目标契约 v1.1（按 scope 的 DNS 失效切换未实现；现状见 [README.md](README.md) 的“当前状态”）
 - 关联文档：[scope-failover.md](scope-failover.md)、[app-wiring-contract.md](app-wiring-contract.md)
 
 ## 1. 目标

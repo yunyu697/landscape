@@ -1,6 +1,6 @@
 # Phase 1：数据模型与只读观测
 
-- 状态：Implemented v1.1（2026-12-06，220 控制面验收）
+- 状态：已实现记录 v1.1（2026-12-06，220 控制面验收）
 - 目标：零行为变更，只建表、回填、开只读接口
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[lifecycle-safety.md](lifecycle-safety.md)
 - 参考脚本：[phase-1-migration.sql](phase-1-migration.sql)

@@ -1,7 +1,9 @@
 # 应用更新与维护接管设计
 
-- 状态：Draft v1.0
+- 状态：目标契约 v1.1（Phase 3.5 Step 1–8 主体已实现；`update_scope_actions` 未接）
 - 关联文档：[lifecycle-safety.md](lifecycle-safety.md)、[scope-failover.md](scope-failover.md)
+
+> 本文是目标契约。实现进度见 [README.md](README.md) 的“当前状态”与 [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md)。
 
 ## 1. 目标
 
@@ -247,9 +249,9 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
 5. 任一 scope 失败：该行 `failed`，其余 `pending` 改 `skipped`；已成功发布的行按 `lifecycle-safety.md` 3.1 补偿回旧 `active`，成功后改 `reverted`；job `failed`；不继续安装。
 6. 不使用“读整段 JSON、改一个字段、整段写回”的方式更新进度。
 
-Phase 3.5 Step 8 已按第 1 条落 `update_jobs`：三条入口首行 + 阶段/终态更新；进度仍只写 `kernel-job.json`，不逐秒写 DB。第 2～5 条的 `update_scope_actions` 行仍待 Phase 1 的 scope 运行时，当前不伪造。
+Phase 3.5 Step 8 已按第 1 条落 `update_jobs`：三条入口首行 + 阶段/终态更新；进度仍只写 `kernel-job.json`，不逐秒写 DB。第 2～5 条的 `update_scope_actions` 行仍待接入：Phase 1 运行时已落地，但作业侧没有写入路径，当前不伪造。
 
-Phase 1 已在 220 落地默认 LAN 的 `app_wiring`、`scope_ownership`、`system_flow`、`failover_event` 影子行，并开只读 API；但 `update_scope_actions` 仍为 0。Phase 1 只回答“当前默认 LAN 指向哪个 active 出口”，不执行 scope 切换，也不发布 SystemFlow。只有 Phase 2 的真实 `quiescing` / scope 发布路径才允许写第 2～5 条，不能把默认 LAN 的单条影子行当作 scope 动作已完成。
+Phase 1 已在 220 落地默认 LAN 的 `app_wiring`、`scope_ownership`、`system_flow`、`failover_event` 影子行，并开只读 API；但 `update_scope_actions` 仍为 0。Phase 1 只回答“当前默认 LAN 指向哪个 active 出口”，不执行 scope 切换，也不发布 SystemFlow。Phase 2 的真实 `quiescing` / scope 发布路径已经存在，但尚未接进作业；接入并验收前，`update_scope_actions` 仍为 0，不能把默认 LAN 的单条影子行当作 scope 动作已完成。
 
 ### 6.3 面板重启后的作业恢复
 
