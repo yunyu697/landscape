@@ -1,9 +1,9 @@
 # Scope 主备与故障接管设计
 
-- 状态：目标契约 v1.3（手动 switch/failback/takeover 与自动切备已实现；`both_down`、主动探测未实现）
+- 状态：目标契约 v1.4（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复已实现；主动探测未实现）
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[phase-2-system-flow.md](phase-2-system-flow.md)、[lifecycle-safety.md](lifecycle-safety.md)、[addressing-and-ipv6.md](addressing-and-ipv6.md)
 
-> 本文的三选项、自动接管、flapping、`both_down` 是目标设计；当前代码已实现手动切换、硬健康自动切备与 flapping 锁定，`both_down` 恢复与主动探测仍未实现。实现边界以 [README.md](README.md) 的“当前状态”为准。
+> 本文的三选项、自动接管、flapping、`both_down` 是目标设计；当前代码已实现手动切换、硬健康自动切备、`both_down` 直连兜底/主优先恢复与 flapping 锁定，主动探测仍未实现。`fallback_action=drop` 目前只落状态、不清 map，靠死 TUN ifindex 事实丢包，不能视为完整 drop 语义。实现边界以 [README.md](README.md) 的“当前状态”为准。
 
 ## 1. Scope 解析
 
@@ -104,8 +104,8 @@ POST /api/v1/scopes/re-resolve
 | `manual_hold` | 用户切主 | 主健康 | `normal` | 主 |
 | `manual_hold` | 用户启动首选主用 | 主健康 | `normal` | 主 |
 | `manual_hold` | 主自动恢复 | — | `manual_hold` | 空，不自动恢复 |
-| `both_down` | 主恢复 | — | `normal` | 主 |
-| `both_down` | 主未恢复、备恢复 | — | `standby_active` | 备 |
+| `both_down` | 主恢复 | 硬健康 + CONNECT 成功 | `normal` | 主 |
+| `both_down` | 主未恢复、备恢复 | 硬健康 + CONNECT 成功 | `standby_active` | 备 |
 | `flapping` | 用户 reset | 健康稳定 | `normal` 或 `standby_active` | 按健康 |
 
 ### 3.3 语义
@@ -196,6 +196,44 @@ B 启动后选择默认 LAN，而 A 已接管，显示三个选项：
 - 没有备位时按 `fallback_action` 直连或丢包。
 - 维护结束后，切到备位的不自动切回；只是 fallback 的按升级作业的恢复规则处理。
 
+### 5.2 `both_down` 实现（v1.4）
+
+进入条件：`auto_failover_allowed` 放行，active 硬健康连续失败达到 2 次，standby 不满足“硬健康 + 可 CONNECT”，或没有 standby。
+
+数据面：
+
+1. 拿 `SCOPE_PUBLISH_LOCK`，重读 scope 并复核 active / standby 仍不可用，避免与手动切换竞争。
+2. `fallback_action=direct`：遍历 `MIHOMO_TUN_LINK_ID`、`SINGBOX_TUN_LINK_ID`，清掉仍带 `lan_only_default` 的 route 后 `insert_ipv4_link_route`；最后一张清掉时 `refresh_default_router` 调 `del_lan_default_slots_v4()`，`rt4_lan_default_map` 归零，LAN 回落到物理 WAN。
+3. 若有旧 `flow_config_id`，按 UUID `delete_flow_cascade`，再 `reconcile_flow_match_map(..., &[])` 清 LAN-only 匹配。
+4. 更新 scope：`active_egress=NULL`、`state=both_down`、`last_reason=both_down`、`version+1`；保留 `standby_egress` 供恢复。不更新 `last_switch_at` / `switch_count_1h`。
+5. 更新 `system_flow`：`flow_id=NULL`、`flow_config_id=NULL`、`target_egress=NULL`、`state=disabled`、`compiled_revision+1`、`last_error=both_down_direct` 或 `both_down_drop_pending`。
+6. 写 `failover_event`：`event_type=both_down`、`reason=both_down`、`actor=system`，detail 带 `fallback_action`、`standby_egress`、`compiled_revision`。
+
+恢复：
+
+- 每 10 秒健康轮询在 `state=both_down` 时只做恢复：先 `preferred_primary_egress`，再 `standby_egress`，去重。
+- 候选必须 `egress_hard_healthy && egress_proxy_ready`，复用 `apply_scope_switch` 发布，事件 `auto_recover / both_down_recovered / system`。
+- 恢复调用带 `force=true`，跳过 30 秒冷却与 1 小时 3 次上限；同时把 `switch_count_1h` 归零、`last_switch_at` 置空，避免恢复本身耗尽下一轮故障转移预算。
+- 主恢复回 `normal`，仅备恢复回 `standby_active`。
+
+`standby_active` 下的 active 失败：
+
+- `standby_egress` 就是当前 active，不能把它再当备位；真正的候选是 `preferred_primary_egress`。
+- 主健康且 CONNECT 成功时切回主，事件 `auto_failback / active_unhealthy / system`，状态回 `normal`。
+- 主也不可用时才进入 `both_down`，避免“备用接管后备用再挂”被误判为双挂并直连。
+
+`fallback_action=drop` 的边界：
+
+- 当前 `FlowTarget` 只有 `Interface` / `Netns`，没有 `Drop`，本轮不新增 eBPF 丢包目标。
+- `drop` scope 进入 `both_down` 时仍落 `state=disabled`，但**不清 map**，让仍指向已消失 TUN 的 ifindex 形成事实丢包；`last_error=both_down_drop_pending`。
+- 这是未完成的 drop 语义：不能对外宣称 `drop` 已支持；正式实现需要新增 eBPF 丢包目标或复用防火墙 drop。
+
+面板 stop 的数据面撤销：
+
+- `app_stop` / `app_disable` / `app_uninstall` 对 mihomo 调 `tun_link::unregister`，对 sing-box 调 `unregister_singbox`，分别撤两条 link route。
+- 撤 active 出口的 route 会触发 `refresh_default_router`：没有 `lan_only_default` 时 `del_lan_default_slots_v4()`，避免面板 stop 留下死 ifindex。
+- 非面板 stop（崩溃、systemd 直接停）仍由健康循环兜底：先切备，主备都不行再进 `both_down` 清 map。
+
 ## 6. SystemFlow 编译器
 
 每次 scope 状态变化都走同一套流程：
@@ -274,6 +312,12 @@ UI 必须明确提示：
 - failback 正常回到主用。
 - 备用不健康时不能设为主备。
 - `both_down` 主恢复优先。
+- 主备双停后 `rt4_lan_default_map` 为 0，`system_flow.state=disabled`。
+- `both_down` 下只起主，14 秒内回 `normal`、map 恢复 16 条。
+- `both_down` 恢复不受 30 秒冷却与 1 小时 3 次上限阻挡，且恢复后预算清零。
+- `standby_active` 下停 active 备、主健康：自动回 `normal`，不误进 `both_down`。
+- 面板 stop active sing-box 后 map 为 0，不留死 ifindex。
+- `fallback_action=drop` 只落 `both_down_drop_pending`，不清 map（未完成语义，不宣称支持）。
 - 1 小时超过 3 次切换进入 `flapping`。
 - 维护期间不触发 failover。
 - 发布失败保留旧 revision。
@@ -291,7 +335,8 @@ UI 必须明确提示：
 
 - 一个 scope 永远只有一个 active。
 - 异常能切备，手动停止不自动切。
-- 恢复不自动切回。
+- `standby_active` 下恢复不自动切回。
+- `both_down` 下按主优先、备其次自动恢复；主备都不可用时 LAN 不黑洞。
 - SystemFlow 与 active 始终一致。
 - 切换后旧连接不残留。
 - 所有切换有事件可查。

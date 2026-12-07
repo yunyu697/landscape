@@ -30,7 +30,7 @@ use landscape_database::failover_event::entity::{
 };
 use landscape_database::flow_rule::entity::{Column as FlowColumn, Entity as FlowEntity};
 use landscape_database::scope_ownership::entity::{
-    ActiveModel as ScopeActive, Column as ScopeColumn, Entity as ScopeEntity,
+    ActiveModel as ScopeActive, Column as ScopeColumn, Entity as ScopeEntity, Model as ScopeModel,
 };
 use landscape_database::system_flow::entity::{
     ActiveModel as SystemFlowActive, Column as SystemFlowColumn, Entity as SystemFlowEntity,
@@ -101,6 +101,35 @@ fn auto_failover_allowed(state: &str, policy: &str, maintenance: i32) -> bool {
         && policy == "on_unexpected_failure"
 }
 
+/// Both egresses are unusable: active is already down, and standby cannot
+/// carry a CONNECT. Keeping the LAN default pointed at the dead TUN would
+/// blackhole every client, so this is the point where `both_down` must fire.
+fn both_down_needed(
+    active_healthy: bool,
+    standby_healthy: bool,
+    standby_proxy_ready: bool,
+) -> bool {
+    !active_healthy && !(standby_healthy && standby_proxy_ready)
+}
+
+/// Which egress should take over when the current active fails. In
+/// `standby_active` the stored `standby_egress` is already the active one, so
+/// the real fallback is the preferred primary.
+fn failover_alternative<'a>(
+    state: &str,
+    active: &str,
+    primary: Option<&'a str>,
+    standby: &'a str,
+) -> (&'static str, &'a str) {
+    if state == "standby_active"
+        && let Some(primary) = primary
+        && primary != active
+    {
+        return ("primary", primary);
+    }
+    ("standby", standby)
+}
+
 pub fn start_health_monitor(state: LandscapeApp) {
     tokio::spawn(async move {
         let mut streaks: HashMap<String, HealthStreak> = HashMap::new();
@@ -125,6 +154,15 @@ async fn health_tick(
         .map_err(|e| e.to_string())?;
 
     for scope in scopes {
+        // `both_down` has no active egress. Recovery is the only job here:
+        // try the primary first, then the standby. Without this branch the
+        // scope would stay on direct forever after one double failure.
+        if scope.state == "both_down" {
+            if let Err(e) = try_recover_both_down(state, &scope).await {
+                tracing::warn!(scope_id = %scope.scope_id, "both_down recovery failed: {e}");
+            }
+            continue;
+        }
         // User stop / upgrade / explicit hold are decisions, not failures.
         // `flapping` stays frozen until reset or the 1h window drains.
         if !auto_failover_allowed(&scope.state, &scope.failover_policy, scope.maintenance) {
@@ -143,6 +181,17 @@ async fn health_tick(
             continue;
         }
 
+        // In `standby_active`, `standby_egress` is the egress that already
+        // took over, so it equals `active`; the real fallback is the preferred
+        // primary. Without this split, a failed standby would wrongly go
+        // straight to `both_down` even when the primary is healthy.
+        let (alt_kind, alternative) = failover_alternative(
+            &scope.state,
+            &active,
+            scope.preferred_primary_egress.as_deref(),
+            &standby,
+        );
+
         let failures = {
             let entry = streaks.entry(scope.scope_id.clone()).or_default();
             entry.active_failures = entry.active_failures.saturating_add(1);
@@ -152,21 +201,43 @@ async fn health_tick(
             continue;
         }
 
-        // Only switch to a standby that is both hard-healthy and can actually
-        // carry a CONNECT through its mixed port. A live process with a dead
-        // node would just move the blackhole from one TUN to the other.
-        if !egress_hard_healthy(state, &standby).await || !egress_proxy_ready(&standby).await {
+        // Only switch to an alternative that is both hard-healthy and can
+        // actually carry a CONNECT through its mixed port. A live process with
+        // a dead node would just move the blackhole from one TUN to the other.
+        let alt_healthy = egress_hard_healthy(state, alternative).await;
+        let alt_proxy_ready = alt_healthy && egress_proxy_ready(alternative).await;
+        if both_down_needed(false, alt_healthy, alt_proxy_ready) {
+            match enter_both_down(state, &scope.scope_id, &active, alternative).await {
+                Ok(true) => {
+                    streaks.remove(&scope.scope_id);
+                    tracing::warn!(
+                        scope_id = %scope.scope_id,
+                        active = %active,
+                        alternative = %alternative,
+                        "no viable egress left; dropped to both_down fallback"
+                    );
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    tracing::warn!(
+                        scope_id = %scope.scope_id,
+                        "failed to enter both_down fallback: {e}"
+                    );
+                }
+            }
             continue;
         }
 
+        let event_type = if alt_kind == "primary" { "auto_failback" } else { "auto_failover" };
         match apply_scope_switch(
             state,
             &scope.scope_id,
-            "standby",
-            "auto_failover",
+            alt_kind,
+            event_type,
             "active_unhealthy",
             "system",
             Some(scope.version),
+            false,
             false,
         )
         .await
@@ -176,8 +247,9 @@ async fn health_tick(
                 tracing::warn!(
                     scope_id = %scope.scope_id,
                     active = %active,
-                    standby = %standby,
-                    "active egress unhealthy twice; switched to standby"
+                    alternative = %alternative,
+                    alt_kind,
+                    "active egress unhealthy twice; switched to alternative"
                 );
             }
             Err((status, body)) => {
@@ -187,6 +259,210 @@ async fn health_tick(
                     body = %body.0,
                     "automatic failover rejected"
                 );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Enter the `both_down` state and remove the dead LAN default target.
+///
+/// This runs under the publish lock and re-checks health, because the caller
+/// may have raced a recovery between its sampling and this call. Returns
+/// `false` when another path already changed the scope or an egress recovered,
+/// so the caller does not log a false transition.
+async fn enter_both_down(
+    state: &LandscapeApp,
+    scope_id: &str,
+    expected_active: &str,
+    expected_alternative: &str,
+) -> Result<bool, String> {
+    let db = db().ok_or_else(|| "wiring store unavailable".to_string())?;
+    let _guard = SCOPE_PUBLISH_LOCK.lock().await;
+
+    let scope = ScopeEntity::find_by_id(scope_id.to_string())
+        .one(&db)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("scope {scope_id} not found"))?;
+    if scope.state == "both_down" {
+        return Ok(false);
+    }
+    if !auto_failover_allowed(&scope.state, &scope.failover_policy, scope.maintenance) {
+        return Ok(false);
+    }
+    if scope.active_egress.as_deref() != Some(expected_active)
+        || (scope.standby_egress.as_deref() != Some(expected_alternative)
+            && scope.preferred_primary_egress.as_deref() != Some(expected_alternative))
+    {
+        return Ok(false);
+    }
+    if egress_hard_healthy(state, expected_active).await {
+        return Ok(false);
+    }
+    if egress_hard_healthy(state, expected_alternative).await
+        && egress_proxy_ready(expected_alternative).await
+    {
+        return Ok(false);
+    }
+
+    let flow = SystemFlowEntity::find()
+        .filter(SystemFlowColumn::ScopeId.eq(scope_id.to_string()))
+        .one(&db)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("system_flow for scope {scope_id} not found"))?;
+    let direct = flow.fallback_action == "direct";
+    let old_flow_id = flow.flow_config_id.clone();
+
+    // Clear the LAN-only default before touching the DB. If the DB write
+    // fails, the worst case is a direct path that the next publish can
+    // replace; the alternative order leaves a dead ifindex live and drops
+    // every LAN packet.
+    if direct {
+        let routes = state.route_service.get_all_ipv4_wan_routes().await;
+        for tun_link in [MIHOMO_TUN_LINK_ID, SINGBOX_TUN_LINK_ID] {
+            if let Some(tun) = routes.get(&RouteOwner::Link(tun_link)).cloned()
+                && tun.info.lan_only_default
+            {
+                let mut cleared = tun;
+                cleared.info.lan_only_default = false;
+                state.route_service.insert_ipv4_link_route(tun_link, cleared).await;
+            }
+        }
+        // The per-route refresh above already clears the map when the last
+        // flag goes away. Call it once more so a route that vanished without
+        // a refresh (crash/race) cannot leave a stale ifindex behind.
+        state.route_service.refresh_default_router().await;
+    }
+
+    let now = now_secs();
+    let next_revision = flow.compiled_revision.saturating_add(1);
+    let txn = db.begin().await.map_err(|e| e.to_string())?;
+
+    ScopeActive {
+        scope_id: sea_orm::Set(scope.scope_id.clone()),
+        active_egress: sea_orm::Set(None),
+        state: sea_orm::Set("both_down".to_string()),
+        last_reason: sea_orm::Set(Some("both_down".to_string())),
+        version: sea_orm::Set(scope.version.saturating_add(1)),
+        updated_at: sea_orm::Set(now),
+        ..Default::default()
+    }
+    .update(&txn)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    // Keep the compiled revision increasing and the DB honest: there is no
+    // live flow for this scope while both egresses are down.
+    SystemFlowActive {
+        system_flow_id: sea_orm::Set(flow.system_flow_id.clone()),
+        flow_id: sea_orm::Set(None),
+        flow_config_id: sea_orm::Set(None),
+        target_egress: sea_orm::Set(None),
+        state: sea_orm::Set("disabled".to_string()),
+        compiled_revision: sea_orm::Set(next_revision),
+        last_error: sea_orm::Set(Some(if direct {
+            "both_down_direct".to_string()
+        } else {
+            "both_down_drop_pending".to_string()
+        })),
+        updated_at: sea_orm::Set(now),
+        ..Default::default()
+    }
+    .update(&txn)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    EventActive {
+        event_id: sea_orm::Set(uuid::Uuid::new_v4().to_string()),
+        scope_id: sea_orm::Set(scope_id.to_string()),
+        event_type: sea_orm::Set("both_down".to_string()),
+        from_egress: sea_orm::Set(Some(expected_active.to_string())),
+        to_egress: sea_orm::Set(None),
+        reason: sea_orm::Set("both_down".to_string()),
+        actor: sea_orm::Set("system".to_string()),
+        result: sea_orm::Set("success".to_string()),
+        occurred_at: sea_orm::Set(now),
+        completed_at: sea_orm::Set(Some(now)),
+        detail_json: sea_orm::Set(json!({
+            "fallback_action": flow.fallback_action,
+            "alternative_egress": expected_alternative,
+            "compiled_revision": next_revision,
+        })),
+        ..Default::default()
+    }
+    .insert(&txn)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    txn.commit().await.map_err(|e| e.to_string())?;
+
+    // The system_flow pointer is gone, so the old flow can no longer be
+    // reached. Delete it after the commit; an orphan is harmless, a live
+    // flow that matches LAN is not.
+    if let Some(id) = old_flow_id
+        && let Ok(uuid) = uuid::Uuid::parse_str(&id)
+        && let Err(e) = state.managed.flow_rule_service.delete_flow_cascade(uuid).await
+    {
+        tracing::warn!(error = %e, "failed to delete old flow after both_down");
+    }
+    if direct
+        && let Err(e) = landscape_ebpf::maps::flow::reconcile_flow_match_map(&state.ebpf_paths, &[])
+    {
+        tracing::warn!(error = %e, "failed to clear flow_match_map after both_down");
+    }
+
+    Ok(true)
+}
+
+/// Recover from `both_down`: primary first, standby second. Uses the normal
+/// switch path so version, cooldown, readiness and event semantics stay in
+/// one place. Primary precedence implements the documented "主优先、备其次".
+async fn try_recover_both_down(state: &LandscapeApp, scope: &ScopeModel) -> Result<(), String> {
+    if !auto_failover_allowed(&scope.state, &scope.failover_policy, scope.maintenance) {
+        return Ok(());
+    }
+    let primary = scope.preferred_primary_egress.clone();
+    let standby = scope.standby_egress.clone();
+    let mut candidates = Vec::new();
+    if let Some(primary) = primary {
+        candidates.push(("primary", primary));
+    }
+    if let Some(standby) = standby
+        && candidates.iter().all(|(_, id)| id != &standby)
+    {
+        candidates.push(("standby", standby));
+    }
+
+    for (kind, egress_id) in candidates {
+        if !egress_hard_healthy(state, &egress_id).await || !egress_proxy_ready(&egress_id).await {
+            continue;
+        }
+        match apply_scope_switch(
+            state,
+            &scope.scope_id,
+            kind,
+            "auto_recover",
+            "both_down_recovered",
+            "system",
+            Some(scope.version),
+            false,
+            true,
+        )
+        .await
+        {
+            Ok(_) => {
+                tracing::warn!(
+                    scope_id = %scope.scope_id,
+                    egress = %egress_id,
+                    kind,
+                    "both_down recovered; republished LAN default"
+                );
+                return Ok(());
+            }
+            Err((status, body)) => {
+                return Err(format!("recovery switch rejected: {status} {}", body.0));
             }
         }
     }
@@ -1257,6 +1533,7 @@ async fn apply_scope_switch(
     actor: &str,
     expected_version: Option<i32>,
     only_manual_hold: bool,
+    force: bool,
 ) -> ApiResult<Json<Value>> {
     let db = db_state()?;
     let _guard = SCOPE_PUBLISH_LOCK.lock().await;
@@ -1326,7 +1603,7 @@ async fn apply_scope_switch(
     }
 
     let now = now_secs();
-    if let Some(last) = scope.last_switch_at {
+    if !force && let Some(last) = scope.last_switch_at {
         if now.saturating_sub(last) < SWITCH_COOLDOWN_SECS {
             return Err(conflict("E_FAILOVER_COOLDOWN", "切换冷却中，请稍后再试"));
         }
@@ -1367,18 +1644,22 @@ async fn apply_scope_switch(
     ready_egress(state, &target, error_code, label).await?;
 
     let old = scope.clone();
-    let next_count =
-        if scope.last_switch_at.is_some_and(|ts| now.saturating_sub(ts) < SWITCH_WINDOW_SECS) {
-            scope.switch_count_1h.saturating_add(1)
-        } else {
-            1
-        };
+    // A forced both_down recovery is a new health epoch, not a flap. Reset the
+    // window so the recovery itself does not consume the 3-switch budget and
+    // immediately lock the next real failover into `flapping`.
+    let next_count = if force {
+        0
+    } else if scope.last_switch_at.is_some_and(|ts| now.saturating_sub(ts) < SWITCH_WINDOW_SECS) {
+        scope.switch_count_1h.saturating_add(1)
+    } else {
+        1
+    };
     let next_state = if target_kind == "primary" { "normal" } else { "standby_active" };
 
     let mut active: ScopeActive = scope.into();
     active.active_egress = sea_orm::Set(Some(target.clone()));
     active.state = sea_orm::Set(next_state.to_string());
-    active.last_switch_at = sea_orm::Set(Some(now));
+    active.last_switch_at = sea_orm::Set(if force { None } else { Some(now) });
     active.switch_count_1h = sea_orm::Set(next_count);
     active.version = sea_orm::Set(old.version.saturating_add(1));
     active.last_reason = sea_orm::Set(Some(reason.to_string()));
@@ -1545,6 +1826,7 @@ async fn switch_scope(
         "user",
         body.expected_version,
         false,
+        false,
     )
     .await
 }
@@ -1569,6 +1851,7 @@ async fn failback_scope(
         "manual_switch",
         "user",
         None,
+        false,
         false,
     )
     .await
@@ -1595,6 +1878,7 @@ async fn takeover_scope(
         "user",
         None,
         true,
+        false,
     )
     .await
 }
@@ -2257,6 +2541,29 @@ mod tests {
         assert!(!auto_failover_allowed("flapping", "on_unexpected_failure", 0));
         assert!(!auto_failover_allowed("normal", "manual", 0));
         assert!(!auto_failover_allowed("normal", "on_unexpected_failure", 1));
+    }
+
+    #[test]
+    fn both_down_only_fires_when_no_egress_can_carry_traffic() {
+        assert!(both_down_needed(false, false, false));
+        // A live standby process whose node cannot pass CONNECT is still a
+        // blackhole; it must not suppress the direct fallback.
+        assert!(both_down_needed(false, true, false));
+        // A healthy, CONNECT-capable standby suppresses both_down.
+        assert!(!both_down_needed(false, true, true));
+        assert!(!both_down_needed(true, false, false));
+    }
+
+    #[test]
+    fn standby_active_falls_back_to_primary_not_itself() {
+        assert_eq!(
+            failover_alternative("standby_active", "box", Some("mihomo"), "box"),
+            ("primary", "mihomo")
+        );
+        assert_eq!(
+            failover_alternative("normal", "mihomo", Some("mihomo"), "box"),
+            ("standby", "box")
+        );
     }
 
     #[test]

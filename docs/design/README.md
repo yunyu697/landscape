@@ -1,25 +1,25 @@
 # Landscape 应用接线与故障接管设计
 
-- 状态：v1.5（Phase 1/2 已实现；Phase 3 自动切备、Phase 5 sing-box TUN 已合并；Phase 3.5 部分；Phase 4/6 未开始）
+- 状态：v1.6（Phase 1/2 已实现；Phase 3 自动切备与 `both_down`、Phase 5 sing-box TUN 已落地；Phase 3.5 部分；Phase 4/6 未开始）
 - 最后更新：2026-12-07
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
-- 适用分支：`main`（`bfa33aaa`）
+- 适用分支：`main`（`b904bdc7`）+ `feat/phase3-bothdown`（待合并）
 
 ## 当前状态（唯一状态入口）
 
-最后核对：2026-12-07 20:35（本会话 220 验收）；`main@bfa33aaa`；220 运行二进制 `7ee4cbcb`（由 `7e9c51df` 构建，`main` 后续仅补 clippy allow 与文档）。
+最后核对：2026-12-07 22:45（本会话 220 验收）；`main@b904bdc7` 加 `feat/phase3-bothdown`；220 运行二进制 `54676e87`。
 
 | 阶段 | 状态 | 已落地 | 缺口 / 边界 | 证据 |
 |---|---|---|---|---|
 | Phase 1 数据模型与只读观测 | 已实现 | 四表迁移、mihomo 回填、只读 API、旧 Flow 诊断 | 只读影子，不发布真实 SystemFlow；`update_scope_actions` 不写入 | [phase-1-migration.md](phase-1-migration.md)；220 四表 |
-| Phase 2 SystemFlow 与应用 TUN 默认 LAN | 已实现（核心） | preview/publish、`lan_default_redirect`、手动 switch/failback/takeover、重启保持 | `app_stop` / `app_uninstall` 仍未接 quiesce；`mark_inactive` 不清数据面 map | [phase-2-system-flow.md](phase-2-system-flow.md)；220 `3cb84d4b` |
-| Phase 3 Scope 状态机与自动故障转移 | 部分（自动切备已落地） | 手动 switch / failback / takeover / reset-flapping；`normal`、`standby_active`、`manual_hold`、`flapping`；10 秒硬健康轮询，连续 2 次失败自动切备；1 小时 3 次上限持久化 `flapping` | `both_down` 自动恢复、主动探测、`proxy_ready` 纳入每轮 active 判定未实现 | [scope-failover.md](scope-failover.md)；220 停 mihomo 后 20 秒切 sing-box |
+| Phase 2 SystemFlow 与应用 TUN 默认 LAN | 已实现（核心） | preview/publish、`lan_default_redirect`、手动 switch/failback/takeover、重启保持 | `app_stop` / `app_uninstall` 未接 quiesce；非面板 stop 依赖健康循环兜底 | [phase-2-system-flow.md](phase-2-system-flow.md)；220 `3cb84d4b` |
+| Phase 3 Scope 状态机与自动故障转移 | 部分（自动切备、`both_down` 与备挂自动回主已落地） | 手动 switch / failback / takeover / reset-flapping；`normal`、`standby_active`、`manual_hold`、`flapping`、`both_down`；10 秒硬健康轮询，连续 2 次失败自动切备；`standby_active` 下备挂且主健康时自动回主；`both_down` 撤 LAN 默认 map 并直连，主优先自动恢复；恢复绕过冷却与 1 小时上限并重置预算；1 小时 3 次上限持久化 `flapping` | 主动探测、每轮 active 的 `proxy_ready` 判定、`fallback_action=drop` 的真实丢包目标未实现 | [scope-failover.md](scope-failover.md)；220 双停后 map 0、起主后 14 秒恢复；备挂后自动回主 |
 | Phase 3.5 更新维护作业 | 部分（主体已落地） | `update_jobs` 三入口、阶段迁移、`reconcile`、220 作业矩阵 | `update_scope_actions` 无写入路径；scope 级 `switch_to_standby` / `fallback_direct` / `fallback_drop` 未接 | [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) Step 1–8；`update_scope_actions=0` |
 | Phase 4 UI 只读展示 | 未开始 | sing-box 能力位 `tun=true`，应用抽屉可显示 TUN 开关 | 应用 TUN、接线、Scope、事件时间线均未进前端 | 前端没有 `app-wirings` / `scopes` 消费 |
-| Phase 5 sing-box TUN 双活 | 已实现（核心） | `landscape-tun2` / `198.19.0.1/30` TUN 入站；sing-box wiring 回填与 chain-0；`POST /scopes/{id}/standby` 挂备；健康循环自动切备；220 实机切换与 failback 通过 | `both_down` 的 direct fallback、面板 stop 的数据面清理、真实节点配置未收口 | `main@bfa33aaa`；220 `rt4_lan_default_map` 全量指向 `landscape-tun2` |
+| Phase 5 sing-box TUN 双活 | 已实现（核心） | `landscape-tun2` / `198.19.0.1/30` TUN 入站；sing-box wiring 回填与 chain-0；`POST /scopes/{id}/standby` 挂备；健康循环自动切备；`both_down` 直连兜底与主优先恢复；面板 stop/disable/uninstall 撤销 sing-box 数据面；220 实机切换、双停与恢复通过 | 真实节点配置、`fallback_action=drop` 的丢包语义未收口 | `main@b904bdc7` + `feat/phase3-bothdown`；220 `54676e87` |
 | Phase 6 全应用能力清单 | 未开始 | — | manifest 引擎与新应用接入检查 | 后端能力仍为硬编码 |
 
-一句话：当前可用的是 **mihomo / sing-box 双出口 + Phase 2 LAN 默认 + Phase 3 自动切备**；主出口硬故障会切到已挂载的 sing-box，主恢复后仍要手动 failback；`both_down` 和 UI 观测未做。
+一句话：当前可用的是 **mihomo / sing-box 双出口 + Phase 2 LAN 默认 + Phase 3 自动切备 + `both_down` 直连兜底与主优先恢复**；主出口硬故障会切到已挂载的 sing-box，主备双挂时撤 LAN 默认回到直连，任一出口恢复后按主优先自动重发；主动探测、`drop` 兜底和 UI 观测未做。
 
 文档约定：
 
@@ -65,7 +65,7 @@ Landscape 的目标是“应用之外零配置”：
 | 文档 | 内容 | 文档性质 |
 |---|---|---|
 | [app-wiring-contract.md](app-wiring-contract.md) | 闭集应用模型、四张核心表、枚举、API、适配器契约、UI 只读规则 | 目标契约；Phase 1/2 部分已实现 |
-| [scope-failover.md](scope-failover.md) | Scope 解析、主备状态机、故障判定、SystemFlow 编译器、conntrack | 目标契约；手动切换与自动切备已实现，`both_down` / 主动探测未实现 |
+| [scope-failover.md](scope-failover.md) | Scope 解析、主备状态机、故障判定、SystemFlow 编译器、conntrack | 目标契约；手动切换、自动切备与 `both_down` 直连/恢复已实现，主动探测未实现 |
 | [lifecycle-safety.md](lifecycle-safety.md) | quiesce、stop、disable、reenable、uninstall、跨 scope 原子性、失败补偿、影响面预览 | 目标契约；`disable` 已接 quiesce，`stop` / `uninstall` 未接 |
 | [update-and-maintenance.md](update-and-maintenance.md) | 应用内核升级、镜像校验、维护接管、升级后恢复、作业落库、阶段迁移、重启核对、现有 `kernel.rs` 映射 | 目标契约；Phase 3.5 主体已实现 |
 | [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) | 冻结模型后的编码顺序、代码触点、旧 JSON 迁移、API 兼容、验收矩阵与实施回退 | 实施记录；Step 1–8 主体已落地，scope 动作未接 |
@@ -137,10 +137,10 @@ Landscape 的目标是“应用之外零配置”：
 |---|---|---|---|
 | Phase 1 | 建表、mihomo 回填、只读 API | 已实现 | 已满足：能看清，但不能改；旧流量不变 |
 | Phase 2 | SystemFlow 发布、应用 TUN 默认 LAN、switch/failback/takeover | 已实现（核心） | 已满足 LAN 切 TUN、重启不丢默认、非 mihomo chain-0 拒绝；`stop` / `uninstall` 的 quiesce 仍缺 |
-| Phase 3 | Scope 状态机、故障判定、自动 failover 与事件 | 部分（自动切备已落地） | 硬健康自动切备、flapping 锁定已满足；主动探测、`both_down` 未实现 |
+| Phase 3 | Scope 状态机、故障判定、自动 failover 与事件 | 部分（自动切备与 `both_down` 已落地） | 硬健康自动切备、`both_down` 直连/恢复、flapping 锁定已满足；主动探测、`drop` 兜底未实现 |
 | Phase 3.5 | 更新维护接管、作业落库、地址边界与 IPv6 策略 | 部分（主体） | 三入口与 `reconcile` 已满足；`update_scope_actions` 与 scope 级 quiesce 未接 |
 | Phase 4 | UI 只读展示、状态标签、事件时间线 | 未开始 | 应用 TUN 尚不可见、不可跳转 |
-| Phase 5 | sing-box TUN 接入 | 已实现（核心） | TUN、主备、自动切备与 failback 已在 220 验收；`both_down` 与数据面清理未收口 |
+| Phase 5 | sing-box TUN 接入 | 已实现（核心） | TUN、主备、自动切备、failback、`both_down` 与面板 stop 数据面清理已在 220 验收；真实节点与 `drop` 语义未收口 |
 | Phase 6 | 全应用能力清单 | 未开始 | 尚无 manifest 引擎，非代理应用接入检查未落地 |
 
 ## 9. 评审清单
@@ -208,3 +208,8 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-07 | 文档状态收口：README 增加唯一“当前状态”表；各文档改为“已实现记录 / 目标契约 / 未开始 / 历史记录”；修正 Phase 3.5“Phase 1 运行时尚未存在”的过期陈述 |
 | 2026-12-07 | 同步 Phase 3 自动切备与 Phase 5 sing-box TUN 落地：状态表、文档性质列与能力清单改为“已实现（待合并）”，缺口收敛到 `both_down`、主动探测、数据面清理 |
 | 2026-12-07 | PR #4 / #5 合并进 `main@bfa33aaa`；状态入口改为“已实现”，220 运行二进制与合并提交差异仅 clippy allow 和文档 |
+| 2026-12-07 | Phase 3 `both_down` 落地：主备双挂清 `rt4_lan_default_map`、`system_flow` 置 disabled，LAN 回直连；主优先自动恢复，恢复绕过 30 秒冷却与 1 小时 3 次上限 |
+| 2026-12-07 | 面板 stop/disable/uninstall 对 sing-box 调用 `unregister_singbox`，active sing-box 被停时撤 TUN 路由并清 map，不再留死 ifindex |
+| 2026-12-07 | 220 验收：双停后 map 0、`state=both_down`、`compiled_revision+1`；单起 mihomo 后 14 秒回 `normal`、map 16；面板停 active sing-box 后 map 0 |
+| 2026-12-07 | 补 `standby_active` 备挂自动回主：备位就是 active，失败候选改为 `preferred_primary`，避免主健康却误进 `both_down`；220 停 active sing-box 后自动回 `normal`，map 16 |
+| 2026-12-07 | `both_down` 恢复重置 `switch_count_1h` / `last_switch_at`，恢复本身不再耗尽下一轮故障转移预算；最终 220 二进制 `54676e87` |
