@@ -1,10 +1,10 @@
 # 闭集应用能力清单（App Capability Manifest）
 
-- 状态：能力清单 v1.3（mihomo 已实现；sing-box TUN、主备与自动切备已合并到 `main@bfa33aaa`）
+- 状态：能力清单 v1.4（mihomo 已实现；sing-box TUN、主备、自动切备与 Reality 真实节点已合并到 `main`）
 - 用途：每个内置应用接入 Landscape 前必须核对的唯一清单
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)
 
-> “当前”列是 2026-12-07 `main@bfa33aaa` 的代码事实；剩余目标列是尚未实现项，不能当现状引用。实现边界见 [README.md](README.md) 的“当前状态”。
+> “当前”列是 2026-12-07 `main`（含 PR #6）的代码事实；剩余目标列是尚未实现项，不能当现状引用。实现边界见 [README.md](README.md) 的“当前状态”。
 
 ## 1. 目的
 
