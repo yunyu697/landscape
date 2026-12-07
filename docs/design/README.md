@@ -3,11 +3,11 @@
 - 状态：v1.6（Phase 1/2 已实现；Phase 3 自动切备与 `both_down`、Phase 5 sing-box TUN 已落地；Phase 3.5 部分；Phase 4/6 未开始）
 - 最后更新：2026-12-07
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
-- 适用分支：`main`（`d0880d1d`，PR #6 已合并）
+- 适用分支：`main`（已含 PR #6 合并提交 `d0880d1d`）
 
 ## 当前状态（唯一状态入口）
 
-最后核对：2026-12-07 23:00（PR #6 合并后）；`main@d0880d1d`；220 运行二进制 `54676e87`。
+最后核对：2026-12-07 23:00（PR #6 合并后）；`main` 已含 `d0880d1d`；220 运行二进制 `54676e87`。
 
 | 阶段 | 状态 | 已落地 | 缺口 / 边界 | 证据 |
 |---|---|---|---|---|
@@ -16,7 +16,7 @@
 | Phase 3 Scope 状态机与自动故障转移 | 部分（自动切备、`both_down` 与备挂自动回主已落地） | 手动 switch / failback / takeover / reset-flapping；`normal`、`standby_active`、`manual_hold`、`flapping`、`both_down`；10 秒硬健康轮询，连续 2 次失败自动切备；`standby_active` 下备挂且主健康时自动回主；`both_down` 撤 LAN 默认 map 并直连，主优先自动恢复；恢复绕过冷却与 1 小时上限并重置预算；1 小时 3 次上限持久化 `flapping` | 主动探测、每轮 active 的 `proxy_ready` 判定、`fallback_action=drop` 的真实丢包目标未实现 | [scope-failover.md](scope-failover.md)；220 双停后 map 0、起主后 14 秒恢复；备挂后自动回主 |
 | Phase 3.5 更新维护作业 | 部分（主体已落地） | `update_jobs` 三入口、阶段迁移、`reconcile`、220 作业矩阵 | `update_scope_actions` 无写入路径；scope 级 `switch_to_standby` / `fallback_direct` / `fallback_drop` 未接 | [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) Step 1–8；`update_scope_actions=0` |
 | Phase 4 UI 只读展示 | 未开始 | sing-box 能力位 `tun=true`，应用抽屉可显示 TUN 开关 | 应用 TUN、接线、Scope、事件时间线均未进前端 | 前端没有 `app-wirings` / `scopes` 消费 |
-| Phase 5 sing-box TUN 双活 | 已实现（核心） | `landscape-tun2` / `198.19.0.1/30` TUN 入站；sing-box wiring 回填与 chain-0；`POST /scopes/{id}/standby` 挂备；健康循环自动切备；`both_down` 直连兜底与主优先恢复；面板 stop/disable/uninstall 撤销 sing-box 数据面；220 实机切换、双停与恢复通过 | 真实节点配置、`fallback_action=drop` 的丢包语义未收口 | `main@d0880d1d`；220 `54676e87` |
+| Phase 5 sing-box TUN 双活 | 已实现（核心） | `landscape-tun2` / `198.19.0.1/30` TUN 入站；sing-box wiring 回填与 chain-0；`POST /scopes/{id}/standby` 挂备；健康循环自动切备；`both_down` 直连兜底与主优先恢复；面板 stop/disable/uninstall 撤销 sing-box 数据面；220 实机切换、双停与恢复通过 | 真实节点配置、`fallback_action=drop` 的丢包语义未收口 | `main`（含 PR #6）；220 `54676e87` |
 | Phase 6 全应用能力清单 | 未开始 | — | manifest 引擎与新应用接入检查 | 后端能力仍为硬编码 |
 
 一句话：当前可用的是 **mihomo / sing-box 双出口 + Phase 2 LAN 默认 + Phase 3 自动切备 + `both_down` 直连兜底与主优先恢复**；主出口硬故障会切到已挂载的 sing-box，主备双挂时撤 LAN 默认回到直连，任一出口恢复后按主优先自动重发；主动探测、`drop` 兜底和 UI 观测未做。
