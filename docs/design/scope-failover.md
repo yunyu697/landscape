@@ -317,6 +317,9 @@ UI 必须明确提示：
 - `both_down` 恢复不受 30 秒冷却与 1 小时 3 次上限阻挡，且恢复后预算清零。
 - `standby_active` 下停 active 备、主健康：自动回 `normal`，不误进 `both_down`。
 - 面板 stop active sing-box 后 map 为 0，不留死 ifindex。
+- VLESS Reality 节点链接经面板保存后，mixed 7892 的真实出口 IP 等于节点服务器。
+- LAN 命名空间经 `rt4_lan_default_map` → `landscape-tun2` → Reality 节点出网，trace 的 `ip` 为节点地址。
+- 停 mihomo 后自动切到 sing-box，LAN 命名空间仍能经真实节点出网；主恢复后 failback 回 mihomo。
 - `fallback_action=drop` 只落 `both_down_drop_pending`，不清 map（未完成语义，不宣称支持）。
 - 1 小时超过 3 次切换进入 `flapping`。
 - 维护期间不触发 failover。

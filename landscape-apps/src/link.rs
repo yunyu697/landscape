@@ -15,6 +15,13 @@ pub struct Node {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reality {
+    pub public_key: String,
+    pub short_id: Option<String>,
+    pub fingerprint: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Protocol {
     Shadowsocks {
         cipher: String,
@@ -24,6 +31,7 @@ pub enum Protocol {
         password: String,
         sni: Option<String>,
         skip_verify: bool,
+        reality: Option<Reality>,
     },
     Vless {
         uuid: String,
@@ -32,6 +40,8 @@ pub enum Protocol {
         network: String,
         path: Option<String>,
         host: Option<String>,
+        reality: Option<Reality>,
+        flow: Option<String>,
     },
     Hysteria2 {
         password: String,
@@ -54,7 +64,7 @@ impl Node {
                 let _ = writeln!(y, "    password: {}", q(password));
                 let _ = writeln!(y, "    udp: true");
             }
-            Protocol::Trojan { password, sni, skip_verify } => {
+            Protocol::Trojan { password, sni, skip_verify, reality } => {
                 let _ = writeln!(y, "    type: trojan");
                 let _ = writeln!(y, "    password: {}", q(password));
                 let _ = writeln!(y, "    udp: true");
@@ -64,12 +74,16 @@ impl Node {
                 if *skip_verify {
                     let _ = writeln!(y, "    skip-cert-verify: true");
                 }
+                write_mihomo_reality(&mut y, reality);
             }
-            Protocol::Vless { uuid, tls, sni, network, path, host } => {
+            Protocol::Vless { uuid, tls, sni, network, path, host, reality, flow } => {
                 let _ = writeln!(y, "    type: vless");
                 let _ = writeln!(y, "    uuid: {}", q(uuid));
                 let _ = writeln!(y, "    udp: true");
                 let _ = writeln!(y, "    network: {}", q(network));
+                if let Some(f) = flow {
+                    let _ = writeln!(y, "    flow: {}", q(f));
+                }
                 if *tls {
                     let _ = writeln!(y, "    tls: true");
                     if let Some(sni) = sni {
@@ -84,6 +98,7 @@ impl Node {
                         let _ = writeln!(y, "        Host: {}", q(h));
                     }
                 }
+                write_mihomo_reality(&mut y, reality);
             }
             Protocol::Hysteria2 { password, sni, skip_verify } => {
                 let _ = writeln!(y, "    type: hysteria2");
@@ -119,7 +134,7 @@ impl Node {
                 obj.insert("method".into(), cipher.clone().into());
                 obj.insert("password".into(), password.clone().into());
             }
-            Protocol::Trojan { password, sni, skip_verify } => {
+            Protocol::Trojan { password, sni, skip_verify, reality } => {
                 obj.insert("password".into(), password.clone().into());
                 let mut tls = serde_json::json!({"enabled": true});
                 if let Some(s) = sni {
@@ -128,18 +143,25 @@ impl Node {
                 if *skip_verify {
                     tls["insecure"] = true.into();
                 }
+                apply_singbox_reality(&mut tls, reality);
                 obj.insert("tls".into(), tls);
             }
-            Protocol::Vless { uuid, tls, sni, network, path, host } => {
+            Protocol::Vless { uuid, tls, sni, network, path, host, reality, flow } => {
                 obj.insert("uuid".into(), uuid.clone().into());
-                if *tls {
-                    let t = match sni {
+                if let Some(f) = flow {
+                    obj.insert("flow".into(), f.clone().into());
+                }
+                if *tls || reality.is_some() {
+                    let mut t = match sni {
                         Some(s) => serde_json::json!({"enabled": true, "server_name": s}),
                         None => serde_json::json!({"enabled": true}),
                     };
+                    apply_singbox_reality(&mut t, reality);
                     obj.insert("tls".into(), t);
                 }
-                obj.insert("transport".into(), transport(network, path.clone(), host.clone()));
+                if let Some(t) = transport(network, path.clone(), host.clone()) {
+                    obj.insert("transport".into(), t);
+                }
             }
             Protocol::Hysteria2 { password, sni, skip_verify } => {
                 obj.insert("password".into(), password.clone().into());
@@ -159,17 +181,47 @@ impl Node {
     }
 }
 
-fn transport(network: &str, path: Option<String>, host: Option<String>) -> serde_json::Value {
+fn write_mihomo_reality(y: &mut String, reality: &Option<Reality>) {
+    let Some(r) = reality else { return };
+    let _ = writeln!(y, "    reality-opts:");
+    let _ = writeln!(y, "      public-key: {}", q(&r.public_key));
+    if let Some(sid) = &r.short_id {
+        let _ = writeln!(y, "      short-id: {}", q(sid));
+    }
+    if let Some(fp) = &r.fingerprint {
+        let _ = writeln!(y, "    client-fingerprint: {}", q(fp));
+    }
+}
+
+fn apply_singbox_reality(tls: &mut serde_json::Value, reality: &Option<Reality>) {
+    let Some(r) = reality else { return };
+    if let Some(fp) = &r.fingerprint {
+        tls["utls"] = serde_json::json!({"enabled": true, "fingerprint": fp});
+    }
+    let mut obj = serde_json::json!({"enabled": true, "public_key": r.public_key});
+    if let Some(sid) = &r.short_id {
+        obj["short_id"] = sid.clone().into();
+    }
+    tls["reality"] = obj;
+}
+
+fn transport(
+    network: &str,
+    path: Option<String>,
+    host: Option<String>,
+) -> Option<serde_json::Value> {
     match network {
-        "ws" => serde_json::json!({
+        "ws" => Some(serde_json::json!({
             "type": "ws",
             "path": path.unwrap_or_else(|| "/".into()),
             "headers": match host {
                 Some(h) => serde_json::json!({"Host": h}),
                 None => serde_json::json!({}),
             },
-        }),
-        _ => serde_json::json!({"type": "tcp"}),
+        })),
+        // sing-box 的 TCP 传输是「不写 transport」，写成 {"type":"tcp"} 会
+        // 在 1.14 直接 decode 失败（unknown transport type: tcp）。
+        _ => None,
     }
 }
 
@@ -283,6 +335,7 @@ fn parse_trojan(rest: &str) -> Result<Node, String> {
     let (body, params) = split_query(rest);
     let (password, hostport) = body.rsplit_once('@').ok_or_else(|| "缺少密码".to_string())?;
     let (server, port) = parse_host_port(hostport)?;
+    let reality = parse_reality(&params)?;
     Ok(Node {
         name: display_name(frag, &server, port),
         server,
@@ -291,6 +344,7 @@ fn parse_trojan(rest: &str) -> Result<Node, String> {
             password: percent_decode(password),
             sni: param(&params, "sni").or_else(|| param(&params, "peer")).map(|s| s.to_string()),
             skip_verify: truthy(param(&params, "allowInsecure")),
+            reality,
         },
     })
 }
@@ -301,6 +355,7 @@ fn parse_vless(rest: &str) -> Result<Node, String> {
     let (uuid, hostport) = body.rsplit_once('@').ok_or_else(|| "缺少用户 ID".to_string())?;
     let (server, port) = parse_host_port(hostport)?;
     let security = param(&params, "security").unwrap_or("none");
+    let reality = parse_reality(&params)?;
     Ok(Node {
         name: display_name(frag, &server, port),
         server,
@@ -312,8 +367,25 @@ fn parse_vless(rest: &str) -> Result<Node, String> {
             network: param(&params, "type").unwrap_or("tcp").to_string(),
             path: param(&params, "path").map(|s| s.to_string()),
             host: param(&params, "host").map(|s| s.to_string()),
+            reality,
+            flow: param(&params, "flow").map(|s| s.to_string()),
         },
     })
+}
+
+fn parse_reality(params: &[(String, String)]) -> Result<Option<Reality>, String> {
+    if param(params, "security") != Some("reality") {
+        return Ok(None);
+    }
+    let public_key = param(params, "pbk")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Reality 链接缺少 pbk".to_string())?;
+    Ok(Some(Reality {
+        public_key: public_key.to_string(),
+        short_id: param(params, "sid").map(|s| s.to_string()),
+        fingerprint: param(params, "fp").map(|s| s.to_string()),
+    }))
 }
 
 fn parse_hysteria2(rest: &str) -> Result<Node, String> {
@@ -427,5 +499,44 @@ mod tests {
         assert_eq!(o["tls"]["insecure"], true);
         assert!(o["tls"].get("server_name").is_none());
         assert!(o.get("tls_insecure").is_none());
+    }
+
+    #[test]
+    fn vless_reality_keeps_pbk_sid_and_fingerprint() {
+        let link = "vless://7f7ae7cd-44e9-4668-90ff-3b2d2f81602d@example.com:33330?encryption=none&security=reality&sni=nintendo.com&fp=chrome&pbk=uZExs6-nWPiO4_B4Bgf4hHak35F17FRbsME227INQSY&sid=0510471945e03c40&type=tcp&flow=xtls-rprx-vision#R";
+        let n = parse_link(link).unwrap();
+        let o = n.to_singbox_outbound();
+        assert_eq!(o["type"], "vless");
+        assert_eq!(o["flow"], "xtls-rprx-vision");
+        assert_eq!(o["tls"]["enabled"], true);
+        assert_eq!(o["tls"]["server_name"], "nintendo.com");
+        assert_eq!(o["tls"]["utls"]["fingerprint"], "chrome");
+        assert_eq!(
+            o["tls"]["reality"]["public_key"],
+            "uZExs6-nWPiO4_B4Bgf4hHak35F17FRbsME227INQSY"
+        );
+        assert_eq!(o["tls"]["reality"]["short_id"], "0510471945e03c40");
+        assert!(o.get("transport").is_none(), "tcp 不能写出 transport.type=tcp");
+    }
+
+    #[test]
+    fn trojan_reality_keeps_sni_and_pbk() {
+        let link = "trojan://pass@example.com:33320?security=reality&sni=www.senecahwc.com&fp=chrome&pbk=mEWtdes45miAsgLEQXVKD2418XnAQH8BU7Ce2yDQDGk&sid=c79c834f#T";
+        let n = parse_link(link).unwrap();
+        let o = n.to_singbox_outbound();
+        assert_eq!(o["type"], "trojan");
+        assert_eq!(o["tls"]["server_name"], "www.senecahwc.com");
+        assert_eq!(
+            o["tls"]["reality"]["public_key"],
+            "mEWtdes45miAsgLEQXVKD2418XnAQH8BU7Ce2yDQDGk"
+        );
+        assert_eq!(o["tls"]["reality"]["short_id"], "c79c834f");
+    }
+
+    #[test]
+    fn reality_without_pbk_is_rejected_instead_of_plain_tls() {
+        let err =
+            parse_link("vless://uuid@example.com:443?security=reality&sni=a.com#R").unwrap_err();
+        assert!(err.contains("pbk"));
     }
 }
