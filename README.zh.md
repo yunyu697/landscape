@@ -73,6 +73,106 @@ sudo lkit
 
 如果你希望手动安装，仍可使用下面的步骤。
 
+### Debian 包与跨版本迁移
+
+Debian 13.x 可以直接安装 `.deb`；跨 Debian 大版本前先用迁移工具导出：
+
+```bash
+sudo apt install ./landscape-router_0.29.0_amd64.deb
+sudo landscape-migrate export --with-token --output /root/landscape-before-upgrade.tar.gz
+sudo landscape-migrate verify /root/landscape-before-upgrade.tar.gz
+```
+
+安装包用 `dpkg-shlibdeps` 声明运行库依赖，`preinst` 检查内核与 BTF，apt hook 会提示 Debian 大版本升级，并且不会在宿主网络接管前自动启动服务。完整流程见 [docs/UPGRADE.zh.md](./docs/UPGRADE.zh.md) / [docs/UPGRADE.en.md](./docs/UPGRADE.en.md)。
+
+> **裸机手动安装：必须让 Landscape 独占网络栈。**
+> 刚装好的 Debian/Ubuntu 上，NetworkManager、systemd-networkd、systemd-resolved 仍在管理同一批网卡。直接起二进制会出现：同一张网卡两套 DHCP 租约（双地址、双默认路由）、53 端口被 resolved 占用导致内置 DNS 报错。请用下面的包装脚本，而不是直接 `./landscape-webserver` —— 它会做一次**有记录、可回滚**的宿主网络接管。
+
+### 带宿主接管的手动安装（推荐）
+
+```bash
+# 先在本地准备好二进制与解压后的静态资源
+sudo ./scripts/install.sh --binary ./landscape-webserver --static-dir ./static
+```
+
+它做的事：
+
+1. 校验内核 ≥ 6.12 与 BTF；
+2. 把二进制与前端资源装到 `/root/.landscape-router`；
+3. 执行 `scripts/hostnet.sh takeover`：把目标网卡在 NetworkManager 中设为 unmanaged、备份并移走 `systemd-networkd` 配置、注释 `ifupdown` 里对应 stanza、停用 `dhcpcd`、让 `systemd-resolved` 释放 53 端口、关闭 `ufw`，最后清掉残留的 IPv4 地址与默认路由，交给 Landscape 重新下发；
+4. 写入 systemd 单元并启动服务。
+
+所有改动都记录在 `/var/lib/landscape-hostnet/state`，可精确回滚：
+
+```bash
+sudo ./scripts/hostnet.sh status                 # 查看宿主侧现状与接管记录
+sudo ./scripts/hostnet.sh takeover               # 仅接管，不启动服务
+sudo ./scripts/hostnet.sh restore                # 回滚到接管前
+sudo ./scripts/uninstall.sh [--purge]            # 停服务 + 删单元 + 回滚宿主网络
+```
+
+如果目标网卡正好承载当前 ssh 会话，takeover/restore 会自动把自己放进临时 systemd 单元里执行，清地址不会中断操作本身；期间会有一次短暂断连，等 Landscape 重新拿到 WAN 地址即可。
+
+#### 停服务与回滚的顺序：先 restore，再考虑停服务
+
+takeover 会把 `/etc/resolv.conf` 指向 `127.0.0.1`（DNS 交给 Landscape 自己提供）。只看服务状态的话，`systemctl stop landscape` 之后宿主的 DNS 会立刻失效，`curl`、`apt`、`ping` 域名全部报“无法解析”——看起来像“网络坏了”，其实是 resolv.conf 还指着一个已经没人监听的地址。
+
+正确顺序：
+
+```bash
+systemctl stop landscape
+bash scripts/hostnet.sh restore     # 恢复 NM/networkd/ifupdown/dhcpcd/resolved/ufw 以及原 resolv.conf
+```
+
+`uninstall.sh` 内部就是按这个顺序做的；手工操作照抄即可。反过来（先 restore 再停服务）也没问题，restore 不依赖服务状态。
+
+#### 管理入口：WAN 链开启时用静态 NAT 保活
+
+Landscape 是路由器：WAN 路由服务一启用，eBPF 的 WAN 链就接管该网卡的入口流量，把它重定向进 LAN，**宿主自己的 22/6443 在 WAN 侧就此收不到包**。这不是故障，是路由器的默认姿态。
+
+唯一还能穿过去的是静态 NAT —— 把 WAN 端口 DNAT 到 LAN 网关地址（也就是宿主自己）。所以管理口要自己给自己做一条映射：
+
+```bash
+sudo ./scripts/hostnet.sh mgmt                    # 建两条保活映射（幂等，可重复执行）
+sudo ./scripts/hostnet.sh mgmt --mgmt-ports '22 9000'   # 额外保活其它端口
+```
+
+默认建两条：
+
+- `WAN 22 → 192.168.5.1:22`：WAN 侧 SSH 保活；
+- `WAN 8443 → 192.168.5.1:6443`：WAN 侧面板入口。
+
+`install.sh` 在服务起来并监听到 6443 之后会自动调用 `mgmt`；`hostnet.sh guard` 验收通过时也会补一次，所以正常安装流程下不需要你手动处理。
+
+> 坑：eBPF 的 NAT 表按 **LAN 端口** 做 key，同一个 LAN 端口只能挂一个 WAN 端口。所以不要再给 `6443` 建 `6443 → 6443`，那会把 `8443 → 6443` 顶掉（实测：新增之后 8443 立刻不通，删掉立刻恢复）。
+
+实测（Debian 13，`ens18=10.0.0.220/24`，`br-lan=192.168.5.1/24`）：
+
+| WAN 链 | 22 | 6443（直连） | 8443（NAT） | LAN 客户端出网 |
+| --- | --- | --- | --- | --- |
+| 关 | 通 | 通 | 不通 | 不通 |
+| 开 | 通（保活映射） | 不通 | 通 | 通 |
+
+早先“一开 WAN 链就失联、只能进 console 救”的根本原因不是链本身，而是缺这两条映射；补上之后 WAN 链开着也能正常 SSH 和管理。
+
+#### 从别的网段打开管理界面
+
+有了上面两条映射，运维机在 WAN 网段（如 `10.0.0.0/24`）时可以直接用：
+
+```bash
+ssh root@<WAN IP>                        # 22 保活
+https://<WAN IP>:8443                    # 面板（自签证书，忽略告警）
+```
+
+如果映射没建成、或你就是想走 LAN 侧，仍可用 SSH 隧道兜底：
+
+```bash
+ssh -L 8443:192.168.5.1:6443 root@<WAN IP>
+# 然后打开 https://127.0.0.1:8443
+```
+
+> 自检：`sudo ./scripts/hostnet.sh guard` 会在接管后确认“目标网卡是否真的拿到 IPv4、6443 是否在监听”，不满足就自动回滚（接管时默认在 180 秒后自动跑一次，可用 `--no-guard` 关闭）；验收通过时会顺带补齐 WAN 侧管理口保活映射。
+
 ## 快速开始
 
 ### 前提条件

@@ -4,6 +4,7 @@ use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::LandscapeApp;
+use crate::apps::get_apps_paths;
 use crate::auth::get_auth_openapi_router;
 use crate::cert::accounts::get_cert_account_paths;
 use crate::cert::certs::get_cert_paths;
@@ -227,6 +228,17 @@ pub fn build_docker_openapi_router() -> OpenApiRouter<LandscapeApp> {
     OpenApiRouter::new().merge(get_docker_paths())
 }
 
+/// /apps — 应用（mihomo / sing-box / Tailscale）的配置编译
+pub fn build_apps_openapi_router() -> OpenApiRouter<LandscapeApp> {
+    OpenApiRouter::new().merge(get_apps_paths())
+}
+
+/// /app-wirings、/scopes、/system-flows、/failover-events、/migration —
+/// Phase 1 只读观测面。
+pub fn build_wiring_openapi_router() -> OpenApiRouter<LandscapeApp> {
+    crate::apps::wiring::get_wiring_paths()
+}
+
 /// /metrics — monitoring metrics
 pub fn build_metrics_openapi_router() -> OpenApiRouter<LandscapeApp> {
     OpenApiRouter::new().merge(get_metric_paths())
@@ -324,6 +336,14 @@ pub fn build_full_openapi_spec() -> utoipa::openapi::OpenApi {
     let (_, mut docker_openapi) = build_docker_openapi_router().split_for_parts();
     prefix_paths(&mut docker_openapi, "/api/v1/docker");
     spec.merge(docker_openapi);
+
+    let (_, mut apps_openapi) = build_apps_openapi_router().split_for_parts();
+    prefix_paths(&mut apps_openapi, "/api/v1/apps");
+    spec.merge(apps_openapi);
+
+    let (_, mut wiring_openapi) = build_wiring_openapi_router().split_for_parts();
+    prefix_paths(&mut wiring_openapi, "/api/v1");
+    spec.merge(wiring_openapi);
 
     // /api/v1/metrics
     let (_, mut metrics_openapi) = build_metrics_openapi_router().split_for_parts();
@@ -427,6 +447,10 @@ pub fn build_full_openapi_spec() -> utoipa::openapi::OpenApi {
         {
             "name": "Gateway",
             "tags": ["Gateway"]
+        },
+        {
+            "name": "App Wiring",
+            "tags": ["AppWiring"]
         }
     ]);
     spec.extensions
@@ -439,6 +463,11 @@ pub fn build_full_openapi_spec() -> utoipa::openapi::OpenApi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_spec_assembles_without_route_conflicts() {
+        let _ = build_full_openapi_spec();
+    }
 
     #[test]
     #[ignore = "writes the OpenAPI schema for client generation"]

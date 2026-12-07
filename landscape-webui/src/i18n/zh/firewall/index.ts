@@ -19,4 +19,8 @@ export default {
     ip_blacklist_desc:
       "当前配置为 IP 黑名单, 命中规则的 IP 将被阻止访问. ICMP 默认不放行.",
   },
+  static_mapping_v4_empty:
+    "还没有 IPv4 静态映射。添加一条后，从外部访问某个端口会被转发到内网指定设备的端口。",
+  static_mapping_v6_empty:
+    "还没有 IPv6 静态映射。添加一条后，从外部访问某个端口会被转发到内网指定设备的端口。",
 };

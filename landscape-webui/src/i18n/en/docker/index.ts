@@ -28,8 +28,27 @@ export default {
     entrypoint_params_placeholder: "Enter entrypoint params (optional)",
   },
   docker_container: {
+    start: "Start",
+    stop: "Stop",
+    remove: "Remove",
     no_other_tags: "No other tags",
     other_tags: "Other tags",
+    state_running: "Running",
+    state_exited: "Exited",
+    state_created: "Created",
+    state_restarting: "Restarting",
+    state_paused: "Paused",
+    state_dead: "Dead",
+    state_unknown: "Unknown",
+  },
+  docker_status: {
+    stopped: "Docker service is not running",
+    failed: "Docker service failed. Check the system log.",
+    running: "Docker service is running",
+    container_error:
+      "Failed to load containers. The Docker client is unavailable.",
+    client_only:
+      "Docker is running, but the client is unavailable (missing CLI or socket permission)",
   },
   docker_image: {
     history_tasks: "History Tasks",

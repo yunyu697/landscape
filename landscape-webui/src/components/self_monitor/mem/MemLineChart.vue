@@ -3,7 +3,7 @@ import { computed, ref } from "vue";
 import { useThemeVars } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import VChart from "vue-echarts";
-import { use, type ComposeOption } from "echarts/core";
+import { use, type ComposeOption, type Payload } from "echarts/core";
 import { LineChart, type LineSeriesOption } from "echarts/charts";
 import { CanvasRenderer } from "echarts/renderers";
 import {
@@ -83,10 +83,9 @@ const updateOptions = { replaceMerge: ["series"] };
 
 const userSelected = ref<Record<string, boolean> | null>(null);
 
-const onLegendSelectChanged = (params: {
-  selected: Record<string, boolean>;
-}) => {
-  userSelected.value = params.selected;
+const onLegendSelectChanged = (params: Payload) => {
+  const selected = (params as { selected?: Record<string, boolean> }).selected;
+  if (selected) userSelected.value = selected;
 };
 
 const legendSelected = computed<Record<string, boolean>>(() => {

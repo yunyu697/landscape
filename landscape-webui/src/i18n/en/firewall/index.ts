@@ -19,4 +19,8 @@ export default {
     ip_blacklist_desc:
       "Currently configured as IP blacklist. Matched IPs will be blocked. ICMP is not allowed by default.",
   },
+  static_mapping_v4_empty:
+    "No IPv4 static mappings yet. Add one to forward an external port to a port on a specific internal device.",
+  static_mapping_v6_empty:
+    "No IPv6 static mappings yet. Add one to forward an external port to a port on a specific internal device.",
 };

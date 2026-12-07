@@ -4,6 +4,11 @@ pub mod repository;
 pub mod validator;
 pub mod writer;
 
+pub mod app_wiring;
+pub mod failover_event;
+pub mod scope_ownership;
+pub mod system_flow;
+
 pub mod ddns;
 pub mod dhcp_v4_server;
 pub mod dns_provider_profile;
@@ -13,6 +18,7 @@ pub mod iface;
 pub mod lan_ipv6_v2;
 pub mod provider;
 pub mod rollback;
+pub mod update_job;
 pub mod wan_link;
 pub mod wifi;
 

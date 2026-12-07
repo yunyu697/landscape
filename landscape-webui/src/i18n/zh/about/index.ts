@@ -10,6 +10,10 @@ export default {
   contributors_description: "感谢每一位参与 Landscape 开发与改进的贡献者。",
   load_failed: "无法获取贡献者名单",
   load_failed_description: "GitHub 暂时未返回有效数据。",
+  fallback_title: "GitHub 接口暂时不可用",
+  fallback_note:
+    "下面这份名单是 {date} 的内置快照，可能不是最新；接口恢复后点右上角刷新即取实时数据。",
+  view_on_github: "在 GitHub 查看全部贡献者",
   retry: "重新加载",
   anonymous: "匿名贡献者",
   open_profile: "打开 {name} 的 GitHub 主页",

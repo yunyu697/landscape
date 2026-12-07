@@ -1,0 +1,250 @@
+# 闭集应用能力清单（App Capability Manifest）
+
+- 状态：Draft v1.0
+- 用途：每个内置应用接入 Landscape 前必须核对的唯一清单
+- 关联文档：[app-wiring-contract.md](app-wiring-contract.md)
+
+## 1. 目的
+
+Landscape 的应用是闭集，用户不能添加未实现应用。因此每个应用都必须在编译期有明确能力，不允许运行时猜测。
+
+清单回答：
+
+- 这个应用是否提供透明出口。
+- 是否创建 TUN。
+- 使用哪些端口、子网、link id。
+- 哪些配置由 Landscape 锁定，哪些留给用户。
+- 是否能参与主备和故障接管。
+- 停止、卸载时影响哪些接口。
+- 旧资源如何迁移。
+
+## 2. Manifest 字段
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `app_id` | enum | 闭集应用 ID |
+| `display_name` | string | UI 名称 |
+| `wiring_kind` | enum | `transparent_egress`、`dns_only`、`none` |
+| `provides_egress` | bool | 是否提供透明出口 |
+| `tun` | bool | 是否创建 TUN |
+| `dns` | bool | 是否有独立 DNS 端口 |
+| `controller` | bool | 是否有控制端口 |
+| `iface_name` | string/null | TUN 名称 |
+| `subnet` | CIDR/null | TUN 子网 |
+| `link_id` | UUID/null | 固定或安装时生成 |
+| `mixed_port` | int/null | 代理入口 |
+| `controller_port` | int/null | 控制端口 |
+| `dns_port` | int/null | DNS 端口 |
+| `other_ports` | int[] | 其他固定端口，例如 daemon 端口 |
+| `dns_upstream` | string/null | 默认 `127.0.0.1:53` |
+| `stack` | string/null | `gvisor` 等 |
+| `auto_route` | bool | 是否由应用自己加路由 |
+| `ipv6_support` | bool | 应用 TUN 是否支持 IPv6 透明代理；v1 全为 false |
+| `config_zone.managed` | string[] | Landscape 锁定字段 |
+| `config_zone.user` | string[] | 用户可编辑字段 |
+| `scope_participation.primary` | bool | 能否作主 |
+| `scope_participation.standby` | bool | 能否作备 |
+| `scope_participation.auto_takeover` | bool | 是否允许异常自接管 |
+| `health_checks` | string[] | 进程、端口、TUN、DNS、controller、proxy_ready、probe |
+| `impact_ifaces` | string[] | 停止/卸载时受影响接口 |
+| `migration` | string | 旧资源迁移方式 |
+| `ui_badge` | string | 应用徽标文案 |
+| `notes` | string | 特殊限制 |
+
+## 3. 当前应用
+
+当前 `AppKind` 闭集为：`mihomo`、`sing-box`、`tailscale`。三者都必须有 manifest；未知 kind 不得回退到 mihomo。
+
+### 3.1 mihomo
+
+| 字段 | 值 |
+|---|---|
+| `app_id` | `mihomo` |
+| `wiring_kind` | `transparent_egress` |
+| `provides_egress` | true |
+| `tun` | true |
+| `dns` | true |
+| `controller` | true |
+| `iface_name` | `landscape-tun` |
+| `subnet` | `198.18.0.1/30` |
+| `link_id` | 现有固定值，迁移时保留 |
+| `mixed_port` | 7891 |
+| `controller_port` | 9095 |
+| `dns_port` | 1053 |
+| `dns_upstream` | `127.0.0.1:53` |
+| `stack` | `gvisor` |
+| `auto_route` | false |
+| `auto_detect_interface` | false |
+| `ipv6_support` | false |
+| `config_zone.managed` | TUN、DNS、端口、路由模式 |
+| `config_zone.user` | proxies、groups、rules |
+| `scope_participation.primary` | true |
+| `scope_participation.standby` | true |
+| `scope_participation.auto_takeover` | true |
+| `health_checks` | 进程、7891、9095、`landscape-tun`、1053、`proxy_ready` |
+| `impact_ifaces` | `landscape-tun` |
+| `migration` | 现有 TUN、link id、端口原样回填 |
+| `ui_badge` | mihomo |
+
+### 3.2 sing-box
+
+| 字段 | 当前 | Phase 5 目标 |
+|---|---|---|
+| `app_id` | `sing-box` | `sing-box` |
+| `wiring_kind` | `transparent_egress` | `transparent_egress` |
+| `provides_egress` | false（仅本机 mixed） | true |
+| `tun` | false | true |
+| `dns` | false | true |
+| `controller` | true | true |
+| `iface_name` | null | `landscape-tun2` |
+| `subnet` | null | `198.19.0.1/30` |
+| `link_id` | null | 安装时生成，永久不变 |
+| `mixed_port` | 7892 | 7892 |
+| `controller_port` | 9096 | 9096 |
+| `dns_port` | null | 1054 |
+| `dns_upstream` | null | `127.0.0.1:53` |
+| `stack` | — | `gvisor` |
+| `auto_route` | — | false |
+| `auto_detect_interface` | — | false |
+| `ipv6_support` | false | false |
+| `config_zone.managed` | 端口 | 追加 TUN、DNS、`route.final` |
+| `config_zone.user` | outbounds、rules、rule-sets | 同左 |
+| `scope_participation.primary` | false | true |
+| `scope_participation.standby` | false | true |
+| `scope_participation.auto_takeover` | false | true |
+| `health_checks` | 进程、7892、9096、`proxy_ready` | 追加 `landscape-tun2`、1054 |
+| `impact_ifaces` | [] | `landscape-tun2` |
+| `migration` | 无旧 TUN | 新接入 |
+
+说明：
+
+- 当前 `capabilities.ts` 中 `tun=false`，`impact.rs` 中 `ifaces=[]`。
+- Phase 5 打开 TUN 前，sing-box 不能作为主备。
+- 没有可用节点时 `proxy_ready=false`，不能进入 active。
+
+### 3.3 tailscale
+
+| 字段 | 值 |
+|---|---|
+| `app_id` | `tailscale` |
+| `wiring_kind` | `none` |
+| `provides_egress` | false |
+| `tun` | false（Landscape 不托管 TUN） |
+| `dns` | false |
+| `controller` | false |
+| `ipv6_support` | false（不作为透明出口） |
+| `iface_name` | null |
+| `subnet` | null |
+| `link_id` | null |
+| `mixed_port` | null |
+| `controller_port` | null |
+| `dns_port` | null |
+| `other_ports` | 41641 |
+| `config_zone.managed` | 无系统区 |
+| `config_zone.user` | tailscale 自身配置 |
+| `scope_participation.primary` | false |
+| `scope_participation.standby` | false |
+| `scope_participation.auto_takeover` | false |
+| `health_checks` | 进程、`tailscale0`、连接状态 |
+| `impact_ifaces` | `tailscale0` |
+| `migration` | 无 Landscape 旧资源 |
+| `ui_badge` | Tailscale |
+
+说明：
+
+- tailscale 会创建 `tailscale0`，但不进入 Landscape 的透明出口和主备体系。
+- 停止/卸载 tailscale 只影响它自己的接口和连接，不改变 scope。
+- 如果以后要让 tailscale 成为出口，必须单独评审，不允许直接复用代理应用的接线。
+
+## 4. 非代理应用
+
+非代理应用也必须进清单，但不进入 scope：
+
+| `wiring_kind` | 行为 |
+|---|---|
+| `none` | 无 TUN、无系统 Flow，只在应用列表可见 |
+| `dns_only` | 只提供 DNS 服务，不承载透明出口，不进入主备 |
+
+规则：
+
+- `wiring_kind != transparent_egress` 时，不创建 `SystemFlow`。
+- 不能成为 `preferred_primary` 或 `standby`。
+- 停止/卸载只影响自身，不影响 scope。
+- 仍需 health、impact、配置分区。
+
+当前非代理应用是 tailscale，按 `none` 处理；AdGuard、Docker 等后续应用先按 `none` 评审，再决定是否需要 `dns_only`。
+
+## 5. 新应用接入检查表
+
+每个新应用合入前必须逐项确认：
+
+### 5.1 身份与能力
+
+- [ ] `app_id` 已加入闭集枚举。
+- [ ] `display_name`、`ui_badge` 确定。
+- [ ] `wiring_kind` 明确。
+- [ ] `provides_egress`、`tun`、`dns`、`controller`、`ipv6_support` 明确。
+- [ ] 不支持的能力明确写 `false`，不靠缺省。
+
+### 5.2 资源
+
+- [ ] `iface_name` 唯一。
+- [ ] `subnet` 唯一，且与 LAN/WAN/用户 TUN/其他应用 TUN 无包含关系。
+- [ ] `link_id` 固定或安装时生成。
+- [ ] mixed/controller/DNS 端口唯一。
+- [ ] `dns_upstream` 明确。
+- [ ] `stack`、`auto_route`、`auto_detect_interface` 明确。
+
+### 5.3 配置分区
+
+- [ ] 系统区字段列全。
+- [ ] 用户区字段列全。
+- [ ] 用户配置不能覆盖系统区。
+- [ ] 系统区 hash 漂移可恢复。
+- [ ] 不删除用户节点、订阅、规则。
+
+### 5.4 健康
+
+- [ ] 进程检查。
+- [ ] 入口端口检查。
+- [ ] controller 检查。
+- [ ] TUN 检查（如有）。
+- [ ] DNS 检查（如有）。
+- [ ] `proxy_ready` 检查。
+- [ ] 可选主动探测。
+- [ ] 失败阈值、恢复阈值明确。
+
+### 5.5 Scope
+
+- [ ] 能否作主。
+- [ ] 能否作备。
+- [ ] 是否允许异常自接管。
+- [ ] 停止/卸载影响面。
+- [ ] 是否需要 `maintenance`。
+
+### 5.6 UI
+
+- [ ] 应用 TUN 可见。
+- [ ] 带应用徽标、锁、“应用托管”。
+- [ ] 不可编辑、不可删除、不可拖动。
+- [ ] 可跳转应用详情。
+- [ ] 状态标签与 scope 一致。
+
+### 5.7 迁移与测试
+
+- [ ] 旧资源迁移方式。
+- [ ] 旧用户 Flow 冲突检测。
+- [ ] 停止、卸载、故障、恢复测试。
+- [ ] 双活测试。
+- [ ] 文档已更新。
+
+## 6. 评审规则
+
+- 没有 manifest 的应用不允许合入。
+- `capabilitiesOf()` 不得对未知 kind 回退到 mihomo，必须显式报错。
+- manifest 与实际资源不一致时，以 manifest 为准，修代码。
+- 新增端口、子网、link id 必须做全局唯一性检查。
+- 声称 `ipv6_support=true` 的应用必须证明 TUN 能承载 IPv6，否则 `ipv6_policy=proxy` 不允许打开。
+- 新应用不能绕过 `AppWiring` 直接操作 TUN。
+- 新应用不能把另一个应用 TUN 当上游。
+- 新应用必须能在 HIG 单皮肤下展示只读接线。

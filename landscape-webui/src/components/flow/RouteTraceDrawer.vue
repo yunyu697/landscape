@@ -293,6 +293,7 @@ function parseIpList(input: string): string[] {
 }
 
 async function doVerdictByIp() {
+  if (verdictLoading.value) return;
   const currentMatchResult = matchResult.value;
   if (!ipInput.value || !currentMatchResult) return;
   const ips = parseIpList(ipInput.value);
@@ -385,7 +386,11 @@ function actionTagType(
         <n-card size="small" :title="t('flow.trace.step1_title')">
           <n-flex vertical :size="8">
             <n-flex :wrap="false" align="center">
-              <n-button size="small" @click="selectMode = !selectMode">
+              <n-button
+                size="small"
+                :aria-label="t('flow.trace.toggle_source_mode')"
+                @click="selectMode = !selectMode"
+              >
                 <template #icon>
                   <n-icon><ChangeCatalog /></n-icon>
                 </template>
@@ -460,58 +465,82 @@ function actionTagType(
           size="small"
           :title="t('flow.trace.match_result_title')"
         >
-          <n-descriptions
-            :column="1"
-            label-placement="left"
-            bordered
-            size="small"
-          >
-            <n-descriptions-item :label="t('flow.trace.mac_match')">
-              <FlowExhibit
-                v-if="matchResult.flow_id_by_mac != null"
-                :flow_id="matchResult.flow_id_by_mac"
-              />
-              <n-tag v-else type="default" size="small">{{
-                t("flow.trace.no_match")
-              }}</n-tag>
-            </n-descriptions-item>
-            <n-descriptions-item :label="t('flow.trace.ipv4_match')">
-              <FlowExhibit
-                v-if="matchResult.flow_id_by_ipv4 != null"
-                :flow_id="matchResult.flow_id_by_ipv4"
-              />
-              <n-tag v-else type="default" size="small">{{
-                t("flow.trace.no_match")
-              }}</n-tag>
-            </n-descriptions-item>
-            <n-descriptions-item :label="t('flow.trace.ipv6_match')">
-              <FlowExhibit
-                v-if="matchResult.flow_id_by_ipv6 != null"
-                :flow_id="matchResult.flow_id_by_ipv6"
-              />
-              <n-tag v-else type="default" size="small">{{
-                t("flow.trace.no_match")
-              }}</n-tag>
-            </n-descriptions-item>
-            <n-descriptions-item :label="t('flow.trace.effective_flow_v4')">
-              <n-tag
-                v-if="matchResult.effective_flow_id_v4 === 0"
-                type="info"
-                size="small"
-                >{{ t("flow.trace.default_flow") }}</n-tag
-              >
-              <FlowExhibit v-else :flow_id="matchResult.effective_flow_id_v4" />
-            </n-descriptions-item>
-            <n-descriptions-item :label="t('flow.trace.effective_flow_v6')">
-              <n-tag
-                v-if="matchResult.effective_flow_id_v6 === 0"
-                type="info"
-                size="small"
-                >{{ t("flow.trace.default_flow") }}</n-tag
-              >
-              <FlowExhibit v-else :flow_id="matchResult.effective_flow_id_v6" />
-            </n-descriptions-item>
-          </n-descriptions>
+          <div class="trace-grid">
+            <div class="m3-detail-cell">
+              <div class="m3-detail-label">{{ t("flow.trace.mac_match") }}</div>
+              <div class="m3-detail-value">
+                <FlowExhibit
+                  v-if="matchResult.flow_id_by_mac != null"
+                  :flow_id="matchResult.flow_id_by_mac"
+                />
+                <n-tag v-else type="default" size="small">{{
+                  t("flow.trace.no_match")
+                }}</n-tag>
+              </div>
+            </div>
+            <div class="m3-detail-cell">
+              <div class="m3-detail-label">
+                {{ t("flow.trace.ipv4_match") }}
+              </div>
+              <div class="m3-detail-value">
+                <FlowExhibit
+                  v-if="matchResult.flow_id_by_ipv4 != null"
+                  :flow_id="matchResult.flow_id_by_ipv4"
+                />
+                <n-tag v-else type="default" size="small">{{
+                  t("flow.trace.no_match")
+                }}</n-tag>
+              </div>
+            </div>
+            <div class="m3-detail-cell">
+              <div class="m3-detail-label">
+                {{ t("flow.trace.ipv6_match") }}
+              </div>
+              <div class="m3-detail-value">
+                <FlowExhibit
+                  v-if="matchResult.flow_id_by_ipv6 != null"
+                  :flow_id="matchResult.flow_id_by_ipv6"
+                />
+                <n-tag v-else type="default" size="small">{{
+                  t("flow.trace.no_match")
+                }}</n-tag>
+              </div>
+            </div>
+            <div class="m3-detail-cell">
+              <div class="m3-detail-label">
+                {{ t("flow.trace.effective_flow_v4") }}
+              </div>
+              <div class="m3-detail-value">
+                <n-tag
+                  v-if="matchResult.effective_flow_id_v4 === 0"
+                  type="info"
+                  size="small"
+                  >{{ t("flow.trace.default_flow") }}</n-tag
+                >
+                <FlowExhibit
+                  v-else
+                  :flow_id="matchResult.effective_flow_id_v4"
+                />
+              </div>
+            </div>
+            <div class="m3-detail-cell">
+              <div class="m3-detail-label">
+                {{ t("flow.trace.effective_flow_v6") }}
+              </div>
+              <div class="m3-detail-value">
+                <n-tag
+                  v-if="matchResult.effective_flow_id_v6 === 0"
+                  type="info"
+                  size="small"
+                  >{{ t("flow.trace.default_flow") }}</n-tag
+                >
+                <FlowExhibit
+                  v-else
+                  :flow_id="matchResult.effective_flow_id_v6"
+                />
+              </div>
+            </div>
+          </div>
         </n-card>
 
         <!-- Step 2: Verdict query (shown after flow match) -->
@@ -553,16 +582,17 @@ function actionTagType(
                   v-model:value="ipInput"
                   :placeholder="t('flow.trace.target_ip_placeholder')"
                 />
-                <n-button
-                  type="primary"
-                  :loading="verdictLoading"
-                  :disabled="!ipInput"
-                  @click="doVerdictByIp"
-                  block
-                  size="small"
-                >
-                  {{ t("flow.trace.query_btn") }}
-                </n-button>
+                <div class="trace-query-action" @click="doVerdictByIp">
+                  <n-button
+                    type="primary"
+                    :loading="verdictLoading"
+                    :disabled="!ipInput"
+                    block
+                    size="small"
+                  >
+                    {{ t("flow.trace.query_btn") }}
+                  </n-button>
+                </div>
               </template>
             </n-flex>
           </n-card>
@@ -596,84 +626,95 @@ function actionTagType(
             size="small"
             :title="v.dst_ip"
           >
-            <n-descriptions
-              :column="1"
-              label-placement="left"
-              bordered
-              size="small"
-            >
-              <n-descriptions-item :label="t('flow.trace.ip_rule')">
-                <template v-if="v.ip_rule_match">
-                  <n-flex align="center" :size="4">
-                    <n-tag
-                      :type="actionTagType(v.ip_rule_match.mark as any)"
-                      size="small"
-                    >
-                      {{ formatAction(v.ip_rule_match.mark as any) }}
-                    </n-tag>
-                    <n-text depth="3" style="font-size: 12px">
-                      {{
-                        t("flow.trace.priority", {
-                          priority: v.ip_rule_match.priority,
-                        })
-                      }}
-                    </n-text>
-                  </n-flex>
-                </template>
-                <n-tag v-else type="default" size="small">{{
-                  t("flow.trace.no_match")
-                }}</n-tag>
-              </n-descriptions-item>
-              <n-descriptions-item :label="t('flow.trace.dns_rule')">
-                <template v-if="v.dns_rule_match">
-                  <n-flex align="center" :size="4">
-                    <n-tag
-                      :type="actionTagType(v.dns_rule_match.mark as any)"
-                      size="small"
-                    >
-                      {{ formatAction(v.dns_rule_match.mark as any) }}
-                    </n-tag>
-                    <n-text depth="3" style="font-size: 12px">
-                      {{
-                        t("flow.trace.priority", {
-                          priority: v.dns_rule_match.priority,
-                        })
-                      }}
-                    </n-text>
-                  </n-flex>
-                </template>
-                <n-tag v-else type="default" size="small">{{
-                  t("flow.trace.no_match")
-                }}</n-tag>
-              </n-descriptions-item>
-              <n-descriptions-item :label="t('flow.trace.final_action')">
-                <n-tag
-                  :type="actionTagType(v.effective_mark as any)"
-                  size="small"
-                >
-                  {{ formatAction(v.effective_mark as any) }}
-                </n-tag>
-              </n-descriptions-item>
-              <n-descriptions-item :label="t('flow.trace.cache')">
-                <template v-if="!v.has_cache">
-                  <n-tag type="default" size="small">{{
-                    t("flow.trace.no_cache")
+            <div class="trace-grid trace-grid--wide">
+              <div class="m3-detail-cell">
+                <div class="m3-detail-label">{{ t("flow.trace.ip_rule") }}</div>
+                <div class="m3-detail-value">
+                  <template v-if="v.ip_rule_match">
+                    <n-flex align="center" :size="4">
+                      <n-tag
+                        :type="actionTagType(v.ip_rule_match.mark as any)"
+                        size="small"
+                      >
+                        {{ formatAction(v.ip_rule_match.mark as any) }}
+                      </n-tag>
+                      <n-text depth="3" style="font-size: 12px">
+                        {{
+                          t("flow.trace.priority", {
+                            priority: v.ip_rule_match.priority,
+                          })
+                        }}
+                      </n-text>
+                    </n-flex>
+                  </template>
+                  <n-tag v-else type="default" size="small">{{
+                    t("flow.trace.no_match")
                   }}</n-tag>
-                </template>
-                <template v-else>
+                </div>
+              </div>
+              <div class="m3-detail-cell">
+                <div class="m3-detail-label">
+                  {{ t("flow.trace.dns_rule") }}
+                </div>
+                <div class="m3-detail-value">
+                  <template v-if="v.dns_rule_match">
+                    <n-flex align="center" :size="4">
+                      <n-tag
+                        :type="actionTagType(v.dns_rule_match.mark as any)"
+                        size="small"
+                      >
+                        {{ formatAction(v.dns_rule_match.mark as any) }}
+                      </n-tag>
+                      <n-text depth="3" style="font-size: 12px">
+                        {{
+                          t("flow.trace.priority", {
+                            priority: v.dns_rule_match.priority,
+                          })
+                        }}
+                      </n-text>
+                    </n-flex>
+                  </template>
+                  <n-tag v-else type="default" size="small">{{
+                    t("flow.trace.no_match")
+                  }}</n-tag>
+                </div>
+              </div>
+              <div class="m3-detail-cell">
+                <div class="m3-detail-label">
+                  {{ t("flow.trace.final_action") }}
+                </div>
+                <div class="m3-detail-value">
                   <n-tag
-                    :type="isCacheConsistent(v) ? 'success' : 'warning'"
+                    :type="actionTagType(v.effective_mark as any)"
                     size="small"
                   >
-                    {{
-                      isCacheConsistent(v)
-                        ? t("flow.trace.cache_consistent")
-                        : t("flow.trace.cache_inconsistent")
-                    }}
+                    {{ formatAction(v.effective_mark as any) }}
                   </n-tag>
-                </template>
-              </n-descriptions-item>
-            </n-descriptions>
+                </div>
+              </div>
+              <div class="m3-detail-cell">
+                <div class="m3-detail-label">{{ t("flow.trace.cache") }}</div>
+                <div class="m3-detail-value">
+                  <template v-if="!v.has_cache">
+                    <n-tag type="default" size="small">{{
+                      t("flow.trace.no_cache")
+                    }}</n-tag>
+                  </template>
+                  <template v-else>
+                    <n-tag
+                      :type="isCacheConsistent(v) ? 'success' : 'warning'"
+                      size="small"
+                    >
+                      {{
+                        isCacheConsistent(v)
+                          ? t("flow.trace.cache_consistent")
+                          : t("flow.trace.cache_inconsistent")
+                      }}
+                    </n-tag>
+                  </template>
+                </div>
+              </div>
+            </div>
             <n-alert
               v-if="v.has_cache && !isCacheConsistent(v)"
               type="warning"
@@ -687,3 +728,15 @@ function actionTagType(
     </n-drawer-content>
   </n-drawer>
 </template>
+
+<style scoped>
+.trace-query-action {
+  display: flex;
+  width: 100%;
+}
+.trace-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+</style>

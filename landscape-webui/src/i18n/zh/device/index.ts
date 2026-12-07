@@ -46,6 +46,7 @@ export default {
   save: "保存",
 
   empty_desc: "暂无设备绑定信息",
+  empty_hint: "把设备的 MAC 与局域网 IP 绑定后，这里会列出全部记录。",
   add_now: "立刻添加",
   add_btn: "新增设备",
   delete_confirm: "确定要删除该设备绑定吗?",

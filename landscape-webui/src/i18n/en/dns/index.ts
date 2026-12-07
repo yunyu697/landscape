@@ -61,6 +61,7 @@ export default {
     err_ip_required: "IP address is required",
     err_ip_invalid: "Please enter a valid IPv4 or IPv6 address",
     err_match_rules_required: "At least one domain match rule is required",
+    err_match_rules_empty: "A match rule cannot be empty",
   },
   upstream_edit: {
     title: "DNS Upstream Config",
@@ -178,4 +179,8 @@ export default {
     redirect_flow_id: "Redirect Flow ID",
     default_ali: "Aliyun",
   },
+  redirect_empty:
+    "No redirect rules yet. Use Create in the top-left to add one: matching domains get rewritten to a chosen flow or upstream, and it doubles as ad blocking.",
+  upstream_empty:
+    "No upstream DNS servers yet. Add one (e.g. 223.5.5.5, tls://1.1.1.1 or a DoH URL) so the router has somewhere to forward queries.",
 };

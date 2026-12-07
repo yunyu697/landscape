@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useRouter } from "vue-router";
+import StatusPage from "@/components/feedback/StatusPage.vue";
 
 const router = useRouter();
 
@@ -10,27 +11,12 @@ const goBack = () => {
 </script>
 
 <template>
-  <div class="unavailable">
-    <n-result
-      status="warning"
-      :title="$t('unavailable.unavailable_title')"
-      :description="$t('unavailable.unavailable_desc')"
-    >
-      <template #footer>
-        <n-button type="primary" secondary @click="goBack">
-          {{ $t("unavailable.go_back") }}
-        </n-button>
-      </template>
-    </n-result>
-  </div>
+  <StatusPage
+    icon="error"
+    tone="err"
+    :title="$t('unavailable.unavailable_title')"
+    :desc="$t('unavailable.unavailable_desc')"
+  >
+    <n-button @click="goBack">{{ $t("unavailable.go_back") }}</n-button>
+  </StatusPage>
 </template>
-
-<style scoped>
-.unavailable {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-}
-</style>

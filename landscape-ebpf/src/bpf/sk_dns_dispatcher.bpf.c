@@ -80,8 +80,24 @@ int reuseport_dns_dispatcher(struct sk_reuseport_md *reuse_md) {
     // ld_log("find flow_id: %d, key: %d", flow_id, flow_sock_key);
     ret = bpf_sk_select_reuseport(reuse_md, &dns_flow_socks, &flow_sock_key, 0);
     if (ret) {
-        ld_log("bpf_sk_select_reuseport err: %d", ret);
-        return SK_DROP;
+        /* 这个 flow 没有自己的 DNS 运行时：它只配了出口规则（比如指定走某个
+         * WAN、或者走 mihomo 的 TUN），没有配任何 DNS 规则，所以 DNS 服务
+         * 从来不会为它建 socket。
+         *
+         * 直接 DROP 的表现是：客户端的域名解析全部 refused / 超时，而纯 IP
+         * 访问完全正常 —— 非常容易误判成 TUN 或代理的问题。
+         *
+         * 回落到默认 flow(0) 的 socket：解析仍然由 Landscape 自己做，记录里
+         * 也仍然是客户端的真实源地址，只是规则用全局默认的那一套。
+         */
+        if (flow_id != 0) {
+            flow_sock_key = dns_listener_role_id << DNS_FLOW_KEY_ROLE_SHIFT;
+            ret = bpf_sk_select_reuseport(reuse_md, &dns_flow_socks, &flow_sock_key, 0);
+        }
+        if (ret) {
+            ld_log("bpf_sk_select_reuseport err: %d", ret);
+            return SK_DROP;
+        }
     }
 
     return SK_PASS;

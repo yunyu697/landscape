@@ -59,6 +59,7 @@ export default {
     err_ip_required: "IP 地址不能为空",
     err_ip_invalid: "请输入有效的 IPv4 或 IPv6 地址",
     err_match_rules_required: "至少需要添加一条匹配域名规则",
+    err_match_rules_empty: "匹配规则的内容不能为空",
   },
   upstream_edit: {
     title: "DNS 上游配置",
@@ -172,4 +173,8 @@ export default {
     redirect_flow_id: "重定向的流 ID",
     default_ali: "阿里",
   },
+  redirect_empty:
+    "还没有重定向规则。点左上角「创建」可以新增一条：匹配的域名会被改写到指定流或上游，也能用来拦截广告域名。",
+  upstream_empty:
+    "还没有上游 DNS。新建一个上游（如 223.5.5.5、tls://1.1.1.1 或 DoH 地址）后，路由器才有地方转发解析请求。",
 };

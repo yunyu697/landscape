@@ -27,7 +27,7 @@ async function save() {
 </script>
 
 <template>
-  <n-card :title="t('config.time_title')" segmented id="time-config">
+  <n-card :title="t('config.time_title')" id="time-config">
     <template #header-extra>
       <n-button
         type="primary"
@@ -40,7 +40,7 @@ async function save() {
     </template>
     <n-form
       label-placement="left"
-      label-width="160"
+      label-width="140"
       :disabled="!store.loaded || store.saving"
     >
       <n-form-item :label="t('config.time_enabled')">

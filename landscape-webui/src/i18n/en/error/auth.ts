@@ -14,4 +14,9 @@ export default {
   "auth.password_mismatch": "New password and confirmation do not match",
   "auth.password_same_as_old":
     "New password cannot be the same as current password",
+  "auth.invalid_totp": "Invalid verification code",
+  "auth.invalid_password": "Incorrect password",
+  "auth.totp_setup_expired": "The QR code expired, please start again",
+  "auth.totp_already_enabled": "Two-factor authentication is already enabled",
+  "auth.totp_store_failed": "Failed to save the two-factor secret",
 };

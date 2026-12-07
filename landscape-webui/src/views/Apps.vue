@@ -1,0 +1,710 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
+import { useMessage } from "naive-ui";
+import { useRouter } from "vue-router";
+import {
+  disable_app,
+  get_app_impact,
+  reenable_app,
+  uninstall_app,
+  type AppImpact,
+  type AppSummary,
+  type AppKind,
+} from "@/api/apps";
+import { orderApps } from "@/lib/apps/order";
+import { useAppsCatalog } from "@/stores/apps_catalog";
+import AppDrawer from "@/components/apps/AppDrawer.vue";
+import { catSummary, catProbe } from "@/data/catalog-i18n";
+import { APP_ROUTE } from "@/router/navigation";
+
+const { t } = useI18n();
+const message = useMessage();
+const router = useRouter();
+const catalog = useAppsCatalog();
+
+const fallback = computed<AppSummary[]>(() => [
+  {
+    kind: "mihomo",
+    name: "mihomo",
+    summary: t("apps.summary_proxy"),
+    configured: false,
+    ready: false,
+    enabled: false,
+    running: false,
+    minimal: [],
+    probes: [],
+  },
+  {
+    kind: "sing-box",
+    name: "sing-box",
+    summary: t("apps.summary_proxy"),
+    configured: false,
+    ready: false,
+    enabled: false,
+    running: false,
+    minimal: [],
+    probes: [],
+  },
+  {
+    kind: "tailscale",
+    name: "Tailscale",
+    summary: t("apps.summary_mesh"),
+    configured: false,
+    ready: false,
+    enabled: false,
+    running: false,
+    minimal: [],
+    probes: [],
+  },
+]);
+
+const apps = ref<AppSummary[]>(fallback.value);
+// 顺序规则固定在 lib/apps/order：英文按首字母、中文按拼音，中文排在英文之后。
+const ordered = computed(() => orderApps(apps.value));
+
+// 版本串里只有版本号有用，整串塞进 title
+const shortVersion = (v?: string | null) => {
+  const hit = (v ?? "").match(/\bv?\d+\.\d+\.\d+\b/);
+  return hit ? hit[0] : (v ?? "");
+};
+const loading = ref(false);
+const open = ref(false);
+const current = ref<AppKind>("mihomo");
+const pending = ref<Record<string, boolean>>({});
+
+const accents: Record<string, { initial: string; color: string }> = {
+  mihomo: { initial: "M", color: "#316483" },
+  "sing-box": { initial: "S", color: "#386A20" },
+  tailscale: { initial: "T", color: "#0061A4" },
+};
+
+/**
+ * 五态。运行态压过一切；再看装没装、启用没。
+ * 判定只认二进制：装过才有「已启用 / 已停用」；没装时按有没有配置文件分成两种——
+ * 「未安装」什么都没有，「未安装 · 已配置」是只剩一份配置，单独给一个只清配置的入口。
+ * ready 只影响提示，不单独成为一个态——启用但配置缺字段仍然是「已启用 · 未运行」。
+ */
+type Phase = "running" | "enabled" | "stopped" | "residual" | "absent";
+function phaseOf(app: AppSummary): Phase {
+  if (app.running) return "running";
+  if (!app.installed) return app.configured ? "residual" : "absent";
+  if (app.enabled) return "enabled";
+  return "stopped";
+}
+const phaseLabel = (p: Phase) => t(`apps.state_${p}`);
+const phaseClass = (p: Phase) => `is-${p}`;
+
+async function reload() {
+  loading.value = true;
+  try {
+    // 目录只有一份：这里刷完，侧边栏的孩子跟着一起变
+    await catalog.LOAD(true);
+    // 只有真拿到服务端结果才替换兜底，后端不在时继续用兜底清单撑页面
+    if (catalog.loaded) apps.value = catalog.apps;
+  } finally {
+    loading.value = false;
+  }
+}
+
+function configure(kind: string) {
+  current.value = kind as AppKind;
+  open.value = true;
+}
+
+/** 详情页（启停、信息面、日志）以前只能手输 URL 才到得了，从卡片补一个入口。 */
+function openDetail(kind: string) {
+  const name = APP_ROUTE[kind];
+  if (name) router.push({ name });
+}
+
+// 停用、卸载、清残留配置都要过一次确认；重新启用是安全的，直接做。
+const confirmKind = ref<"disable" | "uninstall" | "purge" | null>(null);
+const confirmApp = ref<AppSummary | null>(null);
+/** 停用前先问后端「谁正指着它」，把会一起置灰的东西摆出来。 */
+const impact = ref<AppImpact | null>(null);
+
+async function askDisable(app: AppSummary) {
+  confirmApp.value = app;
+  confirmKind.value = "disable";
+  impact.value = null;
+  try {
+    impact.value = await get_app_impact(app.kind as AppKind);
+  } catch {
+    // 拿不到影响面就不显示清单，但不拦着停用本身
+    impact.value = null;
+  }
+}
+function askUninstall(app: AppSummary) {
+  confirmApp.value = app;
+  confirmKind.value = "uninstall";
+  impact.value = null;
+}
+/** 没装、但留着一份配置：只清这份残留，不叫「卸载」——没有可卸的东西 */
+function askPurge(app: AppSummary) {
+  confirmApp.value = app;
+  confirmKind.value = "purge";
+  impact.value = null;
+}
+function closeConfirm() {
+  confirmKind.value = null;
+  confirmApp.value = null;
+  impact.value = null;
+}
+
+const impactItems = computed(() => {
+  const i = impact.value;
+  if (!i) return [];
+  return [...i.flows, ...i.dst_ips, ...i.static_nat4];
+});
+
+async function run(kind: string, todo: () => Promise<unknown>, okText: string) {
+  pending.value[kind] = true;
+  try {
+    await todo();
+    message.success(okText);
+    closeConfirm();
+    await reload();
+  } catch (e: any) {
+    const msg = e?.response?.data ?? e?.message ?? String(e);
+    message.error(
+      t("apps.action_failed", {
+        msg: typeof msg === "string" ? msg : JSON.stringify(msg),
+      }),
+    );
+  } finally {
+    pending.value[kind] = false;
+  }
+}
+
+const doDisable = (app: AppSummary) =>
+  run(
+    app.kind,
+    async () => {
+      const report = await disable_app(app.kind as AppKind);
+      const n = report?.impact?.disabled ?? 0;
+      if (n > 0) message.success(t("apps.disabled_impact_ok", { n }));
+    },
+    t("apps.disabled_ok"),
+  );
+const doReenable = (app: AppSummary) =>
+  run(
+    app.kind,
+    async () => {
+      const report = await reenable_app(app.kind as AppKind);
+      const n = report?.impact_pending ?? 0;
+      if (n > 0) message.info(t("apps.impact_pending", { n }));
+    },
+    t("apps.reenabled_ok"),
+  );
+const doUninstall = (app: AppSummary) =>
+  run(
+    app.kind,
+    () => uninstall_app(app.kind as AppKind),
+    t("apps.uninstalled_ok"),
+  );
+/** 走的还是卸载接口：它删的就是应用自己的目录（配置、原件、state），本来没有二进制 */
+const doPurge = (app: AppSummary) =>
+  run(app.kind, () => uninstall_app(app.kind as AppKind), t("apps.purged_ok"));
+
+onMounted(reload);
+</script>
+
+<template>
+  <n-flex vertical class="apps-page">
+    <div class="apps-hero">
+      <div class="apps-intro">
+        <h2>{{ t("apps.title") }}</h2>
+        <p>{{ t("apps.subtitle") }}</p>
+      </div>
+      <div class="apps-summary">
+        <div class="apps-metric">
+          <span>{{ t("apps.enabled_count") }}</span>
+          <strong>{{ apps.filter((a) => a.enabled).length }}</strong>
+        </div>
+        <div class="apps-metric">
+          <span>{{ t("apps.running") }}</span>
+          <strong>{{ apps.filter((a) => a.running).length }}</strong>
+        </div>
+        <div class="apps-metric apps-metric--wide">
+          <span>{{ t("apps.default_policy") }}</span>
+          <strong>{{ t("apps.all_disabled") }}</strong>
+        </div>
+      </div>
+    </div>
+
+    <n-grid x-gap="12" y-gap="12" cols="1 700:2 1200:3">
+      <n-grid-item v-for="app in ordered" :key="app.kind" style="display: flex">
+        <n-card
+          class="m3-detail-card app-card"
+          content-style="display: flex; flex-direction: column; gap: 14px; flex: 1;"
+        >
+          <template #header>
+            <n-flex align="center" :size="12">
+              <n-avatar
+                round
+                :size="38"
+                :color="accents[app.kind]?.color"
+                class="app-avatar"
+              >
+                {{ accents[app.kind]?.initial }}
+              </n-avatar>
+              <div class="app-title">
+                <strong>{{ app.name }}</strong>
+                <span>{{ t("apps.title") }}</span>
+              </div>
+            </n-flex>
+          </template>
+          <template #header-extra>
+            <!-- 状态自己是一块色，不靠描边小标签 -->
+            <span class="app-state-chip" :class="phaseClass(phaseOf(app))">
+              {{ phaseLabel(phaseOf(app)) }}
+            </span>
+          </template>
+
+          <p class="app-description">{{ catSummary(app.kind, app.summary) }}</p>
+
+          <div class="app-meta">
+            <span class="app-meta-label">{{ t("apps.version") }}</span>
+            <span class="app-meta-value" :title="app.version ?? ''">
+              {{
+                app.version ? shortVersion(app.version) : t("apps.default_off")
+              }}
+            </span>
+          </div>
+
+          <n-flex :size="6" class="app-probes" v-if="app.probes?.length">
+            <span v-for="p in app.probes" :key="p.key" class="app-chip">{{
+              catProbe(app.kind, p.key, p.label)
+            }}</span>
+          </n-flex>
+
+          <div class="app-foot">
+            <n-button
+              v-if="phaseOf(app) === 'absent' || phaseOf(app) === 'residual'"
+              size="small"
+              class="app-btn"
+              type="primary"
+              @click="configure(app.kind)"
+            >
+              {{ t("apps.act_enable") }}
+            </n-button>
+
+            <n-button
+              v-else-if="phaseOf(app) === 'stopped'"
+              size="small"
+              class="app-btn"
+              type="primary"
+              :loading="pending[app.kind]"
+              @click="doReenable(app)"
+            >
+              {{ t("apps.act_reenable") }}
+            </n-button>
+
+            <n-button
+              v-else
+              size="small"
+              class="app-btn app-btn--quiet"
+              :loading="pending[app.kind]"
+              @click="askDisable(app)"
+            >
+              {{ t("apps.act_disable") }}
+            </n-button>
+
+            <n-button
+              v-if="app.installed"
+              size="small"
+              class="app-btn app-btn--quiet"
+              @click="openDetail(app.kind)"
+            >
+              {{ t("apps.act_detail") }}
+            </n-button>
+
+            <!-- 没装、只剩一份配置：给的是「清除配置」，不是「卸载」 -->
+            <n-button
+              v-if="phaseOf(app) === 'residual'"
+              size="small"
+              class="app-btn app-btn--danger"
+              text
+              type="error"
+              @click="askPurge(app)"
+            >
+              {{ t("apps.act_purge") }}
+            </n-button>
+
+            <n-button
+              v-if="app.installed"
+              size="small"
+              class="app-btn app-btn--danger"
+              text
+              type="error"
+              @click="askUninstall(app)"
+            >
+              {{ t("apps.act_uninstall") }}
+            </n-button>
+          </div>
+        </n-card>
+      </n-grid-item>
+    </n-grid>
+
+    <!-- 停用：说清「配置留着」，并把会一起置灰的引用摆出来 -->
+    <n-modal
+      :show="confirmKind === 'disable'"
+      preset="card"
+      class="disable-modal"
+      :style="{ width: 'min(560px, calc(100vw - 32px))' }"
+      :title="t('apps.disable_title', { name: confirmApp?.name ?? '' })"
+      :bordered="false"
+      @update:show="closeConfirm"
+    >
+      <div class="impact-body">
+        <p class="impact-line">{{ t("apps.disable_body") }}</p>
+        <template v-if="impact && impactItems.length">
+          <p class="impact-line impact-line--warn">
+            {{ t("apps.disable_impact", { n: impactItems.length }) }}
+          </p>
+          <ul class="impact-list">
+            <li v-for="item in impactItems" :key="`${item.source}-${item.id}`">
+              <span class="impact-src">{{
+                item.source === "static_nat4"
+                  ? t("apps.src_static_nat")
+                  : item.source === "flow"
+                    ? "FLOW"
+                    : t("apps.src_dst_ip_rule")
+              }}</span>
+              <span class="impact-label">{{ item.label }}</span>
+            </li>
+          </ul>
+        </template>
+        <p v-else-if="impact" class="impact-line impact-line--quiet">
+          {{ t("apps.disable_impact_none") }}
+        </p>
+      </div>
+      <template #footer>
+        <n-flex justify="end" :size="8">
+          <n-button size="small" class="app-btn" @click="closeConfirm">
+            {{ t("apps.cancel") }}
+          </n-button>
+          <n-button
+            size="small"
+            class="app-btn"
+            :loading="!!confirmApp && pending[confirmApp.kind]"
+            @click="confirmApp && doDisable(confirmApp)"
+          >
+            {{ t("apps.disable_ok") }}
+          </n-button>
+        </n-flex>
+      </template>
+    </n-modal>
+
+    <!-- 卸载：三段式，最后一段是「不可恢复」 -->
+    <n-modal
+      :show="confirmKind === 'uninstall'"
+      preset="card"
+      class="uninstall-modal"
+      :style="{ width: 'min(480px, calc(100vw - 32px))' }"
+      :title="t('apps.uninstall_title', { name: confirmApp?.name ?? '' })"
+      :bordered="false"
+      @update:show="closeConfirm"
+    >
+      <div class="uninstall-body">
+        <p class="uninstall-line uninstall-line--warn">
+          {{ t("apps.uninstall_will") }}
+        </p>
+        <p class="uninstall-line">{{ t("apps.uninstall_keep") }}</p>
+        <p class="uninstall-line uninstall-line--gone">
+          {{ t("apps.uninstall_gone") }}
+        </p>
+      </div>
+      <template #footer>
+        <n-flex justify="end" :size="8">
+          <n-button size="small" class="app-btn" @click="closeConfirm">
+            {{ t("apps.cancel") }}
+          </n-button>
+          <n-button
+            size="small"
+            class="app-btn"
+            type="error"
+            :loading="!!confirmApp && pending[confirmApp.kind]"
+            @click="confirmApp && doUninstall(confirmApp)"
+          >
+            {{ t("apps.uninstall_ok") }}
+          </n-button>
+        </n-flex>
+      </template>
+    </n-modal>
+
+    <!-- 清除残留配置：说清「没装、只删配置」，不借用卸载的措辞 -->
+    <n-modal
+      :show="confirmKind === 'purge'"
+      preset="card"
+      class="uninstall-modal"
+      :style="{ width: 'min(480px, calc(100vw - 32px))' }"
+      :title="t('apps.purge_title', { name: confirmApp?.name ?? '' })"
+      :bordered="false"
+      @update:show="closeConfirm"
+    >
+      <div class="uninstall-body">
+        <p class="uninstall-line uninstall-line--warn">
+          {{ t("apps.purge_will") }}
+        </p>
+        <p class="uninstall-line uninstall-line--gone">
+          {{ t("apps.purge_keep") }}
+        </p>
+      </div>
+      <template #footer>
+        <n-flex justify="end" :size="8">
+          <n-button size="small" class="app-btn" @click="closeConfirm">
+            {{ t("apps.cancel") }}
+          </n-button>
+          <n-button
+            size="small"
+            class="app-btn"
+            type="error"
+            :loading="!!confirmApp && pending[confirmApp.kind]"
+            @click="confirmApp && doPurge(confirmApp)"
+          >
+            {{ t("apps.purge_ok") }}
+          </n-button>
+        </n-flex>
+      </template>
+    </n-modal>
+
+    <AppDrawer v-model:show="open" :kind="current" @saved="reload" />
+  </n-flex>
+</template>
+
+<style scoped>
+.apps-page {
+  flex: 1;
+  padding: 24px;
+  gap: 16px;
+}
+.apps-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.apps-intro {
+  max-width: 720px;
+}
+.apps-intro h2 {
+  margin: 0 0 6px;
+  font-size: var(--hig-ts-17);
+  line-height: 22px;
+  font-weight: 600;
+}
+.apps-intro p {
+  margin: 0;
+  color: var(--m3-on-surface-variant);
+  line-height: 1.6;
+}
+.apps-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(92px, auto)) minmax(150px, auto);
+  gap: 8px;
+}
+.apps-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--m3-surface-container);
+}
+.apps-metric span {
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+}
+.apps-metric strong {
+  font-size: 20px;
+  font-weight: 500;
+}
+.apps-metric--wide strong {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.app-card {
+  min-height: 268px;
+}
+.app-avatar {
+  font-size: 18px;
+  font-weight: 600;
+}
+.app-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.app-title strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+.app-title span {
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+}
+.app-description {
+  margin: 0;
+  min-height: 48px;
+  color: var(--m3-on-surface-variant);
+  line-height: 1.6;
+}
+/* 状态容器：颜色只说明状态，不加描边、不做小圆点 */
+.app-state-chip {
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  background: var(--m3-surface-high);
+  color: var(--m3-on-surface-variant);
+}
+.app-state-chip.is-running {
+  background: color-mix(
+    in srgb,
+    var(--m3-success, #2f9e44) 16%,
+    var(--m3-surface-lowest)
+  );
+  color: color-mix(in srgb, var(--m3-success, #2f9e44) 72%, #000);
+}
+.app-state-chip.is-enabled {
+  background: color-mix(in srgb, #b26a00 16%, var(--m3-surface-lowest));
+  color: #7a4a00;
+}
+.app-state-chip.is-stopped {
+  background: var(--m3-surface-highest);
+}
+.app-state-chip.is-absent {
+  background: var(--m3-surface-container);
+  color: var(--m3-on-surface-variant);
+}
+/* 只剩一份配置：底色与「未安装」同族，加一圈细边表示「有个壳留着」 */
+.app-state-chip.is-residual {
+  background: var(--m3-surface-container);
+  color: var(--m3-on-surface-variant);
+  box-shadow: inset 0 0 0 1px var(--m3-outline-variant);
+}
+.app-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.app-meta-label {
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+}
+.app-meta-value {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-chip {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--m3-surface-container);
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+  line-height: 1.2;
+}
+.app-probes {
+  flex-wrap: wrap;
+}
+.app-foot {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.app-btn {
+  border-radius: 12px;
+}
+/* 停用是收缩动作，不用主色抢眼；卸载只是文字，靠红色说明后果 */
+.app-btn--quiet {
+  --n-border: 1px solid var(--m3-outline-variant);
+  color: var(--m3-on-surface-variant);
+}
+.app-btn--danger {
+  margin-left: auto;
+  padding-inline: 6px;
+  /* text 型没有高度，给回 28px 才能和左边的按钮共用一条基线 */
+  height: 28px;
+}
+.uninstall-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.uninstall-line {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--m3-on-surface-variant);
+}
+.uninstall-line--warn {
+  color: var(--m3-on-surface);
+}
+.uninstall-line--gone {
+  color: var(--m3-error, #b3261e);
+}
+/* 停用确认里的「会一起动到谁」：清单只列名字，不抢按钮的注意力 */
+.impact-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.impact-line {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--m3-on-surface-variant);
+}
+.impact-line--warn {
+  color: var(--m3-on-surface);
+}
+.impact-line--quiet {
+  opacity: 0.75;
+}
+.impact-list {
+  margin: 0;
+  padding: 10px 12px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: 12px;
+  background: var(--m3-surface-container-high, rgba(127, 127, 127, 0.08));
+  max-height: 220px;
+  overflow: auto;
+}
+.impact-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.impact-src {
+  flex: none;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  opacity: 0.7;
+}
+.impact-label {
+  color: var(--m3-on-surface);
+  word-break: break-all;
+}
+@media (max-width: 700px) {
+  .apps-page {
+    padding: 16px;
+  }
+  .apps-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .apps-metric--wide {
+    grid-column: 1 / -1;
+  }
+}
+</style>

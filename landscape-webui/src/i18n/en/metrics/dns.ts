@@ -62,6 +62,7 @@ export default {
     latency_distribution: "Upstream latency distribution",
     total_queries: "Total Queries",
     cache_hit_rate: "Cache Hit Rate",
+    cache_hit_rate_short: "Hit Rate",
     block_rate: "Block Rate",
     query_latency: "Query Latency",
     nxdomain: "NXDomain",
@@ -81,7 +82,7 @@ export default {
     latency_hotspots: "Latency Hotspots",
     top_blocked: "Top Blocked",
     latency_subtitle: "Avg latency (min 3 samples)",
-    no_data: "No Data",
+    list_empty: "No queries in the last 5 minutes",
     from_samples: "From {count} samples",
     rules: "Domain Rules",
     ip_rules: "IP Rules",
@@ -91,6 +92,10 @@ export default {
       "Latency statistics only cover requests requiring upstream resolution. Local rules, cache hits, blocks, filters, and errors are excluded.",
     cache_hit_tip:
       "Hit rate is based on effective queries (excluding blocks, filters, and errors).",
+    cache_hit_na_tip:
+      "No effective queries yet, so the hit rate cannot be calculated. It will appear once DNS requests come in.",
+    latency_na_tip:
+      "No requests needed upstream resolution yet (no traffic, or all served from cache), so latency cannot be calculated.",
   },
   tip: {
     lookup_geosite: "Find GeoSites for {domain}",

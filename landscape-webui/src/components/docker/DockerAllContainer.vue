@@ -6,7 +6,11 @@ const dockerStatus = useDockerStore();
 </script>
 <template>
   <n-grid x-gap="12" y-gap="12" cols="1 600:3 1200:4 1900:6">
-    <n-gi :span="1" v-for="container in dockerStatus.container_summarys">
+    <n-gi
+      :span="1"
+      style="display: flex"
+      v-for="container in dockerStatus.container_summarys"
+    >
       <!-- {{ container }} -->
       <DockerContainerCard :container="container" />
     </n-gi>

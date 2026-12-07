@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "project": "landscape",
+  "platform": "web",
+  "state": "active",
+  "design": {
+    "dir": "C:/Users/Tyler Zhang/Doubao/chats/38457613220875522/landscape/landscape-webui/design-baseline",
+    "viewport": [1440, 900],
+    "root": ".app-shell",
+    "files": {
+      "hig-light-1440": "hig-light-1440.html",
+      "hig-dark-1440": "hig-dark-1440.html",
+      "hig-light-1100": "hig-light-1100.html",
+      "hig-dark-1100": "hig-dark-1100.html"
+    }
+  },
+  "app": {
+    "build": "npm run build",
+    "dist": "dist",
+    "viewport": [1440, 1000],
+    "root": ".app-shell",
+    "url": "index.html"
+  },
+  "selectors": {
+    "rail": {
+      "design": ".rail",
+      "app": ".m3-rail"
+    },
+    "rail-item": {
+      "design": ".rail-item",
+      "app": ".m3-rail .rail-item"
+    },
+    "rail-icon": {
+      "design": ".rail-item svg.i",
+      "app": ".m3-rail .rail-item .app-icon"
+    },
+    "rail-label": {
+      "design": ".rail-item .label",
+      "app": ".m3-rail .rail-item .rail-label"
+    },
+    "topbar": {
+      "design": ".topbar",
+      "app": ".app-header"
+    },
+    "panel": {
+      "design": ".panel",
+      "app": ".layout-content .card"
+    }
+  },
+  "gate": {
+    "command": "npm run design:verify",
+    "script": "e2e/design-audit.mjs",
+    "scriptStatus": "ready",
+    "geometryTolerancePx": 2,
+    "rowWidthTolerancePx": 10,
+    "skipHeight": [],
+    "colorComposite": "white"
+  },
+  "artifacts": {
+    "contract": "design/design-contract.json",
+    "contractHuman": "design/DESIGN-CONTRACT.md",
+    "kitValues": "design/hig-kit-values.json",
+    "report": "design/render-audit/audit.md",
+    "deviations": "design/DEVIATIONS.md"
+  },
+  "skins": ["hig"],
+  "breakpoints": [1440, 1100],
+  "excludedBreakpoints": [390]
+}

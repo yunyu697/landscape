@@ -1,0 +1,919 @@
+/* 结构基础层（原 m3.css，2026-12-05 随 M3 皮肤下线改名）
+ *
+ * 现在只承担三件事：rail / header / tabs 等外壳的布局与排版骨架；
+ * 颜色与尺寸的**最终值**一律由 styles/hig.css + theme/hig.ts 覆盖。
+ * 遗留项（清理时连同 --m3-* 变量一起删）：--m3-ts-* 由 applyHigVars 以 HIG 字阶桥接、
+ * --m3-* 颜色由 HIG 调色板桥接，见 DEVIATIONS D-HIG-07。
+ */
+:root {
+  --m3-rail-width: 96px;
+  --m3-rail-expanded: 256px;
+  --m3-page-inset: 24px;
+  --m3-header-inset: 16px;
+  --m3-card-radius: 16px;
+  /* 圆角只有四档：控件 12 / 卡片 16 / 大块容器 20 / 标签胶囊 999。
+     低于 10px 的方角在这里一律不出现。 */
+  --m3-radius-control: 12px;
+  --m3-radius-card: 16px;
+  --m3-radius-block: 20px;
+  --m3-radius-chip: 999px;
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* M3 type scale：官方 md.sys.typescale 15 个角色，值为 px（由 design/vendor 的 v0_192
+   SCSS 解析而来，见 design/m3-typescale.gen.json）。变量由 applyM3Vars 逐角色写入。
+   字号/行高/字距/字重必须成组使用，不要单独挑 size。 */
+.m3-type-display-large {
+  font-size: var(--m3-ts-display-large-size);
+  line-height: var(--m3-ts-display-large-line-height);
+  letter-spacing: var(--m3-ts-display-large-tracking);
+  font-weight: var(--m3-ts-display-large-weight);
+}
+.m3-type-display-medium {
+  font-size: var(--m3-ts-display-medium-size);
+  line-height: var(--m3-ts-display-medium-line-height);
+  letter-spacing: var(--m3-ts-display-medium-tracking);
+  font-weight: var(--m3-ts-display-medium-weight);
+}
+.m3-type-display-small {
+  font-size: var(--m3-ts-display-small-size);
+  line-height: var(--m3-ts-display-small-line-height);
+  letter-spacing: var(--m3-ts-display-small-tracking);
+  font-weight: var(--m3-ts-display-small-weight);
+}
+.m3-type-headline-large {
+  font-size: var(--m3-ts-headline-large-size);
+  line-height: var(--m3-ts-headline-large-line-height);
+  letter-spacing: var(--m3-ts-headline-large-tracking);
+  font-weight: var(--m3-ts-headline-large-weight);
+}
+.m3-type-headline-medium {
+  font-size: var(--m3-ts-headline-medium-size);
+  line-height: var(--m3-ts-headline-medium-line-height);
+  letter-spacing: var(--m3-ts-headline-medium-tracking);
+  font-weight: var(--m3-ts-headline-medium-weight);
+}
+.m3-type-headline-small {
+  font-size: var(--m3-ts-headline-small-size);
+  line-height: var(--m3-ts-headline-small-line-height);
+  letter-spacing: var(--m3-ts-headline-small-tracking);
+  font-weight: var(--m3-ts-headline-small-weight);
+}
+.m3-type-title-large {
+  font-size: var(--m3-ts-title-large-size);
+  line-height: var(--m3-ts-title-large-line-height);
+  letter-spacing: var(--m3-ts-title-large-tracking);
+  font-weight: var(--m3-ts-title-large-weight);
+}
+.m3-type-title-medium {
+  font-size: var(--m3-ts-title-medium-size);
+  line-height: var(--m3-ts-title-medium-line-height);
+  letter-spacing: var(--m3-ts-title-medium-tracking);
+  font-weight: var(--m3-ts-title-medium-weight);
+}
+.m3-type-title-small {
+  font-size: var(--m3-ts-title-small-size);
+  line-height: var(--m3-ts-title-small-line-height);
+  letter-spacing: var(--m3-ts-title-small-tracking);
+  font-weight: var(--m3-ts-title-small-weight);
+}
+.m3-type-body-large {
+  font-size: var(--m3-ts-body-large-size);
+  line-height: var(--m3-ts-body-large-line-height);
+  letter-spacing: var(--m3-ts-body-large-tracking);
+  font-weight: var(--m3-ts-body-large-weight);
+}
+.m3-type-body-medium {
+  font-size: var(--m3-ts-body-medium-size);
+  line-height: var(--m3-ts-body-medium-line-height);
+  letter-spacing: var(--m3-ts-body-medium-tracking);
+  font-weight: var(--m3-ts-body-medium-weight);
+}
+.m3-type-body-small {
+  font-size: var(--m3-ts-body-small-size);
+  line-height: var(--m3-ts-body-small-line-height);
+  letter-spacing: var(--m3-ts-body-small-tracking);
+  font-weight: var(--m3-ts-body-small-weight);
+}
+.m3-type-label-large {
+  font-size: var(--m3-ts-label-large-size);
+  line-height: var(--m3-ts-label-large-line-height);
+  letter-spacing: var(--m3-ts-label-large-tracking);
+  font-weight: var(--m3-ts-label-large-weight);
+}
+.m3-type-label-medium {
+  font-size: var(--m3-ts-label-medium-size);
+  line-height: var(--m3-ts-label-medium-line-height);
+  letter-spacing: var(--m3-ts-label-medium-tracking);
+  font-weight: var(--m3-ts-label-medium-weight);
+}
+.m3-type-label-small {
+  font-size: var(--m3-ts-label-small-size);
+  line-height: var(--m3-ts-label-small-line-height);
+  letter-spacing: var(--m3-ts-label-small-tracking);
+  font-weight: var(--m3-ts-label-small-weight);
+}
+
+/* M3 navigation rail / hierarchical drawer */
+.m3-rail {
+  box-sizing: border-box;
+  width: var(--m3-rail-width);
+  flex: 0 0 var(--m3-rail-width);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 8px;
+  overflow: hidden;
+  background: var(--m3-surface-low);
+  color: var(--m3-on-surface);
+  z-index: 20;
+  transition:
+    width 0.24s cubic-bezier(0.2, 0, 0, 1),
+    flex-basis 0.24s cubic-bezier(0.2, 0, 0, 1);
+}
+.m3-rail.is-expanded {
+  width: var(--m3-rail-expanded);
+  flex-basis: var(--m3-rail-expanded);
+}
+.m3-rail .rail-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 2px 8px;
+  flex: 0 0 auto;
+}
+.m3-rail .rail-logo {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 14px;
+  background: var(--m3-primary);
+  color: var(--m3-on-primary);
+  display: grid;
+  place-items: center;
+  margin: 0 auto;
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--m3-primary) 28%, transparent);
+}
+.m3-rail.is-expanded .rail-logo {
+  margin: 0;
+}
+.m3-rail .rail-logo .landscape-mark {
+  width: 26px;
+  height: 26px;
+}
+.m3-rail .rail-brand {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.m3-rail .rail-brand strong {
+  font-size: var(--m3-ts-title-small-size);
+  font-weight: var(--m3-ts-title-small-weight);
+  line-height: var(--m3-ts-title-small-line-height);
+  letter-spacing: var(--m3-ts-title-small-tracking);
+}
+.m3-rail .rail-brand span {
+  font-size: var(--m3-ts-label-small-size);
+  font-weight: var(--m3-ts-label-small-weight);
+  line-height: var(--m3-ts-label-small-line-height);
+  letter-spacing: var(--m3-ts-label-small-tracking);
+  color: var(--m3-on-surface-variant);
+}
+.m3-rail .rail-toggle {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: var(--m3-on-surface-variant);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.m3-rail .rail-toggle:hover {
+  background: color-mix(in srgb, var(--m3-primary) 8%, transparent);
+  color: var(--m3-primary);
+}
+.m3-rail .rail-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px 0 8px;
+  scrollbar-width: thin;
+}
+.m3-rail .rail-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+.m3-rail .rail-item {
+  width: 100%;
+  max-width: 80px;
+  height: 56px;
+  margin: 0 auto;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--m3-on-surface-variant);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font: inherit;
+  font-size: var(--m3-ts-label-medium-size);
+  font-weight: var(--m3-ts-label-medium-weight);
+  letter-spacing: var(--m3-ts-label-medium-tracking);
+  line-height: var(--m3-ts-label-medium-line-height);
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    padding 0.24s ease;
+}
+.m3-rail.is-expanded .rail-item {
+  max-width: none;
+  height: 44px;
+  padding: 0 12px;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 12px;
+  font-size: var(--m3-ts-label-large-size);
+  font-weight: var(--m3-ts-label-large-weight);
+  letter-spacing: var(--m3-ts-label-large-tracking);
+  line-height: var(--m3-ts-label-large-line-height);
+  text-align: start;
+}
+.m3-rail .rail-item:hover {
+  background: color-mix(in srgb, var(--m3-primary) 8%, transparent);
+  color: var(--m3-on-surface);
+}
+.m3-rail .rail-item.on {
+  background: var(--m3-secondary-container);
+  color: var(--m3-on-secondary-container);
+}
+.m3-rail .rail-group.is-active .rail-parent {
+  color: var(--m3-on-surface);
+}
+.m3-rail .rail-group.is-active .rail-parent .n-icon {
+  color: var(--m3-primary);
+}
+.m3-rail .rail-item .n-icon {
+  opacity: 0.9;
+  transition:
+    transform 0.2s cubic-bezier(0.2, 0, 0, 1),
+    opacity 0.2s ease;
+}
+.m3-rail .rail-item:hover .n-icon,
+.m3-rail .rail-item.on .n-icon {
+  opacity: 1;
+}
+.m3-rail .rail-item.on .n-icon {
+  transform: scale(1.05);
+}
+.m3-rail .rail-label {
+  font-size: var(--m3-ts-label-small-size);
+  font-weight: var(--m3-ts-label-small-weight);
+  line-height: 1.2;
+  letter-spacing: var(--m3-ts-label-small-tracking);
+  text-align: center;
+  white-space: normal;
+  word-break: break-word;
+  max-width: 84px;
+}
+.m3-rail.is-expanded .rail-label {
+  font-size: var(--m3-ts-label-large-size);
+  line-height: var(--m3-ts-label-large-line-height);
+  letter-spacing: var(--m3-ts-label-large-tracking);
+  text-align: start;
+  max-width: none;
+}
+.m3-rail .rail-children {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 0 4px 20px;
+}
+.m3-rail .rail-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--m3-on-surface-variant);
+  font: inherit;
+  font-size: var(--m3-ts-label-medium-size);
+  font-weight: var(--m3-ts-label-medium-weight);
+  letter-spacing: var(--m3-ts-label-medium-tracking);
+  line-height: var(--m3-ts-label-medium-line-height);
+  text-align: start;
+  cursor: pointer;
+}
+.m3-rail .rail-child:hover {
+  background: color-mix(in srgb, var(--m3-primary) 7%, transparent);
+  color: var(--m3-on-surface);
+}
+.m3-rail .rail-child.on {
+  background: var(--m3-secondary-container);
+  color: var(--m3-on-secondary-container);
+  font-weight: 600;
+}
+.m3-rail .rail-child__dot {
+  width: 5px;
+  height: 5px;
+  flex: 0 0 5px;
+  border-radius: 50%;
+  background: var(--m3-outline-variant);
+}
+.m3-rail .rail-child.on .rail-child__dot {
+  background: var(--m3-primary);
+}
+.m3-rail .rail-foot {
+  margin-top: auto;
+  padding: 8px 4px;
+  font-size: var(--m3-ts-label-small-size);
+  letter-spacing: var(--m3-ts-label-small-tracking);
+  color: var(--m3-on-surface-variant);
+  text-align: center;
+  flex: 0 0 auto;
+}
+
+/* 窄屏：同一套 rail DOM 滑出成抽屉，不再另做一份 n-menu */
+.rail-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1999;
+  background: color-mix(in srgb, #000 38%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+.rail-scrim.show {
+  opacity: 1;
+  pointer-events: auto;
+}
+.m3-rail.is-mobile {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 280px;
+  max-width: 86vw;
+  flex: none;
+  height: 100vh;
+  transform: translateX(-102%);
+  transition: transform 0.24s cubic-bezier(0.2, 0, 0, 1);
+  z-index: 2000;
+  box-shadow: 0 12px 40px color-mix(in srgb, #000 28%, transparent);
+  padding-top: calc(12px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+}
+.m3-rail.is-mobile.is-expanded {
+  width: 280px;
+  max-width: 86vw;
+  flex: none;
+}
+.m3-rail.is-mobile.is-open {
+  transform: none;
+}
+
+/* M3 top app bar + access tabs */
+.app-header {
+  height: 56px !important;
+  /* One 16px inset from the rail to the first tab label, and 16px to the right edge. */
+  padding: 0 var(--m3-header-inset) 0 0 !important;
+  background: var(--m3-surface-low);
+  border-bottom: 0 !important;
+}
+.app-header .header-action {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 6px !important;
+  color: var(--m3-on-surface-variant);
+}
+.app-header .header-action:hover {
+  color: var(--m3-primary) !important;
+}
+.app-header .header-action.is-on {
+  background: var(--m3-primary-container) !important;
+  color: var(--m3-on-primary-container) !important;
+}
+.app-header .header-action .n-icon svg {
+  max-width: 16px;
+  max-height: 16px;
+}
+.m3-tabs {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  gap: 8px;
+  height: 48px;
+  border-bottom: 1px solid var(--m3-outline-divider);
+}
+.m3-tabs .page-location {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 7px;
+  padding: 0 16px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.m3-tabs .page-location__parent {
+  color: var(--m3-on-surface-variant);
+  font-size: var(--m3-ts-body-small-size);
+  line-height: var(--m3-ts-body-small-line-height);
+  font-weight: var(--m3-ts-body-small-weight);
+  letter-spacing: var(--m3-ts-body-small-tracking);
+}
+.m3-tabs .page-location__sep {
+  color: var(--m3-on-surface-variant);
+  font-size: var(--m3-ts-body-small-size);
+  line-height: var(--m3-ts-body-small-line-height);
+}
+.m3-tabs .page-location__current {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--m3-on-surface);
+  font-size: var(--m3-ts-title-medium-size);
+  font-weight: var(--m3-ts-title-medium-weight);
+  line-height: var(--m3-ts-title-medium-line-height);
+  letter-spacing: var(--m3-ts-title-medium-tracking);
+}
+.m3-tabs .tabstrip {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  overflow-x: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  scrollbar-width: none;
+}
+.m3-tabs .tabstrip::-webkit-scrollbar {
+  display: none;
+}
+.m3-tabs .m3-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  height: 48px;
+  padding: 0 16px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--m3-on-surface-variant);
+  font-size: var(--m3-ts-title-small-size);
+  font-weight: var(--m3-ts-title-small-weight);
+  letter-spacing: var(--m3-ts-title-small-tracking);
+}
+.m3-tabs .m3-tab.on {
+  color: var(--m3-on-surface);
+  font-weight: 500;
+}
+.m3-tabs .m3-tab.on::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--m3-primary);
+}
+.m3-tabs .tab-close {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: inherit;
+  opacity: 0.55;
+  font-size: var(--m3-ts-label-small-size);
+}
+.m3-tabs .tab-close:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--m3-on-surface) 10%, transparent);
+}
+.m3-tabs .tab-add {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--m3-on-surface-variant);
+  font-size: 18px;
+  cursor: pointer;
+}
+.m3-tabs .tab-add:hover {
+  background: color-mix(in srgb, var(--m3-primary) 8%, transparent);
+}
+
+/* 拓扑连线不显示文字标签，避免压在连线上 */
+.topology-flow .vue-flow__edge-textwrapper,
+.topology-flow .vue-flow__edge-text {
+  display: none;
+}
+
+/* Keep Naive content tonal: lowest container + elevation, never a 1dp outline */
+.n-card {
+  border: 0 !important;
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--m3-on-surface) 8%, transparent),
+    0 2px 6px color-mix(in srgb, var(--m3-on-surface) 5%, transparent) !important;
+}
+.n-button {
+  border: 0 !important;
+}
+
+/* Focus visibility. The M3 token reset drops naive-ui's inset focus ring, so a
+   keyboard user tabbing onto an icon-only control got no visual feedback at all
+   (measured: outline-style none, box-shadow none while :focus-visible matched).
+   One global ring here; per-view rules that need a tighter offset still win by
+   specificity. */
+.n-button:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--m3-primary);
+  outline-offset: 2px;
+}
+/* Select keeps its focus on the inner label div, which has no ring of its own. */
+.n-base-selection:has(:focus-visible) {
+  outline: 2px solid var(--m3-primary);
+  outline-offset: 2px;
+}
+
+/* Touch targets. WCAG 2.5.8 asks for 24x24, the project targets 32x32. Small
+   controls keep their visual size and the layout rhythm; only the hit area
+   grows, through a transparent pseudo-element, so nothing reflows. */
+.n-button,
+.mh-more,
+.geo-rule-link,
+.service-pill {
+  position: relative;
+}
+.n-button::after,
+.mh-more::after,
+.geo-rule-link::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 32px);
+  height: max(100%, 32px);
+  transform: translate(-50%, -50%);
+  border-radius: inherit;
+}
+/* Service pills sit in a 6px flex gap: a 32px layer would cover its neighbours,
+   24px clears AA and still fits the rhythm. */
+.service-pill::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 24px);
+  height: max(100%, 24px);
+  transform: translate(-50%, -50%);
+  border-radius: inherit;
+}
+/* Anchor titles are the entries of the settings sidebar; they get a real 32px
+   row instead of a floating layer, so the rail rhythm matches the buttons. */
+.n-anchor-link__title {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+/* Number spinners sit flush against each other with no gap, so a floating layer
+   can never clear AA there (the two would cover each other). Widen the buttons
+   themselves to 24px instead; the field is 200px wide and absorbs it. */
+.n-input-number .n-button {
+  width: 24px !important;
+  min-width: 24px;
+}
+/* Row action buttons in the connection tables are 26x28 and flush, so their
+   measured hit area came out at 23x29. Give them the same floating layer; the
+   neighbour caps the width at one grid step, which still clears 24. */
+.actions :is(a, button) {
+  position: relative;
+}
+.actions :is(a, button)::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 32px);
+  height: max(100%, 32px);
+  transform: translate(-50%, -50%);
+}
+
+/* PWA / 刘海屏安全区 */
+@media (max-width: 768px) {
+  .app-header {
+    height: calc(56px + env(safe-area-inset-top)) !important;
+    padding-top: env(safe-area-inset-top) !important;
+  }
+  .workspace {
+    top: calc(56px + env(safe-area-inset-top)) !important;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* Motion: rail, tabs, cards, page changes */
+.m3-rail,
+.rail-item,
+.rail-label,
+.m3-tabs .m3-tab,
+.m3-tabs .tab-close,
+.m3-tabs .tab-add,
+.n-card,
+.n-button {
+  transition:
+    width 0.24s cubic-bezier(0.2, 0, 0, 1),
+    flex-basis 0.24s cubic-bezier(0.2, 0, 0, 1),
+    background-color 0.24s cubic-bezier(0.2, 0, 0, 1),
+    color 0.24s cubic-bezier(0.2, 0, 0, 1),
+    border-color 0.24s cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 0.24s cubic-bezier(0.2, 0, 0, 1),
+    transform 0.18s cubic-bezier(0.2, 0, 0, 1);
+}
+.m3-rail .rail-item:active {
+  transform: scale(0.96);
+}
+.m3-tabs .m3-tab.on::after {
+  transition:
+    background-color 0.24s ease,
+    transform 0.24s ease;
+}
+/* One card shape/container across every page: legacy per-view radii must not win. */
+.n-card {
+  border-radius: var(--m3-card-radius) !important;
+  background-color: var(--m3-card-bg) !important;
+}
+.n-card:hover {
+  box-shadow: 0 6px 16px
+    color-mix(in srgb, var(--m3-on-surface) 8%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .m3-rail .rail-item,
+  .m3-tabs .m3-tab,
+  .n-card,
+  .n-button {
+    transition: none;
+  }
+}
+
+/* 控件与页签的形状数值属皮肤层（DPP §7.1），见 styles/hig.css 的 controls 段。
+   这里只保留与形状无关的表面色，避免旧皮肤的硬编码圆角压过 HIG 令牌。 */
+.n-tabs .n-tabs-rail {
+  background-color: var(--m3-surface-high) !important;
+}
+.n-tabs .n-tabs-tab--active {
+  background-color: var(--m3-surface-lowest) !important;
+  color: var(--m3-on-surface) !important;
+  box-shadow: 0 1px 2px
+    color-mix(in srgb, var(--m3-on-surface) 10%, transparent);
+}
+.n-tag {
+  border-radius: 999px !important;
+}
+/* 标签形状收敛：任何一处自写的小圆角小片都归到同一枚胶囊，防止方角回潮 */
+.app-chip,
+.app-state-chip,
+.impact-chip,
+.stat-chip,
+.metric-chip,
+.record-type,
+.mt-zone,
+.mt-meta,
+.usage-bar-container,
+.usage-bar-fill,
+.cpu-core-fill,
+.topology-node__metric-row {
+  border-radius: var(--m3-radius-chip, 999px) !important;
+}
+.n-alert {
+  border-radius: 16px !important;
+}
+.n-popover,
+.n-dropdown-menu,
+.n-base-select-menu {
+  border-radius: 16px !important;
+}
+
+/* Shared empty area while a list request is still in flight. */
+.list-loading-placeholder {
+  min-height: 180px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Wide data tables scroll inside the page instead of widening it. */
+.table-page {
+  width: 100%;
+  min-width: 0;
+}
+.table-scroll {
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+/* Tables share the card corner language; clip the white header/row surfaces
+   instead of leaving square edges inside the rounded page surfaces. */
+.n-data-table {
+  border-radius: var(--m3-card-radius) !important;
+  clip-path: inset(0 round var(--m3-card-radius));
+}
+
+/* Preset-card dialogs must stay inside the viewport and scroll their body,
+   so the footer actions remain reachable on short or narrow screens. */
+.n-modal.n-card {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 24px);
+  max-width: calc(100vw - 24px) !important;
+}
+.n-modal.n-card > .n-card-header,
+.n-modal.n-card > .n-card__footer {
+  flex: 0 0 auto;
+}
+.n-modal.n-card > .n-card-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Shared card detail layout: tonal summary block, labelled fields and chips.
+   Applied where a card previously used a bordered descriptions table. */
+.m3-detail-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.m3-detail-summary {
+  display: grid;
+  gap: 12px;
+}
+.m3-detail-cell {
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--m3-surface-container);
+}
+.m3-detail-label {
+  margin-bottom: 4px;
+  color: var(--m3-on-surface-variant);
+  font-size: var(--m3-ts-label-medium-size);
+  font-weight: var(--m3-ts-label-medium-weight);
+  letter-spacing: var(--m3-ts-label-medium-tracking);
+  line-height: var(--m3-ts-label-medium-line-height);
+}
+.m3-detail-value {
+  font-size: var(--m3-ts-body-medium-size);
+  line-height: var(--m3-ts-body-medium-line-height);
+  overflow-wrap: anywhere;
+}
+.m3-detail-value-lg {
+  font-size: var(--m3-ts-title-medium-size);
+  font-weight: var(--m3-ts-title-medium-weight);
+  line-height: var(--m3-ts-title-medium-line-height);
+}
+.m3-detail-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.m3-detail-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.m3-detail-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: var(--m3-surface-container);
+  font-size: var(--m3-ts-label-large-size);
+  font-weight: var(--m3-ts-label-large-weight);
+  line-height: var(--m3-ts-label-large-line-height);
+}
+.m3-detail-mono {
+  font-family: var(--font-mono);
+}
+
+/* Card headers keep a readable title row on narrow screens: title takes a
+   full row and the action buttons wrap underneath it. */
+/* Keep a readable title even when a card carries many header actions:
+   cap the extra area and let its buttons wrap instead of squeezing the title. */
+.m3-detail-card .n-card-header__extra {
+  min-width: 0;
+  max-width: calc(100% - 150px);
+}
+.m3-detail-card .n-card-header__extra > .n-flex {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 8px;
+}
+
+/* Cards with many header actions put the action row underneath the title,
+   so the title never has to truncate to make room. */
+.m3-detail-card--stacked-header .n-card-header {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.m3-detail-card--stacked-header .n-card-header__main {
+  flex: 1 0 100% !important;
+  width: 100% !important;
+  min-width: 0;
+}
+.m3-detail-card--stacked-header .n-card-header__extra {
+  width: 100%;
+  max-width: 100% !important;
+  margin-left: 0;
+}
+.m3-detail-card--stacked-header .n-card-header__extra > .n-flex {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  row-gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .m3-detail-card .n-card-header {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .m3-detail-card .n-card-header__main {
+    flex: 1 0 100% !important;
+    width: 100% !important;
+    min-width: 0;
+  }
+  .m3-detail-card .n-card-header__extra {
+    width: 100%;
+    max-width: 100% !important;
+    margin-left: 0;
+  }
+  .m3-detail-card .n-card-header__extra .n-flex {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+
+/* Card action bars are part of the tonal card surface, not a white strip. */
+.n-card > .n-card__action {
+  background-color: transparent !important;
+  border-top-color: color-mix(in srgb, var(--m3-on-surface) 10%, transparent);
+}
+
+/* Empty states are a one-line explanation: keep the stock graphic small and
+   quiet, and render the copy in the secondary text colour so it stays legible
+   on both light and dark surfaces. Page-level max-width is left to the owning
+   view. */
+.n-empty .n-empty__icon {
+  opacity: 0.55;
+  transform: scale(0.85);
+}
+
+.n-empty .n-empty__description {
+  margin-top: 4px;
+  color: var(--m3-on-surface-variant);
+  font-size: var(--m3-ts-body-medium-size);
+  line-height: var(--m3-ts-body-medium-line-height);
+}
+
+/* Inside a table the empty row is a continuation of the header, not a
+   standalone illustration: drop the graphic and tighten the block so the
+   table still reads as one unit. */
+.n-data-table .n-empty {
+  padding: 16px 0;
+}
+
+.n-data-table .n-empty .n-empty__icon {
+  display: none;
+}
+
+.n-empty .n-empty__extra {
+  margin-top: 12px;
+}

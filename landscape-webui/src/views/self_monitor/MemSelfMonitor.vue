@@ -510,7 +510,7 @@ onMounted(() => {
             />
             <n-empty
               v-else
-              :description="t('self_monitor.mem.no_data')"
+              :description="t('self_monitor.mem.live_empty')"
               style="height: 320px; justify-content: center"
             />
           </n-card>
@@ -636,7 +636,7 @@ onMounted(() => {
             />
             <n-empty
               v-else-if="historyLoaded"
-              :description="t('self_monitor.mem.no_data')"
+              :description="t('self_monitor.mem.history_empty')"
               style="flex: 1; justify-content: center"
             />
             <n-flex

@@ -23,6 +23,29 @@ const is_down = computed(() => {
   );
 });
 
+const status_text = computed(() => {
+  if (dockerStatus.docker_status.t === "failed") {
+    return t("docker.docker_status.failed");
+  }
+  if (dockerStatus.docker_status.t === "stop") {
+    return t("docker.docker_status.stopped");
+  }
+  // 服务在跑、但拿不到容器列表（没有 docker CLI 或 socket 权限）时，不能再写「运行中」，
+  // 否则同一行里「运行中」和「客户端不可用」互相打脸。
+  if (dockerStatus.container_error) {
+    return t("docker.docker_status.client_only");
+  }
+  return t("docker.docker_status.running", {
+    count: dockerStatus.container_summarys.length,
+  });
+});
+
+const dot_color = computed(() =>
+  dockerStatus.container_error
+    ? themeVars.value.warningColor
+    : get_service_status_color(dockerStatus.docker_status, themeVars),
+);
+
 async function start() {
   await start_docker_service();
 }
@@ -31,12 +54,12 @@ async function stop() {
 }
 </script>
 <template>
-  <n-card content-style="display: flex;">
+  <n-card
+    class="m3-detail-card docker-status-card"
+    content-style="display: flex; align-items: center; padding: 12px 20px;"
+  >
     <template #header>
-      <n-icon
-        :color="get_service_status_color(dockerStatus.docker_status, themeVars)"
-        size="16"
-      >
+      <n-icon :color="dot_color" size="16">
         <DotMark />
       </n-icon>
       Docker
@@ -63,11 +86,22 @@ async function stop() {
         </n-popconfirm>
       </n-flex>
     </template>
-    <n-flex justify="center" align="center" style="flex: 1">
-      <n-empty description="TODO"> </n-empty>
-    </n-flex>
-    <!-- // TODO 展示使用资源
-    {{ dockerStatus.docker_status }} -->
+    <n-spin
+      :show="dockerStatus.initial_loading"
+      :description="t('common.loading')"
+      :content-style="{
+        visibility: dockerStatus.initial_loading ? 'hidden' : 'visible',
+      }"
+      style="width: 100%"
+    >
+      <n-flex
+        align="center"
+        :size="10"
+        style="min-height: 32px; flex-wrap: wrap"
+      >
+        <n-text depth="3">{{ status_text }}</n-text>
+      </n-flex>
+    </n-spin>
     <!-- <template #footer> #footer </template>
     <template #action> #action </template> -->
     <DockerImageDrawer v-model:show="show_image_drawer" />

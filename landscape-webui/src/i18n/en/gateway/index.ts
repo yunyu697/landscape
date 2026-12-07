@@ -92,5 +92,7 @@ export default {
 
   // Card
   no_rules: "No gateway rules",
+  rules_empty:
+    "No gateway rules yet. Create one to forward requests by domain (or SNI) to an upstream, which is how an internal service gets exposed on a port.",
   add_domain: "Add Domain",
 };

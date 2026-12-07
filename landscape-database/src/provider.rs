@@ -124,6 +124,12 @@ impl LandscapeDBServiceProvider {
         Self { database }
     }
 
+    /// 给需要直接读写独立表（例如 update_jobs 审计行）的运行时模块用。
+    /// 连接是克隆的 sqlx pool，不会新建数据库。
+    pub fn db(&self) -> DatabaseConnection {
+        self.database.clone()
+    }
+
     #[cfg(test)]
     pub(crate) fn database(&self) -> DatabaseConnection {
         self.database.clone()

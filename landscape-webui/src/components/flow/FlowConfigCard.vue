@@ -133,31 +133,6 @@ const show_remark = computed(
       </n-flex> -->
     </template>
 
-    <!-- <n-descriptions bordered :column="1" label-placement="left">
-      <n-descriptions-item label="入口规则">
-        <n-tag v-if="config.flow_match_rules.length > 0" :bordered="false">
-          {{
-            `${
-              config.flow_match_rules[0].vlan_id
-                ? `${config.flow_match_rules[0].vlan_id}@`
-                : ""
-            }${config.flow_match_rules[0].ip}`
-          }}
-        </n-tag>
-        <n-empty :show-icon="false" v-else description="没有入口规则">
-        </n-empty>
-      </n-descriptions-item>
-      <n-descriptions-item label="分流出口">
-
-        <n-tag v-for="each in config.flow_targets" :bordered="false">
-          {{ each.t === "netns" ? each.container_name : each.name }}
-          <template #icon>
-            <n-icon :component="each.t === 'netns' ? Docker : NetworkWired" />
-          </template>
-        </n-tag>
-      </n-descriptions-item>
-    </n-descriptions> -->
-
     <n-flex
       align="center"
       justify="center"

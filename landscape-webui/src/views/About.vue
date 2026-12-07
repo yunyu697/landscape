@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { Book, LogoGithub, Renew, UserAvatar } from "@vicons/carbon";
+import {
+  CONTRIBUTORS_FALLBACK,
+  CONTRIBUTORS_SNAPSHOT_DATE,
+} from "@/data/contributors-fallback";
 
 interface GitHubContributor {
   id?: number;
@@ -19,6 +23,8 @@ interface GitHubRepository {
 }
 
 const REPOSITORY_URL = "https://github.com/ThisSeanZhang/landscape";
+const REPOSITORY_CONTRIBUTORS_PAGE_URL =
+  "https://github.com/ThisSeanZhang/landscape/graphs/contributors";
 const ORGANIZATION_URL = "https://github.com/landscape-router";
 const ORGANIZATION_REPOSITORIES_URL =
   "https://api.github.com/orgs/landscape-router/repos";
@@ -35,6 +41,14 @@ const { t } = useI18n();
 const contributors = ref<GitHubContributor[]>([]);
 const loading = ref(false);
 const failed = ref(false);
+// 失败时用内置快照兜底：读者至少能看到人，也能跳到 GitHub 看全部
+const usingFallback = ref(false);
+// 离线时头像域名同样取不到，n-avatar 的 #fallback 在这种中止的请求上不触发，
+// 会留下一片破图；这里自己记失败，换成占位图标。
+const failedAvatars = reactive(new Set<string | number>());
+function markAvatarFailed(key: string | number) {
+  failedAvatars.add(key);
+}
 let requestController: AbortController | undefined;
 const windowWidth = ref(window.innerWidth);
 
@@ -117,6 +131,7 @@ async function loadContributors() {
   requestController = controller;
   loading.value = true;
   failed.value = false;
+  usingFallback.value = false;
 
   try {
     const repositories = await fetchAllPages<GitHubRepository>(
@@ -181,8 +196,9 @@ async function loadContributors() {
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") return;
-    contributors.value = [];
+    contributors.value = [...CONTRIBUTORS_FALLBACK];
     failed.value = true;
+    usingFallback.value = true;
     console.error(error);
   } finally {
     if (requestController === controller) loading.value = false;
@@ -295,6 +311,26 @@ onBeforeUnmount(() => {
         </n-tooltip>
       </div>
 
+      <n-alert
+        v-if="usingFallback"
+        type="warning"
+        :bordered="false"
+        class="contributors-fallback"
+      >
+        <template #header>{{ t("about.fallback_title") }}</template>
+        <div>
+          {{ t("about.fallback_note", { date: CONTRIBUTORS_SNAPSHOT_DATE }) }}
+          <a
+            :href="REPOSITORY_CONTRIBUTORS_PAGE_URL"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="contributors-fallback__link"
+          >
+            {{ t("about.view_on_github") }}
+          </a>
+        </div>
+      </n-alert>
+
       <div v-if="loading && !contributors.length" class="contributors-grid">
         <n-card v-for="index in skeletonCount" :key="index" size="small">
           <n-flex vertical align="center" :size="12">
@@ -305,7 +341,7 @@ onBeforeUnmount(() => {
       </div>
 
       <n-result
-        v-else-if="failed"
+        v-else-if="failed && !contributors.length"
         status="error"
         :title="t('about.load_failed')"
         :description="t('about.load_failed_description')"
@@ -337,21 +373,23 @@ onBeforeUnmount(() => {
         >
           <n-card size="small" hoverable class="contributor-card">
             <n-flex vertical align="center" :size="10">
-              <n-avatar
-                v-if="contributor.avatar_url"
-                round
-                lazy
-                :size="72"
+              <img
+                v-if="
+                  contributor.avatar_url &&
+                  !failedAvatars.has(contributorKey(contributor, index))
+                "
+                class="contributor-avatar"
                 :src="contributor.avatar_url"
-                object-fit="cover"
+                :alt="contributorName(contributor)"
+                loading="lazy"
+                @error="markAvatarFailed(contributorKey(contributor, index))"
+              />
+              <span
+                v-else
+                class="contributor-avatar contributor-avatar--fallback"
               >
-                <template #fallback>
-                  <n-icon size="32"><UserAvatar /></n-icon>
-                </template>
-              </n-avatar>
-              <n-avatar v-else round :size="72">
                 <n-icon size="32"><UserAvatar /></n-icon>
-              </n-avatar>
+              </span>
               <n-ellipsis class="contributor-name">
                 {{ contributorName(contributor) }}
               </n-ellipsis>
@@ -402,15 +440,15 @@ p {
 
 h1 {
   margin-bottom: 8px;
-  font-size: 30px;
-  line-height: 1.2;
-  letter-spacing: 0;
+  font-size: var(--hig-ts-17);
+  line-height: 22px;
+  font-weight: 600;
 }
 
 h2 {
-  font-size: 20px;
-  line-height: 1.3;
-  letter-spacing: 0;
+  font-size: var(--hig-ts-15);
+  line-height: 20px;
+  font-weight: 600;
 }
 
 .product-copy p,
@@ -448,6 +486,36 @@ h2 {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 12px;
+}
+
+.contributors-fallback {
+  margin-bottom: 14px;
+  border-radius: 12px;
+}
+
+.contributor-avatar {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--m3-surface-container);
+  color: var(--m3-on-surface-variant);
+}
+
+.contributors-fallback__link {
+  margin-left: 6px;
+  white-space: nowrap;
+  color: var(--m3-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.contributors-fallback__link:focus-visible {
+  outline: 2px solid var(--m3-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .contributor-link {

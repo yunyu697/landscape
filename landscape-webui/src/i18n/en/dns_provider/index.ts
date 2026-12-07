@@ -9,4 +9,6 @@ export default {
   provider_profile: "Provider Profile",
   provider_profile_required: "Provider profile is required",
   provider_validation_failed: "DNS provider credential validation failed",
+  profile_empty:
+    "No DNS provider profiles yet. Add one (Cloudflare, Aliyun, DNSPod, etc.) with valid credentials so certificates and DDNS can write TXT / A records automatically.",
 };

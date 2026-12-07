@@ -8,6 +8,25 @@ import {
 } from "@/api/sys/config";
 import i18n from "@/i18n";
 
+export type HigThemeMode = "light" | "dark" | "system";
+
+/** 只存明暗；M3 时代的 scheme 字段读出来直接丢弃（M3 皮肤已下线） */
+const THEME_PREF_KEY = "landscape.theme";
+const LEGACY_M3_PREF_KEY = "landscape.m3.theme";
+
+function readThemeMode(): HigThemeMode {
+  try {
+    const raw = JSON.parse(localStorage.getItem(THEME_PREF_KEY) || "{}");
+    if (["light", "dark", "system"].includes(raw.mode)) return raw.mode;
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_M3_PREF_KEY) || "{}");
+    return ["light", "dark", "system"].includes(legacy.mode)
+      ? legacy.mode
+      : "light";
+  } catch {
+    return "light";
+  }
+}
+
 function normalizeLanguage(lang?: string, fallback: string = "zh"): string {
   if (!lang) return fallback;
   if (lang === "zh-CN" || lang.startsWith("zh")) return "zh";
@@ -20,6 +39,7 @@ export const usePreferenceStore = defineStore("preference", () => {
   const timezone = ref<string | undefined>(undefined);
   const theme = ref<string | undefined>(undefined);
   const expectedHash = ref<string>("");
+  const themeMode = ref<HigThemeMode>(readThemeMode());
 
   async function loadPreference() {
     try {
@@ -77,10 +97,30 @@ export const usePreferenceStore = defineStore("preference", () => {
     }
   });
 
+  function setThemeMode(mode: HigThemeMode) {
+    themeMode.value = mode;
+    saveThemePref();
+  }
+
+  function saveThemePref() {
+    try {
+      localStorage.setItem(
+        THEME_PREF_KEY,
+        JSON.stringify({ mode: themeMode.value }),
+      );
+    } catch {
+      /* storage may be unavailable */
+    }
+  }
+
+  watch(themeMode, saveThemePref);
+
   return {
     language,
     timezone,
     theme,
+    themeMode,
+    setThemeMode,
     expectedHash,
     loadPreference,
     loadPreferenceForEdit,

@@ -9,6 +9,8 @@ export default {
   switch_to_right: "Switch to right",
   switch_to_bottom: "Switch to bottom",
   fullscreen: "Full screen",
+  open_panel: "Open terminal",
+  close_panel: "Collapse terminal",
   exit_fullscreen: "Exit full screen",
   dock_mode: "Dock Mode",
   float_mode: "Float Mode",

@@ -90,25 +90,6 @@ function queryNumber(value: unknown) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-// System-wide summary
-const systemStats = computed(() => {
-  const stats = {
-    ingressBps: 0,
-    egressBps: 0,
-    ingressPps: 0,
-    egressPps: 0,
-    count: 0,
-  };
-  connections.value.forEach((item) => {
-    stats.ingressBps += item.ingress_bps || 0;
-    stats.egressBps += item.egress_bps || 0;
-    stats.ingressPps += item.ingress_pps || 0;
-    stats.egressPps += item.egress_pps || 0;
-    stats.count++;
-  });
-  return stats;
-});
-
 // Calculate filtered and sorted connection metrics
 const filteredConnectMetrics = computed(() => {
   const filtered = connections.value.filter((item) => {
@@ -208,36 +189,8 @@ onMounted(() => {
       :bordered="false"
       style="margin-bottom: 12px; background-color: #f9f9f910"
     >
-      <n-flex align="center" justify="space-between">
+      <n-flex align="center">
         <ConnectViewSwitcher />
-
-        <n-flex align="center" size="large" class="system-totals">
-          <n-flex align="center" size="small">
-            <span style="color: #888; font-size: 13px"
-              >{{ $t("metric.connect.stats.total_active_conns") }}:</span
-            >
-            <span style="font-weight: bold">{{ systemStats.count }}</span>
-          </n-flex>
-          <n-divider vertical />
-          <n-flex align="center" size="small">
-            <span style="color: #888; font-size: 13px"
-              >{{ $t("metric.connect.stats.total_egress") }}:</span
-            >
-            <span :style="{ fontWeight: 'bold', color: themeVars.infoColor }">{{
-              formatRate(systemStats.egressBps)
-            }}</span>
-          </n-flex>
-          <n-divider vertical />
-          <n-flex align="center" size="small">
-            <span style="color: #888; font-size: 13px"
-              >{{ $t("metric.connect.stats.total_ingress") }}:</span
-            >
-            <span
-              :style="{ fontWeight: 'bold', color: themeVars.successColor }"
-              >{{ formatRate(systemStats.ingressBps) }}</span
-            >
-          </n-flex>
-        </n-flex>
       </n-flex>
     </n-card>
 
@@ -434,20 +387,6 @@ onMounted(() => {
   }
   .live-page :deep(.connection-list) {
     min-height: 180px;
-  }
-  .system-totals {
-    display: grid !important;
-    width: 100%;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px !important;
-  }
-  .system-totals > .n-flex {
-    flex-direction: column !important;
-    align-items: flex-start !important;
-    gap: 2px !important;
-  }
-  .system-totals > .n-divider {
-    display: none;
   }
   .live-filters {
     display: grid;

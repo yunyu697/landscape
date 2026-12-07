@@ -29,6 +29,14 @@ pub trait RouteTableDataplane: Send + Sync {
     /// Drop all IPv6 WAN target slots of `flow_id`.
     fn del_wan_slots_v6(&self, flow_id: FlowId);
 
+    /// Replace the LAN-only default slots. Only `tc_lan_ingress` consults
+    /// these; WAN egress keeps using `replace_wan_slots_v4(0, ..)`.
+    fn replace_lan_default_slots_v4(&self, _targets: &[(WanRouteTarget, u32)]) {}
+
+    /// Drop the LAN-only default slots, falling back to the normal flow-0
+    /// target.
+    fn del_lan_default_slots_v4(&self) {}
+
     /// Replace the kernel IPv4 default route with the weighted nexthops
     /// derived from the WAN route state; an empty slice leaves the kernel
     /// default route untouched (landscape never deletes a route it may not

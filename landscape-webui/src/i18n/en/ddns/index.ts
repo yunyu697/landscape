@@ -65,4 +65,6 @@ export default {
     "Wildcard records such as *.example.com are supported. When creating jobs you can enter multiple domains and each line will create an independent DDNS job.",
   zone_records_hint:
     "One DDNS job manages one zone such as example.com. Enter relative record names: root for the zone root, home for home.example.com, and * for the wildcard record. The UI will convert root to {'@'} when saving. Duplicate record names are not allowed.",
+  job_empty:
+    "No DDNS jobs yet. Create one to keep a domain record pointed at the current public address of a WAN or a specific device.",
 };

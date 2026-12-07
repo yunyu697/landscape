@@ -35,6 +35,7 @@ export default {
   trace: {
     title: "Flow Trace",
     step1_title: "Step 1: Match source client",
+    toggle_source_mode: "Switch source input mode",
     step2_title: "Step 2: Query destination",
     select_device_placeholder: "Select an enrolled device",
     src_ipv4_optional: "Source IPv4 (optional)",

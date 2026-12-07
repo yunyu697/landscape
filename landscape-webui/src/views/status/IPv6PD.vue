@@ -45,7 +45,11 @@ async function get_info() {
     </n-flex>
     <n-flex v-if="infos.length > 0">
       <n-grid x-gap="12" y-gap="10" cols="1 600:2 1200:3 1600:3">
-        <n-grid-item v-for="(data, index) in infos" :key="index">
+        <n-grid-item
+          v-for="(data, index) in infos"
+          :key="index"
+          style="display: flex"
+        >
           <IAPrefixInfoCard
             :prefix_status="data.value"
             :iface_name="data.label"
@@ -53,7 +57,11 @@ async function get_info() {
         </n-grid-item>
       </n-grid>
     </n-flex>
-    <n-empty style="flex: 1" v-else></n-empty
+    <n-empty
+      v-else
+      style="flex: 1"
+      :description="t('network.ipv6pd_empty')"
+    ></n-empty
   ></n-flex>
 
   <!-- {{ infos }} -->

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useFrontEndStore } from "@/stores/front_end_config";
-import { IosEye, IosEyeOff } from "@vicons/ionicons4";
+import AppIcon from "@/components/icons/AppIcon.vue";
 import { useI18n } from "vue-i18n";
 
 const frontEndStore = useFrontEndStore();
@@ -10,43 +10,25 @@ const { t } = useI18n();
   <n-popover trigger="hover">
     <template #trigger>
       <n-button
-        v-if="frontEndStore.presentation_mode"
-        text
-        style="font-size: 24px"
+        quaternary
+        circle
+        class="header-action"
+        :class="{ 'is-on': frontEndStore.presentation_mode }"
+        :aria-label="t('common.privacy_mode')"
         @click="
           frontEndStore.presentation_mode = !frontEndStore.presentation_mode
         "
       >
-        <n-icon>
-          <IosEyeOff />
-        </n-icon>
-      </n-button>
-      <n-button
-        v-else
-        text
-        style="font-size: 24px"
-        @click="
-          frontEndStore.presentation_mode = !frontEndStore.presentation_mode
-        "
-      >
-        <n-icon>
-          <IosEye />
-        </n-icon>
+        <template #icon>
+          <AppIcon
+            :role="frontEndStore.presentation_mode ? 'eye-off' : 'eye'"
+            :size="18"
+          />
+        </template>
       </n-button>
     </template>
     <span>
-      {{ t("common.switch_current") }}
-      <n-button
-        style="cursor: default; pointer-events: none"
-        @click.stop="() => {}"
-        text
-        target="_blank"
-        type="primary"
-      >
-        {{ t("common.privacy_mode") }}
-      </n-button>
-      <br />
-      {{ t("common.privacy_mode_desc") }}
+      {{ t("common.privacy_mode_hint") }}
     </span>
   </n-popover>
 </template>

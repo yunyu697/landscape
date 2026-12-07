@@ -217,7 +217,10 @@ async function append_import_rules() {
           </template>
           <template #default="{ value, index }">
             <n-flex style="flex: 1" :wrap="false">
-              <n-button @click="changeCurrentRuleType(value, index)">
+              <n-button
+                :aria-label="t('common.switch_type')"
+                @click="changeCurrentRuleType(value, index)"
+              >
                 <n-icon>
                   <ChangeCatalog />
                 </n-icon>

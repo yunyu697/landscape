@@ -22,6 +22,14 @@ const props = defineProps<{
 }>();
 
 const summary = ref<DnsSummaryResponse | null>(null);
+// 与概览 DNS 卡同口径（LS-38）：零流量或全命中缓存时后端延迟字段回 0.0，
+// 显示 "0.0" 会被读成"延迟极低"，改为 —。
+const latencyEmpty = computed(() => {
+  const s = summary.value;
+  if (!s) return true;
+  if (s.total_effective_queries === 0) return true;
+  return s.total_queries > 0 && s.cache_hit_count >= s.total_queries;
+});
 const loading = ref(true);
 const { t } = useI18n();
 const themeVars = useThemeVars();
@@ -227,7 +235,9 @@ defineExpose({ refresh: loadSummary, failed });
       <div class="summary-stat stat-blocks">
         <span class="stat-label">{{ t("metric.dns.dash.block_rate") }}</span>
         <strong class="stat-value">{{
-          summary ? calculatePercent(summary.block_count) + "%" : "—"
+          summary && summary.total_queries > 0
+            ? calculatePercent(summary.block_count) + "%"
+            : "—"
         }}</strong>
         <div class="details">
           <span
@@ -243,7 +253,7 @@ defineExpose({ refresh: loadSummary, failed });
         <div class="latency-stats">
           <div v-for="stat in dnsLatencyStats" :key="stat.field">
             <strong :style="{ color: themeVars[stat.color] }">{{
-              summary?.[stat.field]?.toFixed(1) ?? "—"
+              latencyEmpty ? "—" : (summary?.[stat.field]?.toFixed(1) ?? "—")
             }}</strong>
             <span>{{ t(stat.label) }}</span>
           </div>
@@ -325,7 +335,7 @@ defineExpose({ refresh: loadSummary, failed });
         <n-empty
           v-else-if="!list.data?.length"
           size="small"
-          :description="t('metric.dns.dash.no_data')"
+          :description="t('metric.dns.dash.list_empty')"
         />
         <ol v-else>
           <li v-for="item in list.data" :key="item.name">
@@ -377,7 +387,7 @@ defineExpose({ refresh: loadSummary, failed });
 .panel {
   background: v-bind("themeVars.cardColor");
   border: 1px solid v-bind("themeVars.dividerColor");
-  border-radius: 8px;
+  border-radius: var(--hig-r-7, 7px);
 }
 .summary-strip,
 .analytics-grid,
@@ -388,7 +398,7 @@ defineExpose({ refresh: loadSummary, failed });
 }
 .summary-stat {
   min-width: 0;
-  padding: 16px 18px;
+  padding: 16px;
   background: color-mix(
     in srgb,
     var(--accent) 7%,
@@ -457,7 +467,7 @@ defineExpose({ refresh: loadSummary, failed });
   grid-column: span 2;
 }
 .panel {
-  padding: 16px 18px;
+  padding: 16px;
   min-width: 0;
 }
 .panel h3 {
@@ -523,6 +533,10 @@ defineExpose({ refresh: loadSummary, failed });
 }
 .ranking-panel :deep(.n-empty) {
   padding: 28px 0;
+}
+.ranking-panel :deep(.n-empty__description) {
+  margin: 0 auto;
+  font-size: 12px;
 }
 .ranking-note {
   display: block;

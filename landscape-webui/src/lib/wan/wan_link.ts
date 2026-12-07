@@ -9,6 +9,20 @@ import type {
 /** Placeholder for links that have not been persisted yet (server assigns). */
 export const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
 
+/**
+ * mihomo TUN 的显示名。它不落 wan_links 表（网卡由应用自己建），
+ * 但会以固定 UUID 注册成路由目标，所以流规则里点得出来，列表里也得认得出来。
+ * UUID 由后端下发（`GET /apps/mihomo/tun-link`），前端不写死，避免两边常量对不上。
+ */
+export const APP_TUN_LINK_LABEL = "mihomo TUN";
+
+let app_tun_link_id = "";
+
+/** 由 wan_link store 在加载时写入；尚未加载时，TUN 链路只能按普通链路查表。 */
+export function set_app_tun_link_id(id: string | null | undefined) {
+  app_tun_link_id = id ?? "";
+}
+
 export const DEFAULT_NAT_RANGE_START = 32768;
 export const DEFAULT_NAT_RANGE_END = 65535;
 export const DEFAULT_CLAMP_SIZE = 1492;
@@ -118,6 +132,9 @@ export function link_label(
   links: WanLink[],
   link_id: string | null | undefined,
 ): string {
+  if (app_tun_link_id && link_id === app_tun_link_id) {
+    return APP_TUN_LINK_LABEL;
+  }
   const link = links.find((l) => l.id === link_id);
   if (link) {
     return link.name || link.section_iface_name();

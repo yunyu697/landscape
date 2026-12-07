@@ -73,6 +73,106 @@ sudo lkit
 
 The manual steps below remain available if you prefer to install by hand.
 
+### Debian package and migration
+
+For Debian 13.x, build or install the `.deb` and use the migration tool before changing Debian releases:
+
+```bash
+sudo apt install ./landscape-router_0.29.0_amd64.deb
+sudo landscape-migrate export --with-token --output /root/landscape-before-upgrade.tar.gz
+sudo landscape-migrate verify /root/landscape-before-upgrade.tar.gz
+```
+
+The package declares runtime dependencies with `dpkg-shlibdeps`, checks kernel/BTF in `preinst`, warns on a major Debian upgrade through an apt hook, and never starts the service before host-network takeover. Full path: [docs/UPGRADE.en.md](./docs/UPGRADE.en.md) / [docs/UPGRADE.zh.md](./docs/UPGRADE.zh.md).
+
+> **Manual install on a stock Linux host: Landscape must own the network stack.**
+> A plain `apt install debian` box still has NetworkManager / systemd-networkd / systemd-resolved running. They keep managing the same NICs, which produces duplicate DHCP leases, two default routes, and 53-port collisions with the built-in DNS. Use the wrapper below instead of starting the binary directly — it performs a recorded, reversible host-network takeover.
+
+### Install with host takeover (recommended for manual installs)
+
+```bash
+# binary + extracted static assets prepared locally
+sudo ./scripts/install.sh --binary ./landscape-webserver --static-dir ./static
+```
+
+What it does:
+
+1. Checks kernel ≥ 6.12 and BTF.
+2. Installs the binary and frontend assets into `/root/.landscape-router`.
+3. Runs `scripts/hostnet.sh takeover`: marks the target NICs unmanaged in NetworkManager, backs up and removes `systemd-networkd` configs, comments out `ifupdown` stanzas, disables `dhcpcd`, releases port 53 from `systemd-resolved`, disables `ufw`, then flushes stale IPv4 addresses/routes so Landscape can hand out its own.
+4. Writes the systemd unit and starts the service.
+
+Every change is recorded in `/var/lib/landscape-hostnet/state`, so it can be rolled back exactly.
+
+```bash
+sudo ./scripts/hostnet.sh status                 # inspect current host-side state
+sudo ./scripts/hostnet.sh takeover               # takeover only (no service start)
+sudo ./scripts/hostnet.sh restore                # roll back to the pre-takeover state
+sudo ./scripts/uninstall.sh [--purge]            # stop service, remove unit, roll back hostnet
+```
+
+If the target NIC also carries your SSH session, takeover/restore automatically re-execs itself inside a transient systemd unit, so clearing addresses does not abort the operation. Expect a short connectivity drop while Landscape re-acquires the WAN address.
+
+#### Stopping the service vs rolling back: restore first
+
+Takeover points `/etc/resolv.conf` at `127.0.0.1` (DNS is served by Landscape itself). If you run `systemctl stop landscape` alone, the host instantly loses DNS and `curl`/`apt`/`ping` on names fail with "could not resolve host" — it looks like broken networking, but it is just a nameserver pointing at a listener that is gone.
+
+Do it in this order:
+
+```bash
+systemctl stop landscape
+bash scripts/hostnet.sh restore     # restores NM/networkd/ifupdown/dhcpcd/resolved/ufw and the original resolv.conf
+```
+
+`uninstall.sh` already follows this order; copy it when doing it by hand. The reverse order (restore, then stop) is fine too — restore does not depend on the service state.
+
+#### Management access: keep it alive with static NAT while the WAN chain is on
+
+Landscape is a router. The moment the WAN route service is enabled, the eBPF WAN chain owns the ingress path of that NIC and redirects it into the LAN, so **the host's own SSH and 6443 stop answering on the WAN side**. That is the router posture, not a bug.
+
+The only traffic that still gets through is static NAT — DNAT a WAN port to the LAN gateway address, which is the host itself. So the management ports have to map to themselves:
+
+```bash
+sudo ./scripts/hostnet.sh mgmt                    # create both keep-alive mappings (idempotent)
+sudo ./scripts/hostnet.sh mgmt --mgmt-ports '22 9000'   # keep additional ports alive
+```
+
+Two mappings are created by default:
+
+- `WAN 22 -> 192.168.5.1:22`: SSH survives on the WAN side;
+- `WAN 8443 -> 192.168.5.1:6443`: the UI stays reachable from the WAN side.
+
+`install.sh` calls `mgmt` automatically once the service is up and 6443 is listening, and `hostnet.sh guard` tops it up on a successful check, so a normal install needs no manual step.
+
+> Gotcha: the eBPF NAT table is keyed by **LAN port**, so one LAN port can only carry one WAN port. Do not add `6443 -> 6443` as well — it overwrites `8443 -> 6443` (measured: 8443 dies immediately, deleting the extra mapping restores it immediately).
+
+Measured (Debian 13, `ens18=10.0.0.220/24`, `br-lan=192.168.5.1/24`):
+
+| WAN chain | 22 | 6443 (direct) | 8443 (NAT) | LAN client egress |
+| --- | --- | --- | --- | --- |
+| off | up | up | down | down |
+| on | up (keep-alive mapping) | down | up | up |
+
+The earlier "enabling the WAN chain locks me out and only the console can save me" was not the chain's fault: those two mappings were simply missing. With them in place, SSH and the UI work with the chain enabled.
+
+#### Reaching the UI from another subnet
+
+With the mappings above, a workstation on the WAN subnet (e.g. `10.0.0.0/24`) can simply use:
+
+```bash
+ssh root@<WAN IP>                        # 22, kept alive
+https://<WAN IP>:8443                    # UI (self-signed certificate)
+```
+
+If the mappings are missing, or you prefer the LAN side, the SSH tunnel is still the fallback:
+
+```bash
+ssh -L 8443:192.168.5.1:6443 root@<WAN IP>
+# then open https://127.0.0.1:8443
+```
+
+> Self-check: `sudo ./scripts/hostnet.sh guard` verifies that the target NIC really got an IPv4 address and that 6443 is listening, and rolls back if not. `takeover` arms this check to run 180 s later by default; disable with `--no-guard`. On success it also tops up the WAN-side management mappings.
+
 ## Quick Start
 
 ### Prerequisites

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useRouter } from "vue-router";
+import StatusPage from "@/components/feedback/StatusPage.vue";
 
 const router = useRouter();
 
@@ -9,27 +10,12 @@ const goHome = () => {
 </script>
 
 <template>
-  <div class="not-found">
-    <n-result
-      status="404"
-      :title="$t('not_found.not_found_title')"
-      :description="$t('not_found.not_found_desc')"
-    >
-      <template #footer>
-        <n-button type="primary" secondary @click="goHome">
-          {{ $t("not_found.back_home") }}
-        </n-button>
-      </template>
-    </n-result>
-  </div>
+  <StatusPage
+    icon="not-found"
+    tone="warn"
+    :title="$t('not_found.not_found_title')"
+    :desc="$t('not_found.not_found_desc')"
+  >
+    <n-button @click="goHome">{{ $t("not_found.back_home") }}</n-button>
+  </StatusPage>
 </template>
-
-<style scoped>
-.not-found {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-}
-</style>

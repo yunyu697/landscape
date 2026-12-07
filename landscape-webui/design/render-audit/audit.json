@@ -1,0 +1,599 @@
+{
+  "base": "https://127.0.0.1:16443",
+  "at": "2026-12-05T12:50:58.931Z",
+  "tolerance": 2,
+  "rows": [
+    {
+      "case": "展开态 1440",
+      "key": "rail",
+      "prop": "width",
+      "design": 256,
+      "app": 256,
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail",
+      "prop": "height",
+      "design": 1000,
+      "app": 1000,
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail",
+      "prop": "borderTopLeftRadius",
+      "design": "0px",
+      "app": "0px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "14px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-item",
+      "prop": "width",
+      "design": 239,
+      "app": 239,
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-item",
+      "prop": "height",
+      "design": 32,
+      "app": 32,
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-item",
+      "prop": "borderTopLeftRadius",
+      "design": "6px",
+      "app": "6px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-item",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-icon",
+      "prop": "width",
+      "design": 16,
+      "app": 16,
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-icon",
+      "prop": "height",
+      "design": 16,
+      "app": 16,
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-icon",
+      "prop": "borderTopLeftRadius",
+      "design": "0px",
+      "app": "0px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-icon",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-label",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "rail-label",
+      "prop": "lineHeight",
+      "design": "16px",
+      "app": "16px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "topbar",
+      "prop": "width",
+      "design": 1184,
+      "app": 1184,
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "topbar",
+      "prop": "height",
+      "design": 52,
+      "app": 52,
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "topbar",
+      "prop": "borderTopLeftRadius",
+      "design": "0px",
+      "app": "0px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "topbar",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "14px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "panel",
+      "prop": "borderTopLeftRadius",
+      "design": "7px",
+      "app": "7px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "chip",
+      "prop": "height",
+      "design": 16,
+      "app": 16,
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "chip",
+      "prop": "borderTopLeftRadius",
+      "design": "9999px",
+      "app": "999px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "chip",
+      "prop": "fontSize",
+      "design": "10px",
+      "app": "10px",
+      "pass": true
+    },
+    {
+      "case": "展开态 1440",
+      "key": "chip",
+      "prop": "lineHeight",
+      "design": "13px",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "表单控件 1440",
+      "key": "input",
+      "prop": "height",
+      "design": "24 · control.height.regular",
+      "app": 24,
+      "pass": true
+    },
+    {
+      "case": "表单控件 1440",
+      "key": "input",
+      "prop": "borderTopLeftRadius",
+      "design": "6 · radius.control.regular",
+      "app": "6px",
+      "pass": true
+    },
+    {
+      "case": "表单控件 1440",
+      "key": "input",
+      "prop": "fontSize",
+      "design": "13 · text.control.regular",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "表单控件 1440",
+      "key": "select",
+      "prop": "height",
+      "design": "28 · control.height.large",
+      "app": 28,
+      "pass": true
+    },
+    {
+      "case": "表单控件 1440",
+      "key": "select",
+      "prop": "borderTopLeftRadius",
+      "design": "7 · radius.control.large",
+      "app": "7px",
+      "pass": true
+    },
+    {
+      "case": "表格与标签 1440",
+      "key": "table-row",
+      "prop": "height",
+      "design": 32,
+      "app": 33,
+      "pass": true
+    },
+    {
+      "case": "表格与标签 1440",
+      "key": "table-row",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "表格与标签 1440",
+      "key": "table-row",
+      "prop": "lineHeight",
+      "design": "16px",
+      "app": "16px",
+      "pass": true
+    },
+    {
+      "case": "表格与标签 1440",
+      "key": "table-head",
+      "prop": "height",
+      "design": 30,
+      "app": 30,
+      "pass": true
+    },
+    {
+      "case": "表格与标签 1440",
+      "key": "table-head",
+      "prop": "fontSize",
+      "design": "11px",
+      "app": "11px",
+      "pass": true
+    },
+    {
+      "case": "表格与标签 1440",
+      "key": "table-head",
+      "prop": "lineHeight",
+      "design": "14px",
+      "app": "14px",
+      "pass": true
+    },
+    {
+      "case": "表格与标签 1440",
+      "key": "tag",
+      "prop": "height",
+      "design": 16,
+      "app": 16,
+      "pass": true
+    },
+    {
+      "case": "表格与标签 1440",
+      "key": "tag",
+      "prop": "borderTopLeftRadius",
+      "design": "9999px",
+      "app": "999px",
+      "pass": true
+    },
+    {
+      "case": "表格与标签 1440",
+      "key": "tag",
+      "prop": "fontSize",
+      "design": "10px",
+      "app": "10px",
+      "pass": true
+    },
+    {
+      "case": "表格与标签 1440",
+      "key": "tag",
+      "prop": "lineHeight",
+      "design": "13px",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "图标按钮 1440",
+      "key": "icon-button",
+      "prop": "height",
+      "design": "24 · control.height.regular",
+      "app": 24,
+      "pass": true
+    },
+    {
+      "case": "图标按钮 mihomo 1440",
+      "key": "icon-button",
+      "prop": "height",
+      "design": "24 · control.height.regular",
+      "app": 24,
+      "pass": true
+    },
+    {
+      "case": "DNS 指标卡 1440",
+      "key": "dns-card",
+      "prop": "borderTopLeftRadius",
+      "design": "7px",
+      "app": "7px",
+      "pass": true
+    },
+    {
+      "case": "DNS 指标卡 1440",
+      "key": "dns-panel",
+      "prop": "borderTopLeftRadius",
+      "design": "7px",
+      "app": "7px",
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail",
+      "prop": "width",
+      "design": 76,
+      "app": 76,
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail",
+      "prop": "height",
+      "design": 900,
+      "app": 900,
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail",
+      "prop": "borderTopLeftRadius",
+      "design": "0px",
+      "app": "0px",
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "14px",
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail-item",
+      "prop": "width",
+      "design": 59,
+      "app": 59,
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail-item",
+      "prop": "height",
+      "design": 32,
+      "app": 32,
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail-item",
+      "prop": "borderTopLeftRadius",
+      "design": "6px",
+      "app": "6px",
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail-item",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail-icon",
+      "prop": "width",
+      "design": 16,
+      "app": 16,
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail-icon",
+      "prop": "height",
+      "design": 16,
+      "app": 16,
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail-icon",
+      "prop": "borderTopLeftRadius",
+      "design": "0px",
+      "app": "0px",
+      "pass": true
+    },
+    {
+      "case": "折叠态 1100",
+      "key": "rail-icon",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "暗色 1440",
+      "key": "rail",
+      "prop": "width",
+      "design": 256,
+      "app": 256,
+      "pass": true
+    },
+    {
+      "case": "暗色 1440",
+      "key": "rail",
+      "prop": "height",
+      "design": 1000,
+      "app": 1000,
+      "pass": true
+    },
+    {
+      "case": "暗色 1440",
+      "key": "rail",
+      "prop": "borderTopLeftRadius",
+      "design": "0px",
+      "app": "0px",
+      "pass": true
+    },
+    {
+      "case": "暗色 1440",
+      "key": "rail",
+      "prop": "fontSize",
+      "design": "13px",
+      "app": "14px",
+      "pass": true
+    },
+    {
+      "case": "暗色 1440",
+      "key": "panel",
+      "prop": "borderTopLeftRadius",
+      "design": "7px",
+      "app": "7px",
+      "pass": true
+    },
+    {
+      "case": "页面标题 1440",
+      "key": "page-title",
+      "prop": "fontSize",
+      "design": "17 · text.title",
+      "app": "17px",
+      "pass": true
+    },
+    {
+      "case": "关于页标题 1440",
+      "key": "page-title",
+      "prop": "fontSize",
+      "design": "17 · text.title",
+      "app": "17px",
+      "pass": true
+    },
+    {
+      "case": "关于页标题 1440",
+      "key": "section-title",
+      "prop": "fontSize",
+      "design": "15 · text.body",
+      "app": "15px",
+      "pass": true
+    },
+    {
+      "case": "卡片标题 1440",
+      "key": "card-title",
+      "prop": "fontSize",
+      "design": "15 · text.body",
+      "app": "15px",
+      "pass": true
+    },
+    {
+      "case": "空态 1440",
+      "key": "empty-desc",
+      "prop": "fontSize",
+      "design": "13 · text.control.regular",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "空态 1440",
+      "key": "empty-hint",
+      "prop": "fontSize",
+      "design": "13 · text.control.regular",
+      "app": "13px",
+      "pass": true
+    },
+    {
+      "case": "错误页 1440",
+      "key": "status-title",
+      "prop": "fontSize",
+      "design": "17 · text.title",
+      "app": "17px",
+      "pass": true
+    },
+    {
+      "case": "错误页 1440",
+      "key": "status-action",
+      "prop": "height",
+      "design": "28 · control.height.large",
+      "app": 28,
+      "pass": true
+    },
+    {
+      "case": "侧栏选中 1440",
+      "key": "parent-aria-current",
+      "prop": "aria-current",
+      "design": "属性不存在",
+      "app": "null",
+      "pass": true
+    },
+    {
+      "case": "侧栏选中 1440",
+      "key": "child-aria-current",
+      "prop": "aria-current",
+      "design": "page",
+      "app": "page",
+      "pass": true
+    },
+    {
+      "case": "侧栏选中 1440",
+      "key": "parent-bg",
+      "prop": "backgroundColor",
+      "design": "rgba(0, 0, 0, 0)",
+      "app": "rgba(0, 0, 0, 0)",
+      "pass": true
+    },
+    {
+      "case": "侧栏选中 1440",
+      "key": "child-bg",
+      "prop": "backgroundColor",
+      "design": "≠ rgba(0, 0, 0, 0)",
+      "app": "rgba(0, 122, 255, 0.12)",
+      "pass": true
+    },
+    {
+      "case": "主题菜单 1440",
+      "key": "bg-section-border",
+      "prop": "borderTopStyle",
+      "design": "solid",
+      "app": "solid",
+      "pass": true
+    },
+    {
+      "case": "主题菜单 1440",
+      "key": "bg-section-border-width",
+      "prop": "borderTopWidth",
+      "design": "≠ 0px",
+      "app": "1px",
+      "pass": true
+    },
+    {
+      "case": "主题菜单 1440",
+      "key": "bg-off-label",
+      "prop": "text",
+      "design": "无 | None",
+      "app": "无",
+      "pass": true
+    }
+  ]
+}

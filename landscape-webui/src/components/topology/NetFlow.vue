@@ -1,21 +1,30 @@
 <script setup lang="ts">
-import { type Connection, VueFlow, useVueFlow } from "@vue-flow/core";
+import {
+  type Connection,
+  VueFlow,
+  useVueFlow,
+  type Padding,
+} from "@vue-flow/core";
 import { MiniMap } from "@vue-flow/minimap";
 import { useElementSize } from "@vueuse/core";
-import { useMessage, useThemeVars } from "naive-ui";
+import { useDialog, useMessage, useThemeVars } from "naive-ui";
 import { changeColor } from "seemly";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { add_controller } from "@/api/network";
+import { add_controller, set_controller } from "@/api/network";
 import FlowHeaderExtra from "@/components/topology/FlowHeaderExtra.vue";
 import FlowNode from "@/components/topology/FlowNode.vue";
+import RouterCoreNode from "@/components/topology/RouterCoreNode.vue";
+import TopologyEdge from "@/components/topology/TopologyEdge.vue";
+import MobileTopology from "@/components/topology/MobileTopology.vue";
 import TopologyDetailDrawer from "./TopologyDetailDrawer.vue";
 import TopologyDetailPanel from "@/components/topology/TopologyDetailPanel.vue";
 import { NetDev } from "@/lib/network/dev";
 import { getBridgeAttachIssue } from "@/lib/network/topology";
 import { IfaceZoneType } from "@landscape-router/types/api/schemas";
 import { useIfaceNodeStore } from "@/stores/iface_node";
+import { CORE_NODE_ID } from "@/stores/iface_node";
 import { useTopologyMetricsStore } from "@/stores/topologyMetrics";
 
 interface Props {
@@ -37,13 +46,15 @@ const {
   setViewport,
 } = useVueFlow();
 const message = useMessage();
+const dialog = useDialog();
 const ifaceNodeStore = useIfaceNodeStore();
 const topologyMetrics = useTopologyMetricsStore();
 const themeVars = useThemeVars();
 const containerRef = ref<HTMLElement | null>(null);
-const { width } = useElementSize(containerRef);
+const { width, height } = useElementSize(containerRef);
 const selectedIfaceId = ref<number | null>(null);
 const connectionLoading = ref(false);
+const selectedEdgeId = ref<string | null>(null);
 
 const MOBILE_BREAKPOINT = 960;
 const MIN_READABLE_ZOOM = 0.78;
@@ -81,10 +92,17 @@ const highlightedIfaces = computed(() => {
 const flowNodes = computed(() => {
   const highlighted = highlightedIfaces.value;
 
-  return ifaceNodeStore.nodes.map((node) => ({
-    ...node,
-    class: highlighted && !highlighted.has(Number(node.id)) ? "is-dimmed" : "",
-  }));
+  return ifaceNodeStore.nodes.map((node) => {
+    // 核心节点始终留在画面上：它不属于任何网口，选中某个口时不该被淡化。
+    const is_core = node.id === CORE_NODE_ID;
+    return {
+      ...node,
+      class:
+        !is_core && highlighted && !highlighted.has(Number(node.id))
+          ? "is-dimmed"
+          : "",
+    };
+  });
 });
 const ifaceStatsByIfindex = computed(
   () =>
@@ -93,15 +111,29 @@ const ifaceStatsByIfindex = computed(
 const flowEdges = computed(() => {
   const highlighted = highlightedIfaces.value;
 
-  return ifaceNodeStore.edges.map((edge) => ({
-    ...edge,
-    class:
-      highlighted &&
-      (!highlighted.has(Number(edge.source)) ||
-        !highlighted.has(Number(edge.target)))
-        ? "normal-edge is-dimmed"
-        : "normal-edge",
-  }));
+  return ifaceNodeStore.edges.map((edge) => {
+    let dimmed = false;
+    if (highlighted) {
+      if (edge.source === CORE_NODE_ID || edge.target === CORE_NODE_ID) {
+        const other = edge.source === CORE_NODE_ID ? edge.target : edge.source;
+        dimmed = !highlighted.has(Number(other));
+      } else {
+        dimmed =
+          !highlighted.has(Number(edge.source)) ||
+          !highlighted.has(Number(edge.target));
+      }
+    }
+
+    return {
+      ...edge,
+      class: [
+        "normal-edge",
+        edge.data?.relation ? `relation-${edge.data.relation}` : "",
+        dimmed ? "is-dimmed" : "",
+        edge.id === selectedEdgeId.value ? "is-selected" : "",
+      ],
+    };
+  });
 });
 const miniMapMaskColor = computed(() =>
   changeColor(themeVars.value.primaryColor, { alpha: 0.08 }),
@@ -116,13 +148,12 @@ const flowStyle = computed(() => ({
   "--topology-flow-accent-soft": changeColor(themeVars.value.infoColor, {
     alpha: 0.08,
   }),
-  "--topology-flow-bg": changeColor(themeVars.value.bodyColor, { alpha: 0.98 }),
-  "--topology-flow-bg-soft": changeColor(themeVars.value.cardColor, {
-    alpha: 0.98,
-  }),
+  "--topology-flow-bg": themeVars.value.bodyColor,
+  "--topology-flow-bg-soft": themeVars.value.bodyColor,
   "--topology-flow-edge": changeColor(themeVars.value.textColor3, {
-    alpha: 0.78,
+    alpha: 0.62,
   }),
+  "--topology-flow-edge-active": themeVars.value.primaryColor,
   "--topology-flow-minimap-bg": changeColor(themeVars.value.cardColor, {
     alpha: 0.96,
   }),
@@ -141,26 +172,107 @@ function closePanel() {
   selectedIfaceId.value = null;
 }
 
+/**
+ * fitView 依赖 VueFlow 内部已完成节点测量：挂载首帧节点数还是 0 时它会保持
+ * zoom=1，四列拓扑（WAN → 路由核心 → 接入口 → 桥成员，约 1230px）在 1440
+ * 宽（画布 1104）下右侧接口会被裁掉。这里按实测包围盒再收敛一次，确保内容
+ * 完整落在画布内，同时不低于可读缩放。
+ */
+async function ensureContentWithinView(mode: "overview" | "readable") {
+  const shell = containerRef.value?.querySelector<HTMLElement>(".vue-flow");
+  if (!shell) {
+    return;
+  }
+
+  const nodes = [...shell.querySelectorAll<HTMLElement>(".vue-flow__node")];
+  if (nodes.length === 0) {
+    return;
+  }
+
+  const viewport = getViewport();
+  const shell_rect = shell.getBoundingClientRect();
+  const margin = 24;
+  const rects = nodes.map((node) => node.getBoundingClientRect());
+  const left = Math.min(...rects.map((rect) => rect.left));
+  const right = Math.max(...rects.map((rect) => rect.right));
+  const top = Math.min(...rects.map((rect) => rect.top));
+  const bottom = Math.max(...rects.map((rect) => rect.bottom));
+
+  const content_w = (right - left) / viewport.zoom;
+  const content_h = (bottom - top) / viewport.zoom;
+  const avail_w = shell_rect.width - margin * 2;
+  const avail_h = shell_rect.height - margin * 2;
+  const fitted = Math.min(1, avail_w / content_w, avail_h / content_h);
+
+  if (fitted >= viewport.zoom - 0.005) {
+    return;
+  }
+
+  const min_zoom = mode === "overview" ? 0.3 : MIN_READABLE_ZOOM;
+  const zoom = Math.max(fitted, min_zoom);
+  // 内容原点在画布坐标系里的位置（当前 zoom 与位移已知）
+  const origin_x = (left - shell_rect.left - viewport.x) / viewport.zoom;
+  const origin_y = (top - shell_rect.top - viewport.y) / viewport.zoom;
+  const screen_left =
+    shell_rect.left + margin + (avail_w - content_w * zoom) / 2;
+  const screen_top = shell_rect.top + margin + (avail_h - content_h * zoom) / 2;
+
+  await setViewport(
+    {
+      x: screen_left - shell_rect.left - origin_x * zoom,
+      y: screen_top - shell_rect.top - origin_y * zoom,
+      zoom,
+    },
+    { duration: 0 },
+  );
+}
+
 async function fitTopology(mode: "overview" | "readable" = "readable") {
+  // 面板打开时可用宽度只剩约 600px，整图 fit 会把内容缩到 0.4 以下、字全糊；
+  // 改为保持当前缩放，只把被选中的接口推到面板左边（LS-27）
+  if (panelOpen.value && mode === "readable") {
+    await ensureSelectionVisible();
+    return;
+  }
+
+  const pad_pct =
+    `${(((1 - 1 / (1 + props.fit_padding)) * 100) / 2).toFixed(1)}%` as `${number}%`;
+  const pad_px = `${468 + 32}px` as `${number}px`;
   const fit_params: {
     duration?: number;
     minZoom?: number;
-    padding: number;
+    padding: Padding;
   } = {
     duration: 180,
-    padding: props.fit_padding,
+    // 面板开着时仍然允许主动「适应视图」：给右侧面板留出宽度，整图缩在左边
+    padding: panelOpen.value
+      ? { top: pad_pct, right: pad_px, bottom: pad_pct, left: pad_pct }
+      : props.fit_padding,
   };
 
-  if (mode === "readable") {
+  if (mode === "readable" && !panelOpen.value) {
     fit_params.minZoom = MIN_READABLE_ZOOM;
   }
 
   await fitView(fit_params);
 
+  if (!panelOpen.value) {
+    await ensureContentWithinView(mode);
+  }
+
   if (
     !ifaceNodeStore.nodes.length ||
     (isDrawerMode.value && mode === "overview")
   ) {
+    return;
+  }
+
+  // 图比画布矮很多时（例如只有两三层接口），贴顶对齐会把内容顶到一角，
+  // 保留 fitView 的居中更自然（LS-27 面板打开后缩到 0.5 时尤其明显）
+  const lanes =
+    containerRef.value?.querySelector<HTMLElement>(".vue-flow__nodes");
+  const content_height = lanes?.getBoundingClientRect().height ?? 0;
+  if (content_height > 0 && content_height < height.value * 0.72) {
     return;
   }
 
@@ -183,6 +295,50 @@ async function fitTopology(mode: "overview" | "readable" = "readable") {
       { duration: 160 },
     );
   }
+}
+
+// 面板是画布内的 absolute 元素（固定在右侧，宽 468px + 16px 边距），
+// 这里保证选中的接口卡片落在面板左侧仍可见的位置（LS-27）
+async function ensureSelectionVisible() {
+  const shell = containerRef.value;
+  const ifindex = selectedIfaceId.value;
+  if (!shell || ifindex === null) {
+    return;
+  }
+
+  // 面板与画布是同级节点，不在 shell 子树内，必须从 document 取；否则
+  // panel 恒为 null、right_limit 退化成画布右边界，选中的接口仍被面板盖住。
+  const panel = document.querySelector<HTMLElement>(".topology-side-panel");
+  const node_el = shell.querySelector<HTMLElement>(
+    `.vue-flow__node[data-id="${ifindex}"]`,
+  );
+  if (!node_el) {
+    return;
+  }
+
+  const shell_rect = shell.getBoundingClientRect();
+  const node_rect = node_el.getBoundingClientRect();
+  const right_limit = panel
+    ? panel.getBoundingClientRect().left
+    : shell_rect.right;
+  const margin = 16;
+
+  let dx = 0;
+  if (node_rect.right > right_limit - margin) {
+    dx = right_limit - margin - node_rect.right;
+  }
+  if (node_rect.left + dx < shell_rect.left + margin) {
+    dx = shell_rect.left + margin - node_rect.left;
+  }
+  if (Math.abs(dx) < 2) {
+    return;
+  }
+
+  const viewport = getViewport();
+  await setViewport(
+    { x: viewport.x + dx, y: viewport.y, zoom: viewport.zoom },
+    { duration: 200 },
+  );
 }
 
 function scheduleFitTopology(mode: "overview" | "readable" = "readable") {
@@ -291,8 +447,69 @@ async function handleConnect(connection: Connection) {
   }
 }
 
+async function detachFromBridge(controller: NetDev, child: NetDev) {
+  await set_controller({
+    link_name: child.name,
+    link_ifindex: child.index,
+    master_name: null,
+    master_ifindex: null,
+  });
+  selectedEdgeId.value = null;
+  await ifaceNodeStore.UPDATE_INFO();
+  selectedIfaceId.value = child.index;
+  message.success(
+    t("topology.panel.detach_success", {
+      child: child.name,
+      bridge: controller.name,
+    }),
+  );
+}
+
+function handleEdgeClick(payload: {
+  edge?: { id: string; source: string; target: string };
+}) {
+  const edge = payload?.edge;
+  if (!edge) return;
+
+  const controller = findDeviceByNodeId(edge.source);
+  const child = findDeviceByNodeId(edge.target);
+
+  if (!controller || !child) return;
+  if (controller.dev_kind !== "bridge") {
+    message.warning(t("topology.panel.detach_bridge_only"));
+    return;
+  }
+  if (child.controller_id !== controller.index) {
+    message.warning(t("topology.panel.detach_not_member"));
+    return;
+  }
+
+  selectedEdgeId.value = edge.id;
+  dialog.warning({
+    title: t("topology.panel.detach_title"),
+    content: t("topology.panel.detach_content", {
+      child: child.name,
+      bridge: controller.name,
+    }),
+    positiveText: t("topology.panel.detach_confirm"),
+    negativeText: "取消",
+    positiveButtonProps: { type: "error", tertiary: true },
+    onPositiveClick: async () => {
+      try {
+        await detachFromBridge(controller, child);
+      } catch (error: any) {
+        message.error(error?.message ?? t("topology.panel.detach_failed"));
+      }
+    },
+  });
+}
+
 ifaceNodeStore.SETTING_CALL_BACK(() => {
-  scheduleFitTopology("readable");
+  scheduleFitTopology(isDrawerMode.value ? "overview" : "readable");
+});
+
+watch(isDrawerMode, (drawer) => {
+  if (drawer) scheduleFitTopology("overview");
 });
 
 // Feed measured node heights back into the layout store (batched per frame).
@@ -323,6 +540,8 @@ onNodesChange((changes) => {
   });
 });
 
+const panelOpen = computed(() => selectedIfaceId.value !== null);
+
 watch(
   width,
   (currentWidth) => {
@@ -334,6 +553,11 @@ watch(
   },
   { immediate: true },
 );
+
+// 面板开合会改变画布可用宽度，重算一次视图，避免图停在旧比例
+watch(panelOpen, () => {
+  scheduleFitTopology("readable");
+});
 
 watch(selectedIface, (value) => {
   if (!value && selectedIfaceId.value !== null) {
@@ -364,13 +588,16 @@ onNodeClick(({ node }) => {
 });
 
 onPaneClick(() => {
+  selectedEdgeId.value = null;
   closePanel();
 });
 </script>
 
 <template>
   <div ref="containerRef" class="topology-shell" data-testid="topology-page">
+    <MobileTopology v-if="isDrawerMode" />
     <VueFlow
+      v-else
       class="topology-flow"
       :style="flowStyle"
       :nodes="flowNodes"
@@ -381,13 +608,20 @@ onPaneClick(() => {
       :connect-on-click="false"
       :zoom-on-scroll="false"
       :fit-view-on-init="false"
-      @nodes-initialized="
-        isDrawerMode && ifaceNodeStore.view_locked && scheduleFitTopology()
-      "
+      @nodes-initialized="isDrawerMode && scheduleFitTopology('overview')"
       :min-zoom="isDrawerMode ? 0.15 : 0.5"
       :pane-click-distance="4"
       @connect="handleConnect"
+      @edge-click="handleEdgeClick"
     >
+      <template #edge-topo="edgeProps">
+        <TopologyEdge v-bind="edgeProps" />
+      </template>
+
+      <template #node-router-core="nodeProps">
+        <RouterCoreNode :data="nodeProps.data" />
+      </template>
+
       <template #node-netflow="nodeProps">
         <FlowNode
           :node="nodeProps.data"
@@ -402,6 +636,26 @@ onPaneClick(() => {
       </template>
 
       <FlowHeaderExtra @fit-view="handleFitOverview" />
+
+      <div
+        v-if="!isDrawerMode"
+        class="topology-legend nopan"
+        data-testid="topology-legend"
+        :aria-label="t('topology.legend.title')"
+      >
+        <span class="topology-legend__item">
+          <i class="topology-legend__line topology-legend__line--l2" />
+          {{ t("topology.legend.l2") }}
+        </span>
+        <span class="topology-legend__item">
+          <i class="topology-legend__line topology-legend__line--up" />
+          {{ t("topology.legend.uplink") }}
+        </span>
+        <span class="topology-legend__item">
+          <i class="topology-legend__line topology-legend__line--down" />
+          {{ t("topology.legend.downlink") }}
+        </span>
+      </div>
 
       <MiniMap
         v-if="!isDrawerMode"
@@ -487,6 +741,63 @@ onPaneClick(() => {
   box-shadow: none;
   padding: 0;
   transition: opacity 0.18s ease;
+}
+
+.topology-flow :deep(.vue-flow__node-router-core) {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+
+/* L3 关系（上联/下联）用细实线，与 L2 桥成员的虚线动画区分开。 */
+.topology-flow :deep(.vue-flow__edge.relation-uplink .topo-edge__line),
+.topology-flow :deep(.vue-flow__edge.relation-downlink .topo-edge__line) {
+  stroke-width: 1.2;
+  stroke-dasharray: none;
+  animation: none;
+  stroke-opacity: 0.5;
+}
+
+.topology-legend {
+  position: absolute;
+  left: 212px;
+  bottom: 20px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: var(--hig-r-6);
+  border: 0.5px solid var(--hig-separator);
+  background: var(--hig-card);
+  font-size: var(--hig-ts-10);
+  line-height: 13px;
+  color: var(--hig-text2);
+}
+
+.topology-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.topology-legend__line {
+  width: 18px;
+  height: 0;
+  border-top-width: 1.5px;
+  border-top-style: dashed;
+  border-top-color: var(--topology-flow-edge);
+}
+
+.topology-legend__line--l2 {
+  border-top-style: dashed;
+}
+
+.topology-legend__line--up,
+.topology-legend__line--down {
+  border-top-width: 1.2px;
+  border-top-style: solid;
 }
 
 .topology-flow :deep(.vue-flow__edge-path) {

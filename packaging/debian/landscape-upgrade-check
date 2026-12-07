@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+
+kernel="$(uname -r)"
+major="$(printf '%s' "$kernel" | cut -d- -f1 | cut -d. -f1)"
+minor="$(printf '%s' "$kernel" | cut -d- -f1 | cut -d. -f2)"
+
+echo "Landscape upgrade check"
+echo "  kernel:   $kernel"
+echo "  release:  $(. /etc/os-release 2>/dev/null && printf '%s %s' "$NAME" "$VERSION_ID" || echo unknown)"
+echo "  btf:      $([ -e /sys/kernel/btf/vmlinux ] && echo present || echo missing)"
+echo "  service:  $(systemctl is-active landscape.service 2>/dev/null || true)"
+echo "  baseline: $(cat /var/lib/landscape/system-release 2>/dev/null || echo unknown)"
+
+if [ -r /run/landscape/upgrade-warning ]; then
+    echo
+    echo "Pending warning:"
+    cat /run/landscape/upgrade-warning
+fi
+
+if [ "$major" -lt 6 ] || { [ "$major" -eq 6 ] && [ "$minor" -lt 12 ]; }; then
+    echo
+    echo "warning: Landscape expects Linux >= 6.12; this kernel is outside the supported range."
+fi

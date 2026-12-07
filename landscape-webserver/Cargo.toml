@@ -11,9 +11,11 @@ workspace = true
 
 [dependencies]
 landscape = { path = "../landscape", default-features = false }
+landscape-apps = { path = "../landscape-apps" }
 landscape-common = { path = "../landscape-common", features = ["openapi"] }
 landscape-core = { path = "../landscape-core" }
 landscape-database = { path = "../landscape-database" }
+sea-orm = { workspace = true }
 landscape-ebpf = { path = "../landscape-ebpf" }
 
 arc-swap = { workspace = true }
@@ -30,6 +32,9 @@ colored = { workspace = true }
 jsonwebtoken = { workspace = true }
 once_cell = { workspace = true }
 subtle = { workspace = true }
+hmac = { workspace = true }
+sha1 = { workspace = true }
+sha2 = { workspace = true }
 
 tokio = { workspace = true, features = ["full"] }
 clap = { workspace = true }
@@ -70,7 +75,6 @@ utoipa-scalar = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-sea-orm = { workspace = true }
 
 [features]
 # Optional additional drivers; the application storage remains SQLite-based.

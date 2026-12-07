@@ -71,4 +71,6 @@ export default {
     nothing_to_probe: "没有可探测目标：请添加至少一个目标或启用网关探测",
     save_failed: "保存失败",
   },
+  ipv6pd_empty:
+    "还没有上游下发 IPv6 PD 前缀。需要运营商支持前缀委派，并在 WAN 口开启 DHCPv6-PD 后这里才会出现内容。",
 };

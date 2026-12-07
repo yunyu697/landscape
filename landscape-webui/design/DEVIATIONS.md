@@ -1,0 +1,70 @@
+# Landscape 允许偏离清单
+
+格式：条目号 / 对象 / 原因 / 拟用值 / 批准人 / 日期。未获批准的条目不得进入实现；批准后才可写进皮肤块。
+
+---
+
+## D-HIG-01 按钮圆角（push / popup / pulldown）
+
+- 对象：`button.push.{regular,small,mini}`、`button.popup.*`、`button.pulldown.*`
+- 原因：**kit 未覆盖**。这三类按钮的 symbolMaster 内只有 `Label` 文本层，背景色落在 master 自身的 fill 上；Sketch 的 master 无法表达圆角，文件里不存该值。
+- 拟用值：regular `6`、small `5`、mini `4`
+- 依据：与同高度控件（Text Fields 的 Focus Ring）圆角一致——24→6、20→5、16→4。这是同高度一致性，**不是**该组件自身的 kit 值。
+- 批准人：用户（2026-12-05 会话内口头批准，同轮次批准开始 HIG 定稿设计稿）
+- 日期：2026-12-05
+
+## D-HIG-02 分段控件圆角
+
+- 对象：`segmented.{mini,small,regular,large,xlarge}`
+- 原因：**kit 未覆盖**。分段控件由 `Segment` 母版（只有文本）、`Separator`（1×20，r=1）与 `Margins` 拼成，外框圆角未编码。
+- 拟用值：mini `4`、small `5`、regular `6`、large `7`、xlarge `9`
+- 依据：同高度圆角阶梯（16/20/24/28/36 → 4/5/6/7/9），与文本框、步进器同档一致。
+- 批准人：用户（2026-12-05 会话内口头批准，同轮次批准开始 HIG 定稿设计稿）
+- 日期：2026-12-05
+
+## D-HIG-03 复选框 mini / small 圆角
+
+- 对象：`toggle.checkbox.mini`（12×12）、`toggle.checkbox.small`（14×14）
+- 原因：**kit 未覆盖**。这两个尺寸在整份 kit 里没有任何带圆角的形状图层，阶梯表里也没有 12/14 档证据。
+- 拟用值：无（不填）
+- 处置建议：这两个档位本项目不用；若要用，先补 kit 证据再填。
+- 批准人：用户（2026-12-05，确认不拟值、不实施；与 D-HIG-01/02 同批）
+- 日期：2026-12-05
+
+## D-HIG-04 顶栏高度必须带 `!important`
+
+- 对象：`html[data-skin="hig"] .app-header`
+- 原因：`MainLayout.vue` 的 scoped `.app-header{height:56px}` 在实机压过皮肤层普通声明（220 实测 computed 恒为 56）。值与合同一致，只是需要提高声明优先级。
+- 拟用值：`height: var(--hig-head-h) !important`（52）
+- 依据：合同 header 52；同文件 rail 折叠态历史上已用同法处理。
+- 批准人：用户（2026-12-05 会话内批准）
+- 日期：2026-12-05
+
+## D-HIG-05 内容层容器取「已批准设计基准」而非 kit 组件值
+
+- 对象：内容区容器与数据表（`.layout-content .card`、`.n-card`、`.n-data-table-*`、`.n-tag`）
+- 原因：**kit 未覆盖**。macOS 27 kit 只有控件，没有 Card / Table / DataGrid 条目（Popover 只有 `bgRadius=20`，无 Window/Sheet 容器），合同里也没有容器组件值。
+- 拟用值：圆角 `--hig-r-7`、表面 `--hig-card`、描边 `--hig-shadow-card`、表头 30（11/14）、行 32（13/16）、tag 16 胶囊（10/13）
+- 依据：`design-baseline/hig.template.html` 的容器令牌（用户已认可该视觉），并与 HIG 同档圆角阶梯一致。
+- 处置：只改表面（圆角/底色/投影），不改各视图自己的内距与信息排布。
+- 批准人：用户（2026-12-05 会话内批准）
+- 日期：2026-12-05
+
+## D-HIG-06 容器宽度/高度不作为一致性判据
+
+- 对象：`panel`（设计 `.panel` ↔ 应用 `.layout-content .card`）
+- 原因：内容容器尺寸由内容量与栅格决定，同一选择器在设计稿（两列面板）与应用（单列全宽）里天然不同；把宽高纳入门禁会产生无意义的永久红灯。
+- 拟用值：只比圆角（`borderTopLeftRadius`），宽高不测；文本元素另测 `fontSize`/`lineHeight`。
+- 依据：DPP 要求映射的是同一组件角色；容器角色相同的部分是形态，不是内容撑出的盒子。
+- 批准人：用户（2026-12-05 会话内批准）
+- 日期：2026-12-05
+
+## D-HIG-07 视图层 `--m3-*` / `--m3-ts-*` 变量名过渡桥接
+
+- 对象：约 60 个 `.vue` 文件里对 25 个 `--m3-*` 颜色变量与 15 个 `--m3-ts-*` 字阶变量的引用
+- 原因：M3 皮肤于 2026-12-05 下线（`theme/m3.ts`、调色板、生成器、皮肤开关全部删除），但这些变量名仍被视图层直接写在 `style` 里；一次性改名会与「本轮只打磨 HIG」的改动面冲突。
+- 拟用值：`applyHigVars` 用 HIG 调色板与合同字阶给全部旧变量名赋值（`--m3-surface` ← `--hig-content`、`--m3-primary` ← 强调色、`--m3-ts-title-small` ← 13/16/600 等），旧名不再是皮肤，只是别名。
+- 依据：变量名不在设计与合同判据内；最终渲染值 100% 来自 HIG。`styles/m3.css` 同时改名 `styles/base.css`，只保留外壳布局骨架。
+- 处置：后续按文件改写为 `--hig-*`，改完一段删一段桥接。
+- 批准人：用户（2026-12-05 会话内「M3 直接删」的落地方式，随本轮实现说明）
+- 日期：2026-12-05

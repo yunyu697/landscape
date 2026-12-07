@@ -33,3 +33,9 @@ landscape-types/.bindings.lock
 
 # Local environment
 .env
+
+# Release artifacts
+landscape-webserver-*.gz
+landscape-webui-*.zip
+landscape-webui/landscape-webui-*.zip
+/dist/

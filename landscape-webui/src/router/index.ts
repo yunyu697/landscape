@@ -1,9 +1,12 @@
 import { createRouter, createWebHistory, RouteRecordRaw } from "vue-router";
 
 import Landscape from "@/views/Landscape.vue";
+import Topology from "@/views/Topology.vue";
 import MainLayout from "@/layouts/MainLayout.vue";
 import Flow from "@/views/Flow.vue";
 import Docker from "@/views/Docker.vue";
+import Apps from "@/views/Apps.vue";
+import AppDetail from "@/views/apps/AppDetail.vue";
 import Firewall from "@/views/firewall/Firewall.vue";
 import GeoDatabase from "@/views/geo/GeoDatabase.vue";
 import Config from "@/views/Config.vue";
@@ -36,6 +39,11 @@ const inner_zone: Array<RouteRecordRaw> = [
     component: Landscape,
   },
   {
+    path: "/topology",
+    name: "routes.topology",
+    component: Topology,
+  },
+  {
     path: "/dns/redirect",
     name: "routes.dns-redirect",
     component: DnsRedirect,
@@ -65,6 +73,34 @@ const inner_zone: Array<RouteRecordRaw> = [
     path: "/docker",
     name: "routes.docker",
     component: Docker,
+  },
+  {
+    path: "/apps",
+    name: "routes.apps",
+    redirect: "/apps/manage",
+  },
+  {
+    path: "/apps/manage",
+    name: "routes.apps-manage",
+    component: Apps,
+  },
+  {
+    path: "/apps/mihomo",
+    name: "routes.app-mihomo",
+    component: AppDetail,
+    props: { kind: "mihomo" },
+  },
+  {
+    path: "/apps/sing-box",
+    name: "routes.app-singbox",
+    component: AppDetail,
+    props: { kind: "sing-box" },
+  },
+  {
+    path: "/apps/tailscale",
+    name: "routes.app-tailscale",
+    component: AppDetail,
+    props: { kind: "tailscale" },
   },
   {
     path: "/firewall-nat/firewall",
@@ -133,7 +169,7 @@ const inner_zone: Array<RouteRecordRaw> = [
   },
   {
     path: "/:pathMatch(.*)*",
-    name: "NotFound",
+    name: "routes.not-found",
     component: NotFound,
   },
 ];

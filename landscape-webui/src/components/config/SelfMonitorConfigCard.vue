@@ -30,11 +30,7 @@ async function save() {
 }
 </script>
 <template>
-  <n-card
-    :title="t('config.self_monitor_title')"
-    segmented
-    id="self-monitor-config"
-  >
+  <n-card :title="t('config.self_monitor_title')" id="self-monitor-config">
     <template #header-extra
       ><n-button
         type="primary"

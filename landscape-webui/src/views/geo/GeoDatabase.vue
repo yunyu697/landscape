@@ -285,7 +285,8 @@ const showSources = ref(false);
 }
 h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--hig-ts-15);
+  line-height: 20px;
   font-weight: 600;
 }
 .pane-header span {

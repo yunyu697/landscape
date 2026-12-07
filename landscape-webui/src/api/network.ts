@@ -3,6 +3,7 @@ import axios from "axios";
 import {
   getIfacesOld,
   setController as add_controller,
+  setController as set_controller,
   createBridge,
   deleteBridge as delete_bridge,
   changeZone as change_zone,
@@ -17,6 +18,7 @@ const networkAxios = applyInterceptors(
 
 export {
   add_controller,
+  set_controller,
   delete_bridge,
   change_zone,
   change_iface_status,

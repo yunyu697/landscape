@@ -145,7 +145,7 @@ async fn create_bridge(
     State(state): State<LandscapeApp>,
     JsonBody(bridge_create_request): JsonBody<BridgeCreate>,
 ) -> LandscapeApiResult<()> {
-    state.managed.iface_config_service.create_bridge(bridge_create_request).await;
+    state.managed.iface_config_service.create_bridge(bridge_create_request).await?;
     LandscapeApiResp::success(())
 }
 
@@ -162,7 +162,7 @@ async fn delete_bridge(
     Path(bridge_name): Path<String>,
 ) -> LandscapeApiResult<()> {
     state.remove_iface_services(&bridge_name).await;
-    state.managed.iface_config_service.delete_bridge(bridge_name).await;
+    state.managed.iface_config_service.delete_bridge(bridge_name).await?;
     LandscapeApiResp::success(())
 }
 
@@ -178,7 +178,7 @@ async fn set_controller(
     State(state): State<LandscapeApp>,
     JsonBody(controller): JsonBody<AddController>,
 ) -> LandscapeApiResult<()> {
-    state.managed.iface_config_service.set_controller(controller).await;
+    state.managed.iface_config_service.set_controller(controller).await?;
     LandscapeApiResp::success(())
 }
 

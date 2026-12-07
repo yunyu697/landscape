@@ -37,6 +37,7 @@ use crate::error::LandscapeApiError;
 use crate::error::LandscapeApiResult;
 
 pub mod error;
+pub mod totp;
 
 const SECRET_KEY_LENGTH: usize = 20;
 const DEFAULT_EXPIRE_TIME: usize = 60 * 60;
@@ -238,12 +239,199 @@ pub async fn auth_handler_from_query(
 /// Build the OpenApiRouter for auth (different state type from LandscapeApp).
 /// Used by openapi.rs to extract the spec, and by main.rs to serve.
 pub fn get_auth_openapi_router() -> OpenApiRouter<Arc<ArcSwap<AuthRuntimeConfig>>> {
-    OpenApiRouter::new().routes(routes!(login_handler))
+    OpenApiRouter::new()
+        .routes(routes!(login_handler))
+        .routes(routes!(get_totp_status))
+        .routes(routes!(totp_setup))
+        .routes(routes!(totp_enable))
+        .routes(routes!(totp_disable))
 }
 
 pub fn get_auth_route(auth: Arc<ArcSwap<AuthRuntimeConfig>>) -> Router {
     let (router, _) = get_auth_openapi_router().split_for_parts();
     router.with_state(auth)
+}
+
+// ---------------- 两步验证 ----------------
+
+const CHALLENGE_PURPOSE: &str = "totp";
+const CHALLENGE_TTL: usize = 5 * 60;
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ChallengeClaims {
+    sub: String,
+    exp: usize,
+    purpose: String,
+}
+
+fn create_challenge(user: &str) -> Result<String, AuthError> {
+    let exp =
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as usize + CHALLENGE_TTL;
+    let claims = ChallengeClaims {
+        sub: user.to_owned(),
+        exp,
+        purpose: CHALLENGE_PURPOSE.into(),
+    };
+    Ok(encode(&Header::default(), &claims, &EncodingKey::from_secret(SECRET_KEY.as_bytes()))?)
+}
+
+fn verify_challenge(token: &str) -> Result<ChallengeClaims, AuthError> {
+    let data = decode::<ChallengeClaims>(
+        token,
+        &DecodingKey::from_secret(SECRET_KEY.as_bytes()),
+        &Validation::default(),
+    )
+    .map_err(|_| AuthError::InvalidToken)?;
+    if data.claims.purpose != CHALLENGE_PURPOSE {
+        return Err(AuthError::InvalidToken);
+    }
+    Ok(data.claims)
+}
+
+/// TOTP 管理接口不走 auth 中间件（它们和登录挂在同一个公开 router 上），自己验 Bearer。
+fn require_admin(
+    headers: &axum::http::HeaderMap,
+    auth: &AuthRuntimeConfig,
+) -> Result<(), AuthError> {
+    let Some(header) = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok())
+    else {
+        return Err(AuthError::MissingAuthorizationHeader);
+    };
+    let Some(token) = header.strip_prefix("Bearer ") else {
+        return Err(AuthError::InvalidAuthorizationHeaderFormat);
+    };
+    let Ok(data) = decode::<Claims>(
+        token,
+        &DecodingKey::from_secret(SECRET_KEY.as_bytes()),
+        &Validation::default(),
+    ) else {
+        return Err(AuthError::InvalidToken);
+    };
+    if data.claims.sub == auth.admin_user { Ok(()) } else { Err(AuthError::UnauthorizedUser) }
+}
+
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct TotpStatusResp {
+    pub enabled: bool,
+    pub pending: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct TotpSetupResp {
+    pub secret: String,
+    pub otpauth_url: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct TotpCodeReq {
+    pub code: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct TotpEnableResp {
+    pub recovery_codes: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct TotpDisableReq {
+    pub password: String,
+}
+
+#[utoipa::path(
+    get,
+    path = "/totp",
+    tag = "Auth",
+    operation_id = "get_totp_status",
+    responses(
+        (status = 200, description = "Success", body = CommonApiResp<TotpStatusResp>),
+        (status = 401, description = "Unauthorized")
+    )
+)]
+async fn get_totp_status(
+    State(auth): State<Arc<ArcSwap<AuthRuntimeConfig>>>,
+    headers: axum::http::HeaderMap,
+) -> LandscapeApiResult<TotpStatusResp> {
+    require_admin(&headers, &auth.load())?;
+    LandscapeApiResp::success(TotpStatusResp {
+        enabled: totp::is_enabled(),
+        pending: totp::pending_secret().is_some(),
+    })
+}
+
+#[utoipa::path(
+    post,
+    path = "/totp/setup",
+    tag = "Auth",
+    operation_id = "setup_totp",
+    responses(
+        (status = 200, description = "Success", body = CommonApiResp<TotpSetupResp>),
+        (status = 401, description = "Unauthorized"),
+        (status = 409, description = "Already enabled")
+    )
+)]
+async fn totp_setup(
+    State(auth): State<Arc<ArcSwap<AuthRuntimeConfig>>>,
+    headers: axum::http::HeaderMap,
+) -> LandscapeApiResult<TotpSetupResp> {
+    require_admin(&headers, &auth.load())?;
+    if totp::is_enabled() {
+        return Err(AuthError::TotpAlreadyEnabled.into());
+    }
+    let user = auth.load().admin_user.clone();
+    let (secret, otpauth_url) = totp::start_setup(&user);
+    LandscapeApiResp::success(TotpSetupResp { secret, otpauth_url })
+}
+
+#[utoipa::path(
+    post,
+    path = "/totp/enable",
+    tag = "Auth",
+    operation_id = "enable_totp",
+    request_body = TotpCodeReq,
+    responses(
+        (status = 200, description = "Success", body = CommonApiResp<TotpEnableResp>),
+        (status = 400, description = "Setup expired"),
+        (status = 401, description = "Invalid code")
+    )
+)]
+async fn totp_enable(
+    State(auth): State<Arc<ArcSwap<AuthRuntimeConfig>>>,
+    headers: axum::http::HeaderMap,
+    JsonBody(req): JsonBody<TotpCodeReq>,
+) -> LandscapeApiResult<TotpEnableResp> {
+    require_admin(&headers, &auth.load())?;
+    match totp::enable(&req.code) {
+        Ok(recovery_codes) => LandscapeApiResp::success(TotpEnableResp { recovery_codes }),
+        Err(totp::TotpError::InvalidCode) => Err(AuthError::InvalidTotpCode.into()),
+        Err(totp::TotpError::SetupExpired) => Err(AuthError::TotpSetupExpired.into()),
+        Err(totp::TotpError::StoreFailed) => Err(AuthError::TotpStoreFailed.into()),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/totp/disable",
+    tag = "Auth",
+    operation_id = "disable_totp",
+    request_body = TotpDisableReq,
+    responses(
+        (status = 200, description = "Success"),
+        (status = 401, description = "Invalid password"),
+        (status = 500, description = "Failed to remove the secret")
+    )
+)]
+async fn totp_disable(
+    State(auth): State<Arc<ArcSwap<AuthRuntimeConfig>>>,
+    headers: axum::http::HeaderMap,
+    JsonBody(req): JsonBody<TotpDisableReq>,
+) -> LandscapeApiResult<()> {
+    let config = auth.load();
+    require_admin(&headers, &config)?;
+    if !bool::from(req.password.as_bytes().ct_eq(config.admin_pass.as_bytes())) {
+        return Err(AuthError::InvalidPassword.into());
+    }
+    totp::disable().map_err(|_| AuthError::TotpStoreFailed)?;
+    LandscapeApiResp::success(())
 }
 
 #[utoipa::path(
@@ -261,7 +449,7 @@ pub fn get_auth_route(auth: Arc<ArcSwap<AuthRuntimeConfig>>) -> Router {
 async fn login_handler(
     State(auth): State<Arc<ArcSwap<AuthRuntimeConfig>>>,
     connect_info: ConnectInfo<SocketAddr>,
-    JsonBody(LoginInfo { username, password }): JsonBody<LoginInfo>,
+    JsonBody(body): JsonBody<LoginInfo>,
 ) -> LandscapeApiResult<LoginResult> {
     let client_ip = connect_info.0.ip();
     let now = Instant::now();
@@ -270,13 +458,53 @@ async fn login_handler(
     }
 
     let auth_config = auth.load();
-    let user_ok = username.as_bytes().ct_eq(auth_config.admin_user.as_bytes());
-    let pass_ok = password.as_bytes().ct_eq(auth_config.admin_pass.as_bytes());
+
+    // 第二步：短期凭证 + 验证码，不再重复传密码
+    if let Some(challenge) = body.challenge.as_deref() {
+        let claims = verify_challenge(challenge)?;
+        if claims.sub != auth_config.admin_user {
+            return Err(AuthError::UnauthorizedUser.into());
+        }
+        let code = body.code.as_deref().unwrap_or_default();
+        return match totp::redeem(code) {
+            totp::Redeem::Code | totp::Redeem::Recovery => {
+                LOGIN_LIMITER.record_success(client_ip);
+                let token = create_jwt(&claims.sub, DEFAULT_EXPIRE_TIME)?;
+                LandscapeApiResp::success(LoginResult {
+                    success: true,
+                    token,
+                    need_totp: false,
+                    challenge: None,
+                })
+            }
+            totp::Redeem::None => {
+                LOGIN_LIMITER.record_failure(client_ip, now);
+                Err(AuthError::InvalidTotpCode.into())
+            }
+        };
+    }
+
+    let user_ok = body.username.as_bytes().ct_eq(auth_config.admin_user.as_bytes());
+    let pass_ok = body.password.as_bytes().ct_eq(auth_config.admin_pass.as_bytes());
 
     if bool::from(user_ok & pass_ok) {
+        if totp::is_enabled() {
+            let challenge = create_challenge(&body.username)?;
+            return LandscapeApiResp::success(LoginResult {
+                success: false,
+                token: String::new(),
+                need_totp: true,
+                challenge: Some(challenge),
+            });
+        }
         LOGIN_LIMITER.record_success(client_ip);
-        let token = create_jwt(&username, DEFAULT_EXPIRE_TIME)?;
-        LandscapeApiResp::success(LoginResult { success: true, token })
+        let token = create_jwt(&body.username, DEFAULT_EXPIRE_TIME)?;
+        LandscapeApiResp::success(LoginResult {
+            success: true,
+            token,
+            need_totp: false,
+            challenge: None,
+        })
     } else {
         LOGIN_LIMITER.record_failure(client_ip, now);
         Err(AuthError::InvalidUsernameOrPassword.into())

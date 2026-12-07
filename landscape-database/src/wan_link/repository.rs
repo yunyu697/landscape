@@ -93,7 +93,15 @@ pub(crate) fn resolve_wan_link_name<'a>(
     link_id: DBId,
     ref_desc: &str,
 ) -> Result<&'a str, ServiceConfigError> {
-    map.get(&link_id).map(String::as_str).ok_or_else(|| ServiceConfigError::InvalidConfig {
+    if let Some(name) = map.get(&link_id).map(String::as_str) {
+        return Ok(name);
+    }
+    // 虚拟链路（mihomo TUN）不落 wan_links 表，但流量规则要能选它。
+    // 只按固定 id 认名字，不推断任何其它属性。
+    if let Some(name) = landscape_common::wan_link::virtual_link_name(&link_id) {
+        return Ok(name);
+    }
+    Err(ServiceConfigError::InvalidConfig {
         reason: format!("{ref_desc} references unknown wan link {link_id}"),
     })
 }

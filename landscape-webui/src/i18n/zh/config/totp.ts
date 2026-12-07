@@ -1,0 +1,45 @@
+export default {
+  totp_title: "两步验证",
+  totp_desc:
+    "开启后，用密码登录还需要输入验证器 App 里的 6 位动态码。密钥只保存在本机，不经过任何第三方。",
+  totp_badge_on: "已开启",
+  totp_badge_off: "未开启",
+  totp_enable: "开启两步验证",
+  totp_setup_title: "用验证器 App 扫描二维码",
+  totp_setup_desc:
+    "手机装任意 TOTP 验证器（如 Google Authenticator、Microsoft Authenticator、1Password、Bitwarden）扫码即可；也可以在 App 里手动添加，粘贴下面的密钥。",
+  totp_secret: "密钥",
+  totp_code: "动态码",
+  totp_code_placeholder: "6 位数字",
+  totp_confirm_enable: "确认开启",
+  totp_cancel: "取消",
+  totp_enabled: "两步验证已开启",
+  totp_recovery_title: "恢复码（只显示这一次）",
+  totp_recovery_desc:
+    "共 10 张，每张只能使用一次。请离线保存。若验证器丢了也没有恢复码，可在服务器上删除 /root/.landscape-router/totp.json 立即重置。",
+  totp_recovery_copy: "复制全部",
+  totp_recovery_copied: "已复制",
+  totp_recovery_done: "我已保存，关闭",
+  totp_disable: "关闭两步验证",
+  totp_disable_title: "关闭两步验证",
+  totp_disable_desc: "关闭后登录只需密码。请输入当前密码确认。",
+  totp_disable_confirm: "确认关闭",
+  totp_disabled: "两步验证已关闭",
+  totp_password_placeholder: "当前密码",
+  totp_load_failed: "读取两步验证状态失败",
+  totp_setup_failed: "生成二维码失败",
+  totp_enable_failed: "开启失败",
+  totp_disable_failed: "关闭失败",
+  totp_code_hint: "输入验证器里当前的 6 位数字",
+
+  totp_login_title: "两步验证",
+  totp_login_hint: "输入验证器 App 中的 6 位动态码，也可以粘贴一张恢复码。",
+  totp_lost_title: "验证器丢了，恢复码也没留？",
+  totp_lost_desc:
+    "用 SSH 以 root 登录面板所在的机器，执行下面这条命令清掉两步验证配置：",
+  totp_lost_after:
+    "不用重启，回到本页刷新后即可用账号密码登录。数据目录改过的话，把路径换成实际的 totp.json。",
+  totp_login_verify: "验证",
+  totp_login_back: "返回",
+  totp_login_failed: "验证码不正确",
+};

@@ -125,7 +125,10 @@ function add_by_quick_btn(match_type: DomainMatchType | undefined) {
         </template>
         <template #default="{ value, index }">
           <n-flex :size="[10, 0]" style="flex: 1" :wrap="false">
-            <n-button @click="changeCurrentRuleType(value, index)">
+            <n-button
+              :aria-label="t('common.switch_type')"
+              @click="changeCurrentRuleType(value, index)"
+            >
               <n-icon>
                 <ChangeCatalog />
               </n-icon>

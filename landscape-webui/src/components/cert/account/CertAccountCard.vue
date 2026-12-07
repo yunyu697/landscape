@@ -108,38 +108,50 @@ async function deactivate() {
 </script>
 
 <template>
-  <n-card size="small">
+  <n-card
+    size="small"
+    class="m3-detail-card"
+    content-style="display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0;"
+  >
     <template #header>
       <n-ellipsis>{{ frontEndStore.MASK_INFO(rule.name) }}</n-ellipsis>
     </template>
 
-    <n-descriptions
-      label-style="width: 90px"
-      bordered
-      label-placement="left"
-      :column="1"
-      size="small"
+    <div
+      class="m3-detail-summary"
+      style="grid-template-columns: repeat(2, minmax(0, 1fr))"
     >
-      <n-descriptions-item :label="t('cert.account_provider')">
-        {{ provider_label(rule.provider_config) }}
-      </n-descriptions-item>
-
-      <n-descriptions-item :label="t('cert.account_email')">
-        {{ frontEndStore.MASK_INFO(rule.email) }}
-      </n-descriptions-item>
-
-      <n-descriptions-item :label="t('cert.account_status')">
-        <n-tag size="small" :type="status_type(rule.status)">
+      <div class="m3-detail-cell">
+        <div class="m3-detail-label">{{ t("cert.account_status") }}</div>
+        <n-tag size="small" :bordered="false" :type="status_type(rule.status)">
           {{ status_label(rule.status) }}
         </n-tag>
-      </n-descriptions-item>
-
-      <n-descriptions-item :label="t('cert.account_staging')">
-        <n-tag size="small" :type="rule.use_staging ? 'warning' : 'default'">
+      </div>
+      <div class="m3-detail-cell">
+        <div class="m3-detail-label">{{ t("cert.account_staging") }}</div>
+        <n-tag
+          size="small"
+          :bordered="false"
+          :type="rule.use_staging ? 'warning' : 'default'"
+        >
           {{ rule.use_staging ? t("common.enable") : t("common.disable") }}
         </n-tag>
-      </n-descriptions-item>
-    </n-descriptions>
+      </div>
+    </div>
+
+    <div class="m3-detail-row">
+      <div class="m3-detail-label">{{ t("cert.account_provider") }}</div>
+      <div class="m3-detail-value">
+        {{ provider_label(rule.provider_config) }}
+      </div>
+    </div>
+
+    <div class="m3-detail-row">
+      <div class="m3-detail-label">{{ t("cert.account_email") }}</div>
+      <div class="m3-detail-value m3-detail-mono">
+        {{ frontEndStore.MASK_INFO(rule.email) }}
+      </div>
+    </div>
 
     <template #header-extra>
       <n-flex>
@@ -205,3 +217,28 @@ async function deactivate() {
     v-model:show="show_edit_modal"
   />
 </template>
+
+<style scoped>
+@media (max-width: 600px) {
+  :deep(.n-card-header) {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  :deep(.n-card-header__main) {
+    flex: 1 0 100%;
+    width: 100%;
+    min-width: 0;
+  }
+
+  :deep(.n-card-header__extra) {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  :deep(.n-card-header__extra .n-flex) {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+</style>

@@ -122,8 +122,10 @@ function handleKeySelect() {
 </script>
 <template>
   <n-input-group>
+    <!-- placeholder「选择 Geo 名称」实测需 89px：390 下 33% 只分到 55px（裁 34）、
+         1100 下 33% 只分到 82px（裁 7）。minWidth 132 让文本区稳定 ≥ 94px。见 LS-33。 -->
     <n-select
-      :style="{ width: '33%' }"
+      :style="{ width: '33%', minWidth: '132px' }"
       v-model:value="name"
       filterable
       :input-props="{ 'aria-label': t('common.select_geo_name') }"

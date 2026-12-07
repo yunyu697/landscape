@@ -26,6 +26,7 @@ export default {
   cert_status: "Status",
   cert_issued_at: "Issued At",
   cert_expires: "Expires",
+  cert_time_unknown: "Unknown",
   cert_edit_title: "Certificate",
   cert_name_required: "Certificate name is required",
   cert_domains_required: "At least one domain is required",

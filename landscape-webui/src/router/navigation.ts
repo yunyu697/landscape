@@ -1,42 +1,53 @@
-import type { Component } from "vue";
-import {
-  Settings,
-  CicsSystemGroup,
-  ModelBuilder,
-  ChartCombo,
-  ServerDns,
-  Devices,
-  Dashboard,
-  Certificate,
-  Gateway,
-} from "@vicons/carbon";
-import { Wall } from "@vicons/tabler";
-import { Docker } from "@vicons/fa";
-import { BookGlobe20Regular } from "@vicons/fluent";
+import type { IconRole } from "@/icons/lucide.gen";
 
 export interface NavigationItem {
   name: string;
-  icon?: Component;
+  /** 图标角色，取值见 design/icons/ICON-SPEC.md；渲染由 AppIcon 负责 */
+  iconRole?: IconRole;
   children?: NavigationItem[];
   hideWhenUnavailable?: boolean;
+}
+
+/** kind → 该应用自己的路由名。侧边栏子菜单按这个挂。 */
+export const APP_ROUTE: Record<string, string> = {
+  mihomo: "routes.app-mihomo",
+  "sing-box": "routes.app-singbox",
+  tailscale: "routes.app-tailscale",
+};
+
+/**
+ * 应用组：启用的应用排在前面（顺序由调用方按 orderApps 排好），
+ * 「应用管理」永远最后——它是常驻入口，不跟着应用增删动位置。
+ */
+export function withApps(
+  base: NavigationItem[],
+  enabled: string[],
+): NavigationItem[] {
+  return base.map((item) => {
+    if (item.name !== "routes.apps") return item;
+    const kids = enabled
+      .filter((kind) => APP_ROUTE[kind])
+      .map((kind) => ({ name: APP_ROUTE[kind] }));
+    return { ...item, children: [...kids, { name: "routes.apps-manage" }] };
+  });
 }
 
 export const navigation: NavigationItem[] = [
   {
     name: "routes.dashboard",
-    icon: CicsSystemGroup,
+    iconRole: "dashboard",
   },
   {
     name: "routes.flow",
-    icon: ModelBuilder,
+    iconRole: "flow",
   },
   {
     name: "routes.mac-binding",
-    icon: Devices,
+    iconRole: "devices",
   },
   {
     name: "routes.network-status",
-    icon: Dashboard,
+    iconRole: "network",
     children: [
       { name: "routes.lan-devices" },
       { name: "routes.routes" },
@@ -45,7 +56,7 @@ export const navigation: NavigationItem[] = [
   },
   {
     name: "routes.firewall-nat",
-    icon: Wall,
+    iconRole: "firewall",
     children: [
       { name: "routes.firewall" },
       { name: "routes.nat-v4" },
@@ -54,7 +65,7 @@ export const navigation: NavigationItem[] = [
   },
   {
     name: "routes.dns",
-    icon: ServerDns,
+    iconRole: "dns",
     children: [
       { name: "routes.dns-upstream" },
       { name: "routes.dns-redirect" },
@@ -62,12 +73,12 @@ export const navigation: NavigationItem[] = [
   },
   {
     name: "routes.geo",
-    icon: BookGlobe20Regular,
+    iconRole: "geo",
     children: [{ name: "routes.geo-domain" }, { name: "routes.geo-ip" }],
   },
   {
     name: "routes.domains",
-    icon: Certificate,
+    iconRole: "domains",
     children: [
       { name: "routes.dns-provider-profiles" },
       { name: "routes.ddns" },
@@ -77,27 +88,39 @@ export const navigation: NavigationItem[] = [
   },
   {
     name: "routes.gateway",
-    icon: Gateway,
+    iconRole: "gateway",
   },
   {
     name: "routes.docker",
-    icon: Docker,
+    iconRole: "docker",
   },
   {
-    name: "routes.metric-group",
-    icon: ChartCombo,
+    name: "routes.apps",
+    iconRole: "apps",
+    // 静态占位：侧栏的真实孩子由 withApps 按「已启用的应用」生成。
+    // 标题栏（RouteTabs）读的是这份静态表，缺了 children 就判不出
+    // 「应用 › xxx」这层父子，所以这里必须列全。
     children: [
-      { name: "routes.dns-metric" },
-      { name: "routes.self-monitor-memory", hideWhenUnavailable: true },
-      { name: "routes.connect-live" },
-      { name: "routes.connect-iface" },
-      { name: "routes.connect-src" },
-      { name: "routes.connect-dst" },
-      { name: "routes.connect-history" },
+      { name: "routes.app-mihomo" },
+      { name: "routes.app-singbox" },
+      { name: "routes.app-tailscale" },
+      { name: "routes.apps-manage" },
     ],
   },
   {
+    // 指标只留两个入口：DNS 指标、连接。连接的实时/历史/网卡/源/目的
+    // 由页面顶部的 switcher 切，不再在侧栏重复列一遍。
+    name: "routes.metric-group",
+    iconRole: "metrics",
+    children: [{ name: "routes.dns-metric" }, { name: "routes.connect-live" }],
+  },
+  {
     name: "routes.config",
-    icon: Settings,
+    iconRole: "settings",
+  },
+  {
+    // 以前只能从页脚版权行进，主导航里完全找不到。
+    name: "routes.about",
+    iconRole: "about",
   },
 ];

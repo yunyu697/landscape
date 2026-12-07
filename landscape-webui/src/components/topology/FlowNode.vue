@@ -35,7 +35,7 @@ const props = withDefaults(
   },
 );
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 const themeVars = useThemeVars();
 const show_switch = computed(() => new ServiceExhibitSwitch(props.node));
 const ifaceNodeStore = useIfaceNodeStore();
@@ -95,7 +95,9 @@ const status_text = computed(() => {
       ? t("pppoe.status_not_dialed")
       : t("pppoe.status_disabled");
   }
-  return props.node.dev_status.t;
+  // 后端给的是 DevState 枚举（up/down/unknown/…），直接渲染会在中文界面里露出英文原始值。
+  const key = `topology.link_state.${props.node.dev_status.t}`;
+  return te(key) ? t(key) : t("topology.link_state.other");
 });
 
 async function delete_pppd_config() {
@@ -120,13 +122,22 @@ const role_tags = computed(() => {
   const tags: string[] = [];
 
   if (props.node.dev_kind === "bridge") {
-    tags.push("bridge");
+    tags.push(t("topology.bridge"));
   }
 
   if (props.node.wifi_info) {
-    tags.push(props.node.wifi_info.wifi_type.t);
+    const mode = props.node.wifi_info.wifi_type.t.toLowerCase();
+    tags.push(
+      te(`topology.wifi_mode.${mode}`)
+        ? t(`topology.wifi_mode.${mode}`)
+        : props.node.wifi_info.wifi_type.t,
+    );
   } else if (props.node.dev_type) {
-    tags.push(props.node.dev_type);
+    tags.push(
+      te(`topology.dev_type.${props.node.dev_type}`)
+        ? t(`topology.dev_type.${props.node.dev_type}`)
+        : props.node.dev_type,
+    );
   }
 
   return tags.slice(0, 2);
@@ -159,11 +170,11 @@ const node_style = computed(() => ({
   "--topology-node-bg-soft": changeColor(themeVars.value.tableColor, {
     alpha: 0.82,
   }),
-  "--topology-node-shadow": "none",
+  "--topology-node-shadow": `0 1px 2px ${changeColor(themeVars.value.textColor1, { alpha: 0.08 })}, 0 3px 10px ${changeColor(themeVars.value.textColor1, { alpha: 0.06 })}`,
   "--topology-node-selected-border": changeColor(themeVars.value.primaryColor, {
     alpha: 0.5,
   }),
-  "--topology-node-selected-shadow": `0 18px 36px ${changeColor(themeVars.value.primaryColor, { alpha: 0.18 })}, 0 0 0 1px ${changeColor(themeVars.value.primaryColor, { alpha: 0.18 })}`,
+  "--topology-node-selected-shadow": `0 10px 24px ${changeColor(themeVars.value.primaryColor, { alpha: 0.14 })}, 0 0 0 2px ${changeColor(themeVars.value.primaryColor, { alpha: 0.42 })}`,
   "--topology-node-text": themeVars.value.textColor1,
   "--topology-node-muted": themeVars.value.textColor3,
   "--topology-node-carrier-ring": changeColor(themeVars.value.textColor3, {
@@ -238,6 +249,7 @@ const node_style = computed(() => ({
                     type="error"
                     :focusable="false"
                     data-testid="topology-node-delete-pppd"
+                    :aria-label="t('common.delete')"
                     @click.stop
                   >
                     <template #icon>
@@ -254,6 +266,7 @@ const node_style = computed(() => ({
                 size="tiny"
                 :focusable="false"
                 data-testid="topology-node-edit-pppd"
+                :aria-label="t('topology.node.edit_pppd')"
                 @click.stop="show_pppd_edit_modal = true"
               >
                 <template #icon>
@@ -267,6 +280,7 @@ const node_style = computed(() => ({
                 size="tiny"
                 :focusable="false"
                 data-testid="topology-node-open-pppd"
+                :aria-label="t('topology.node.create_pppd')"
                 @click.stop="show_pppd_create_modal = true"
               >
                 <template #icon>
@@ -404,12 +418,8 @@ const node_style = computed(() => ({
   min-height: 78px;
   padding: 10px 12px;
   border-radius: 16px;
-  border: 1px solid var(--topology-node-border);
-  background: linear-gradient(
-    180deg,
-    var(--topology-node-bg),
-    var(--topology-node-bg-soft)
-  );
+  border: 0;
+  background: var(--m3-surface-lowest);
   box-shadow: var(--topology-node-shadow);
   transition:
     border-color 0.2s ease,
@@ -419,7 +429,6 @@ const node_style = computed(() => ({
 }
 
 .is-selected .topology-node__card {
-  border-color: var(--topology-node-selected-border);
   box-shadow: var(--topology-node-selected-shadow);
   transform: translateY(-1px);
 }

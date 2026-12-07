@@ -39,7 +39,7 @@ const globalTemp = computed(() => sysinfo.router_status.global_cpu_temp);
 const getUsageColor = (usage: number) => {
   if (usage >= 80) return themeVars.value.errorColor;
   if (usage >= 50) return themeVars.value.warningColor;
-  return themeVars.value.successColor;
+  return "var(--m3-primary)";
 };
 
 // Helper to get color based on temperature (Celsius)
@@ -173,23 +173,20 @@ const getCpuIndex = (name: string, index: number) => {
           <n-flex vertical style="flex: 1; min-width: 0">
             <n-statistic :label="t('sysinfo.average_load')">
               <template #default>
-                <n-tooltip trigger="hover">
-                  <template #trigger>
-                    <div
-                      style="
-                        white-space: nowrap;
-                        overflow: hidden;
-                        text-overflow: ellipsis;
-                        max-width: 100%;
-                      "
-                    >
-                      {{ load_avg.one }} / {{ load_avg.five }} /
-                      {{ load_avg.fifteen }}
-                    </div>
-                  </template>
-                  {{ load_avg.one }} / {{ load_avg.five }} /
-                  {{ load_avg.fifteen }}
-                </n-tooltip>
+                <div class="load-avg">
+                  <span>
+                    <em>{{ t("sysinfo.load_1m") }}</em
+                    ><b>{{ load_avg.one }}</b>
+                  </span>
+                  <span>
+                    <em>{{ t("sysinfo.load_5m") }}</em
+                    ><b>{{ load_avg.five }}</b>
+                  </span>
+                  <span>
+                    <em>{{ t("sysinfo.load_15m") }}</em
+                    ><b>{{ load_avg.fifteen }}</b>
+                  </span>
+                </div>
               </template>
             </n-statistic>
           </n-flex>
@@ -273,6 +270,33 @@ const getCpuIndex = (name: string, index: number) => {
 </template>
 
 <style scoped>
+.load-avg {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  font-size: 16px;
+  line-height: 1.28;
+  font-variant-numeric: tabular-nums;
+}
+
+.load-avg span {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.load-avg em {
+  font-style: normal;
+  font-size: 10.5px;
+  opacity: 0.62;
+  min-width: 20px;
+}
+
+.load-avg b {
+  font-weight: 600;
+}
+
 .cpu-cores-wrapper {
   flex: 1;
   min-height: 80px;

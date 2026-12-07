@@ -62,10 +62,13 @@ export default {
   last_3d: "近 3 天",
   custom_range: "自定义范围",
   zero_fill_tip: "缺失的分钟以 0 补齐显示(无数据会显示为用量为 0)。",
-  no_data: "暂无数据",
   chart: {
     zoom: "区域缩放",
     zoom_back: "缩放回退",
     reset_zoom: "还原",
   },
+  live_empty:
+    "还没有实时采样。自监控开启后每秒采集一次内存，等几秒就会出现曲线。",
+  history_empty:
+    "这个时间范围内没有内存记录。自监控当时可能没开启，或那段时间没有采样。",
 };

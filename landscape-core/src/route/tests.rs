@@ -885,6 +885,26 @@ fn kernel_default_nexthops_filters_dedups_and_sorts() {
 }
 
 #[test]
+fn lan_default_prefers_lan_only_and_stays_out_of_kernel() {
+    let mut routes = WanRoutesByOwner::new();
+    routes.insert(link_owner("wan0"), ipv4_wan_route("wan0", Ipv4Addr::new(198, 51, 100, 1)));
+
+    let mut tun = ipv4_wan_route("landscape-tun", Ipv4Addr::new(198, 18, 0, 1));
+    tun.info.default_route = false;
+    tun.info.lan_only_default = true;
+    routes.insert(link_owner("landscape-tun"), tun);
+
+    let chosen = super::wan::lan_only_default_route(&routes).expect("lan default");
+    assert_eq!(chosen.info.iface_name, "landscape-tun");
+
+    // The TUN owns a LAN-only slot but must never become a kernel
+    // default-route nexthop, or host/management traffic follows it.
+    let nexthops = super::wan::kernel_default_nexthops(&routes);
+    assert_eq!(nexthops.len(), 1);
+    assert_eq!(nexthops[0].iface_name, "wan0");
+}
+
+#[test]
 fn kernel_default_skips_unspecified_gateway() {
     let mut routes = WanRoutesByOwner::new();
 
@@ -1289,6 +1309,41 @@ fn ipv4_wan_reachable_overlapping_lpm_and_colliding_host_32_precedence() {
             ))
         );
         assert_eq!(ops[1], LanRouteOp::Add(lan32));
+    });
+}
+
+#[test]
+fn get_ipv4_lan_cidrs_skips_wan_reachable() {
+    run_async_test(async {
+        let dataplane = std::sync::Arc::new(RecordingRouteDataplane::default());
+        let service = IpRouteService::new(dataplane);
+
+        service
+            .insert_ipv4_lan_route(
+                "br-lan",
+                ipv4_lan_route(
+                    1,
+                    "br-lan",
+                    Ipv4Addr::new(192, 168, 5, 1),
+                    24,
+                    LanRouteMode::Reachable,
+                ),
+            )
+            .await;
+        service
+            .insert_ipv4_lan_route(
+                "ens18",
+                ipv4_lan_route(
+                    2,
+                    "ens18",
+                    Ipv4Addr::new(10, 0, 0, 220),
+                    24,
+                    LanRouteMode::WanReachable,
+                ),
+            )
+            .await;
+
+        assert_eq!(service.get_ipv4_lan_cidrs().await, vec![(Ipv4Addr::new(192, 168, 5, 0), 24)]);
     });
 }
 

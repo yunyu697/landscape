@@ -1,115 +1,176 @@
 <script setup lang="ts">
-import { computed, h, ref } from "vue";
-import { NIcon, type MenuOption } from "naive-ui";
+import { computed, onMounted, ref } from "vue";
+import { useWindowSize } from "@vueuse/core";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import CopyRight from "@/components/CopyRight.vue";
+import AppIcon from "@/components/icons/AppIcon.vue";
+import LandscapeMark from "@/components/brand/LandscapeMark.vue";
 import { useCapabilityStore } from "@/stores/capability";
-import { navigation, type NavigationItem } from "@/router/navigation";
+import { useAppsCatalog } from "@/stores/apps_catalog";
+import { navigation, withApps, type NavigationItem } from "@/router/navigation";
 
+const props = defineProps<{ mobile: boolean }>();
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
 const capabilityStore = useCapabilityStore();
-defineProps<{ mobile: boolean }>();
+const appsCatalog = useAppsCatalog();
 const open = defineModel<boolean>("open", { default: false });
-const collapsed = ref(true);
+const { width: window_width } = useWindowSize();
+const is_wide = computed(() => window_width.value >= 1280);
+const expanded = ref(false);
+// 移动端复用同一份 rail DOM：抽屉打开时按展开态渲染，关掉就滑出屏幕。
+const show_full = computed(
+  () => is_wide.value || expanded.value || props.mobile,
+);
 
-function buildMenu(items: NavigationItem[]): MenuOption[] {
-  return items.flatMap(({ name, icon, children, hideWhenUnavailable }) => {
-    const options = children ? buildMenu(children) : undefined;
-    const capability = children
-      ? undefined
-      : router.resolve({ name }).meta.capability;
-    const disabled =
-      typeof capability === "string" && !capabilityStore.HAS(capability);
-    if (disabled && hideWhenUnavailable) return [];
-    return [
-      {
-        key: name,
-        label: t(name),
-        icon: icon
-          ? () => h(NIcon, null, { default: () => h(icon) })
-          : undefined,
-        children: options,
-        disabled: options ? options.every((child) => child.disabled) : disabled,
-      },
-    ];
-  });
+/** 应用组的孩子是动态的：启用了谁就多挂谁，应用管理固定在最后 */
+const nav = computed(() => withApps(navigation, appsCatalog.enabledKinds));
+
+function isAvailable(item: NavigationItem): boolean {
+  if (item.children) return item.children.some((c) => isAvailable(c));
+  const capability = router.resolve({ name: item.name }).meta.capability;
+  return typeof capability !== "string" || capabilityStore.HAS(capability);
 }
 
-const menuOptions = computed(() => buildMenu(navigation));
+const railGroups = computed(() =>
+  nav.value
+    .filter((item) => isAvailable(item))
+    .map((item) => ({
+      ...item,
+      children: item.children?.filter((c) => isAvailable(c)),
+    })),
+);
+
 const activeMenu = computed(() => String(route.meta.activeMenu ?? route.name));
+
+onMounted(() => {
+  // 侧边栏要按「启用了哪些应用」长孩子，所以进来先拿一次目录
+  appsCatalog.LOAD();
+});
+
+function isGroupActive(group: NavigationItem) {
+  if (group.name === activeMenu.value) return true;
+  return !!group.children?.some((c) => c.name === activeMenu.value);
+}
+
 function openRoute(name: string) {
   open.value = false;
   router.push({ name });
+  if (!is_wide.value) expanded.value = false;
+}
+
+function handleGroup(group: NavigationItem) {
+  if (group.children?.length) {
+    if (!show_full.value) {
+      expanded.value = true;
+      return;
+    }
+    openRoute(group.children[0].name);
+    return;
+  }
+  openRoute(group.name);
 }
 </script>
+
 <template>
-  <n-drawer v-if="mobile" v-model:show="open" placement="left" :width="280">
-    <n-drawer-content
-      :title="t('common.navigation')"
-      closable
-      :body-content-style="{ padding: 0 }"
-    >
-      <n-menu
-        :options="menuOptions"
-        :value="activeMenu"
-        @update:value="openRoute"
-      />
-      <template #footer><CopyRight :icon="true" /></template>
-    </n-drawer-content>
-  </n-drawer>
-  <n-layout-sider
-    v-else
-    position="relative"
-    :native-scrollbar="false"
-    bordered
-    collapse-mode="width"
-    :collapsed-width="64"
-    :width="240"
-    :collapsed="collapsed"
-    show-trigger="bar"
-    @collapse="collapsed = true"
-    @expand="collapsed = false"
+  <div
+    v-if="mobile"
+    class="rail-scrim"
+    :class="{ show: open }"
+    aria-hidden="true"
+    @click="open = false"
+  />
+
+  <nav
+    class="m3-rail"
+    id="primary-navigation"
+    tabindex="-1"
+    :class="{
+      'is-expanded': show_full,
+      'is-mobile': mobile,
+      'is-open': mobile && open,
+    }"
+    :inert="mobile && !open"
+    :aria-label="t('common.main_nav')"
   >
-    <n-layout position="absolute">
-      <n-layout-header
-        v-if="!collapsed"
-        style="height: 30px; display: flex"
-        bordered
+    <div class="rail-head">
+      <div class="rail-logo" aria-hidden="true"><LandscapeMark /></div>
+      <div v-if="show_full" class="rail-brand">
+        <strong>Landscape</strong>
+        <span>Router Console</span>
+      </div>
+      <button
+        v-if="!is_wide && !mobile"
+        class="rail-toggle"
+        :aria-label="
+          show_full ? t('common.collapse_nav') : t('common.expand_nav')
+        "
+        :title="show_full ? t('common.collapse_nav') : t('common.expand_nav')"
+        @click="expanded = !expanded"
       >
-        <n-flex justify="center" style="flex: 1" align="center">
-          Landscape
-        </n-flex>
-      </n-layout-header>
-      <n-layout
-        :native-scrollbar="false"
-        position="absolute"
-        style="top: 30px; bottom: 64px"
-      >
-        <n-menu
-          :value="activeMenu"
-          @update:value="openRoute"
-          :collapsed="collapsed"
-          :collapsed-width="64"
-          :collapsed-icon-size="22"
-          :options="menuOptions"
+        <AppIcon
+          :role="show_full ? 'chevron-left' : 'chevron-right'"
+          :size="14"
         />
-      </n-layout>
-      <n-layout-footer
-        bordered
-        position="absolute"
-        content-style="display: flex; height: 30px"
+      </button>
+      <button
+        v-if="mobile"
+        class="rail-toggle"
+        :aria-label="t('common.close_nav')"
+        :title="t('common.close_nav')"
+        @click="open = false"
       >
-        <n-flex
-          style="flex: 1; height: 30px"
-          :justify="collapsed ? 'center' : 'start'"
-          align="center"
+        <AppIcon role="chevron-left" :size="14" />
+      </button>
+    </div>
+
+    <div class="rail-scroll">
+      <div
+        v-for="group in railGroups"
+        :key="group.name"
+        class="rail-group"
+        :class="{ 'is-active': isGroupActive(group) }"
+      >
+        <button
+          class="rail-item rail-parent"
+          :class="{ on: isGroupActive(group) && !group.children?.length }"
+          @click="handleGroup(group)"
         >
-          <CopyRight :icon="true"></CopyRight>
-        </n-flex>
-      </n-layout-footer>
-    </n-layout>
-  </n-layout-sider>
+          <AppIcon
+            v-if="group.iconRole"
+            :role="group.iconRole"
+            :size="show_full ? 16 : 20"
+          />
+          <span class="rail-label">{{ t(group.name) }}</span>
+        </button>
+
+        <div v-if="show_full && group.children?.length" class="rail-children">
+          <button
+            v-for="child in group.children"
+            :key="child.name"
+            class="rail-child"
+            :class="{
+              on: String(route.meta.activeMenu ?? route.name) === child.name,
+            }"
+            :aria-current="
+              String(route.meta.activeMenu ?? route.name) === child.name
+                ? 'page'
+                : undefined
+            "
+            @click="openRoute(child.name)"
+          >
+            <span class="rail-child__dot" />
+            <span>{{ t(child.name) }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="show_full" class="rail-foot">
+      <CopyRight v-if="mobile" :icon="true" />
+      <template v-else>Landscape Router</template>
+    </div>
+  </nav>
 </template>

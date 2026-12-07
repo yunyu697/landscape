@@ -45,7 +45,7 @@ const swapData = computed(() => {
 const getUsageColor = (percentage: number) => {
   if (percentage >= 90) return themeVars.value.errorColor;
   if (percentage >= 70) return themeVars.value.warningColor;
-  return themeVars.value.successColor;
+  return "var(--m3-primary)";
 };
 </script>
 
@@ -64,6 +64,7 @@ const getUsageColor = (percentage: number) => {
                 quaternary
                 circle
                 size="tiny"
+                :aria-label="t('self_monitor.mem.title')"
                 @click="router.push('/self-monitor/memory')"
               >
                 <template #icon>

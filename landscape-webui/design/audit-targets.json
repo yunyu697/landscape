@@ -1,0 +1,379 @@
+{
+  "note": "期望值不在此文件：design 选择器在设计基准 HTML 里实测取值，app 选择器在运行页面里取值，按容差比对。容器只比形态（宽度/高度取决于内容与栅格，不作为一致性判据）；lineHeight 只对文本元素测。",
+  "props": ["width", "height", "borderTopLeftRadius", "fontSize"],
+  "cases": [
+    {
+      "name": "展开态 1440",
+      "design": "design-baseline/hig-light-1440.html",
+      "path": "/apps/mihomo",
+      "width": 1440,
+      "height": 1000,
+      "maps": [
+        {
+          "key": "rail",
+          "design": ".rail",
+          "app": ".m3-rail"
+        },
+        {
+          "key": "rail-item",
+          "design": ".rail-item",
+          "app": ".m3-rail .rail-item"
+        },
+        {
+          "key": "rail-icon",
+          "design": ".rail-item svg.i",
+          "app": ".m3-rail .rail-item .app-icon"
+        },
+        {
+          "key": "rail-label",
+          "design": ".rail-item .label",
+          "app": ".m3-rail .rail-item .rail-label",
+          "props": ["fontSize", "lineHeight"]
+        },
+        {
+          "key": "topbar",
+          "design": ".topbar",
+          "app": ".app-header"
+        },
+        {
+          "key": "panel",
+          "design": ".panel",
+          "app": ".layout-content .card",
+          "props": ["borderTopLeftRadius"]
+        },
+        {
+          "key": "chip",
+          "design": ".tag",
+          "app": ".app-head__chip",
+          "props": ["height", "borderTopLeftRadius", "fontSize", "lineHeight"]
+        }
+      ]
+    },
+    {
+      "name": "表单控件 1440",
+      "design": "design-baseline/hig-light-1440.html",
+      "path": "/config",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "contract": [
+        {
+          "key": "input",
+          "sel": ".layout-content .n-input",
+          "prop": "height",
+          "token": "control.height.regular"
+        },
+        {
+          "key": "input",
+          "sel": ".layout-content .n-input",
+          "prop": "borderTopLeftRadius",
+          "token": "radius.control.regular"
+        },
+        {
+          "key": "input",
+          "sel": ".layout-content .n-input",
+          "prop": "fontSize",
+          "token": "text.control.regular"
+        },
+        {
+          "key": "select",
+          "sel": ".layout-content .n-base-selection",
+          "prop": "height",
+          "token": "control.height.large"
+        },
+        {
+          "key": "select",
+          "sel": ".layout-content .n-base-selection",
+          "prop": "borderTopLeftRadius",
+          "token": "radius.control.large"
+        }
+      ]
+    },
+    {
+      "name": "表格与标签 1440",
+      "design": "design-baseline/hig-light-1440.html",
+      "path": "/domains/certs",
+      "width": 1440,
+      "height": 1000,
+      "maps": [
+        {
+          "key": "table-row",
+          "design": ".trow",
+          "app": ".n-data-table-td",
+          "props": ["height", "fontSize", "lineHeight"]
+        },
+        {
+          "key": "table-head",
+          "design": ".table-head",
+          "app": ".n-data-table-th",
+          "props": ["height", "fontSize", "lineHeight"]
+        },
+        {
+          "key": "tag",
+          "design": ".tag",
+          "app": ".n-tag",
+          "props": ["height", "borderTopLeftRadius", "fontSize", "lineHeight"]
+        }
+      ]
+    },
+    {
+      "name": "图标按钮 1440",
+      "design": "design-baseline/hig-light-1440.html",
+      "path": "/",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "contract": [
+        {
+          "key": "icon-button",
+          "sel": ".layout-content .n-button[aria-label=\"刷新\"]",
+          "prop": "height",
+          "token": "control.height.regular"
+        }
+      ]
+    },
+    {
+      "name": "图标按钮 mihomo 1440",
+      "design": "design-baseline/hig-light-1440.html",
+      "path": "/apps/mihomo",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "contract": [
+        {
+          "key": "icon-button",
+          "sel": ".layout-content .n-button[aria-label=\"刷新\"]",
+          "prop": "height",
+          "token": "control.height.regular"
+        }
+      ]
+    },
+    {
+      "name": "DNS 指标卡 1440",
+      "design": "design-baseline/hig-light-1440.html",
+      "path": "/metrics/dns",
+      "width": 1440,
+      "height": 1000,
+      "maps": [
+        {
+          "key": "dns-card",
+          "design": ".panel",
+          "app": ".summary-stat",
+          "props": ["borderTopLeftRadius"]
+        },
+        {
+          "key": "dns-panel",
+          "design": ".panel",
+          "app": ".dns-dashboard .panel",
+          "props": ["borderTopLeftRadius"]
+        }
+      ]
+    },
+    {
+      "name": "折叠态 1100",
+      "design": "design-baseline/hig-light-1100.html",
+      "path": "/apps/mihomo",
+      "width": 1100,
+      "height": 900,
+      "maps": [
+        {
+          "key": "rail",
+          "design": ".rail",
+          "app": ".m3-rail"
+        },
+        {
+          "key": "rail-item",
+          "design": ".rail-item",
+          "app": ".m3-rail .rail-item"
+        },
+        {
+          "key": "rail-icon",
+          "design": ".rail-item svg.i",
+          "app": ".m3-rail .rail-item .app-icon"
+        }
+      ]
+    },
+    {
+      "name": "暗色 1440",
+      "design": "design-baseline/hig-dark-1440.html",
+      "path": "/apps/mihomo",
+      "width": 1440,
+      "height": 1000,
+      "storage": {
+        "landscape.m3.theme": "{\"mode\":\"dark\",\"scheme\":\"blue\"}"
+      },
+      "maps": [
+        {
+          "key": "rail",
+          "design": ".rail",
+          "app": ".m3-rail"
+        },
+        {
+          "key": "panel",
+          "design": ".panel",
+          "app": ".layout-content .card",
+          "props": ["borderTopLeftRadius"]
+        }
+      ]
+    },
+    {
+      "design": "design-baseline/hig-light-1440.html",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "name": "页面标题 1440",
+      "path": "/apps",
+      "contract": [
+        {
+          "key": "page-title",
+          "sel": ".apps-intro h2",
+          "prop": "fontSize",
+          "token": "text.title"
+        }
+      ]
+    },
+    {
+      "design": "design-baseline/hig-light-1440.html",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "name": "关于页标题 1440",
+      "path": "/about",
+      "contract": [
+        {
+          "key": "page-title",
+          "sel": "h1",
+          "prop": "fontSize",
+          "token": "text.title"
+        },
+        {
+          "key": "section-title",
+          "sel": "h2",
+          "prop": "fontSize",
+          "token": "text.body"
+        }
+      ]
+    },
+    {
+      "design": "design-baseline/hig-light-1440.html",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "name": "卡片标题 1440",
+      "path": "/",
+      "contract": [
+        {
+          "key": "card-title",
+          "sel": ".n-card-header__main",
+          "prop": "fontSize",
+          "token": "text.body"
+        }
+      ]
+    },
+    {
+      "design": "design-baseline/hig-light-1440.html",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "name": "空态 1440",
+      "path": "/mac-binding",
+      "contract": [
+        {
+          "key": "empty-desc",
+          "sel": ".hig-empty-desc",
+          "prop": "fontSize",
+          "token": "text.control.regular"
+        },
+        {
+          "key": "empty-hint",
+          "sel": ".hig-empty-hint",
+          "prop": "fontSize",
+          "token": "text.control.regular"
+        }
+      ]
+    },
+    {
+      "design": "design-baseline/hig-light-1440.html",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "name": "错误页 1440",
+      "path": "/__no_such_route__",
+      "contract": [
+        {
+          "key": "status-title",
+          "sel": ".status-page__title",
+          "prop": "fontSize",
+          "token": "text.title"
+        },
+        {
+          "key": "status-action",
+          "sel": ".status-page__action .n-button",
+          "prop": "height",
+          "token": "control.height.large"
+        }
+      ]
+    },
+    {
+      "design": "design-baseline/hig-light-1440.html",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "name": "侧栏选中 1440",
+      "path": "/firewall-nat/firewall",
+      "styles": [
+        {
+          "key": "parent-aria-current",
+          "sel": ".rail-group.is-active .rail-parent",
+          "absentAttr": "aria-current"
+        },
+        {
+          "key": "child-aria-current",
+          "sel": ".rail-group.is-active .rail-child.on",
+          "attr": "aria-current",
+          "equals": "page"
+        },
+        {
+          "key": "parent-bg",
+          "sel": ".rail-group.is-active .rail-parent",
+          "prop": "backgroundColor",
+          "equals": "rgba(0, 0, 0, 0)"
+        },
+        {
+          "key": "child-bg",
+          "sel": ".rail-group.is-active .rail-child.on",
+          "prop": "backgroundColor",
+          "notEquals": "rgba(0, 0, 0, 0)"
+        }
+      ]
+    },
+    {
+      "design": "design-baseline/hig-light-1440.html",
+      "width": 1440,
+      "height": 1000,
+      "maps": [],
+      "name": "主题菜单 1440",
+      "path": "/",
+      "click": "button.header-action[aria-label=\"主题设置\"]",
+      "styles": [
+        {
+          "key": "bg-section-border",
+          "sel": ".hig-theme-panel .panel-section",
+          "prop": "borderTopStyle",
+          "equals": "solid"
+        },
+        {
+          "key": "bg-section-border-width",
+          "sel": ".hig-theme-panel .panel-section",
+          "prop": "borderTopWidth",
+          "notEquals": "0px"
+        },
+        {
+          "key": "bg-off-label",
+          "sel": ".hig-theme-panel .bg-modes button:last-child",
+          "text": ["无", "None"]
+        }
+      ]
+    }
+  ]
+}

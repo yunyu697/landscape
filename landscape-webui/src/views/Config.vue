@@ -17,6 +17,7 @@ import { useCapabilityStore } from "@/stores/capability";
 import MetricConfigCard from "@/components/config/MetricConfigCard.vue";
 import BackupConfigCard from "@/components/config/BackupConfigCard.vue";
 import PasswordConfigCard from "@/components/config/PasswordConfigCard.vue";
+import TwoFactorConfigCard from "@/components/config/TwoFactorConfigCard.vue";
 
 const { t } = useI18n();
 const prefStore = usePreferenceStore();
@@ -27,11 +28,13 @@ const dnsStore = useDnsConfigStore();
 const lanHostnameStore = useLanHostnameConfigStore();
 const message = useMessage();
 const loading = ref(false);
+const load_error = ref(false);
 
 const scrollTarget = () => document.querySelector(".main-body");
 
 onMounted(async () => {
   loading.value = true;
+  load_error.value = false;
   try {
     await Promise.all([
       prefStore.loadPreferenceForEdit(),
@@ -44,6 +47,7 @@ onMounted(async () => {
       lanHostnameStore.loadLanHostnameConfig(),
     ]);
   } catch (e) {
+    load_error.value = true;
     message.error(t("config.load_failed"));
     console.error(e);
   } finally {
@@ -55,37 +59,36 @@ onMounted(async () => {
 <template>
   <div class="config-container">
     <div class="main-content">
-      <n-space vertical size="large">
-        <UIConfigCard />
-        <DNSConfigCard />
-        <TimeConfigCard />
-        <LanHostnameConfigCard />
-        <MetricConfigCard kind="connect" />
-        <MetricConfigCard kind="dns" />
-        <SelfMonitorConfigCard v-if="capabilities.HAS('mem_track')" />
-        <PasswordConfigCard />
-        <BackupConfigCard />
-        <div style="height: 400px"></div>
-      </n-space>
+      <n-alert v-if="load_error" type="error" style="margin-bottom: 16px">
+        {{ t("common.load_error") }}
+      </n-alert>
+      <n-spin
+        v-else
+        :show="loading"
+        :description="t('common.loading')"
+        :content-style="{ visibility: loading ? 'hidden' : 'visible' }"
+      >
+        <n-space vertical size="large">
+          <UIConfigCard />
+          <DNSConfigCard />
+          <TimeConfigCard />
+          <LanHostnameConfigCard />
+          <MetricConfigCard kind="connect" />
+          <MetricConfigCard kind="dns" />
+          <SelfMonitorConfigCard v-if="capabilities.HAS('mem_track')" />
+          <PasswordConfigCard />
+          <TwoFactorConfigCard />
+          <BackupConfigCard />
+          <div style="height: 400px"></div>
+        </n-space>
+      </n-spin>
     </div>
 
     <!-- 侧边目录容器 -->
     <div class="side-nav hidden-mobile">
-      <n-anchor
-        affix
-        :top="70"
-        :offset-top="70"
-        :bound="24"
-        :ignore-gap="true"
-        listen-to=".main-body"
-        style="width: 200px"
-      >
-        <n-card
-          :title="t('config.directory')"
-          size="small"
-          :segmented="{ content: true }"
-          class="anchor-card"
-        >
+      <div class="config-toc">
+        <div class="config-toc__title">{{ t("config.directory") }}</div>
+        <n-anchor :bound="24" :ignore-gap="true" listen-to=".main-body">
           <n-anchor-link :title="t('config.ui_title')" href="#ui-config" />
           <n-anchor-link :title="t('config.dns_title')" href="#dns-config" />
           <n-anchor-link :title="t('config.doh_title')" href="#doh-config" />
@@ -111,12 +114,13 @@ onMounted(async () => {
             :title="t('config.password_title')"
             href="#password-config"
           />
+          <n-anchor-link :title="t('config.totp_title')" href="#totp-config" />
           <n-anchor-link
             :title="t('config.backup_title')"
             href="#backup-config"
           />
-        </n-card>
-      </n-anchor>
+        </n-anchor>
+      </div>
     </div>
   </div>
 </template>
@@ -128,7 +132,9 @@ onMounted(async () => {
   display: flex;
   flex-direction: row;
   align-items: flex-start;
-  gap: 48px;
+  align-self: flex-start;
+  min-height: 100%;
+  gap: 24px;
 }
 
 .main-content {
@@ -136,14 +142,32 @@ onMounted(async () => {
   min-width: 0; /* 防止内容撑破 flex 容器 */
 }
 
+/* 236 = 目录最长项 "DNS over HTTPS（DoH）"（文本实测 179px）+ 链接内距 28 + 目录内距 16
+   + 13px 余量；220 时该项被 ellipsis 吃掉 3px（176/179）。见 LS-32。 */
 .side-nav {
-  width: 200px;
+  width: 236px;
   flex-shrink: 0;
+  position: sticky;
+  top: 24px;
 }
 
-.anchor-card {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
-  border-radius: 8px;
+.config-toc {
+  box-sizing: border-box;
+  padding: 8px;
+  border-radius: var(--hig-r-7, 7px);
+  background: var(--m3-surface-container);
+  border: 0;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.config-toc__title {
+  padding: 10px 14px 6px;
+  color: var(--m3-on-surface);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
 }
 
 /* 响应式：在窄屏下隐藏目录，主内容自动占满 */
@@ -156,7 +180,27 @@ onMounted(async () => {
   }
 }
 
+:deep(.n-anchor) {
+  width: 100%;
+  box-sizing: border-box;
+}
 :deep(.n-anchor-link) {
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border-radius: var(--hig-r-6, 6px);
   font-size: 14px;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease;
+}
+
+:deep(.n-anchor-link:hover) {
+  background: color-mix(in srgb, var(--m3-primary) 7%, transparent);
+}
+
+:deep(.n-anchor-link.n-anchor-link--active) {
+  background: var(--m3-secondary-container);
+  color: var(--m3-on-secondary-container);
+  font-weight: 500;
 }
 </style>

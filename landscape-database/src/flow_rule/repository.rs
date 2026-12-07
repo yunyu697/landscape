@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use landscape_common::config::FlowId;
 use landscape_common::database::error::DbError;
-use landscape_common::database::store::ConfigStore;
-use landscape_common::flow::config::FlowConfig;
+use landscape_common::database::store::{Change, ConfigStore};
+use landscape_common::flow::config::{FlowConfig, MAX_FLOW_ID};
 use landscape_common::flow::{
     FlowEntryMatchMode, FlowEntryRule, FlowRuleError, FlowTarget, ResolvedFlowEntryMatchMode,
     ResolvedFlowEntryRule, RuntimeFlowConfig,
@@ -18,6 +18,12 @@ use crate::enrolled_device::repository::EnrolledDeviceRepository;
 use crate::flow_rule::entity::Column;
 
 use super::entity::{FlowConfigActiveModel, FlowConfigEntity, FlowConfigModel};
+
+/// Serializes `flow_id` allocation across every `FlowConfigRepository` clone.
+/// The allocator must live at the store layer, not in one service instance:
+/// the webserver creates a fresh repository handle per request, and a
+/// per-handle lock would let two requests read the same `MAX(flow_id)`.
+static FLOW_ID_ALLOC_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Clone)]
 pub struct FlowConfigRepository {
@@ -71,6 +77,25 @@ impl FlowConfigRepository {
             FlowConfigEntity::find().filter(Column::FlowId.eq(flow_id)).one(&self.db).await?;
 
         Ok(result.map(From::from))
+    }
+
+    /// Allocate the next free `flow_id` and insert the config in one
+    /// serialized section. The returned [`Change`] has `old = None` because
+    /// this path never updates an existing row; the caller must still fan out
+    /// the normal `notify_changed` hooks.
+    pub async fn create_with_next_flow_id(
+        &self,
+        mut config: FlowConfig,
+    ) -> Result<Change<FlowConfig>, DbError> {
+        let _guard = FLOW_ID_ALLOC_LOCK.lock().await;
+
+        let max = self.list().await?.into_iter().map(|c| c.flow_id).max().unwrap_or(0);
+        let next = max.checked_add(1).filter(|id| *id <= MAX_FLOW_ID).ok_or_else(|| {
+            DbError::Internal(format!("flow_id space exhausted: max allocatable is {MAX_FLOW_ID}"))
+        })?;
+
+        config.flow_id = next;
+        self.checked_upsert(config).await
     }
 
     pub async fn delete_flow_with_rules(&self, id: DBId) -> Result<Option<FlowConfig>, DbError> {
@@ -475,6 +500,64 @@ impl landscape_common::database::validator::StoreValidator<FlowConfig> for FlowC
             });
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod allocator_tests {
+    use landscape_common::database::store::ConfigStore;
+    use landscape_common::flow::config::FlowConfig;
+    use sea_orm::prelude::Uuid;
+
+    use crate::provider::LandscapeDBServiceProvider;
+
+    fn flow() -> FlowConfig {
+        FlowConfig {
+            id: Uuid::new_v4(),
+            enable: true,
+            flow_id: 0,
+            flow_match_rules: vec![],
+            flow_targets: vec![],
+            name: String::new(),
+            remark: String::new(),
+            update_at: 0.0,
+        }
+    }
+
+    #[tokio::test]
+    async fn allocates_after_the_highest_existing_id() {
+        let provider = LandscapeDBServiceProvider::mem_test_db().await;
+        let mut seeded = flow();
+        seeded.flow_id = 7;
+        provider.flow_rule_store().checked_upsert(seeded).await.unwrap();
+
+        let created = provider.flow_rule_store().create_with_next_flow_id(flow()).await.unwrap();
+        assert_eq!(created.new.flow_id, 8);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_allocations_are_unique() {
+        let provider = LandscapeDBServiceProvider::mem_test_db().await;
+        let mut handles = Vec::new();
+        for _ in 0..16 {
+            let provider = provider.clone();
+            handles.push(tokio::spawn(async move {
+                provider
+                    .flow_rule_store()
+                    .create_with_next_flow_id(flow())
+                    .await
+                    .unwrap()
+                    .new
+                    .flow_id
+            }));
+        }
+
+        let mut ids = Vec::new();
+        for handle in handles {
+            ids.push(handle.await.unwrap());
+        }
+        ids.sort_unstable();
+        assert_eq!(ids, (1..=16).collect::<Vec<_>>());
     }
 }
 

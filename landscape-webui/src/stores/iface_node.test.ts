@@ -372,4 +372,68 @@ describe("compute_layout", () => {
     expect(positions.get("9")).toBeDefined();
     expect(positions.get("2")).toBeDefined();
   });
+
+  it("四列结构：WAN 根 → 路由核心 → 下联接入口 → 桥成员", () => {
+    const wan = net_dev({
+      name: "ens18",
+      index: 2,
+      zone_type: IfaceZoneType.wan,
+    });
+    const bridge = net_dev({
+      name: "br-lan",
+      index: 4,
+      dev_kind: "bridge",
+      zone_type: IfaceZoneType.lan,
+    });
+    const member = net_dev({
+      name: "ens19",
+      index: 3,
+      zone_type: IfaceZoneType.lan,
+      controller_id: 4,
+    });
+    const tun = net_dev({
+      name: "landscape-tun",
+      index: 36,
+      dev_type: "tunnel",
+      zone_type: IfaceZoneType.lan,
+    });
+
+    const { positions } = compute_layout(
+      [wan, bridge, member, tun],
+      new Map(),
+      true,
+    );
+
+    const wan_x = positions.get("2")!.x;
+    const core_x = positions.get("core")!.x;
+    const bridge_x = positions.get("4")!.x;
+    const member_x = positions.get("3")!.x;
+
+    expect(core_x).toBeGreaterThan(wan_x);
+    expect(bridge_x).toBeGreaterThan(core_x);
+    expect(member_x).toBeGreaterThan(core_x);
+    // 两个下联根口（bridge / tun）落在同一列
+    expect(positions.get("36")!.x).toBe(bridge_x);
+    // 桥成员是 bridge 的下级，排在它的右侧
+    expect(member_x).toBeGreaterThan(bridge_x);
+  });
+
+  it("不带核心节点时保持旧三列行为（无 core 键）", () => {
+    const wan = net_dev({
+      name: "ens18",
+      index: 2,
+      zone_type: IfaceZoneType.wan,
+    });
+    const bridge = net_dev({
+      name: "br-lan",
+      index: 4,
+      dev_kind: "bridge",
+      zone_type: IfaceZoneType.lan,
+    });
+
+    const { positions } = compute_layout([wan, bridge], new Map());
+
+    expect(positions.has("core")).toBe(false);
+    expect(positions.get("4")!.x).toBeGreaterThan(positions.get("2")!.x);
+  });
 });

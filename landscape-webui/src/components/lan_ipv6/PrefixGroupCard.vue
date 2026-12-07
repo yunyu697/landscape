@@ -315,7 +315,7 @@ function openEditor(kind: ServiceKind) {
   width: 100%;
   box-sizing: border-box;
   padding: 0;
-  border-radius: 12px;
+  border-radius: var(--m3-card-radius);
   background: color-mix(
     in srgb,
     var(--n-color) 82%,

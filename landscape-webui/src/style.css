@@ -30,6 +30,48 @@ body {
   max-width: 100vw;
 }
 
+/* 数据表格不能撑破容器：naive 表格的宽度是内容驱动的，父级 flex 默认
+   min-width:auto 时会跟着内容一起变宽，于是表格既越出视口、又因为
+   「容器 = 表格宽」而拿不到横向滚动。 */
+.n-data-table {
+  max-width: 100%;
+}
+
+/* 横向滚动提示。naive 的横向 rail 在本版本是空壳（rail 内只有 <!---->，既无 thumb
+   也无伪元素，390 宽截图里滚动条像素为 0），改 --n-scrollbar-color 画不出任何东西。
+   改由 composables/useHScrollIndicator.ts 在 rail 上写入 --ls-thumb-w / --ls-thumb-x
+   自绘 thumb，这里只负责上色。见 LS-35。 */
+.n-scrollbar-rail--horizontal[data-ls-thumb] {
+  background: linear-gradient(var(--m3-on-surface), var(--m3-on-surface))
+    var(--ls-thumb-x, 0) center / var(--ls-thumb-w, 0) 4px no-repeat;
+  border-radius: 2px;
+  /* 0.5 是 WCAG 1.4.11 的下限：on-surface 50% 叠在表底上，浅色约 3.6:1、
+     深色约 4.4:1；0.38 时浅色只有 2.4:1 不达标。见 LS-35。 */
+  opacity: 0.5;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.n-scrollbar:hover > .n-scrollbar-rail--horizontal[data-ls-thumb],
+.n-scrollbar-rail--horizontal[data-ls-thumb]:hover {
+  opacity: 0.72;
+}
+
+/* 连接历史的自定义横向列表不经过 naive，交给原生细滚动条。 */
+.connection-list {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--m3-on-surface) 42%, transparent)
+    transparent;
+}
+
+@media (max-width: 1240px) {
+  .n-flex,
+  .n-tab-pane,
+  .n-tabs-pane-wrapper {
+    min-width: 0;
+  }
+}
+
 /* Place the overlay scrollbar in the drawer padding, alongside the cards. */
 .n-scrollbar.drawer-scroll-gutter {
   --drawer-scroll-gutter: 16px;

@@ -43,9 +43,12 @@ fn reconcile_wan_route(
         // so the eBPF slot values pick up the new chain.
         Some(old) if old == &target => WanRouteUpdate::Noop,
         _ => {
-            let mut refresh_default_router = target.info.default_route;
+            let mut refresh_default_router =
+                target.info.default_route || target.info.lan_only_default;
             if let Some(old_target) = routes.insert(owner.clone(), target) {
-                refresh_default_router = refresh_default_router || old_target.info.default_route;
+                refresh_default_router = refresh_default_router
+                    || old_target.info.default_route
+                    || old_target.info.lan_only_default;
             }
             WanRouteUpdate::Changed { refresh_default_router }
         }
@@ -76,6 +79,12 @@ fn sync_default_ipv6_wan_route(
         dataplane.del_wan_slots_v6(0);
     }
     dataplane.invalidate_lan_cache();
+}
+
+/// Pick the LAN-only default target. App TUNs use it to carry LAN traffic
+/// without joining the kernel default-route set.
+pub(crate) fn lan_only_default_route(routes: &WanRoutesByOwner) -> Option<WanRouteTarget> {
+    routes.values().find(|entry| entry.info.lan_only_default).cloned()
 }
 
 /// Collect the kernel IPv4 default-route nexthops from the WAN route
@@ -150,7 +159,7 @@ impl IpRouteService {
 
     async fn apply_removed_ipv4_wan_route(&self, removed: Option<WanRouteTarget>) {
         if let Some(entry) = removed
-            && entry.info.default_route
+            && (entry.info.default_route || entry.info.lan_only_default)
         {
             self.refresh_default_router().await;
         }
@@ -250,13 +259,23 @@ impl IpRouteService {
     }
 
     pub async fn refresh_default_router(&self) {
-        let ipv4_default = self
-            .ipv4_wan_ifaces
-            .read()
-            .await
-            .values()
-            .find(|entry| entry.info.default_route)
-            .cloned();
+        let (lan_only_default, ipv4_default) = {
+            let routes = self.ipv4_wan_ifaces.read().await;
+            let lan_only = lan_only_default_route(&routes);
+            let kernel = routes.values().find(|entry| entry.info.default_route).cloned();
+            (lan_only, kernel)
+        };
+
+        // Flow 0 in the normal slot map stays on the physical WAN. The
+        // LAN-only map is a separate lookup used exclusively by
+        // `tc_lan_ingress`, so host egress (management plane included) never
+        // follows the app TUN.
+        if let Some(route) = lan_only_default {
+            let targets = [(route, 1)];
+            self.dataplane.replace_lan_default_slots_v4(&targets);
+        } else {
+            self.dataplane.del_lan_default_slots_v4();
+        }
         sync_default_ipv4_wan_route(&*self.dataplane, ipv4_default);
 
         let ipv6_default = self

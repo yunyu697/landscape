@@ -1,0 +1,519 @@
+/* ============================================================
+   HIG 皮肤 — 结构与数值
+   数值出处：design/design-contract.json / design-baseline/hig-*.html
+   规则：只在这里写 HIG 的数值；共用层不放行高、内距、字号、圆角（DPP §7.1）
+   ============================================================ */
+
+html[data-skin="hig"] {
+  --hig-rail-expanded: 256px;
+  --hig-rail-collapsed: 76px;
+  --hig-head-h: 52px;
+  --hig-row-h: 32px;
+  /* 合同 control.height.regular = 24：图标按钮的最小命中区 */
+  --hig-ctl-h: 24px;
+  --hig-r-4: 4px;
+  --hig-r-5: 5px;
+  --hig-r-6: 6px;
+  --hig-r-7: 7px;
+  --hig-ts-10: 10px;
+  --hig-ts-11: 11px;
+  --hig-ts-13: 13px;
+  --hig-ts-15: 15px;
+  --hig-ts-17: 17px;
+  background: var(--hig-window);
+}
+
+/* ---------------- rail ---------------- */
+html[data-skin="hig"] .m3-rail {
+  width: var(--hig-rail-collapsed);
+  flex: 0 0 var(--hig-rail-collapsed);
+  /* m3.css 给了 8px padding，叠上 rail-scroll 的 8px 会让行宽比设计稿窄 16px */
+  padding: 0;
+  background: var(--hig-sidebar);
+  border-right: 0.5px solid var(--hig-separator);
+  color: var(--hig-text);
+}
+html[data-skin="hig"] .m3-rail.is-expanded {
+  width: var(--hig-rail-expanded);
+  flex-basis: var(--hig-rail-expanded);
+}
+
+html[data-skin="hig"] .m3-rail .rail-head {
+  height: var(--hig-head-h);
+  padding: 0 12px;
+  gap: 8px;
+  border-bottom: none;
+}
+html[data-skin="hig"] .m3-rail .rail-logo {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--hig-r-6);
+  background: var(--hig-accent);
+}
+html[data-skin="hig"] .m3-rail .rail-brand strong {
+  font-size: var(--hig-ts-13);
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.1px;
+  color: var(--hig-text);
+}
+html[data-skin="hig"] .m3-rail .rail-brand span {
+  font-size: var(--hig-ts-10);
+  line-height: 13px;
+  color: var(--hig-text3);
+}
+html[data-skin="hig"] .m3-rail .rail-toggle {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--hig-r-6);
+  color: var(--hig-text2);
+}
+html[data-skin="hig"] .m3-rail .rail-toggle:hover {
+  background: var(--hig-hover);
+  color: var(--hig-text);
+}
+
+html[data-skin="hig"] .m3-rail .rail-scroll {
+  padding: 4px 8px 8px;
+  /* 设计基准里没有常驻滚动条，暗色下白色条尤其刺眼 */
+  scrollbar-width: none;
+}
+html[data-skin="hig"] .m3-rail .rail-scroll::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+html[data-skin="hig"] .m3-rail .rail-group {
+  gap: 2px;
+  margin-bottom: 2px;
+}
+html[data-skin="hig"] .m3-rail .rail-item {
+  /* m3.css 里是 height:44，只写 min-height 压不住，展开态实测会停在 44 */
+  height: var(--hig-row-h);
+  min-height: var(--hig-row-h);
+  padding: 0 8px;
+  gap: 8px;
+  border-radius: var(--hig-r-6);
+  font-size: var(--hig-ts-13);
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--hig-text);
+}
+html[data-skin="hig"] .m3-rail .rail-item:hover {
+  background: var(--hig-hover);
+  color: var(--hig-text);
+}
+html[data-skin="hig"] .m3-rail .rail-item.on,
+html[data-skin="hig"] .m3-rail .rail-item[aria-current="page"] {
+  background: var(--hig-selected);
+  color: var(--hig-accent);
+  font-weight: 590;
+}
+html[data-skin="hig"] .m3-rail .rail-item .app-icon {
+  opacity: 0.75;
+  transform: none;
+}
+html[data-skin="hig"] .m3-rail .rail-item:hover .app-icon {
+  opacity: 0.9;
+}
+html[data-skin="hig"] .m3-rail .rail-item.on .app-icon,
+html[data-skin="hig"] .m3-rail .rail-group.is-active .rail-parent .app-icon {
+  opacity: 1;
+  transform: none;
+  color: var(--hig-accent);
+}
+/* 父级只做层级提示：图标着色 + 加粗，不铺 pill；pill 只属于真正选中的那一项（AUD-14）。 */
+html[data-skin="hig"]
+  .m3-rail
+  .rail-group.is-active:has(.rail-child)
+  .rail-parent {
+  background: transparent;
+  color: var(--hig-text);
+  font-weight: 590;
+}
+html[data-skin="hig"]
+  .m3-rail
+  .rail-group.is-active:has(.rail-child)
+  .rail-parent:hover {
+  background: var(--hig-hover);
+}
+html[data-skin="hig"] .m3-rail .rail-item.on {
+  font-weight: 590;
+}
+html[data-skin="hig"] .m3-rail .rail-item.is-collapsed-only .rail-label {
+  display: none;
+}
+html[data-skin="hig"] .m3-rail .rail-child {
+  min-height: 28px;
+  padding-left: 24px;
+  border-radius: var(--hig-r-5);
+  font-size: var(--hig-ts-13);
+  color: var(--hig-text2);
+}
+html[data-skin="hig"] .m3-rail .rail-child.on {
+  color: var(--hig-accent);
+  background: var(--hig-selected);
+}
+html[data-skin="hig"] .m3-rail .rail-foot {
+  padding: 8px 12px 12px;
+  border-top: 0.5px solid var(--hig-separator);
+  font-size: var(--hig-ts-10);
+  line-height: 13px;
+  color: var(--hig-text3);
+}
+
+html[data-skin="hig"] .m3-rail .rail-item .rail-label {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--hig-ts-13);
+  line-height: 16px;
+  font-weight: inherit;
+  letter-spacing: 0;
+}
+/*
+ * 折叠态（<1280，rail 76px）：只留图标轨。
+ * 旧 m3.css 的折叠态是「图标 + 两行文字」的 56px 方块，HIG 基准里没有这一形态，
+ * 这里必须把标签/子菜单/品牌文字全部收起，行高回到合同值 32。
+ */
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-item {
+  height: var(--hig-row-h);
+  max-width: none;
+  padding: 0;
+  justify-content: center;
+  gap: 0;
+}
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-item .rail-label,
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-children,
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-foot,
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-brand,
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-toggle {
+  display: none;
+}
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-head {
+  justify-content: center;
+  padding: 0;
+}
+/* m3.css 的 logo 是 44 宽（带字标），折叠态收成 24 并居中 */
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-logo {
+  width: 24px;
+  flex: 0 0 24px;
+}
+html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-item .app-icon {
+  /* 与设计基准 hig-1100 一致：折叠态图标仍是 16 */
+  width: 16px;
+  height: 16px;
+}
+html[data-skin="hig"] .m3-rail .rail-child__dot {
+  width: 4px;
+  height: 4px;
+  background: currentColor;
+  opacity: 0.5;
+}
+
+/* ---------------- content ---------------- */
+/*
+ * 顶栏 52：MainLayout 的 scoped `.app-header{height:56px}` 会压过普通声明
+ * （实测 1440 下 computed=56，加 !important 才是 52），这里按合同值强制。
+ */
+html[data-skin="hig"] .app-header {
+  height: var(--hig-head-h) !important;
+  background: var(--hig-content);
+  border-bottom: 0.5px solid var(--hig-separator);
+}
+html[data-skin="hig"] .n-layout,
+html[data-skin="hig"] .n-layout-scroll-container {
+  background: var(--hig-content);
+}
+
+/*
+ * 内容层卡片与表格
+ * 数值出处：design-baseline/hig.template.html
+ *   .card / .panel / .table → radius var(--r-large)=7、box-shadow var(--shadow-card)
+ *   .panel-head → 12 12 8、标题 13/16 600；.panel-body → 0 12 12
+ *   .table-head → 30 高、11/14、下边 .5px 分隔线；.trow → 32 高、13/16
+ *   .tag → 16 高、radius pill、10/13
+ */
+html[data-skin="hig"] .n-card {
+  border-radius: var(--hig-r-7);
+  background: var(--hig-card);
+  box-shadow: var(--hig-shadow-card);
+  border: none;
+}
+/*
+ * 内容层容器：各视图普遍用 `<div class="card">`（实测 mihomo 页圆角 16，属 M3 遗留）。
+ * 统一到基准的 7 / shadow-card；只改表面，不动各视图自己的内距，避免破坏信息排布。
+ */
+html[data-skin="hig"] .layout-content .card {
+  border-radius: var(--hig-r-7);
+  background: var(--hig-card);
+  box-shadow: var(--hig-shadow-card);
+  border-color: transparent;
+  backdrop-filter: none;
+}
+html[data-skin="hig"] .n-card > .n-card-header {
+  padding: 12px 12px 8px;
+}
+html[data-skin="hig"] .n-card-header .n-card-header__main {
+  font-size: var(--hig-ts-13);
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--hig-text);
+}
+html[data-skin="hig"] .n-card > .n-card__content {
+  padding: 0 12px 12px;
+}
+html[data-skin="hig"] .n-card > .n-card__content:first-child {
+  padding-top: 12px;
+}
+html[data-skin="hig"] .n-card > .n-card-footer {
+  padding: 8px 12px 12px;
+}
+
+html[data-skin="hig"] .n-data-table {
+  border-radius: var(--hig-r-7);
+  background: var(--hig-card);
+  box-shadow: var(--hig-shadow-card);
+}
+html[data-skin="hig"] .n-data-table .n-data-table-th {
+  height: 30px;
+  padding: 0 12px;
+  font-size: var(--hig-ts-11);
+  line-height: 14px;
+  font-weight: 500;
+  color: var(--hig-text2);
+  background: var(--hig-card);
+  border-bottom: 0.5px solid var(--hig-separator);
+}
+html[data-skin="hig"] .n-data-table .n-data-table-td {
+  height: var(--hig-row-h);
+  padding: 0 12px;
+  font-size: var(--hig-ts-13);
+  line-height: 16px;
+  color: var(--hig-text);
+  background: var(--hig-card);
+  border-bottom: 0.5px solid var(--hig-separator);
+}
+html[data-skin="hig"] .n-data-table .n-data-table-tr:hover .n-data-table-td {
+  background: var(--hig-hover);
+}
+html[data-skin="hig"]
+  .n-data-table
+  .n-data-table-tr.is-selected
+  .n-data-table-td {
+  background: var(--hig-selected);
+}
+
+html[data-skin="hig"] .n-tag {
+  height: 16px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--hig-subtle);
+  font-size: var(--hig-ts-10);
+  line-height: 13px;
+  color: var(--hig-text2);
+  border: none;
+}
+html[data-skin="hig"] .n-divider:not(.n-divider--vertical) {
+  border-color: var(--hig-separator);
+}
+
+/* 暗色下几处状态色与分段选中块：浅色基础上压黑会让绿/黄失去可读性 */
+html[data-theme="dark"] .chip--good,
+html[data-theme="dark"] .app-head__chip.is-running {
+  color: var(--hig-ok) !important;
+  background: color-mix(in srgb, var(--hig-ok) 18%, transparent) !important;
+}
+html[data-theme="dark"] .app-head__chip.is-enabled {
+  color: var(--hig-warn) !important;
+  background: color-mix(in srgb, var(--hig-warn) 18%, transparent) !important;
+}
+html[data-theme="dark"] .tabs__item.is-on {
+  background: #3a3a3e !important;
+  color: var(--hig-text) !important;
+}
+
+/* 页面级页签：与内容区分段控件同一形态（24 高、外框 6、选中块 5） */
+html[data-skin="hig"] .m3-tabs .tabstrip {
+  height: 24px;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--hig-subtle);
+  box-shadow: inset 0 0 0 0.5px var(--hig-separator);
+}
+html[data-skin="hig"] .m3-tabs .m3-tab {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 5px;
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--hig-text2);
+}
+html[data-skin="hig"] .m3-tabs .m3-tab:hover {
+  background: var(--hig-hover);
+  color: var(--hig-text);
+}
+html[data-skin="hig"] .m3-tabs .m3-tab.on {
+  background: var(--hig-card);
+  color: var(--hig-text);
+  font-weight: 600;
+  box-shadow: 0 0 0 0.5px var(--hig-separator);
+}
+html[data-skin="hig"] .m3-tabs .m3-tab.on::after {
+  content: none !important;
+}
+html[data-theme="dark"][data-skin="hig"] .m3-tabs .m3-tab.on {
+  background: #3a3a3e;
+}
+
+/* ---------------- controls ----------------
+ * 形状出处：design/design-contract.json
+ *   radius.control.regular = 6（Text Fields/3 Rg Focus Ring）
+ *   radius.control.small   = 5（Text Fields/2 Sm Focus Ring）
+ *   分段控件外框 6 / 选中块 5（D-HIG-02 已批准）
+ * base.css 不再写控件圆角；此处是唯一来源。
+ */
+html[data-skin="hig"] .n-base-selection,
+html[data-skin="hig"] .n-base-selection .n-base-selection-label {
+  /* 下拉实测 28 高 → 大档 7（radius.control.large） */
+  border-radius: var(--hig-r-7) !important;
+}
+html[data-skin="hig"] .n-date-picker,
+html[data-skin="hig"] .n-input-number .n-input,
+html[data-skin="hig"] .n-input {
+  /* 输入实测 24 高 → 常规 6（radius.control.regular） */
+  border-radius: var(--hig-r-6) !important;
+}
+html[data-skin="hig"] .n-input-number .n-input-number-suffix {
+  border-radius: 0 var(--hig-r-6) var(--hig-r-6) 0;
+}
+/* small 档（20 高）用 5：Naive 的 size=small 会落到 --n-height 20 */
+html[data-skin="hig"] .n-input.n-input--small,
+html[data-skin="hig"] .n-base-selection.n-base-selection--small,
+html[data-skin="hig"]
+  .n-base-selection.n-base-selection--small
+  .n-base-selection-label {
+  border-radius: var(--hig-r-5) !important;
+}
+html[data-skin="hig"] .n-tabs {
+  --n-tab-border-radius: var(--hig-r-5);
+}
+html[data-skin="hig"] .n-tabs .n-tabs-rail {
+  border-radius: var(--hig-r-6) !important;
+}
+html[data-skin="hig"] .n-tabs .n-tabs-tab,
+html[data-skin="hig"] .n-tabs .n-tabs-tab.n-tabs-tab--active,
+html[data-skin="hig"] .n-tabs .n-tabs-tab--active::before {
+  border-radius: var(--hig-r-5) !important;
+}
+
+/* ---------------- table rows ----------------
+ * 合同：td 32 高 / 13/16；行内动作按钮 20 不得把行撑高。
+ */
+html[data-skin="hig"] .n-data-table .n-data-table-td {
+  height: var(--hig-row-h);
+  padding: 0 12px;
+}
+html[data-skin="hig"] .n-data-table .n-data-table-td .n-button {
+  height: 20px;
+}
+html[data-skin="hig"]
+  .n-data-table
+  .n-data-table-td
+  .n-button
+  .n-button__content {
+  height: 100%;
+  line-height: 20px;
+}
+/* 单元格内多个标签换行时，行间距 4 会把 32 行撑到 37（16+4+16）；压到 0 正好 32/两行，
+   不裁内容也不改行高。 */
+html[data-skin="hig"] .n-data-table .n-data-table-td .n-flex {
+  row-gap: 0 !important;
+}
+
+/* ---------------- login card fields ----------------
+ * 登录卡片是内容层：底色跟 card 走，输入框只靠 0.5 分隔线勾边（亮底白、暗底抬亮 6%），
+ * 暗色下不会因为「框和卡片同色」而看不见可输入区域。
+ */
+html[data-skin="hig"] .login-card .n-input {
+  background: #fff;
+  box-shadow: inset 0 0 0 0.5px var(--hig-separator);
+}
+html[data-theme="dark"][data-skin="hig"] .login-card .n-input {
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+html[data-skin="hig"] .login-card .n-input.n-input--focus {
+  box-shadow: inset 0 0 0 1px var(--hig-accent);
+}
+html[data-theme="dark"][data-skin="hig"] .login-card .n-input {
+  color: var(--hig-text);
+}
+
+/* ---------------- icon buttons ----------------
+ * 合同：控件常规档 24，图标按钮命中区不得小于 24（自查 AUD-09：16/18/20 命中区）。
+ * 只认带 aria-label 的按钮（图标钮都有、文字钮没有）；表格单元格里的 20 高动作钮由
+ * 上面 td 规则以更高特异性压住，输入框后缀钮跟随输入框，不在此列。
+ */
+html[data-skin="hig"] .n-button--tiny-type[aria-label],
+html[data-skin="hig"] .n-button--small-type[aria-label],
+html[data-skin="hig"] .n-button--medium-type[aria-label] {
+  min-width: var(--hig-ctl-h);
+  height: var(--hig-ctl-h);
+}
+html[data-skin="hig"] .n-data-table .n-data-table-td .n-button[aria-label] {
+  min-width: var(--hig-ctl-h);
+  height: var(--hig-ctl-h);
+}
+html[data-skin="hig"] .n-input__suffix .n-button,
+html[data-skin="hig"] .n-input__prefix .n-button {
+  min-width: 0;
+  height: 18px;
+}
+
+/* ---------------- titles ----------------
+ * 标题只有两级：页面标题 17/22 600（合同 text.title），卡片标题 15/20 600（text.body）。
+ * Naive 卡片头默认 18/500，和站内其它卡片标题不一致，统一压到 15/600。
+ */
+html[data-skin="hig"] .n-card .n-card-header__main {
+  font-size: var(--hig-ts-15);
+  line-height: 20px;
+  font-weight: 600;
+}
+
+/* ---------------- empty state ----------------
+ * Naive 空态默认图标 34px #c2c2c2（对白底 1.75:1），既不合图标体系也不可辨；
+ * 统一 28px + 二级文字色，并给「为什么空 / 怎么才会有」的两级文案。
+ */
+html[data-skin="hig"] .n-empty__icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  --n-icon-size: 24px;
+  color: var(--hig-text2);
+}
+html[data-skin="hig"] .n-empty__icon svg {
+  width: 24px !important;
+  height: 24px !important;
+}
+html[data-skin="hig"] .n-empty__description {
+  margin-top: 8px;
+  font-size: var(--hig-ts-13);
+  line-height: 16px;
+  color: var(--hig-text2);
+}
+html[data-skin="hig"] .hig-empty-desc {
+  margin-top: 8px;
+  font-size: var(--hig-ts-13);
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--hig-text2);
+}
+html[data-skin="hig"] .hig-empty-hint {
+  margin-top: 4px;
+  max-width: 320px;
+  font-size: var(--hig-ts-13);
+  line-height: 18px;
+  color: var(--hig-text2);
+}

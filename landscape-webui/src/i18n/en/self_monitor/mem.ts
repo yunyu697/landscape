@@ -64,10 +64,13 @@ export default {
   custom_range: "Custom range",
   zero_fill_tip:
     "Missing minutes are filled with zeros (no data is displayed as zero usage).",
-  no_data: "No data",
   chart: {
     zoom: "Zoom",
     zoom_back: "Zoom back",
     reset_zoom: "Reset",
   },
+  live_empty:
+    "No live samples yet. Once self-monitoring is on, memory is sampled every second and the curve appears within a few seconds.",
+  history_empty:
+    "No memory records in this range. Self-monitoring may have been off, or nothing was sampled during that period.",
 };

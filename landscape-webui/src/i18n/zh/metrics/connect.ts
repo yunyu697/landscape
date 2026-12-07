@@ -140,7 +140,5 @@ export default {
     zoom_back: "撤销缩放",
     reset_zoom: "重置缩放",
   },
-  ip_stats: {
-    query_ip_ownership: "查询目标 IP 归属",
-  },
+  ip_stats: {},
 };

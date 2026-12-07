@@ -23,6 +23,12 @@ pub struct RouteTargetInfo {
     pub ifindex: u32,
     pub mac: Option<MacAddr>,
     pub default_route: bool,
+    /// This link is the default egress for **LAN ingress only**, without
+    /// joining the kernel default-route set. App TUN links use this to carry
+    /// LAN traffic while leaving host/management traffic on the physical
+    /// default route.
+    #[serde(default)]
+    pub lan_only_default: bool,
     pub is_docker: bool,
 
     pub iface_name: String,
@@ -52,6 +58,7 @@ impl RouteTargetInfo {
             ifindex,
             mac,
             default_route,
+            lan_only_default: false,
             is_docker: false,
             iface_name: iface_name.to_string(),
             iface_ip: IpAddr::V4(iface_ip),
@@ -73,6 +80,7 @@ impl RouteTargetInfo {
             ifindex,
             mac,
             default_route,
+            lan_only_default: false,
             is_docker: false,
             iface_name: iface_name.to_string(),
             iface_ip: IpAddr::V6(iface_ip),
@@ -94,6 +102,7 @@ impl RouteTargetInfo {
             ifindex,
             mac: None,
             default_route,
+            lan_only_default: false,
             is_docker: false,
             iface_name: iface_name.to_string(),
             iface_ip: IpAddr::V4(local),
@@ -109,6 +118,7 @@ impl RouteTargetInfo {
             ifindex,
             mac: None,
             default_route: false,
+            lan_only_default: false,
             is_docker: false,
             iface_name: iface_name.to_string(),
             iface_ip: ip,
@@ -124,6 +134,7 @@ impl RouteTargetInfo {
                 ifindex,
                 mac: Some(MacAddr::dummy()),
                 default_route: false,
+                lan_only_default: false,
                 is_docker: true,
                 iface_name: iface_name.to_string(),
                 iface_ip: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
@@ -135,6 +146,7 @@ impl RouteTargetInfo {
                 ifindex,
                 mac: Some(MacAddr::dummy()),
                 default_route: false,
+                lan_only_default: false,
                 is_docker: true,
                 iface_name: iface_name.to_string(),
                 iface_ip: IpAddr::V6(Ipv6Addr::UNSPECIFIED),

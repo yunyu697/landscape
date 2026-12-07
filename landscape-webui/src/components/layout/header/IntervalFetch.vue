@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 
 import { CountdownInst, CountdownProps } from "naive-ui";
-import { SpinnerIos20Regular } from "@vicons/fluent";
-import { PauseFilled } from "@vicons/carbon";
+import AppIcon from "@/components/icons/AppIcon.vue";
 import { useI18n } from "vue-i18n";
 
 import { useFetchIntervalStore } from "@/stores/fetch_interval";
 
 // import { Spinner } from "@vicons/fa";
 
+const props = withDefaults(defineProps<{ mobile?: boolean }>(), {
+  mobile: false,
+});
 const fetchIntervalStore = useFetchIntervalStore();
 const { t } = useI18n();
 
@@ -36,8 +38,6 @@ const renderCountdown: CountdownProps["render"] = ({
     )}:${String(seconds).padStart(2, "0")}`;
   } else if (minutes !== 0) {
     return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-  } else if (minutes !== 0) {
-    return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
   } else if (seconds != 0) {
     return `${String(seconds).padStart(2, "0")}`;
   } else {
@@ -46,6 +46,17 @@ const renderCountdown: CountdownProps["render"] = ({
 };
 
 const edit_interval = ref(fetchIntervalStore.interval_time);
+const has_error = computed(
+  () => fetchIntervalStore.error_message !== undefined,
+);
+
+function toggleRefresh() {
+  if (has_error.value) {
+    fetchIntervalStore.refreshNow();
+    return;
+  }
+  fetchIntervalStore.enable_interval = !fetchIntervalStore.enable_interval;
+}
 
 function handleUpdateShow() {
   edit_interval.value = fetchIntervalStore.interval_time;
@@ -59,77 +70,123 @@ function confirmInterval() {
 </script>
 
 <template>
-  <n-flex style="max-height: 24px; overflow: hidden" align="center">
-    <n-button
-      v-if="fetchIntervalStore.error_message !== undefined"
-      size="tiny"
-      type="warning"
-      secondary
-      @click="fetchIntervalStore.refreshNow()"
-    >
-      {{ t("common.refresh_paused") }}
-    </n-button>
-    <n-popover v-else @update:show="handleUpdateShow" trigger="hover">
-      <template #trigger>
-        <n-switch
-          :aria-label="t('common.auto_refresh')"
-          :round="fetchIntervalStore.enable_interval"
-          v-model:value="fetchIntervalStore.enable_interval"
-        >
-          <template #checked-icon>
-            <n-icon class="element" size="20">
-              <SpinnerIos20Regular />
-            </n-icon>
-          </template>
-          <template #unchecked-icon>
-            <n-icon size="20">
-              <PauseFilled />
-            </n-icon>
-          </template>
-          <template #checked>
-            <n-countdown
-              :render="renderCountdown"
-              ref="countdownRef"
-              :duration="fetchIntervalStore.interval_time"
-              :active="fetchIntervalStore.enable_interval"
-            />
-          </template>
-        </n-switch>
-      </template>
+  <n-button
+    v-if="props.mobile"
+    quaternary
+    circle
+    class="header-action"
+    :class="{ 'is-on': fetchIntervalStore.enable_interval }"
+    :title="
+      fetchIntervalStore.enable_interval
+        ? t('common.auto_refresh')
+        : t('common.refresh_paused')
+    "
+    :aria-label="t('common.auto_refresh')"
+    @click="
+      fetchIntervalStore.enable_interval = !fetchIntervalStore.enable_interval
+    "
+  >
+    <template #icon>
+      <AppIcon
+        :role="fetchIntervalStore.enable_interval ? 'refresh' : 'pause'"
+        :size="18"
+      />
+    </template>
+  </n-button>
 
+  <n-popover
+    v-else
+    trigger="hover"
+    placement="bottom-end"
+    @update:show="handleUpdateShow"
+  >
+    <template #trigger>
+      <n-button
+        quaternary
+        circle
+        class="header-action"
+        :class="{
+          'is-on': fetchIntervalStore.enable_interval && !has_error,
+          'is-error': has_error,
+        }"
+        :title="
+          has_error ? t('common.refresh_paused') : t('common.auto_refresh')
+        "
+        :aria-label="t('common.auto_refresh')"
+        @click="toggleRefresh"
+      >
+        <template #icon>
+          <AppIcon
+            :role="
+              fetchIntervalStore.enable_interval || has_error
+                ? 'refresh'
+                : 'pause'
+            "
+            :size="18"
+            :class="{
+              element: fetchIntervalStore.enable_interval && !has_error,
+            }"
+          />
+        </template>
+      </n-button>
+    </template>
+
+    <n-flex vertical :size="12" style="width: 240px">
+      <n-flex justify="space-between" align="center">
+        <span>{{ t("common.auto_refresh") }}</span>
+        <n-switch
+          v-model:value="fetchIntervalStore.enable_interval"
+          :round="fetchIntervalStore.enable_interval"
+        />
+      </n-flex>
+      <n-flex
+        v-if="fetchIntervalStore.enable_interval"
+        justify="space-between"
+        align="center"
+      >
+        <span style="color: var(--m3-on-surface-variant)">
+          {{ t("common.refresh_interval_ms") }}
+        </span>
+        <n-countdown
+          :render="renderCountdown"
+          ref="countdownRef"
+          :duration="fetchIntervalStore.interval_time"
+          :active="fetchIntervalStore.enable_interval"
+        />
+      </n-flex>
+      <n-flex v-if="has_error" vertical :size="4">
+        <span style="color: var(--m3-error); font-size: 12px">
+          {{ fetchIntervalStore.error_message }}
+        </span>
+        <n-button
+          size="small"
+          type="warning"
+          secondary
+          @click="fetchIntervalStore.refreshNow()"
+        >
+          {{ t("common.refresh_paused") }}
+        </n-button>
+      </n-flex>
       <n-input-group>
-        <n-input-group-label>{{
-          t("common.refresh_interval_ms")
-        }}</n-input-group-label>
         <n-input-number
           style="width: 130px"
           :min="500"
           :max="50000"
           v-model:value="edit_interval"
           :step="500"
-          button-placement="both"
         />
-        <n-button @click="confirmInterval" type="primary" ghost>
+        <n-button ghost type="primary" @click="confirmInterval">
           {{ t("common.confirm") }}
         </n-button>
       </n-input-group>
-    </n-popover>
-
-    <!-- <n-icon
-      @click="fetchIntervalStore.enable_interval = false"
-      v-if="fetchIntervalStore.enable_interval"
-      class="element"
-      size="20"
-    >
-      <SpinnerIos20Regular />
-    </n-icon>
-    <n-icon @click="fetchIntervalStore.enable_interval = true" v-else size="20">
-      <PauseFilled />
-    </n-icon> -->
-  </n-flex>
+    </n-flex>
+  </n-popover>
 </template>
 
 <style scoped>
+.header-action.is-error {
+  color: var(--m3-error) !important;
+}
 .element {
   animation: rotateAnimation 5s linear infinite;
   /* animation: rotateAnimation 5s cubic-bezier(0.25, 0.1, 0.25, 1) infinite; */

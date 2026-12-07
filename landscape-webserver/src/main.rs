@@ -5,9 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use axum::{
-    Router, handler::HandlerWithoutStateExt, http::StatusCode, response::IntoResponse, routing::get,
-};
+use axum::{Router, routing::get};
 
 use axum_server::tls_rustls::RustlsConfig;
 use colored::Colorize;
@@ -29,11 +27,16 @@ use landscape_core::cert::build_tls_server_config_with_shared_resolver;
 use landscape_core::time::SyncTimeService;
 use landscape_database::provider::LandscapeDBServiceProvider;
 use tokio::runtime::Builder as RuntimeBuilder;
-use tower_http::{compression::CompressionLayer, services::ServeDir, trace::TraceLayer};
+use tower_http::{
+    compression::CompressionLayer,
+    services::{ServeDir, ServeFile},
+    trace::TraceLayer,
+};
 use utoipa_scalar::{Scalar, Servable};
 
 mod api;
 mod app;
+mod apps;
 mod auth;
 mod bootstrap;
 mod cert;
@@ -50,6 +53,7 @@ mod interfaces;
 mod metrics;
 mod nat;
 mod openapi;
+mod prefs;
 mod redirect_https;
 mod self_monitor;
 mod services;
@@ -72,6 +76,23 @@ const UPLOAD_GEO_FILE_SIZE_LIMIT: usize = 100 * 1024 * 1024;
 #[global_allocator]
 static GLOBAL_ALLOCATOR: landscape_common::memtrack::CountingAllocator =
     landscape_common::memtrack::CountingAllocator;
+
+/// 未命中的 `/api/*` 必须回 404 JSON，不能落到前端 SPA 的 index.html。
+///
+/// 以前 `/api` 没有自己的 fallback，未匹配的请求会一路走到
+/// `fallback_service(serve_dir)`，于是接口路径写错（例如少一层 `/services`）
+/// 也会拿到 200 + index.html——只看状态码的验收脚本会把「接口不存在」
+/// 当成「接口通了但解析失败」。
+async fn api_not_found(uri: axum::http::Uri) -> impl axum::response::IntoResponse {
+    (
+        axum::http::StatusCode::NOT_FOUND,
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        axum::Json(serde_json::json!({
+            "code": "api.route_not_found",
+            "message": format!("no API route matches {}", uri.path()),
+        })),
+    )
+}
 
 fn log_startup_phase(phase: &str, phase_start: Instant, startup_start: Instant) {
     tracing::info!(
@@ -180,10 +201,11 @@ async fn run_system(
         task_label::task::WEB_REDIRECT_HTTPS,
         redirect_https::redirect_http_to_https(config.web.clone()),
     );
-    let web_root = config.web.web_root.clone();
-    let service = (move || handle_404(web_root)).into_service();
-
-    let serve_dir = ServeDir::new(&config.web.web_root).not_found_service(service);
+    // 前端是 SPA：`/apps/mihomo` 这类深层路径在磁盘上没有对应文件，
+    // 必须回 index.html 交给前端路由。用 ServeFile 兜底而不是自造 404 service，
+    // 后者会把状态码留在 404，浏览器拿到 404 的 HTML 虽然能渲染，但缓存与 PWA 都会当成失败。
+    let index_file = config.web.web_root.join("index.html");
+    let serve_dir = ServeDir::new(&config.web.web_root).fallback(ServeFile::new(index_file));
 
     auth::output_sys_token(&config.auth).await;
     // Build OpenApiRouter for each domain, then split into plain Router + discard local spec
@@ -198,6 +220,8 @@ async fn run_system(
     let (devices_router, _) = openapi::build_devices_openapi_router().split_for_parts();
     let (cert_router, _) = openapi::build_cert_openapi_router().split_for_parts();
     let (docker_router, _) = openapi::build_docker_openapi_router().split_for_parts();
+    let (apps_router, _) = openapi::build_apps_openapi_router().split_for_parts();
+    let (wiring_router, _) = openapi::build_wiring_openapi_router().split_for_parts();
     let (metrics_router, _) = openapi::build_metrics_openapi_router().split_for_parts();
     let (self_monitor_router, _) = openapi::build_self_monitor_openapi_router().split_for_parts();
     let (gateway_router, _) = openapi::build_gateway_openapi_router().split_for_parts();
@@ -222,6 +246,9 @@ async fn run_system(
         .nest("/devices", devices_router)
         .nest("/cert", cert_router)
         .nest("/docker", docker_router)
+        .nest("/apps", apps_router)
+        .merge(wiring_router)
+        .nest("/prefs", prefs::get_prefs_paths())
         .nest("/metrics", metrics_router)
         .nest("/self-monitor", self_monitor_router)
         .nest("/gateway", gateway_router)
@@ -243,6 +270,10 @@ async fn run_system(
     let api_route = Router::new()
         .nest("/v1", v1_route)
         .nest("/ws", ws_route)
+        // 登录页拿不到 token 时也要能读到背景配置，只有这一条读取是公开的
+        .route("/login-bg", get(prefs::get_login_bg_public))
+        // 部署校验指纹：不需要 token，让脚本确认二进制与 web_root 是不是同一版
+        .merge(system::version::get_version_paths(config.web.web_root.clone()))
         .nest("/auth", auth::get_auth_route(auth_share))
         .merge(Scalar::with_url("/docs", openapi).custom_html(
             r#"<!doctype html>
@@ -283,7 +314,9 @@ async fn run_system(
 <script src="/scalar/standalone.js"></script>
 </body>
 </html>"#,
-        ));
+        ))
+        // `/api/*` 未命中时不能落到下面的 SPA fallback，否则少写一层前缀也回 200 + index.html
+        .fallback(api_not_found);
     let app = Router::new()
         .nest("/api", api_route)
         // .nest("/sock", sockets_route)
@@ -504,18 +537,6 @@ async fn shutdown_signal() {
     }
 
     tracing::info!("Shutdown signal received, starting graceful cleanup...");
-}
-
-/// NOT Found
-async fn handle_404(web_root: PathBuf) -> impl IntoResponse {
-    let path = web_root.join("index.html");
-    if path.exists()
-        && let Ok(content) = std::fs::read_to_string(path)
-    {
-        return (StatusCode::OK, [(axum::http::header::CONTENT_TYPE, "text/html")], content)
-            .into_response();
-    }
-    (StatusCode::NOT_FOUND, "Not found").into_response()
 }
 
 fn banner(config: &RuntimeConfig) {
