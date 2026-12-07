@@ -221,3 +221,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-08 | 修复接线 reconcile 重置 scope：面板重启不再把 `standby_active` 改回 primary，也不覆盖 `last_reason`；220 切备后重启仍为 sing-box active，220 二进制 `961e20c0` |
 | 2026-12-08 | PR #8 五项检查全 pass（rust-check 5m54s、config-cli-e2e 3m38s、c-format 14s、frontend-format 41s、rust-format 20s），Phase 4 与 reconcile 修复合并进 `main@0b7b2ab3` |
 | 2026-12-08 | Phase 3.5 scope 维护接管接入三入口：`quiescing` 前按 scope 判定 `switch_to_standby` / `fallback_direct` / `noop` 并写 `update_scope_actions`；220 跑通主用→备位、备位→主用、`fallback_direct` 三条方向；修掉释放阶段用旧 `version` 清 `maintenance` 的 CAS 失效 bug |
+| 2026-12-08 | PR #9 五项检查全 pass（rust-check 6m7s、config-cli-e2e 3m42s、c-format 14s、frontend-format 42s、rust-format 13s），合并进 `main@61c3290e`；220 运行二进制 `04be108b`，最终态 `normal` / mihomo active / sing-box standby / `maintenance=false` |
