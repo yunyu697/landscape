@@ -3,11 +3,11 @@
 - 状态：v1.8（Phase 1/2 已实现；Phase 3 自动切备与 `both_down`、Phase 5 sing-box TUN 与 Reality 节点、Phase 4 只读页已落地；Phase 3.5 部分；Phase 6 未开始）
 - 最后更新：2026-12-08
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
-- 适用分支：`main`（已含 PR #7 合并提交 `e66c6f1f`）
+- 适用分支：`main`（已含 PR #7 `e66c6f1f` 与 PR #8 `0b7b2ab3`）
 
 ## 当前状态（唯一状态入口）
 
-最后核对：2026-12-08 00:32（Phase 4 只读页与重启保持备位验收后）；`main` 已含 `e66c6f1f`；220 运行二进制 `961e20c0`。
+最后核对：2026-12-08 00:32（Phase 4 只读页与重启保持备位验收后）；`main` 已含 `0b7b2ab3`；220 运行二进制 `961e20c0`。
 
 | 阶段 | 状态 | 已落地 | 缺口 / 边界 | 证据 |
 |---|---|---|---|---|
@@ -219,3 +219,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-07 | PR #7 五项检查全 pass，Reality 节点链接合并进 `main@e66c6f1f` |
 | 2026-12-08 | Phase 4 只读页落地：`/network/egress` 聚合 KPI、Scope、应用接线与切换时间线；只读、15 秒轮询；220 1440/390 明暗四图无横向溢出 |
 | 2026-12-08 | 修复接线 reconcile 重置 scope：面板重启不再把 `standby_active` 改回 primary，也不覆盖 `last_reason`；220 切备后重启仍为 sing-box active，220 二进制 `961e20c0` |
+| 2026-12-08 | PR #8 五项检查全 pass（rust-check 5m54s、config-cli-e2e 3m38s、c-format 14s、frontend-format 41s、rust-format 20s），Phase 4 与 reconcile 修复合并进 `main@0b7b2ab3` |
