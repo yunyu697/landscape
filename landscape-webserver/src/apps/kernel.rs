@@ -1562,6 +1562,18 @@ async fn quiesce_job(
     id: AppId,
     job: Option<&Arc<Mutex<JobState>>>,
 ) -> Result<(), String> {
+    // 先做 scope 级维护接管：默认 LAN 可能正指向这台应用的 TUN，停服窗口里
+    // 不接管就会整段 LAN 打进死 ifindex。接管失败直接中止作业，不允许在
+    // “流量还指着即将停掉的应用”的状态下继续替换内核。
+    let mut taken = 0usize;
+    if let Some(h) = job {
+        let job_id = h.lock().map(|s| job_id_of(id, &s)).ok();
+        if let Some(job_id) = job_id {
+            let report = crate::apps::wiring::maintenance_take_over(state, id, &job_id).await?;
+            taken = report["scopes"].as_array().map(|items| items.len()).unwrap_or(0);
+        }
+    }
+
     let report = impact::quiesce(state, id).await;
     let failed = report["failed"].as_array().map(|items| !items.is_empty()).unwrap_or(false);
     let error = report.get("error").and_then(Value::as_str);
@@ -1583,7 +1595,11 @@ async fn quiesce_job(
         set(id, h, |st| {
             st.stage = "quiescing".into();
             st.progress = 95;
-            st.message = format!("维护接管：已撤下 {disabled} 条引用");
+            st.message = if taken > 0 {
+                format!("维护接管：{taken} 个 scope 已切流，撤下 {disabled} 条引用")
+            } else {
+                format!("维护接管：已撤下 {disabled} 条引用")
+            };
         });
     }
     Ok(())
@@ -2249,12 +2265,23 @@ fn finish_reconcile(
     });
 }
 
+/// 重启核对路径上的维护释放：作业停在 `quiescing` 或核对未通过时，把流量还给
+/// 原 active；核对通过时按成功规则释放（切备的不自动 failback）。
+async fn release_maintenance(state: &LandscapeApp, job_id: Option<&str>, success: bool) {
+    if let Some(job_id) = job_id {
+        let report = crate::apps::wiring::maintenance_release(state, job_id, success).await;
+        if report["scopes"].as_array().map(|items| !items.is_empty()).unwrap_or(false) {
+            tracing::info!(release = %report, success, "maintenance release on reconcile");
+        }
+    }
+}
+
 /// 面板重启后的核对入口。只读实际状态并落终态：不隐式重装、不隐式回滚、
 /// 不隐式 failback。唯一的破坏性动作是 `installing` 中断时把备份恢复成
 /// 可启动文件并拉起服务，避免目标路径没有可执行文件。
 pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> {
     let h = handle(id);
-    let (stage, job_kind, prev, target, from, want_sha, started_at, egress_before) = {
+    let (stage, job_kind, prev, target, from, want_sha, started_at, egress_before, job_id) = {
         let g = h.lock().map_err(|_| "状态锁异常".to_string())?;
         (
             g.stage.clone(),
@@ -2267,6 +2294,7 @@ pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> 
             g.target_sha256.clone(),
             g.started_at,
             g.egress_before,
+            Some(job_id_of(id, &g)),
         )
     };
     if stage != "reconciling" {
@@ -2282,6 +2310,7 @@ pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> 
             rolled_back: false,
             message: "unknown_interrupted_stage",
         };
+        release_maintenance(&state, job_id.as_deref(), false).await;
         finish_reconcile(
             id,
             &h,
@@ -2295,6 +2324,7 @@ pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> 
     // quiescing 还没停服：唯一要做的补偿是把维护接管撤下的引用放回去。
     if prev == "quiescing" {
         let _ = impact::restore(&state, id).await;
+        release_maintenance(&state, job_id.as_deref(), false).await;
         let plan = reconcile_plan(&prev, &job_kind, false, false, false);
         finish_reconcile(
             id,
@@ -2425,7 +2455,9 @@ pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> 
         }
         Some(msg)
     };
+    let done = plan.done;
     finish_reconcile(id, &h, plan, error, egress_after);
+    release_maintenance(&state, job_id.as_deref(), done).await;
     Ok(job_snapshot(id))
 }
 
@@ -2489,6 +2521,12 @@ async fn run_job(id: AppId, req: JobRequest, h: Arc<Mutex<JobState>>, state: Lan
             }
         }
     };
+    // 失败收口：把维护接管撤下的流量还给原 active，scope 行记 `reverted`/`failed`。
+    // 准备阶段就失败时没有动作行，这一步是空操作。
+    let failed_job = if r.is_err() { h.lock().map(|s| job_id_of(id, &s)).ok() } else { None };
+    if let Some(job_id) = failed_job {
+        let _ = crate::apps::wiring::maintenance_release(&state, &job_id, false).await;
+    }
     finish(id, h, r, started);
 }
 
@@ -2535,6 +2573,15 @@ async fn install_plan(
         && let Value::Object(map) = &mut out
     {
         map.extend(extra);
+    }
+    // 作业成功：按维护恢复规则释放接管（切备的不自动 failback、只 fallback 的
+    // 按 `restore_active_on_success` 回切）。这一步失败不影响作业结论，只记日志。
+    let finished_job = h.lock().map(|s| job_id_of(id, &s)).ok();
+    if let Some(job_id) = finished_job {
+        let released = crate::apps::wiring::maintenance_release(state, &job_id, true).await;
+        if let Value::Object(map) = &mut out {
+            map.insert("maintenance".to_string(), released);
+        }
     }
     Ok(out)
 }
