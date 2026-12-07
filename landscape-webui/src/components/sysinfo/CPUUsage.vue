@@ -175,17 +175,16 @@ const getCpuIndex = (name: string, index: number) => {
               <template #default>
                 <div class="load-avg">
                   <span>
-                    <em>{{ t("sysinfo.load_1m") }}</em><b>{{ load_avg.one }}</b>
+                    <em>{{ t("sysinfo.load_1m") }}</em
+                    ><b>{{ load_avg.one }}</b>
                   </span>
                   <span>
-                    <em>{{ t("sysinfo.load_5m") }}</em><b>{{
-                      load_avg.five
-                    }}</b>
+                    <em>{{ t("sysinfo.load_5m") }}</em
+                    ><b>{{ load_avg.five }}</b>
                   </span>
                   <span>
-                    <em>{{ t("sysinfo.load_15m") }}</em><b>{{
-                      load_avg.fifteen
-                    }}</b>
+                    <em>{{ t("sysinfo.load_15m") }}</em
+                    ><b>{{ load_avg.fifteen }}</b>
                   </span>
                 </div>
               </template>
