@@ -1,7 +1,7 @@
 # Scope 主备与故障接管设计
 
-- 状态：Draft v1.0
-- 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[lifecycle-safety.md](lifecycle-safety.md)、[addressing-and-ipv6.md](addressing-and-ipv6.md)
+- 状态：Draft v1.1（Phase 2 已实施）
+- 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[phase-2-system-flow.md](phase-2-system-flow.md)、[lifecycle-safety.md](lifecycle-safety.md)、[addressing-and-ipv6.md](addressing-and-ipv6.md)
 
 ## 1. Scope 解析
 
@@ -205,9 +205,9 @@ B 启动后选择默认 LAN，而 A 已接管，显示三个选项：
 5. 取 IPv4 `target = active_egress`。
 6. IPv4 target 为空时按 `fallback_action` 生成 direct 或 drop。
 7. IPv6 按 `ipv6_policy` 生成 direct/drop，v1 不允许编译到应用 TUN。
-8. 若 `flow_id` 为空，按现有 Flow 分配器分配，创建 `flow_configs` 行，回填 `flow_id` / `flow_config_id`；Phase 1 影子记录不执行此步。
-9. `compiled_revision + 1`，先写 pending。
-10. 原子发布到 eBPF。
+8. 若 `flow_id` 为空：普通 WAN target 按现有 Flow 分配器分配，创建 `flow_configs` 行，回填 `flow_id` / `flow_config_id`；mihomo TUN 走 6.1 的 LAN-only 分支，不创建 `flow_configs`。Phase 1 影子记录不执行此步。
+9. 普通 WAN target：`compiled_revision + 1`，先写 pending；mihomo TUN 不写 pending，走 6.1。
+10. 普通 target 原子发布到 eBPF；mihomo TUN 先插入带 `lan_only_default` 的路由，再写 `active`。
 11. 发布成功后更新 `target_egress`、`state=active`。
 12. 失败则保留旧 revision，`state=error`，写事件。
 
@@ -219,6 +219,20 @@ IPv6 的地址边界、AAAA 和策略见 [addressing-and-ipv6.md](addressing-and
 - failover 只改 target，不改匹配规则。
 - 用户不能直接写系统 Flow。
 - 发布失败不能把 active 改一半。
+
+### 6.1 应用 TUN 作为默认 LAN 出口
+
+mihomo TUN 的 `link_chain_id=0`，不能走通用 WAN egress slot；它通过 flow 0 + `rt4_lan_default_map` 成为默认 LAN 出口：
+
+1. `preview` 返回 `mode=lan_default_redirect`、`publishable=true`、`target_chain_id=0`。
+2. 校验 `proxy_ready` 且至少一个节点 alive，或 mixed 端口真实 CONNECT 成功。
+3. 给 TUN route 打 `lan_only_default=true`，写 `rt4_lan_default_map` 的 flow 0 slot 0–15；不写 `rt4_slot_map` 的 flow 0。
+4. `system_flow` 写 `flow_id=0`、`flow_config_id=NULL`、`state=active`；不创建 `flow_configs`。
+5. 若旧发布是普通 Flow，删除旧 `flow_configs` 并清空 `flow_match_map`，防止非 0 flow 先命中。
+6. `tc_lan_ingress` 在查 LAN cache 前先查 `rt4_lan_default_map`；命中则跳过 cache，走 `pick_wan` 的 LAN default 分支。
+7. 主机与管理面仍走内核物理默认路由；`tc_wan_egress_route` 不引用 LAN default map。
+
+`sync_system_flow()` 不得把已发布的 LAN-only Flow 写回 `pending`；重启时 `tun_link` 只在 `state=active` 下恢复 `lan_only_default`。完整契约与验收见 [phase-2-system-flow.md](phase-2-system-flow.md)。
 
 ## 7. conntrack 与流量切换
 
@@ -261,6 +275,10 @@ UI 必须明确提示：
 - 1 小时超过 3 次切换进入 `flapping`。
 - 维护期间不触发 failover。
 - 发布失败保留旧 revision。
+- preview 对 mihomo TUN 返回 `lan_default_redirect`，对非 mihomo chain-0 返回 `unsupported`。
+- mihomo TUN 发布后 LAN 走 TUN，主机默认路由不变，SSH 22 不断。
+- 连续两次重启后 LAN-only Flow 仍 active，`rt4_lan_default_map` 仍 16 条。
+- LAN 旧缓存命中不能绕过 LAN-only 默认。
 - 设备移入 group：有效 scope 变化，记 `scope_reassign`，不记 failover。
 - 设备移出 group：回到 default_lan，按 default 的 active/fallback 处理。
 - group 成员变化但有效 scope 不变：只刷新缓存，不动流量。

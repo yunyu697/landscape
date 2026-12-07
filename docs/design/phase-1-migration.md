@@ -464,3 +464,5 @@ Overlapping method route. Cannot add two method routes that both handle GET
 - 旧 Flow 诊断只验证了空数组；要验证 `legacy_invalid=true`，需要先造一条引用 `landscape-tun` 或 link UUID 的旧 `flow_configs`，再确认 API 能列出且不改其 `enable`。
 - 数据面只验证了 `ens18`、`landscape-tun`、`br-lan` 与旧面板可用，没有做 LAN 客户端流量注入；Phase 1 不以数据面变更作为验收项。
 
+Phase 2 的 SystemFlow 发布、应用 TUN 默认 LAN、preview 与 220 验收已单独记录在 [phase-2-system-flow.md](phase-2-system-flow.md)。
+

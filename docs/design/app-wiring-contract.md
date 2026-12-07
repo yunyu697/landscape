@@ -1,8 +1,8 @@
 # 应用接线契约（App Wiring Contract）
 
-- 状态：Draft v1.0
+- 状态：Draft v1.1（Phase 2 已实施）
 - 适用范围：Landscape 内置应用与系统流量之间的接线
-- 关联文档：[scope-failover.md](scope-failover.md)、[lifecycle-safety.md](lifecycle-safety.md)、[app-capability-manifest.md](app-capability-manifest.md)
+- 关联文档：[scope-failover.md](scope-failover.md)、[phase-2-system-flow.md](phase-2-system-flow.md)、[lifecycle-safety.md](lifecycle-safety.md)、[app-capability-manifest.md](app-capability-manifest.md)
 
 ## 1. 目标
 
@@ -127,8 +127,8 @@ scope_ownership 1 ── N failover_event
 | 字段 | 类型 | 约束 |
 |---|---|---|
 | `system_flow_id` | UUID | 主键，托管层稳定标识 |
-| `flow_id` | u32/null | 与 `flow_configs.flow_id` 同一命名空间；物化后才分配 |
-| `flow_config_id` | UUID/null | 对应 `flow_configs.id`；Phase 1 为空 |
+| `flow_id` | u32/null | 与 `flow_configs.flow_id` 同一命名空间；普通 Flow 物化后分配，LAN-only TUN 固定为 `0` |
+| `flow_config_id` | UUID/null | 对应 `flow_configs.id`；Phase 1 与 LAN-only TUN 为空 |
 | `scope_id` | UUID | 唯一，外键到 scope |
 | `target_egress` | UUID/null | 等于 scope 的 `active_egress` |
 | `fallback_action` | enum | `direct`、`drop` |
@@ -146,7 +146,8 @@ scope_ownership 1 ── N failover_event
 
 - 一个 scope 只有一条系统 Flow。
 - `system_flow_id` 是托管层主键；`flow_id` 与 `flow_config_id` 在物化前必须为空。
-- 物化后 `flow_id` 必须与 `flow_configs.flow_id` 相同；`flow_config_id` 必须指向真实 `flow_configs.id`。
+- 普通 Flow 物化后 `flow_id` 必须与 `flow_configs.flow_id` 相同，`flow_config_id` 必须指向真实 `flow_configs.id`。
+- mihomo TUN 作为默认 LAN 出口时是唯一例外：`flow_id=0`、`flow_config_id=NULL`，不创建 `flow_configs` 行，由 `rt4_lan_default_map` 承载；详见 [phase-2-system-flow.md](phase-2-system-flow.md)。
 - `target_egress` 必须等于 `scope.active_egress`。
 - `target_egress` 为空时按 `fallback_action` 直连或丢包。
 - IPv6 不写入 `target_egress`；按 scope 的 `ipv6_policy` 编译 direct/drop。
@@ -315,6 +316,7 @@ scope_ownership 1 ── N failover_event
 |---|---|---|
 | GET | `/api/v1/system-flows` | 只读列表 |
 | GET | `/api/v1/system-flows/{system_flow_id}` | 只读详情 |
+| GET | `/api/v1/scopes/{scope_id}/system-flow/preview` | 发布前预览：`mode`、`publishable`、`target_chain_id` |
 | PUT | `/api/v1/system-flows/{system_flow_id}` | 409，只读 |
 | DELETE | `/api/v1/system-flows/{system_flow_id}` | 409，只读 |
 | GET | `/api/v1/failover-events?scope_id=` | 只读审计 |
@@ -329,6 +331,9 @@ scope_ownership 1 ── N failover_event
 | `E_APP_WIRING_NOT_FOUND` | 404 | 1 | app_id 没有接线 |
 | `E_SCOPE_NOT_FOUND` | 404 | 1 | scope_id 不存在 |
 | `E_SYSTEM_FLOW_NOT_FOUND` | 404 | 1 | system_flow_id 不存在 |
+| `E_SYSTEM_FLOW_UNSUPPORTED_TARGET` | 409 | 2 | 非 mihomo 的 chain-0 目标，发布会打黑 LAN |
+| `E_SYSTEM_FLOW_PUBLISH_FAILED` | 409 | 2 | 无 LAN CIDR、无可用节点或发布失败 |
+| `E_MANAGEMENT_CIDR_OVERLAP` | 409 | 2 | LAN CIDR 与 WAN/管理面地址重叠 |
 | `E_DEFAULT_OWNER_CONFLICT` | 409 | 2 | 默认 LAN 已有主 |
 | `E_SCOPE_DECISION_REQUIRED` | 409 | 2 | 第二个应用启动，需选切换/待命/取消 |
 | `E_SCOPE_OVERLAP` | 409 | 2 | 组/设备范围重叠 |
@@ -447,6 +452,9 @@ scope_ownership 1 ── N failover_event
 - 未知应用返回 422。
 - 应用接线创建后不可编辑、不可删除。
 - 系统 Flow 只读。
+- 系统 Flow 发布前 `preview` 返回正确 `mode` 与 `publishable`；非 mihomo chain-0 目标不可发布。
+- mihomo TUN 发布后 LAN 真走 TUN，主机默认路由仍指向物理 WAN。
+- 连续两次重启后 LAN-only Flow 仍为 `active`，`rt4_lan_default_map` 不被清空。
 - 用户 Flow 不能指向应用 egress。
 - 应用 TUN 在接口、拓扑、Flow 页可见。
 - 状态标签与 scope 状态一致。

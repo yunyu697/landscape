@@ -1,8 +1,8 @@
 # Landscape 应用接线与故障接管设计
 
-- 状态：Draft v1.1（设计冻结；Phase 1 已实施）
-- 最后更新：2026-12-06
-- 范围：只做设计，不改代码
+- 状态：Draft v1.2（Phase 2 SystemFlow 已实施）
+- 最后更新：2026-12-07
+- 范围：设计契约与实施记录；Phase 1、Phase 2 已实施
 - 适用分支：`feat/m3-redesign`
 
 ## 1. 目标
@@ -50,6 +50,7 @@ Landscape 的目标是“应用之外零配置”：
 | [addressing-and-ipv6.md](addressing-and-ipv6.md) | 应用 TUN 地址边界、重叠校验、IPv6 策略、DNS AAAA |
 | [dns-and-failover.md](dns-and-failover.md) | DNS 拓扑、scope 标记、缓存失效、direct/drop 行为、应用 DNS 隔离 |
 | [phase-1-migration.md](phase-1-migration.md) | Phase 1 的 DDL、影子 SystemFlow、mihomo 回填、只读 API、错误码边界、验收与回滚 |
+| [phase-2-system-flow.md](phase-2-system-flow.md) | Phase 2 的 SystemFlow 发布、应用 TUN 默认 LAN、preview、错误码、重启幂等与 220 验收 |
 | [phase-1-migration.sql](phase-1-migration.sql) | Phase 1 参考建表脚本；SQLite 可执行，未接入迁移 crate |
 | [phase-3.5-update-persistence.sql](phase-3.5-update-persistence.sql) | Phase 3.5 更新作业与 scope 动作参考 DDL；SQLite 可执行 |
 | [app-capability-manifest.md](app-capability-manifest.md) | 闭集应用能力清单、mihomo/sing-box 现状、新应用接入检查表 |
@@ -61,7 +62,7 @@ Landscape 的目标是“应用之外零配置”：
 |---|---|
 | `AppWiring` | 某个应用与 Landscape 的接线资源，包含 TUN、link id、端口、DNS、状态 |
 | `ScopeOwnership` | 一个接管范围的主、备、当前出口关系 |
-| `SystemFlow` | 一个 scope 的托管 Flow 元数据；物化前 `flow_id`/`flow_config_id` 为空，物化后对应真实 `flow_configs` 行，target 永远跟随 active |
+| `SystemFlow` | 一个 scope 的托管 Flow 元数据；普通 Flow 物化后对应真实 `flow_configs` 行，mihomo TUN 默认 LAN 例外为 `flow_id=0`、`flow_config_id=NULL`，target 永远跟随 active |
 | `FailoverEvent` | 只追加的故障转移与生命周期审计 |
 | `egress` | 应用提供的透明出口，当前对应一个应用 TUN |
 | `active` | 当前实际承载该 scope 流量的出口 |
@@ -111,8 +112,8 @@ Landscape 的目标是“应用之外零配置”：
 | 阶段 | 内容 | 完成标准 |
 |---|---|---|
 | Phase 1 | 建表、mihomo 回填、只读 API | 能看清，但不能改；旧流量不变 |
-| Phase 2 | quiesce、stop、disable、uninstall 安全改造 | 停止/卸载不产生黑洞和孤儿 Flow |
-| Phase 3 | Scope 状态机、failover、SystemFlow 编译 | 异常能切备，手动停止不自动切 |
+| Phase 2 | SystemFlow 发布、应用 TUN 默认 LAN、switch/failback/takeover | LAN 切 TUN 可回滚；重启不丢默认；非 mihomo chain-0 目标被拒绝 |
+| Phase 3 | Scope 状态机、故障判定、自动 failover 与事件 | 异常能切备，手动停止不自动切 |
 | Phase 3.5 | 更新维护接管、作业落库、地址边界与 IPv6 策略 | 升级不误触发 failover；面板重启不假装升级；三种作业类型的 `done`/`failed` 可审计；子网冲突可拒绝；IPv6 行为一致 |
 | Phase 4 | UI 只读展示、状态标签、事件时间线 | 应用 TUN 可见、可跳转、不可编辑 |
 | Phase 5 | sing-box TUN 接入 | 与 mihomo 双活、主备、手动切换可用 |
@@ -140,7 +141,9 @@ Landscape 的目标是“应用之外零配置”：
 - [ ] 用户 Flow 是否完全不能引用应用 egress。
 - [ ] 应用 TUN 是否在接口、拓扑、Flow 页可见且不可编辑。
 - [ ] `maintenance`、`both_down` 语义是否确认；`fallback_action` 已定 `direct`。
-- [ ] `system_flow.flow_id` 是否与 `flow_configs.flow_id` 同为 `u32`，且 Phase 1 保持为空。
+- [ ] `system_flow.flow_id` 是否与 `flow_configs.flow_id` 同为 `u32`，且除 TUN LAN-only 外物化后非空。
+- [ ] 非 mihomo chain-0 目标是否被 preview 标 `unsupported` 且 publish 拒绝。
+- [ ] 重启后 LAN-only Flow 是否仍 active，LAN 默认是否未被清空。
 - [ ] Phase 1 是否保持零行为变更。
 - [ ] 迁移是否可回滚。
 - [ ] 测试矩阵是否覆盖三选项、手动停止、恢复、卸载。
@@ -172,3 +175,6 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-06 | 维护窗口互斥实测：作业 `running` 或 `reconciling` 时 install/start/stop/disable/uninstall/enable/reenable 共用 409 `E_APP_MAINTENANCE`；scope 级 standby/direct/drop 影响面与 `update_scope_actions` 留待 Phase 1 运行时 |
 | 2026-12-06 | Step 8 `update_jobs` 落库：三条入口生成 `job_id`，JSON 同步写 + DB 非阻塞队列串行 upsert；DB 失败不阻断作业；只跟阶段/终态，`created_at` 首次后不改；瞬时 `done`/`reconciling` 补 DDL 必填字段；220 实测 upgrade/rollback/upload 三行与上传失败行均落库 |
 | 2026-12-06 | Phase 1 在 220 验收：四表迁移、启动回填、只读 API、旧 Flow 诊断；修复 `routes!` 把列表与详情放同组导致的启动 panic，`ffeb0f0f` + `46d25237`，部署二进制 `87a00832` |
+| 2026-12-07 | Phase 2 落地：SystemFlow 发布、TUN chain-0 门禁、`preview`、`switch`/`failback`/`takeover`；新增 `phase-2-system-flow.md` |
+| 2026-12-07 | 修复 LAN 默认切 TUN 不生效：`tc_lan_ingress` 在 LAN cache 前查 `rt4_lan_default_map`；修复重启把已发布 LAN-only Flow 写回 `pending`，提交 `645fbd9e` |
+| 2026-12-07 | 220 两次重启验收：`system_flow=active / flow_id=0 / flow_config_id=NULL`，map 16 条，LAN 走 TUN，SSH 22 正常 |
