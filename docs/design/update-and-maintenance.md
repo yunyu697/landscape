@@ -79,8 +79,10 @@
 
 - 应用标 `degraded`。
 - 有 standby 则 standby 保持 active。
-- 无 standby 则 scope `both_down`。
+- 无 standby 则 scope 按 `fallback_action=direct` 走直连，状态记 `manual_hold`（不是 `both_down`）：维护窗口里的直连是主动决策，`both_down` 只留给意外的双出口失效。
 - UI 提示需要人工处理。
+
+> 口径同步（2026-12-08）：`fallback_direct` 在维护接管里写 `state=manual_hold` + `active_egress=NULL` + `system_flow.state=disabled`，`last_reason=maintenance_direct`；`both_down` 的实现（撤 map、主优先恢复）见 [scope-failover.md](scope-failover.md) 5.2，两者共用清路由步骤但不共用状态。
 
 ## 5. 影响面预览
 

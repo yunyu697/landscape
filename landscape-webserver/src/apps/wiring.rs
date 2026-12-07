@@ -35,6 +35,10 @@ use landscape_database::scope_ownership::entity::{
 use landscape_database::system_flow::entity::{
     ActiveModel as SystemFlowActive, Column as SystemFlowColumn, Entity as SystemFlowEntity,
 };
+use landscape_database::update_job::update_scope_actions::entity::{
+    ActiveModel as ScopeActionActive, Column as ScopeActionColumn, Entity as ScopeActionEntity,
+    Model as ScopeActionModel,
+};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder,
     TransactionTrait,
@@ -2470,6 +2474,716 @@ async fn attach_scope_standby(
     scope_switch_result(&db, &scope_id, json!({ "noop": false }), false).await
 }
 
+// ------------------------------------------------------- Phase 3.5 维护接管
+//
+// 内核升级/回滚/上传会停掉应用，而默认 LAN 可能正指向它的 TUN。Phase 2 的
+// `impact::quiesce` 只撤用户自己的 Flow/目的 IP/静态 NAT，不会动 LAN 默认，
+// 于是停服窗口里整段 LAN 会被打进死 TUN。这里补的是 scope 级接管：
+// 维护窗口内先把 LAN 默认切到健康备位，没有备位则按 `fallback_action`
+// 回落直连，并在 `update_scope_actions` 留下可审计的动作行。
+
+const MAINTENANCE_REASON: &str = "kernel_upgrade";
+const MAINTENANCE_DIRECT_REASON: &str = "maintenance_direct";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum MaintenanceChoice {
+    /// 切到另一个出口。`primary=true` 表示目标就是 preferred primary，
+    /// 切过去应收敛成 `normal`，否则记 `standby_active`。
+    Switch {
+        egress: String,
+        primary: bool,
+    },
+    FallbackDirect,
+    Noop,
+}
+
+/// 维护窗口内该不该切流、往哪切。纯函数，便于单测。
+///
+/// 候选出口由调用方按优先级排好（active 是备位时主用在前，反之备位在前），
+/// 这里只取第一个真正健康的。备位进程活着但过不了 CONNECT 等同黑洞，
+/// 必须当作不可用——否则升级窗口会把 LAN 打进一个连不出去的 TUN。
+fn maintenance_choice(
+    active: Option<&str>,
+    candidates: &[(String, bool, bool)],
+    fallback_action: &str,
+) -> Result<MaintenanceChoice, String> {
+    if active.is_none() {
+        // 已经没有 active（例如 both_down），没有可撤的出口。
+        return Ok(MaintenanceChoice::Noop);
+    }
+    if let Some((egress, primary, _)) =
+        candidates.iter().find(|(egress, _, ready)| *ready && Some(egress.as_str()) != active)
+    {
+        return Ok(MaintenanceChoice::Switch { egress: egress.clone(), primary: *primary });
+    }
+    match fallback_action {
+        "direct" => Ok(MaintenanceChoice::FallbackDirect),
+        "drop" => {
+            Err("维护接管需要 fallback_action=drop，但 drop 数据面尚未实现；拒绝在升级窗口内丢包"
+                .to_string())
+        }
+        other => Err(format!("未知 fallback_action：{other}")),
+    }
+}
+
+async fn wiring_app_key(db: &DatabaseConnection, wiring_id: &str) -> Option<String> {
+    WiringEntity::find_by_id(wiring_id.to_string()).one(db).await.ok().flatten().map(|w| w.app_id)
+}
+
+/// 只按 version 做 CAS 的 scope 更新，避免和健康轮询/手动切换互相覆盖。
+async fn update_scope_cas(
+    db: &DatabaseConnection,
+    scope_id: &str,
+    expected_version: i32,
+    active: ScopeActive,
+) -> Result<(), String> {
+    let result = ScopeEntity::update_many()
+        .set(active)
+        .filter(ScopeColumn::ScopeId.eq(scope_id.to_string()))
+        .filter(ScopeColumn::Version.eq(expected_version))
+        .exec(db)
+        .await
+        .map_err(|e| e.to_string())?;
+    if result.rows_affected != 1 {
+        return Err("scope 版本已变化，维护接管中止".to_string());
+    }
+    Ok(())
+}
+
+async fn set_scope_maintenance(
+    db: &DatabaseConnection,
+    scope_id: &str,
+    on: bool,
+) -> Result<(), String> {
+    // 每次重新读版本再 CAS：调用方手里的行可能在切流/发布之后已经过期，
+    // 拿旧 version 写只会一直 rows_affected=0，维护标记永远清不掉。
+    let mut last = String::new();
+    for _ in 0..3 {
+        let Some(scope) = ScopeEntity::find_by_id(scope_id.to_string())
+            .one(db)
+            .await
+            .map_err(|e| e.to_string())?
+        else {
+            return Err(format!("scope {scope_id} not found"));
+        };
+        let mut active: ScopeActive = scope.clone().into();
+        active.maintenance = sea_orm::Set(i32::from(on));
+        active.version = sea_orm::Set(scope.version.saturating_add(1));
+        active.updated_at = sea_orm::Set(now_secs());
+        match update_scope_cas(db, scope_id, scope.version, active).await {
+            Ok(()) => return Ok(()),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn upsert_scope_action(
+    db: &DatabaseConnection,
+    job_id: &str,
+    scope_id: &str,
+    action_kind: &str,
+    before_active: Option<&str>,
+    switched_to: Option<&str>,
+    fallback_action: Option<&str>,
+    restore_active: i32,
+    result: &str,
+    error: Option<&str>,
+) -> Result<(), String> {
+    let now = now_secs();
+    let before_active = before_active.map(str::to_string);
+    let before_app = match before_active.as_deref() {
+        Some(id) => wiring_app_key(db, id).await,
+        None => None,
+    };
+    let switched_app = match switched_to {
+        Some(id) => wiring_app_key(db, id).await,
+        None => None,
+    };
+    let existing = ScopeActionEntity::find()
+        .filter(ScopeActionColumn::JobId.eq(job_id.to_string()))
+        .filter(ScopeActionColumn::ScopeId.eq(scope_id.to_string()))
+        .one(db)
+        .await
+        .map_err(|e| e.to_string())?;
+    if existing.is_some() {
+        ScopeActionActive {
+            job_id: sea_orm::Set(job_id.to_string()),
+            scope_id: sea_orm::Set(scope_id.to_string()),
+            action_kind: sea_orm::Set(action_kind.to_string()),
+            before_active: sea_orm::Set(before_active),
+            before_active_app: sea_orm::Set(before_app),
+            switched_to: sea_orm::Set(switched_to.map(str::to_string)),
+            switched_to_app: sea_orm::Set(switched_app),
+            fallback_action: sea_orm::Set(fallback_action.map(str::to_string)),
+            restore_active: sea_orm::Set(restore_active),
+            result: sea_orm::Set(result.to_string()),
+            error: sea_orm::Set(error.map(str::to_string)),
+            created_at: sea_orm::NotSet,
+            updated_at: sea_orm::Set(now),
+        }
+        .update(db)
+        .await
+        .map_err(|e| e.to_string())?;
+    } else {
+        ScopeActionActive {
+            job_id: sea_orm::Set(job_id.to_string()),
+            scope_id: sea_orm::Set(scope_id.to_string()),
+            action_kind: sea_orm::Set(action_kind.to_string()),
+            before_active: sea_orm::Set(before_active),
+            before_active_app: sea_orm::Set(before_app),
+            switched_to: sea_orm::Set(switched_to.map(str::to_string)),
+            switched_to_app: sea_orm::Set(switched_app),
+            fallback_action: sea_orm::Set(fallback_action.map(str::to_string)),
+            restore_active: sea_orm::Set(restore_active),
+            result: sea_orm::Set(result.to_string()),
+            error: sea_orm::Set(error.map(str::to_string)),
+            created_at: sea_orm::Set(now),
+            updated_at: sea_orm::Set(now),
+        }
+        .insert(db)
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// 维护窗口内的切换：与手动 switch 同一条发布路径，但**不动**
+/// `last_switch_at` / `switch_count_1h`——升级不是 flap，不该消耗
+/// 1 小时 3 次的故障转移预算。
+async fn maintenance_switch(
+    state: &LandscapeApp,
+    scope_id: &str,
+    target: &str,
+    target_state: &str,
+    event_type: &str,
+    reason: &str,
+    job_id: &str,
+) -> Result<Value, String> {
+    let db = db().ok_or_else(|| "wiring store unavailable".to_string())?;
+    let _guard = SCOPE_PUBLISH_LOCK.lock().await;
+    let scope = ScopeEntity::find_by_id(scope_id.to_string())
+        .one(&db)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("scope {scope_id} not found"))?;
+    if scope.state == "flapping" {
+        return Err("scope 处于 flapping 锁定，维护接管中止".to_string());
+    }
+    ready_egress(state, target, "E_STANDBY_NOT_READY", "maintenance target").await.map_err(
+        |(_, body)| body.0["message"].as_str().unwrap_or("维护接管目标不可用").to_string(),
+    )?;
+
+    let old = scope.clone();
+    let now = now_secs();
+    let mut active: ScopeActive = scope.into();
+    active.active_egress = sea_orm::Set(Some(target.to_string()));
+    active.state = sea_orm::Set(target_state.to_string());
+    active.last_reason = sea_orm::Set(Some(reason.to_string()));
+    active.version = sea_orm::Set(old.version.saturating_add(1));
+    active.updated_at = sea_orm::Set(now);
+    update_scope_cas(&db, scope_id, old.version, active).await?;
+
+    match publish_active_scope_locked(state, scope_id).await {
+        Ok(published) => {
+            write_switch_event(
+                &db,
+                scope_id,
+                event_type,
+                reason,
+                old.active_egress.clone(),
+                Some(target.to_string()),
+                json!({
+                    "job_id": job_id,
+                    "from_state": old.state,
+                    "to_state": target_state,
+                    "compiled_revision": published["compiled_revision"],
+                }),
+                "system",
+            )
+            .await;
+            Ok(published)
+        }
+        Err(e) => {
+            // 发布失败：先把 DB 指回旧目标，再尝试把数据面也拉回去。
+            let bumped = old.version.saturating_add(1);
+            let mut back: ScopeActive = old.clone().into();
+            back.version = sea_orm::Set(bumped.saturating_add(1));
+            back.updated_at = sea_orm::Set(now_secs());
+            let _ = update_scope_cas(&db, scope_id, bumped, back).await;
+            let _ = publish_active_scope_locked(state, scope_id).await;
+            Err(format!("维护接管发布失败：{e}"))
+        }
+    }
+}
+
+/// 维护窗口内没有备位：按 `fallback_action=direct` 撤掉 LAN 默认，回落物理 WAN。
+/// 与 `both_down` 的区别是状态记 `manual_hold`：这是主动决策，不是双挂。
+async fn maintenance_fallback_direct(
+    state: &LandscapeApp,
+    scope_id: &str,
+    job_id: &str,
+) -> Result<(), String> {
+    let db = db().ok_or_else(|| "wiring store unavailable".to_string())?;
+    let _guard = SCOPE_PUBLISH_LOCK.lock().await;
+    let scope = ScopeEntity::find_by_id(scope_id.to_string())
+        .one(&db)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("scope {scope_id} not found"))?;
+    let flow = SystemFlowEntity::find()
+        .filter(SystemFlowColumn::ScopeId.eq(scope_id.to_string()))
+        .one(&db)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("system_flow for scope {scope_id} not found"))?;
+    let old_flow_id = flow.flow_config_id.clone();
+
+    // 先清数据面：DB 写失败最多让下一次发布重来，反过来会留一个死 ifindex。
+    let routes = state.route_service.get_all_ipv4_wan_routes().await;
+    for tun_link in [MIHOMO_TUN_LINK_ID, SINGBOX_TUN_LINK_ID] {
+        if let Some(tun) = routes.get(&RouteOwner::Link(tun_link)).cloned()
+            && tun.info.lan_only_default
+        {
+            let mut cleared = tun;
+            cleared.info.lan_only_default = false;
+            state.route_service.insert_ipv4_link_route(tun_link, cleared).await;
+        }
+    }
+    state.route_service.refresh_default_router().await;
+
+    let now = now_secs();
+    let next_revision = flow.compiled_revision.saturating_add(1);
+    let txn = db.begin().await.map_err(|e| e.to_string())?;
+
+    ScopeActive {
+        scope_id: sea_orm::Set(scope.scope_id.clone()),
+        active_egress: sea_orm::Set(None),
+        state: sea_orm::Set("manual_hold".to_string()),
+        last_reason: sea_orm::Set(Some(MAINTENANCE_DIRECT_REASON.to_string())),
+        version: sea_orm::Set(scope.version.saturating_add(1)),
+        updated_at: sea_orm::Set(now),
+        ..Default::default()
+    }
+    .update(&txn)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    SystemFlowActive {
+        system_flow_id: sea_orm::Set(flow.system_flow_id.clone()),
+        flow_id: sea_orm::Set(None),
+        flow_config_id: sea_orm::Set(None),
+        target_egress: sea_orm::Set(None),
+        state: sea_orm::Set("disabled".to_string()),
+        compiled_revision: sea_orm::Set(next_revision),
+        last_error: sea_orm::Set(Some(MAINTENANCE_DIRECT_REASON.to_string())),
+        updated_at: sea_orm::Set(now),
+        ..Default::default()
+    }
+    .update(&txn)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    EventActive {
+        event_id: sea_orm::Set(uuid::Uuid::new_v4().to_string()),
+        scope_id: sea_orm::Set(scope_id.to_string()),
+        event_type: sea_orm::Set("maintenance_fallback".to_string()),
+        from_egress: sea_orm::Set(scope.active_egress.clone()),
+        to_egress: sea_orm::Set(None),
+        reason: sea_orm::Set(MAINTENANCE_REASON.to_string()),
+        actor: sea_orm::Set("system".to_string()),
+        result: sea_orm::Set("success".to_string()),
+        occurred_at: sea_orm::Set(now),
+        completed_at: sea_orm::Set(Some(now)),
+        detail_json: sea_orm::Set(json!({
+            "job_id": job_id,
+            "fallback_action": "direct",
+            "compiled_revision": next_revision,
+        })),
+        ..Default::default()
+    }
+    .insert(&txn)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    txn.commit().await.map_err(|e| e.to_string())?;
+
+    if let Some(id) = old_flow_id
+        && let Ok(uuid) = uuid::Uuid::parse_str(&id)
+        && let Err(e) = state.managed.flow_rule_service.delete_flow_cascade(uuid).await
+    {
+        tracing::warn!(error = %e, "failed to delete old flow after maintenance direct");
+    }
+    if let Err(e) = landscape_ebpf::maps::flow::reconcile_flow_match_map(&state.ebpf_paths, &[]) {
+        tracing::warn!(error = %e, "failed to clear flow_match_map after maintenance direct");
+    }
+    Ok(())
+}
+
+/// 升级/回滚/上传进入 `quiescing` 前调用：给参与 scope 置 maintenance 并接管流量。
+pub(crate) async fn maintenance_take_over(
+    state: &LandscapeApp,
+    id: AppId,
+    job_id: &str,
+) -> Result<Value, String> {
+    let Some(db) = db() else {
+        return Ok(json!({ "scopes": [], "note": "wiring store unavailable" }));
+    };
+    let wirings = WiringEntity::find()
+        .filter(WiringColumn::AppId.eq(id.key().to_string()))
+        .all(&db)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut taken = Vec::new();
+    for wiring in wirings {
+        let scopes = ScopeEntity::find()
+            .filter(ScopeColumn::ScopeKind.eq("default_lan"))
+            .filter(ScopeColumn::ActiveEgress.eq(wiring.wiring_id.clone()))
+            .all(&db)
+            .await
+            .map_err(|e| e.to_string())?;
+        for scope in scopes {
+            let flow = SystemFlowEntity::find()
+                .filter(SystemFlowColumn::ScopeId.eq(scope.scope_id.clone()))
+                .one(&db)
+                .await
+                .map_err(|e| e.to_string())?;
+            let fallback = flow
+                .as_ref()
+                .map(|f| f.fallback_action.clone())
+                .unwrap_or_else(|| "direct".to_string());
+            // 候选出口按优先级排序：active 是主用时先看备位，active 是备位时
+            // 先看主用（否则升级备位就只能掉直连，明明主用是健康的）。
+            let active = scope.active_egress.clone();
+            let mut candidates: Vec<(String, bool, bool)> = Vec::new();
+            for (candidate, primary) in [
+                (scope.preferred_primary_egress.clone(), true),
+                (scope.standby_egress.clone(), false),
+            ] {
+                let Some(candidate) = candidate else { continue };
+                if Some(candidate.as_str()) == active.as_deref() {
+                    continue;
+                }
+                let ready = egress_hard_healthy(state, &candidate).await
+                    && egress_proxy_ready(&candidate).await;
+                candidates.push((candidate, primary, ready));
+            }
+            let choice = maintenance_choice(active.as_deref(), &candidates, &fallback)?;
+
+            match choice {
+                MaintenanceChoice::Noop => {
+                    upsert_scope_action(
+                        &db,
+                        job_id,
+                        &scope.scope_id,
+                        "noop",
+                        scope.active_egress.as_deref(),
+                        None,
+                        None,
+                        0,
+                        "success",
+                        None,
+                    )
+                    .await?;
+                    taken.push(json!({ "scope_id": scope.scope_id, "action": "noop" }));
+                }
+                MaintenanceChoice::Switch { egress, primary } => {
+                    let target = egress;
+                    let target_state = if primary { "normal" } else { "standby_active" };
+                    // `update_scope_actions.action_kind` 的 CHECK 只有
+                    // switch_to_standby / fallback_direct / fallback_drop / noop 四值，
+                    // “切到 preferred primary”也先记 switch_to_standby，用
+                    // switched_to / switched_to_app 区分方向；要单独记
+                    // switch_to_primary 得等一次迁移加枚举值。
+                    // 先置 maintenance：健康轮询不得在升级窗口里自己再切一次。
+                    set_scope_maintenance(&db, &scope.scope_id, true).await?;
+                    upsert_scope_action(
+                        &db,
+                        job_id,
+                        &scope.scope_id,
+                        "switch_to_standby",
+                        scope.active_egress.as_deref(),
+                        Some(&target),
+                        None,
+                        0,
+                        "pending",
+                        None,
+                    )
+                    .await?;
+                    match maintenance_switch(
+                        state,
+                        &scope.scope_id,
+                        &target,
+                        target_state,
+                        "maintenance_switch",
+                        MAINTENANCE_REASON,
+                        job_id,
+                    )
+                    .await
+                    {
+                        Ok(_) => {
+                            upsert_scope_action(
+                                &db,
+                                job_id,
+                                &scope.scope_id,
+                                "switch_to_standby",
+                                scope.active_egress.as_deref(),
+                                Some(&target),
+                                None,
+                                0,
+                                "success",
+                                None,
+                            )
+                            .await?;
+                            taken.push(json!({
+                                "scope_id": scope.scope_id,
+                                "action": "switch_to_standby",
+                                "to": target,
+                            }));
+                        }
+                        Err(e) => {
+                            let _ = set_scope_maintenance(&db, &scope.scope_id, false).await;
+                            let _ = upsert_scope_action(
+                                &db,
+                                job_id,
+                                &scope.scope_id,
+                                "switch_to_standby",
+                                scope.active_egress.as_deref(),
+                                Some(&target),
+                                None,
+                                0,
+                                "failed",
+                                Some(&e),
+                            )
+                            .await;
+                            return Err(e);
+                        }
+                    }
+                }
+                MaintenanceChoice::FallbackDirect => {
+                    set_scope_maintenance(&db, &scope.scope_id, true).await?;
+                    upsert_scope_action(
+                        &db,
+                        job_id,
+                        &scope.scope_id,
+                        "fallback_direct",
+                        scope.active_egress.as_deref(),
+                        None,
+                        Some("direct"),
+                        1,
+                        "pending",
+                        None,
+                    )
+                    .await?;
+                    match maintenance_fallback_direct(state, &scope.scope_id, job_id).await {
+                        Ok(_) => {
+                            upsert_scope_action(
+                                &db,
+                                job_id,
+                                &scope.scope_id,
+                                "fallback_direct",
+                                scope.active_egress.as_deref(),
+                                None,
+                                Some("direct"),
+                                1,
+                                "success",
+                                None,
+                            )
+                            .await?;
+                            taken.push(json!({
+                                "scope_id": scope.scope_id,
+                                "action": "fallback_direct",
+                            }));
+                        }
+                        Err(e) => {
+                            let _ = set_scope_maintenance(&db, &scope.scope_id, false).await;
+                            let _ = upsert_scope_action(
+                                &db,
+                                job_id,
+                                &scope.scope_id,
+                                "fallback_direct",
+                                scope.active_egress.as_deref(),
+                                None,
+                                Some("direct"),
+                                1,
+                                "failed",
+                                Some(&e),
+                            )
+                            .await;
+                            return Err(e);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(json!({ "scopes": taken }))
+}
+
+fn restore_state_for(db_state: &str, before: &str, primary: Option<&str>) -> &'static str {
+    if db_state == "standby_active" || primary == Some(before) {
+        "normal"
+    } else {
+        "standby_active"
+    }
+}
+
+/// 作业收口时释放维护接管：成功按维护恢复规则（切备的不自动 failback、
+/// fallback 的按 `restore_active` 回切），失败则把流量还给原 active 并记 `reverted`。
+pub(crate) async fn maintenance_release(
+    state: &LandscapeApp,
+    job_id: &str,
+    success: bool,
+) -> Value {
+    let Some(db) = db() else { return json!({ "scopes": [] }) };
+    let rows = match ScopeActionEntity::find()
+        .filter(ScopeActionColumn::JobId.eq(job_id.to_string()))
+        .all(&db)
+        .await
+    {
+        Ok(rows) => rows,
+        Err(e) => {
+            tracing::warn!(error = %e, "failed to read update_scope_actions");
+            return json!({ "scopes": [], "error": e.to_string() });
+        }
+    };
+    let mut report = Vec::new();
+    for row in rows {
+        let ScopeActionModel {
+            scope_id,
+            action_kind,
+            result,
+            restore_active,
+            before_active,
+            ..
+        } = row;
+        if action_kind == "noop" {
+            report.push(json!({ "scope_id": scope_id, "action": "noop" }));
+            continue;
+        }
+        let Some(scope) = ScopeEntity::find_by_id(scope_id.clone()).one(&db).await.ok().flatten()
+        else {
+            let _ = upsert_scope_action(
+                &db,
+                job_id,
+                &scope_id,
+                &action_kind,
+                None,
+                None,
+                None,
+                restore_active,
+                "failed",
+                Some("scope 已不存在"),
+            )
+            .await;
+            report.push(
+                json!({ "scope_id": scope_id, "action": action_kind, "result": "scope_missing" }),
+            );
+            continue;
+        };
+        // 切备结果不自动 failback：升级完成后保持备位接管，等用户显式回切。
+        if success && action_kind == "switch_to_standby" {
+            if let Err(e) = set_scope_maintenance(&db, &scope.scope_id, false).await {
+                tracing::warn!(error = %e, scope_id = %scope_id, "failed to clear maintenance");
+            }
+            write_switch_event(
+                &db,
+                &scope_id,
+                "maintenance_end",
+                "maintenance_end",
+                scope.active_egress.clone(),
+                scope.active_egress.clone(),
+                json!({ "job_id": job_id, "kept": scope.active_egress }),
+                "system",
+            )
+            .await;
+            report
+                .push(json!({ "scope_id": scope_id, "action": action_kind, "result": "success" }));
+            continue;
+        }
+        let target = match (success && action_kind == "fallback_direct" && restore_active == 1)
+            .then(|| before_active.clone())
+            .flatten()
+        {
+            Some(before) => Some((before, "maintenance_end")),
+            None if !success => before_active.clone().map(|before| (before, "maintenance_revert")),
+            None => None,
+        };
+        let Some((target_egress, event)) = target else {
+            if let Err(e) = set_scope_maintenance(&db, &scope.scope_id, false).await {
+                tracing::warn!(error = %e, scope_id = %scope_id, "failed to clear maintenance");
+            }
+            report.push(json!({ "scope_id": scope_id, "action": action_kind, "result": "kept" }));
+            continue;
+        };
+
+        let next_state = restore_state_for(
+            scope.state.as_str(),
+            &target_egress,
+            scope.preferred_primary_egress.as_deref(),
+        );
+        match maintenance_switch(state, &scope_id, &target_egress, next_state, event, event, job_id)
+            .await
+        {
+            Ok(_) => {
+                if let Err(e) = set_scope_maintenance(&db, &scope.scope_id, false).await {
+                    tracing::warn!(error = %e, scope_id = %scope_id, "failed to clear maintenance");
+                }
+                let next_result = if event == "maintenance_revert" && result == "success" {
+                    "reverted".to_string()
+                } else {
+                    result.clone()
+                };
+                let _ = upsert_scope_action(
+                    &db,
+                    job_id,
+                    &scope_id,
+                    &action_kind,
+                    before_active.as_deref(),
+                    if action_kind == "switch_to_standby" { Some(&target_egress) } else { None },
+                    if action_kind == "fallback_direct" { Some("direct") } else { None },
+                    restore_active,
+                    next_result.as_str(),
+                    None,
+                )
+                .await;
+                report.push(json!({
+                    "scope_id": scope_id,
+                    "action": action_kind,
+                    "result": next_result,
+                    "to": target_egress,
+                }));
+            }
+            Err(e) => {
+                if let Err(err) = set_scope_maintenance(&db, &scope.scope_id, false).await {
+                    tracing::warn!(error = %err, scope_id = %scope_id, "failed to clear maintenance");
+                }
+                let _ = upsert_scope_action(
+                    &db,
+                    job_id,
+                    &scope_id,
+                    &action_kind,
+                    before_active.as_deref(),
+                    None,
+                    if action_kind == "fallback_direct" { Some("direct") } else { None },
+                    restore_active,
+                    "failed",
+                    Some(&e),
+                )
+                .await;
+                report.push(json!({
+                    "scope_id": scope_id,
+                    "action": action_kind,
+                    "result": "failed",
+                    "error": e,
+                }));
+            }
+        }
+    }
+    json!({ "scopes": report })
+}
+
 pub fn get_wiring_paths() -> OpenApiRouter<LandscapeApp> {
     OpenApiRouter::new()
         // `routes!` 把同一组里的所有 handler 注册到组内每个 path；列表和详情是
@@ -2589,6 +3303,43 @@ mod tests {
             failover_alternative("normal", "mihomo", Some("mihomo"), "box"),
             ("standby", "box")
         );
+    }
+
+    #[test]
+    fn maintenance_choice_prefers_healthy_candidate_then_fallback() {
+        let cand = |egress: &str, primary: bool, ready: bool| (egress.to_string(), primary, ready);
+        // active 是主用：切到健康的备位。
+        assert_eq!(
+            maintenance_choice(Some("mihomo"), &[cand("sing-box", false, true)], "direct").unwrap(),
+            MaintenanceChoice::Switch { egress: "sing-box".into(), primary: false }
+        );
+        // active 是备位：切回健康的主用，收敛成 normal。
+        assert_eq!(
+            maintenance_choice(Some("sing-box"), &[cand("mihomo", true, true)], "direct").unwrap(),
+            MaintenanceChoice::Switch { egress: "mihomo".into(), primary: true }
+        );
+        // 候选进程活着但过不了 CONNECT：等于黑洞，按不可用处理。
+        assert_eq!(
+            maintenance_choice(Some("mihomo"), &[cand("sing-box", false, false)], "direct")
+                .unwrap(),
+            MaintenanceChoice::FallbackDirect
+        );
+        // 没有候选 / 候选就是 active。
+        assert_eq!(
+            maintenance_choice(Some("mihomo"), &[], "direct").unwrap(),
+            MaintenanceChoice::FallbackDirect
+        );
+        assert_eq!(
+            maintenance_choice(Some("mihomo"), &[cand("mihomo", false, true)], "direct").unwrap(),
+            MaintenanceChoice::FallbackDirect
+        );
+        // 没有 active 就没有可撤的出口。
+        assert_eq!(
+            maintenance_choice(None, &[cand("sing-box", false, true)], "direct").unwrap(),
+            MaintenanceChoice::Noop
+        );
+        // drop 数据面未实现：必须在动流量之前拒绝，而不是静默丢包。
+        assert!(maintenance_choice(Some("mihomo"), &[], "drop").is_err());
     }
 
     #[test]
