@@ -112,6 +112,7 @@ POST /api/v1/scopes/re-resolve
 
 - 只有非计划异常才自动切备。
 - 用户停止、升级、重启走 `manual_hold` 或 `maintenance`。
+- 维护窗口（内核升级/回滚/上传）里没有健康候选时，按 `fallback_action=direct` 清 LAN 默认后写 `manual_hold` + `active_egress=NULL` + `last_reason=maintenance_direct`，作业成功且 `restore_active_on_success=1` 时切回 `before_active`；`both_down` 只用于意外的双出口失效，两者共用清路由步骤但不共用状态。
 - 主恢复只降为备，不自动切回。
 - `manual_hold` 下健康事件不改变 active。
 - `both_down` 允许按主优先、备其次自动恢复。

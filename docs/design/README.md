@@ -138,7 +138,7 @@ Landscape 的目标是“应用之外零配置”：
 | Phase 1 | 建表、mihomo 回填、只读 API | 已实现 | 已满足：能看清，但不能改；旧流量不变 |
 | Phase 2 | SystemFlow 发布、应用 TUN 默认 LAN、switch/failback/takeover | 已实现（核心） | 已满足 LAN 切 TUN、重启不丢默认、非 mihomo chain-0 拒绝；`stop` / `uninstall` 的 quiesce 仍缺 |
 | Phase 3 | Scope 状态机、故障判定、自动 failover 与事件 | 部分（自动切备与 `both_down` 已落地） | 硬健康自动切备、`both_down` 直连/恢复、flapping 锁定已满足；主动探测、`drop` 兜底未实现 |
-| Phase 3.5 | 更新维护接管、作业落库、地址边界与 IPv6 策略 | 部分（主体） | 三入口与 `reconcile` 已满足；`update_scope_actions` 与 scope 级 quiesce 未接 |
+| Phase 3.5 | 更新维护接管、作业落库、地址边界与 IPv6 策略 | 部分（主体） | 三入口、`reconcile` 与 scope 级 `quiescing` 接管已满足（`update_scope_actions` 三行写路径已接，220 实测主用→备位、备位→主用、`fallback_direct` 三条方向）；`fallback_drop` 数据面与多 scope 矩阵未做 |
 | Phase 4 | UI 只读展示、状态标签、事件时间线 | 部分（只读页） | 已满足 KPI、Scope、接线与事件时间线只读展示；应用 TUN 独立详情、拓扑图与事件全量开关未做 |
 | Phase 5 | sing-box TUN 接入 | 已实现（核心） | TUN、主备、自动切备、failback、`both_down`、面板 stop 数据面清理与 Reality 真实节点已在 220 验收；`drop` 语义未收口 |
 | Phase 6 | 全应用能力清单 | 未开始 | 尚无 manifest 引擎，非代理应用接入检查未落地 |
@@ -220,3 +220,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-08 | Phase 4 只读页落地：`/network/egress` 聚合 KPI、Scope、应用接线与切换时间线；只读、15 秒轮询；220 1440/390 明暗四图无横向溢出 |
 | 2026-12-08 | 修复接线 reconcile 重置 scope：面板重启不再把 `standby_active` 改回 primary，也不覆盖 `last_reason`；220 切备后重启仍为 sing-box active，220 二进制 `961e20c0` |
 | 2026-12-08 | PR #8 五项检查全 pass（rust-check 5m54s、config-cli-e2e 3m38s、c-format 14s、frontend-format 41s、rust-format 20s），Phase 4 与 reconcile 修复合并进 `main@0b7b2ab3` |
+| 2026-12-08 | Phase 3.5 scope 维护接管接入三入口：`quiescing` 前按 scope 判定 `switch_to_standby` / `fallback_direct` / `noop` 并写 `update_scope_actions`；220 跑通主用→备位、备位→主用、`fallback_direct` 三条方向；修掉释放阶段用旧 `version` 清 `maintenance` 的 CAS 失效 bug |

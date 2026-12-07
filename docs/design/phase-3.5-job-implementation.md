@@ -1,9 +1,9 @@
 # Phase 3.5 作业模型实施计划
 
-- 状态：实施记录 v1.1（Step 1–8 主体已落地；`update_scope_actions` 未接，截至 2026-12-07）
+- 状态：实施记录 v1.3（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`；`fallback_drop` 数据面与多 scope 矩阵待补，截至 2026-12-08）
 - 设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
 
-当前 Step 1–8 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通；`upgrade`/`rollback`/`upload` 三条入口现在都会把作业阶段镜像到 `update_jobs`。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）已于 2026-12-06 落地；`update_scope_actions` 仍没有写入路径，scope 级 `switch_to_standby` / `fallback_direct` / `fallback_drop` 尚未接入。Step 3 的 `quiescing` 继续复用现有 `impact::quiesce` 快照，不伪造 scope 动作行；active + standby/direct/drop 三种 scope 影响面仍待补测。
+当前 Step 1–8 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通；`upgrade`/`rollback`/`upload` 三条入口现在都会把作业阶段镜像到 `update_jobs`。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）已于 2026-12-06 落地；2026-12-08 补上 scope 级维护接管，`update_scope_actions` 已有唯一写入路径（见 §3 Step 3.5）：`quiescing` 前按 scope 决定 `switch_to_standby` / `fallback_direct` / `noop`，作业成功或失败时按维护恢复规则释放。仍缺 `fallback_drop` 的真实 eBPF 丢包目标，以及 active + standby/direct/drop 三种 scope 的 220 影响面矩阵。
 
 ## 1. 边界
 
@@ -19,11 +19,11 @@
 |---|---|---|
 | 1 迁移与实体 | 完成 | `m20261206_010000_update_jobs`；`update_jobs` / `update_scope_actions` 实体；migration crate 31 个测试通过，含 12 条作业负例、5 条 scope 动作负例和 up/down |
 | 2 `JobState` 补字段 | 完成 | `job_kind`、`interrupted_stage`、`channel: Option<String>`；旧 JSON 从 channel 推断；WSL `kernel` 模块 12 个单测通过 |
-| 3 拆 `swap_in` | 完成（`quiescing` 复用 impact 快照） | `backing_up` 复制旧二进制、`quiescing` 撤流量、`installing` 停服后原子覆盖、`restarting`/`gating` 进入正常成功路径；`rollback` 改原子覆盖；WSL `cargo check`、全量 48 通过 + 1 忽略、`npm run build` 通过 |
+| 3 拆 `swap_in` | 完成（含 scope 维护接管） | `backing_up` 复制旧二进制、`quiescing` 先做 scope 接管再撤应用级引用、`installing` 停服后原子覆盖、`restarting`/`gating` 进入正常成功路径；`rollback` 改原子覆盖；WSL `cargo check`、单测 67 通过 + 1 忽略、`npm run build` 通过 |
 | 4 统一三条入口 | 完成 | `run_job` 统一调度三条入口，`prepare_upgrade` / `prepare_rollback` / `prepare_upload` 只负责准备输入，`install_plan` 统一替换、重启、闸门、manifest 与终态；只有 `upgrade` 允许自动回滚，`rollback` / `upload` 失败强制 `rolled_back=0`；`done + skipped=1` 由 `finish` 统一收口；220 三种入口正常/失败路径均已复测 |
 | 5 重启核对 | 完成 | `load_job` 早/后段分流并落 `interrupted_stage`；`reconcile_plan` 判定矩阵、`target_sha256`、`same_version`、`checking` 阶段折叠、按文件名排序的备份列表与 `newest_backup_since`；`reconcile` 主体 + `POST /:kind/kernel/upgrade/reconcile` + 前端核对按钮；WSL `kernel` 19 个单测、全量 55 通过 + 1 忽略 |
 | 6 前端切 `job_kind` | 完成（待联调） | `KernelJob.job_kind`、`channel: string \| null`；`AppDetail.vue` 回滚/上传分支改读 `job_kind`；`npm run build` 通过 |
-| 7 220 实机 | 完成（应用级影响面；scope 级待补） | 基础作业矩阵、9 条应用级引用影响面、6 个阶段杀面板与 `reconcile`、维护窗口 409 均已通过；Phase 1 运行时已落地，但 `update_scope_actions` 仍为 0，active + standby/direct/drop 三种 scope 场景待接 |
+| 7 220 实机 | 完成（应用级影响面；scope 级代码已接、矩阵待补） | 基础作业矩阵、9 条应用级引用影响面、6 个阶段杀面板与 `reconcile`、维护窗口 409 均已通过；scope 维护接管已于 2026-12-08 接入并通过单测，active + standby/direct/drop 三种 scope 的 220 矩阵待补 |
 | 8 `update_jobs` 落库 | 完成 | `JobState.job_id` 用 UUID；`save_job` 同步写 JSON、非阻塞入队 DB；后台串行 upsert；DB 失败只记日志；只跟阶段/终态，不跟 400ms 进度；`created_at` 首次写入后不再改；瞬时 `done` 补 `finished_at`、`reconciling` 补 `interrupted_stage` 以满足 DDL；本机 19 个 kernel 单测/55 个 webserver 单测通过；220 实测 `upgrade`、`rollback`、`upload` 三行与上传失败行均落库 |
 
 ## 3. 落地顺序
@@ -53,10 +53,54 @@
 
 本步已落地的取舍：
 
-- `quiescing` 调 `impact::quiesce`：它扫描 Flow、目的 IP 规则、静态 NAT，落 `impact_snapshot.json` 后逐条置灰；失败时立刻 `impact::restore` 补偿并返回 `failed`，不进入 `rolling_back`。这是现有应用级引用回收，不是按 scope 的 `switch_to_standby`/`fallback_direct`/`fallback_drop`；`update_scope_actions.result` 的 `pending/success/failed/reverted` 行仍留到 Step 4/7。
+- `quiescing` 分两步：先 `wiring::maintenance_take_over` 做 scope 级接管（写入 `update_scope_actions`），再调 `impact::quiesce` 撤应用级引用（它扫描 Flow、目的 IP 规则、静态 NAT，落 `impact_snapshot.json` 后逐条置灰）。任一步失败都立刻补偿并返回 `failed`，不进入 `rolling_back`。scope 步骤的细节见下方 Step 3.5。
 - 升级/上传成功过 `gating` 后调 `impact::restore`；自动回滚或替换失败时，只有旧服务确实重新 active 才恢复引用，避免把规则指回一个没起来的服务。
 - `rollback` 不再 `remove_file` 目标：直接 `rename(backup, bin)` 原子覆盖；rename 失败时如实返回“旧内核恢复失败”，不写新的 manifest。
 - `backup_current=false` 只用于手动 `rollback`：不把正在被替换的当前二进制再存一份，否则它会成为最新备份，下一次回滚选中坏包。
+
+### Step 3.5：维护接管接入作业（2026-12-08）
+
+`quiesce_job` 原来只撤应用级引用，默认 LAN 仍指着即将停掉的 TUN，停服窗口里整段 LAN 会被打进死 ifindex。本步把 [update-and-maintenance.md](update-and-maintenance.md) 6.2 的 scope 动作落到 `update_scope_actions`。
+
+写入顺序（`quiesce_job` → `maintenance_take_over`）：
+
+1. 先扫 `scope_ownership.scope_kind=default_lan` 且 `active_egress` 等于该应用任一 wiring 的 scope。
+2. 每个 scope 判定动作：有健康 standby（`egress_hard_healthy` + `egress_proxy_ready`）且不等于当前 active → `switch_to_standby`；否则读 `system_flow.fallback_action`，`direct` → `fallback_direct`，`drop` → 直接拒绝作业。
+3. 先置 `scope.maintenance=1`（健康轮询在窗口内不得自己再切一次），再插 `result=pending` 的动作行，然后切流，成功后改 `success`。
+4. 切流成功才继续 `impact::quiesce`；应用级引用撤不下时，作业记 `failed`，由 `maintenance_release(success=false)` 把 scope 切回原 active。
+
+释放（`maintenance_release`）：
+
+- 成功：`switch_to_standby` 只清 `maintenance`、不自动 failback；`fallback_direct` 且 `restore_active=1` 的按 `restore_active_on_success` 切回 `before_active`。
+- 失败：对所有已成功切流的行切回 `before_active` 并置 `reverted`，未执行的行置 `failed`；无论成败都把参与 scope 的 `maintenance` 清 0。
+- 三条入口的成功路径在 `install_plan` 收口，失败路径在 `run_job` 收口；`reconcile` 在 `quiescing` 中止、未知中断阶段、核对未通过三条分支上释放，核对通过时按成功规则释放并保留备位。
+
+本步已落地的取舍：
+
+- 维护接管不消耗 `switch_count_1h`、不走 `SWITCH_COOLDOWN_SECS`：升级不是 flap，不该吃 1 小时 3 次的故障转移预算；只复用 `publish_active_scope_locked` 的发布、`lan_only_default` 互斥和失败回滚。
+- `maintenance_release` 切回原 active 前同样过 `ready_egress`。应用起不来时切不回，scope 停在备位并如实记 `failed`，而不是把 LAN 指回死 TUN。
+- `fallback_direct` 分支复用 `enter_both_down` 的清路由顺序（先清两条 TUN 的 `lan_only_default`、`refresh_default_router`，再写 DB），但 scope 状态记 `manual_hold` 而不是 `both_down`——这是主动决策，不是双挂。该取值已于 2026-12-08 在 220 实测生效（见 Step 3.5.1），需要在 `scope-failover.md` 同步口径。
+- `fallback_action=drop` 没有数据面实现，`maintenance_choice` 直接返回错误：宁可拒绝作业，也不伪造“已丢包”。
+- 没有 `active_egress`（已经 `both_down` 或空 scope）时只落一行 `noop`，`noop` 行在释放时原样保留。
+
+#### Step 3.5.1：220 实测与版本 CAS 修复（2026-12-08）
+
+实测方式：用“当前应用二进制 + 追加几个字节 + `force=true` 原始 body 上传”构造真实替换作业，不改动配置与节点，只让作业走完 `verifying → quiescing → backing_up → installing → restarting → gating → done`。sing-box 81.9 MB 超 64 MB raw 上限，改传 gzip 才能触发同一条路径。
+
+| 场景 | 窗口内 | 作业后 | 结论 |
+| --- | --- | --- | --- |
+| A 升级主用（active=mihomo，standby=sing-box 健康） | `standby_active` / sing-box / `maintenance=1` | `standby_active` / sing-box / `maintenance=0`，行 `switch_to_standby` success | 备位接管成立，`switch_count_1h` 未增 |
+| B 升级备位（active=sing-box，standby=mihomo 健康） | `normal` / mihomo / `maintenance=1` | `normal` / mihomo / `maintenance=0`，行 `switch_to_standby`（`switched_to=mihomo`） | 候选按“备位被升级先看主用”选中 preferred primary |
+| C 无健康候选（stop sing-box 后升级 mihomo） | `manual_hold` / `active_egress=NULL` / flow `disabled`，LAN 默认 16 → 0 条 | `normal` / mihomo / flow `active`(`flow_id=0`)，16 条恢复 | `fallback_direct` + `restore_active_on_success` 成立 |
+| D 修复后复跑 C（起始 `maintenance=true` 残留） | 同上 | `normal` / mihomo / `maintenance=0`，version 44 → 48 | 版本 CAS 修复生效，残留标记被清 |
+
+C 首跑暴露一个 bug：`maintenance_release` 用进入释放时的旧 `scope.version` 去清 `maintenance`，而切流已经推高版本，CAS `rows_affected=0`，作业结束后 `maintenance` 卡在 1。同一处还把回切前的 `active_egress`（`NULL`）当 `before_active` 覆盖动作行。修法两条：
+
+- `set_scope_maintenance(db, scope_id, on)` 改为每次重新读最新行再 CAS，最多重试 3 次，不再由调用方传旧行。
+- `upsert_scope_action` 的 `before` 参数从 `Option<&ScopeModel>` 改成显式的 `before_active: Option<&str>`，释放时回填行里原本的 `before_active`，不再读可能已被切流改写的 scope 行。
+
+修复后单测仍 67 通过 + 1 忽略，`clippy -D warnings` 通过；220 复跑场景 D 通过，`fallback_direct` 行的 `before_active` 保持 `ad0149ea`（mihomo），不再被写成空。
+
 
 ### Step 4：统一三条入口
 
@@ -149,7 +193,7 @@
 
 维护窗口互斥实测：作业停在 `checking` 时，`POST /start`、`POST /stop`、`POST /disable` 均返回 409，body 为 `E_APP_MAINTENANCE: upgrade 作业停在 checking，请先完成核对或等待作业结束`。`install`、`uninstall`、`enable`、`reenable` 未逐一真实调用，但代码路径已插入同一个 `ensure_lifecycle_allowed` helper，单测 `maintenance_guard_blocks_running_and_reconcile_only` 覆盖 `running` 与 `reconciling` 两种拦截条件。
 
-仍未做的 Step 7 项：Phase 1 的 `scope_ownership`/`app_wiring`/`system_flow` 运行时已于 2026-12-06 落地，但 `update_scope_actions` 仍只有迁移与实体，没有运行时写入路径；active + standby/direct/drop 三种 scope 影响面仍无法从作业侧真实构造。当前不伪造 scope 动作行。上传/回滚失败且服务原本未运行时，`swap_in` 只替换不启动，是否应自动启动仍待拍板。
+仍未做的 Step 7 项：scope 维护接管已于 2026-12-08 接入（见 Step 3.5），`update_scope_actions` 已有写入路径并有单测覆盖判定与释放规则；但 220 上 active + standby/direct/drop 三种 scope 的影响面矩阵仍待补，`fallback_drop` 的真实丢包目标仍未实现。上传/回滚失败且服务原本未运行时，`swap_in` 只替换不启动，是否应自动启动仍待拍板。
 
 ### Step 8：`update_jobs` 落库
 
