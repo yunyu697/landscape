@@ -1,8 +1,10 @@
 # 应用接线契约（App Wiring Contract）
 
-- 状态：Draft v1.1（Phase 2 已实施）
+- 状态：目标契约 v1.2（Phase 1/2 部分已实现，Phase 3–6 未全部落地）
 - 适用范围：Landscape 内置应用与系统流量之间的接线
 - 关联文档：[scope-failover.md](scope-failover.md)、[phase-2-system-flow.md](phase-2-system-flow.md)、[lifecycle-safety.md](lifecycle-safety.md)、[app-capability-manifest.md](app-capability-manifest.md)
+
+> 本文是目标契约。已实现范围以 [README.md](README.md) 的“当前状态”为准；未标注“已实现”的章节按目标设计阅读。
 
 ## 1. 目标
 

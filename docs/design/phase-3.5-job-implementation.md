@@ -1,8 +1,9 @@
 # Phase 3.5 作业模型实施计划
 
-设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
+- 状态：实施记录 v1.1（Step 1–8 主体已落地；`update_scope_actions` 未接，截至 2026-12-07）
+- 设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
 
-当前 Step 1–8 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通；`upgrade`/`rollback`/`upload` 三条入口现在都会把作业阶段镜像到 `update_jobs`。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）尚未存在，`update_scope_actions` 仍没有写入路径；Step 3 的 `quiescing` 继续复用现有 `impact::quiesce` 快照，不伪造 scope 动作行，active + standby/direct/drop 三种 scope 影响面留到 Phase 1 运行时落地后补测。
+当前 Step 1–8 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通；`upgrade`/`rollback`/`upload` 三条入口现在都会把作业阶段镜像到 `update_jobs`。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）已于 2026-12-06 落地；`update_scope_actions` 仍没有写入路径，scope 级 `switch_to_standby` / `fallback_direct` / `fallback_drop` 尚未接入。Step 3 的 `quiescing` 继续复用现有 `impact::quiesce` 快照，不伪造 scope 动作行；active + standby/direct/drop 三种 scope 影响面仍待补测。
 
 ## 1. 边界
 
@@ -22,7 +23,7 @@
 | 4 统一三条入口 | 完成 | `run_job` 统一调度三条入口，`prepare_upgrade` / `prepare_rollback` / `prepare_upload` 只负责准备输入，`install_plan` 统一替换、重启、闸门、manifest 与终态；只有 `upgrade` 允许自动回滚，`rollback` / `upload` 失败强制 `rolled_back=0`；`done + skipped=1` 由 `finish` 统一收口；220 三种入口正常/失败路径均已复测 |
 | 5 重启核对 | 完成 | `load_job` 早/后段分流并落 `interrupted_stage`；`reconcile_plan` 判定矩阵、`target_sha256`、`same_version`、`checking` 阶段折叠、按文件名排序的备份列表与 `newest_backup_since`；`reconcile` 主体 + `POST /:kind/kernel/upgrade/reconcile` + 前端核对按钮；WSL `kernel` 19 个单测、全量 55 通过 + 1 忽略 |
 | 6 前端切 `job_kind` | 完成（待联调） | `KernelJob.job_kind`、`channel: string \| null`；`AppDetail.vue` 回滚/上传分支改读 `job_kind`；`npm run build` 通过 |
-| 7 220 实机 | 完成（应用级影响面；scope 运行时待 Phase 1） | 基础作业矩阵、9 条应用级引用影响面、6 个阶段杀面板与 `reconcile`、维护窗口 409 均已通过；`update_scope_actions` 未写入，active + standby/direct/drop 三种 scope 场景待 Phase 1 的 `scope_ownership`/`app_wiring`/`system_flow` 落地 |
+| 7 220 实机 | 完成（应用级影响面；scope 级待补） | 基础作业矩阵、9 条应用级引用影响面、6 个阶段杀面板与 `reconcile`、维护窗口 409 均已通过；Phase 1 运行时已落地，但 `update_scope_actions` 仍为 0，active + standby/direct/drop 三种 scope 场景待接 |
 | 8 `update_jobs` 落库 | 完成 | `JobState.job_id` 用 UUID；`save_job` 同步写 JSON、非阻塞入队 DB；后台串行 upsert；DB 失败只记日志；只跟阶段/终态，不跟 400ms 进度；`created_at` 首次写入后不再改；瞬时 `done` 补 `finished_at`、`reconciling` 补 `interrupted_stage` 以满足 DDL；本机 19 个 kernel 单测/55 个 webserver 单测通过；220 实测 `upgrade`、`rollback`、`upload` 三行与上传失败行均落库 |
 
 ## 3. 落地顺序
@@ -148,7 +149,7 @@
 
 维护窗口互斥实测：作业停在 `checking` 时，`POST /start`、`POST /stop`、`POST /disable` 均返回 409，body 为 `E_APP_MAINTENANCE: upgrade 作业停在 checking，请先完成核对或等待作业结束`。`install`、`uninstall`、`enable`、`reenable` 未逐一真实调用，但代码路径已插入同一个 `ensure_lifecycle_allowed` helper，单测 `maintenance_guard_blocks_running_and_reconcile_only` 覆盖 `running` 与 `reconciling` 两种拦截条件。
 
-仍未做的 Step 7 项：Phase 1 的 `scope_ownership`/`app_wiring`/`system_flow` 运行时不存在，active + standby/direct/drop 三种 scope 影响面无法真实构造；`update_scope_actions` 仍只有迁移与实体，没有运行时写入路径，当前不伪造 scope 动作行。上传/回滚失败且服务原本未运行时，`swap_in` 只替换不启动，是否应自动启动仍待拍板。
+仍未做的 Step 7 项：Phase 1 的 `scope_ownership`/`app_wiring`/`system_flow` 运行时已于 2026-12-06 落地，但 `update_scope_actions` 仍只有迁移与实体，没有运行时写入路径；active + standby/direct/drop 三种 scope 影响面仍无法从作业侧真实构造。当前不伪造 scope 动作行。上传/回滚失败且服务原本未运行时，`swap_in` 只替换不启动，是否应自动启动仍待拍板。
 
 ### Step 8：`update_jobs` 落库
 
