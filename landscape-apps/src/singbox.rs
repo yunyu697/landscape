@@ -2,8 +2,9 @@
 //!
 //! 和 mihomo 共用同一份分层模型（场景 / 规则集 / 修复项 / 自定义规则），
 //! 差别只在输出格式和运行时口径：
-//! - 只开一个 mixed 入站，监听 127.0.0.1，流量由 Landscape 送进来；
-//! - 不启用 TUN、不接管 DNS、不改路由；
+//! - 默认只开一个 mixed 入站，监听 127.0.0.1，流量由 Landscape 送进来；
+//! - `tun_enabled` 打开时再建 `landscape-tun2`，地址 `198.19.0.1/30`；
+//!   不接管本机路由（`auto_route=false`），只作为 scope 的备出口；
 //! - 规则统一走 selector / urltest 组，节点来自节点链接或已导入的 JSON。
 
 use std::collections::BTreeSet;
@@ -22,6 +23,10 @@ pub const SB_AUTO: &str = "LAND-AUTO";
 pub const SB_MEDIA: &str = "LAND-MEDIA";
 pub const SB_AI: &str = "LAND-AI";
 pub const SB_MIXED_PORT: u16 = 7892;
+/// 备出口 TUN 的网卡名与地址。地址段与 mihomo 的 `198.18.0.1/30` 分开，
+/// 两张 TUN 同时存在时不会互相覆盖。
+pub const SB_TUN_IFACE: &str = "landscape-tun2";
+pub const SB_TUN_ADDR: &str = "198.19.0.1/30";
 /// 控制器端口与 mihomo 的 9095 分开：两个内核可以同时装、同时跑，端口撞了
 /// 后装的那个会起不来，而且面板会把快照读成另一颗内核的。
 pub const SB_CTRL_PORT: u16 = 9096;
@@ -391,14 +396,32 @@ pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
     all_outbounds.push(json!({"type": "block", "tag": "block"}));
     all_outbounds.extend(outbounds);
 
+    let mut inbounds = vec![json!({
+        "type": "mixed",
+        "tag": "land-in",
+        "listen": "127.0.0.1",
+        "listen_port": SB_MIXED_PORT,
+    })];
+    if profile.tun_enabled {
+        // `auto_route=false` 是硬约束：让内核自己接管整机路由会把远程管理
+        // 连接一起劫进代理。TUN 只作为 Landscape 流量规则的一个出口。
+        // `stack=system` 让 sing-box 用内核协议栈收发，避免 gvisor 在
+        // 198.19.0.0/30 的小网段上做额外 NAT。
+        inbounds.push(json!({
+            "type": "tun",
+            "tag": "land-tun",
+            "interface_name": SB_TUN_IFACE,
+            "address": [SB_TUN_ADDR],
+            "mtu": 1500,
+            "auto_route": false,
+            "strict_route": false,
+            "stack": "system",
+        }));
+    }
+
     let mut config = json!({
         "log": {"level": "warn", "timestamp": true},
-        "inbounds": [{
-            "type": "mixed",
-            "tag": "land-in",
-            "listen": "127.0.0.1",
-            "listen_port": SB_MIXED_PORT,
-        }],
+        "inbounds": inbounds,
         "outbounds": all_outbounds,
         "route": {
             "rules": route_rules,
@@ -462,6 +485,26 @@ mod tests {
         assert_eq!(v["inbounds"][0]["listen"], "127.0.0.1");
         assert_eq!(v["inbounds"][0]["listen_port"], 7892);
         assert!(v.get("tun").is_none());
+    }
+
+    #[test]
+    fn tun_inbound_is_opt_in_and_never_takes_over_routes() {
+        let profile = MihomoProfile { tun_enabled: true, ..p() };
+        let out = compile_singbox(&profile);
+        let v: Value = serde_json::from_str(&out.json).unwrap();
+        let tun = v["inbounds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["type"] == "tun")
+            .expect("tun_enabled 必须生成 tun 入站");
+        assert_eq!(tun["interface_name"], SB_TUN_IFACE);
+        assert_eq!(tun["address"], json!([SB_TUN_ADDR]));
+        assert_eq!(tun["auto_route"], false);
+        // sing-box 1.14 的 tun 入站没有 `auto_detect_interface` 和 `sniff`
+        // 字段，写进去会 decode 失败、整个内核起不来。后者属于 route action。
+        assert!(tun.get("auto_detect_interface").is_none());
+        assert!(tun.get("sniff").is_none());
     }
 
     #[test]

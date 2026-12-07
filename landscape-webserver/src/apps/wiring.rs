@@ -5,6 +5,7 @@
 //! 扫描旧用户 Flow 是否指向应用 TUN。不创建真实 `flow_configs`，不改任何
 //! 现有流量路径；写接口一律 409。
 
+use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -18,7 +19,9 @@ use landscape_common::flow::config::FlowConfig;
 use landscape_common::flow::{FlowEntryMatchMode, FlowEntryRule, FlowTarget, WeightedFlowTarget};
 use landscape_common::service::controller::ConfigStoreController;
 use landscape_common::sys_service::route_service::RouteOwner;
-use landscape_common::wan_link::{MIHOMO_TUN_IFACE, MIHOMO_TUN_LINK_ID};
+use landscape_common::wan_link::{
+    MIHOMO_TUN_IFACE, MIHOMO_TUN_LINK_ID, SINGBOX_TUN_IFACE, SINGBOX_TUN_LINK_ID,
+};
 use landscape_database::app_wiring::entity::{
     ActiveModel as WiringActive, Column as WiringColumn, Entity as WiringEntity,
 };
@@ -64,12 +67,160 @@ const MIHOMO_MIXED_PORT: i32 = 7891;
 const MIHOMO_CONTROLLER_PORT: i32 = 9095;
 const MIHOMO_DNS_PORT: i32 = 1053;
 
+const SINGBOX_APP: &str = "sing-box";
+const SINGBOX_SUBNET: &str = "198.19.0.1/30";
+const SINGBOX_MIXED_PORT: i32 = 7892;
+const SINGBOX_CONTROLLER_PORT: i32 = 9096;
+const SINGBOX_DNS_PORT: i32 = 1054;
+
 fn now_secs() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 fn db() -> Option<DatabaseConnection> {
     WIRING_DB.get().cloned()
+}
+
+/// 启动一次后台健康循环。它只处理「有 standby 且策略允许自动接管」的 scope；
+/// 没有 standby 的 scope 一个字节都不动，所以当前只有 mihomo 的环境不会被它
+/// 改道。真正的双活要等 sing-box TUN 起来、standby 被显式挂上之后才生效。
+const HEALTH_TICK_SECS: u64 = 10;
+const HEALTH_FAIL_THRESHOLD: u32 = 2;
+
+#[derive(Default)]
+struct HealthStreak {
+    active_failures: u32,
+}
+
+/// Pure gate for the health tick: user hold, maintenance, flapping and a
+/// non-automatic policy all suppress failover.
+fn auto_failover_allowed(state: &str, policy: &str, maintenance: i32) -> bool {
+    maintenance == 0
+        && state != "manual_hold"
+        && state != "flapping"
+        && policy == "on_unexpected_failure"
+}
+
+pub fn start_health_monitor(state: LandscapeApp) {
+    tokio::spawn(async move {
+        let mut streaks: HashMap<String, HealthStreak> = HashMap::new();
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(HEALTH_TICK_SECS)).await;
+            if let Err(e) = health_tick(&state, &mut streaks).await {
+                tracing::warn!("scope health tick failed: {e}");
+            }
+        }
+    });
+}
+
+async fn health_tick(
+    state: &LandscapeApp,
+    streaks: &mut HashMap<String, HealthStreak>,
+) -> Result<(), String> {
+    let Some(db) = db() else { return Ok(()) };
+    let scopes = ScopeEntity::find()
+        .filter(ScopeColumn::ScopeKind.eq("default_lan"))
+        .all(&db)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    for scope in scopes {
+        // User stop / upgrade / explicit hold are decisions, not failures.
+        // `flapping` stays frozen until reset or the 1h window drains.
+        if !auto_failover_allowed(&scope.state, &scope.failover_policy, scope.maintenance) {
+            streaks.remove(&scope.scope_id);
+            continue;
+        }
+        let (Some(active), Some(standby)) =
+            (scope.active_egress.clone(), scope.standby_egress.clone())
+        else {
+            streaks.remove(&scope.scope_id);
+            continue;
+        };
+
+        if egress_hard_healthy(state, &active).await {
+            streaks.remove(&scope.scope_id);
+            continue;
+        }
+
+        let failures = {
+            let entry = streaks.entry(scope.scope_id.clone()).or_default();
+            entry.active_failures = entry.active_failures.saturating_add(1);
+            entry.active_failures
+        };
+        if failures < HEALTH_FAIL_THRESHOLD {
+            continue;
+        }
+
+        // Only switch to a standby that is both hard-healthy and can actually
+        // carry a CONNECT through its mixed port. A live process with a dead
+        // node would just move the blackhole from one TUN to the other.
+        if !egress_hard_healthy(state, &standby).await || !egress_proxy_ready(&standby).await {
+            continue;
+        }
+
+        match apply_scope_switch(
+            state,
+            &scope.scope_id,
+            "standby",
+            "auto_failover",
+            "active_unhealthy",
+            "system",
+            Some(scope.version),
+            false,
+        )
+        .await
+        {
+            Ok(_) => {
+                streaks.remove(&scope.scope_id);
+                tracing::warn!(
+                    scope_id = %scope.scope_id,
+                    active = %active,
+                    standby = %standby,
+                    "active egress unhealthy twice; switched to standby"
+                );
+            }
+            Err((status, body)) => {
+                tracing::warn!(
+                    scope_id = %scope.scope_id,
+                    ?status,
+                    body = %body.0,
+                    "automatic failover rejected"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn egress_hard_healthy(state: &LandscapeApp, egress_id: &str) -> bool {
+    let Some(db) = db() else { return false };
+    let Ok(Some(wiring)) = WiringEntity::find_by_id(egress_id.to_string()).one(&db).await else {
+        return false;
+    };
+    if wiring.state != "active" {
+        return false;
+    }
+    let Some(app) = AppId::from_key(&wiring.app_id) else { return false };
+    let status = runtime::status(app).await;
+    if !status["active"].as_bool().unwrap_or(false)
+        || !status["listening"].as_bool().unwrap_or(false)
+    {
+        return false;
+    }
+    if get_iface_by_name(&wiring.iface_name).await.is_none() {
+        return false;
+    }
+    let Ok(link_id) = uuid::Uuid::parse_str(&wiring.link_id) else { return false };
+    state.route_service.get_ipv4_wan_route(&RouteOwner::Link(link_id)).await.is_some()
+}
+
+async fn egress_proxy_ready(egress_id: &str) -> bool {
+    let Some(db) = db() else { return false };
+    let Ok(Some(wiring)) = WiringEntity::find_by_id(egress_id.to_string()).one(&db).await else {
+        return false;
+    };
+    mixed_proxy_ready(wiring.mixed_port).await
 }
 
 /// 注入连接池并在后台做一次启动回填。失败只记日志，不能让旧服务起不来。
@@ -87,53 +238,92 @@ pub async fn init(db: DatabaseConnection) {
     });
 }
 
-/// mihomo 启动成功后补建/更新接线与默认 scope。只写影子元数据。
+/// 两个透明出口应用的固定接线参数。mihomo 是主出口，sing-box 是备出口；
+/// 二者都建 TUN、都登记成链路，差别只在是否自动加入默认 LAN scope。
+struct TransparentApp {
+    id: AppId,
+    key: &'static str,
+    iface: &'static str,
+    link_id: uuid::Uuid,
+    subnet: &'static str,
+    mixed_port: i32,
+    controller_port: i32,
+    dns_port: i32,
+    joins_default_scope: bool,
+}
+
+fn mihomo_desc() -> TransparentApp {
+    TransparentApp {
+        id: AppId::Mihomo,
+        key: MIHOMO_APP,
+        iface: MIHOMO_TUN_IFACE,
+        link_id: MIHOMO_TUN_LINK_ID,
+        subnet: MIHOMO_SUBNET,
+        mixed_port: MIHOMO_MIXED_PORT,
+        controller_port: MIHOMO_CONTROLLER_PORT,
+        dns_port: MIHOMO_DNS_PORT,
+        joins_default_scope: true,
+    }
+}
+
+fn singbox_desc() -> TransparentApp {
+    TransparentApp {
+        id: AppId::SingBox,
+        key: SINGBOX_APP,
+        iface: SINGBOX_TUN_IFACE,
+        link_id: SINGBOX_TUN_LINK_ID,
+        subnet: SINGBOX_SUBNET,
+        mixed_port: SINGBOX_MIXED_PORT,
+        controller_port: SINGBOX_CONTROLLER_PORT,
+        dns_port: SINGBOX_DNS_PORT,
+        joins_default_scope: false,
+    }
+}
+
+/// 应用启动成功后补建/更新接线。mihomo 额外维护默认 LAN scope；sing-box
+/// 只登记备出口，是否接管由用户在 scope 里显式决定。
 pub async fn on_app_started(id: AppId) {
-    if id != AppId::Mihomo {
-        return;
-    }
     let Some(db) = db() else {
         return;
     };
-    if let Err(e) = sync_mihomo(&db).await {
-        tracing::warn!("app wiring update after start failed: {e}");
+    let desc = match id {
+        AppId::Mihomo => mihomo_desc(),
+        AppId::SingBox => singbox_desc(),
+        AppId::Tailscale => return,
+    };
+    if let Err(e) = sync_transparent_app(&db, &desc).await {
+        tracing::warn!(app = desc.key, "app wiring update after start failed: {e}");
     }
 }
 
-/// mihomo 停止后把影子里的事实改成 detached / manual_hold，避免 API 继续显示
-/// “active”。`system_flow` 在 Phase 1 仍是影子记录，不发布、不改流量。
+/// 应用停止后把接线事实改成 detached；如果它正承担 active 或 standby，
+/// 同步清掉 scope 里的指针，避免 API 继续显示“还在用”。
 pub async fn on_app_stopped(id: AppId) {
-    if id != AppId::Mihomo {
-        return;
-    }
     let Some(db) = db() else {
         return;
     };
-    if let Err(e) = mark_stopped(&db).await {
-        tracing::warn!("app wiring update after stop failed: {e}");
+    if let Err(e) = mark_inactive(&db, id.key(), "detached").await {
+        tracing::warn!(app = id.key(), "app wiring update after stop failed: {e}");
     }
 }
 
-/// 卸载后把影子行标成 deleted，避免 API 继续显示一条已不存在的出口。
+/// 卸载后把接线行标成 deleted，避免 API 继续显示一条已不存在的出口。
 pub async fn on_app_uninstalled(id: AppId) {
-    if id != AppId::Mihomo {
-        return;
-    }
     let Some(db) = db() else {
         return;
     };
-    if let Err(e) = mark_inactive(&db, "deleted").await {
-        tracing::warn!("app wiring update after uninstall failed: {e}");
+    if let Err(e) = mark_inactive(&db, id.key(), "deleted").await {
+        tracing::warn!(app = id.key(), "app wiring update after uninstall failed: {e}");
     }
 }
 
-async fn mark_stopped(db: &DatabaseConnection) -> Result<(), String> {
-    mark_inactive(db, "detached").await
-}
-
-async fn mark_inactive(db: &DatabaseConnection, wiring_state: &str) -> Result<(), String> {
+async fn mark_inactive(
+    db: &DatabaseConnection,
+    app_key: &str,
+    wiring_state: &str,
+) -> Result<(), String> {
     let Some(wiring) = WiringEntity::find()
-        .filter(WiringColumn::AppId.eq(MIHOMO_APP))
+        .filter(WiringColumn::AppId.eq(app_key))
         .one(db)
         .await
         .map_err(|e| e.to_string())?
@@ -158,30 +348,48 @@ async fn mark_inactive(db: &DatabaseConnection, wiring_state: &str) -> Result<()
     .await
     .map_err(|e| e.to_string())?;
 
-    if let Some(scope) = ScopeEntity::find()
-        .filter(ScopeColumn::ScopeKind.eq("default_lan"))
-        .one(&txn)
-        .await
-        .map_err(|e| e.to_string())?
-    {
-        ScopeActive {
-            scope_id: sea_orm::Set(scope.scope_id.clone()),
-            active_egress: sea_orm::Set(None),
-            state: sea_orm::Set("manual_hold".to_string()),
-            last_reason: sea_orm::Set(Some("app_stop".to_string())),
-            version: sea_orm::Set(scope.version + 1),
-            updated_at: sea_orm::Set(now),
-            ..Default::default()
-        }
-        .update(&txn)
+    // A stopped app can be active in one scope and standby in another. Clear
+    // both pointers; only the active one needs a SystemFlow teardown.
+    let scopes = ScopeEntity::find()
+        .filter(
+            ScopeColumn::ActiveEgress
+                .eq(wiring.wiring_id.clone())
+                .or(ScopeColumn::StandbyEgress.eq(wiring.wiring_id.clone())),
+        )
+        .all(&txn)
         .await
         .map_err(|e| e.to_string())?;
 
-        if let Some(flow) = SystemFlowEntity::find()
-            .filter(SystemFlowColumn::ScopeId.eq(scope.scope_id))
-            .one(&txn)
-            .await
-            .map_err(|e| e.to_string())?
+    for scope in scopes {
+        let was_active = scope.active_egress.as_deref() == Some(wiring.wiring_id.as_str());
+        let was_standby = scope.standby_egress.as_deref() == Some(wiring.wiring_id.as_str());
+        if !was_active && !was_standby {
+            continue;
+        }
+        let mut active = ScopeActive {
+            scope_id: sea_orm::Set(scope.scope_id.clone()),
+            version: sea_orm::Set(scope.version + 1),
+            last_reason: sea_orm::Set(Some(
+                if was_active { "app_stop" } else { "standby_stop" }.to_string(),
+            )),
+            updated_at: sea_orm::Set(now),
+            ..Default::default()
+        };
+        if was_active {
+            active.active_egress = sea_orm::Set(None);
+            active.state = sea_orm::Set("manual_hold".to_string());
+        }
+        if was_standby {
+            active.standby_egress = sea_orm::Set(None);
+        }
+        active.update(&txn).await.map_err(|e| e.to_string())?;
+
+        if was_active
+            && let Some(flow) = SystemFlowEntity::find()
+                .filter(SystemFlowColumn::ScopeId.eq(scope.scope_id))
+                .one(&txn)
+                .await
+                .map_err(|e| e.to_string())?
         {
             SystemFlowActive {
                 system_flow_id: sea_orm::Set(flow.system_flow_id),
@@ -199,23 +407,36 @@ async fn mark_inactive(db: &DatabaseConnection, wiring_state: &str) -> Result<()
     Ok(())
 }
 
-/// 启动回填入口：只回填 mihomo，未知应用不猜。
+/// 启动回填入口：按实际运行态回填两个透明出口应用，未知应用不猜。
 pub async fn backfill(db: &DatabaseConnection) -> Result<Value, String> {
-    sync_mihomo(db).await
+    let mihomo = sync_mihomo(db).await?;
+    let singbox = sync_singbox(db).await?;
+    Ok(json!({ "mihomo": mihomo, "singbox": singbox }))
 }
 
 async fn sync_mihomo(db: &DatabaseConnection) -> Result<Value, String> {
-    let status = runtime::status(AppId::Mihomo).await;
+    sync_transparent_app(db, &mihomo_desc()).await
+}
+
+async fn sync_singbox(db: &DatabaseConnection) -> Result<Value, String> {
+    sync_transparent_app(db, &singbox_desc()).await
+}
+
+async fn sync_transparent_app(
+    db: &DatabaseConnection,
+    app: &TransparentApp,
+) -> Result<Value, String> {
+    let status = runtime::status(app.id).await;
     let installed = status["installed"].as_bool().unwrap_or(false);
     if !installed {
         // 没有应用就清掉“还在提供出口”的假象；保留行做审计，不物理删除。
-        mark_inactive(db, "deleted").await?;
-        return Ok(json!({ "app_id": MIHOMO_APP, "state": "absent", "created": false }));
+        mark_inactive(db, app.key, "deleted").await?;
+        return Ok(json!({ "app_id": app.key, "state": "absent", "created": false }));
     }
 
     let running = status["active"].as_bool().unwrap_or(false);
     let listening = status["listening"].as_bool().unwrap_or(false);
-    let iface = get_iface_by_name(MIHOMO_TUN_IFACE).await;
+    let iface = get_iface_by_name(app.iface).await;
     let tun_present = iface.is_some();
     let state = if running && tun_present {
         "active"
@@ -237,7 +458,7 @@ async fn sync_mihomo(db: &DatabaseConnection) -> Result<Value, String> {
     });
 
     let existing = WiringEntity::find()
-        .filter(WiringColumn::AppId.eq(MIHOMO_APP))
+        .filter(WiringColumn::AppId.eq(app.key))
         .one(db)
         .await
         .map_err(|e| e.to_string())?;
@@ -265,15 +486,15 @@ async fn sync_mihomo(db: &DatabaseConnection) -> Result<Value, String> {
             let id = uuid::Uuid::new_v4().to_string();
             WiringActive {
                 wiring_id: sea_orm::Set(id.clone()),
-                app_id: sea_orm::Set(MIHOMO_APP.to_string()),
+                app_id: sea_orm::Set(app.key.to_string()),
                 wiring_kind: sea_orm::Set("transparent_egress".to_string()),
-                iface_name: sea_orm::Set(MIHOMO_TUN_IFACE.to_string()),
-                subnet: sea_orm::Set(MIHOMO_SUBNET.to_string()),
-                link_id: sea_orm::Set(MIHOMO_TUN_LINK_ID.to_string()),
+                iface_name: sea_orm::Set(app.iface.to_string()),
+                subnet: sea_orm::Set(app.subnet.to_string()),
+                link_id: sea_orm::Set(app.link_id.to_string()),
                 mtu: sea_orm::Set(1500),
-                mixed_port: sea_orm::Set(MIHOMO_MIXED_PORT),
-                controller_port: sea_orm::Set(MIHOMO_CONTROLLER_PORT),
-                dns_port: sea_orm::Set(MIHOMO_DNS_PORT),
+                mixed_port: sea_orm::Set(app.mixed_port),
+                controller_port: sea_orm::Set(app.controller_port),
+                dns_port: sea_orm::Set(app.dns_port),
                 dns_upstream: sea_orm::Set("127.0.0.1:53".to_string()),
                 state: sea_orm::Set(state.to_string()),
                 health_json: sea_orm::Set(health),
@@ -293,12 +514,12 @@ async fn sync_mihomo(db: &DatabaseConnection) -> Result<Value, String> {
     };
 
     let mut scope_created = false;
-    if state == "active" {
+    if app.joins_default_scope && state == "active" {
         scope_created = ensure_default_scope(db, &wiring_id).await?;
     }
 
     Ok(json!({
-        "app_id": MIHOMO_APP,
+        "app_id": app.key,
         "wiring_id": wiring_id,
         "state": state,
         "created": created,
@@ -534,10 +755,10 @@ fn publish_error_code(error: &str) -> &'static str {
     }
 }
 
-/// Whether the persisted SystemFlow says the mihomo TUN owns the default LAN
+/// Whether the persisted SystemFlow says this app TUN owns the default LAN
 /// egress. Used by `tun_link` when it re-registers the device (including after
 /// a panel restart, when the in-memory route map is empty).
-pub(crate) async fn tun_default_requested() -> bool {
+pub(crate) async fn tun_default_requested(link_id: uuid::Uuid) -> bool {
     let Some(db) = db() else { return false };
     let Ok(flow) = SystemFlowEntity::find()
         .filter(SystemFlowColumn::State.eq("active"))
@@ -549,7 +770,7 @@ pub(crate) async fn tun_default_requested() -> bool {
     };
     let Some(target) = flow.and_then(|f| f.target_egress) else { return false };
     let Ok(wiring) = WiringEntity::find_by_id(target).one(&db).await else { return false };
-    wiring.is_some_and(|w| w.app_id == MIHOMO_APP && w.state == "active")
+    wiring.is_some_and(|w| w.state == "active" && w.link_id == link_id.to_string())
 }
 
 async fn mixed_proxy_ready(port: i32) -> bool {
@@ -641,7 +862,8 @@ async fn publish_active_scope_locked(
     // use a generic WAN egress slot, but they *can* own flow 0 (the default LAN
     // egress) through `lan_only_default`, which never touches the kernel
     // default route. Every other chain-0 target is still unsupported.
-    let is_tun_default = wiring.app_id == MIHOMO_APP && route.link_chain_id == 0;
+    let is_tun_default =
+        (wiring.app_id == MIHOMO_APP || wiring.app_id == SINGBOX_APP) && route.link_chain_id == 0;
     if route.link_chain_id == 0 && !is_tun_default {
         ensure_supported_target_chain(route.link_chain_id, &wiring.iface_name)?;
     }
@@ -679,6 +901,20 @@ async fn publish_active_scope_locked(
         // `lan_only_default` keeps it out of the kernel default-route set, so
         // host/management traffic stays on the physical WAN.
         let previous = route.clone();
+        // 切换 TUN 出口时，旧 TUN 的 `lan_only_default` 必须一起清掉；
+        // 否则下一次默认路由刷新会把两条 TUN 都算成 LAN 默认。
+        for other in [MIHOMO_TUN_LINK_ID, SINGBOX_TUN_LINK_ID] {
+            if other == link_id {
+                continue;
+            }
+            if let Some(tun) = routes.get(&RouteOwner::Link(other)).cloned()
+                && tun.info.lan_only_default
+            {
+                let mut cleared = tun;
+                cleared.info.lan_only_default = false;
+                state.route_service.insert_ipv4_link_route(other, cleared).await;
+            }
+        }
         let mut tun_target = route.clone();
         tun_target.info.lan_only_default = true;
         state.route_service.insert_ipv4_link_route(link_id, tun_target).await;
@@ -757,15 +993,17 @@ async fn publish_active_scope_locked(
         }));
     }
 
-    // Any other target means the TUN is no longer the LAN default. Clear a
-    // stale `lan_only_default` flag so the next default refresh falls back to
-    // the physical WAN instead of keeping LAN traffic on the TUN.
-    if let Some(tun) = routes.get(&RouteOwner::Link(MIHOMO_TUN_LINK_ID)).cloned()
-        && tun.info.lan_only_default
-    {
-        let mut cleared = tun;
-        cleared.info.lan_only_default = false;
-        state.route_service.insert_ipv4_link_route(MIHOMO_TUN_LINK_ID, cleared).await;
+    // Any other target means no app TUN owns the LAN default. Clear stale
+    // `lan_only_default` flags so the next default refresh falls back to the
+    // physical WAN instead of keeping LAN traffic on a TUN.
+    for tun_link in [MIHOMO_TUN_LINK_ID, SINGBOX_TUN_LINK_ID] {
+        if let Some(tun) = routes.get(&RouteOwner::Link(tun_link)).cloned()
+            && tun.info.lan_only_default
+        {
+            let mut cleared = tun;
+            cleared.info.lan_only_default = false;
+            state.route_service.insert_ipv4_link_route(tun_link, cleared).await;
+        }
     }
 
     let rules = flow_match_rules(&cidrs);
@@ -957,6 +1195,7 @@ async fn update_scope_row(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn write_switch_event(
     db: &DatabaseConnection,
     scope_id: &str,
@@ -965,6 +1204,7 @@ async fn write_switch_event(
     from_egress: Option<String>,
     to_egress: Option<String>,
     detail: Value,
+    actor: &str,
 ) {
     let _ = EventActive {
         event_id: sea_orm::Set(uuid::Uuid::new_v4().to_string()),
@@ -973,7 +1213,7 @@ async fn write_switch_event(
         from_egress: sea_orm::Set(from_egress),
         to_egress: sea_orm::Set(to_egress),
         reason: sea_orm::Set(reason.to_string()),
-        actor: sea_orm::Set("user".to_string()),
+        actor: sea_orm::Set(actor.to_string()),
         result: sea_orm::Set("success".to_string()),
         occurred_at: sea_orm::Set(now_secs()),
         completed_at: sea_orm::Set(Some(now_secs())),
@@ -1007,12 +1247,14 @@ async fn scope_switch_result(
     Ok(Json(value))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn apply_scope_switch(
     state: &LandscapeApp,
     scope_id: &str,
     target_kind: &str,
     event_type: &str,
     reason: &str,
+    actor: &str,
     expected_version: Option<i32>,
     only_manual_hold: bool,
 ) -> ApiResult<Json<Value>> {
@@ -1091,7 +1333,31 @@ async fn apply_scope_switch(
         if now.saturating_sub(last) < SWITCH_WINDOW_SECS
             && scope.switch_count_1h >= SWITCH_LIMIT_PER_WINDOW
         {
-            return Err(conflict("E_FLAPPING_LOCKED", "1 小时内切换次数已达上限"));
+            // Refusing the switch is not enough: without persisting `flapping`
+            // the next health tick would hammer the same limit every 10s. Lock
+            // the scope until an explicit reset or the 1h window drains.
+            let mut lock: ScopeActive = scope.clone().into();
+            lock.state = sea_orm::Set("flapping".to_string());
+            lock.last_reason = sea_orm::Set(Some("flapping_limit".to_string()));
+            lock.version = sea_orm::Set(scope.version.saturating_add(1));
+            lock.updated_at = sea_orm::Set(now);
+            update_scope_row(&db, lock, Some(scope.version), scope_id).await?;
+            write_switch_event(
+                &db,
+                scope_id,
+                "failover_locked",
+                "flapping_limit",
+                scope.active_egress.clone(),
+                Some(target.clone()),
+                json!({
+                    "switch_count_1h": scope.switch_count_1h,
+                    "limit": SWITCH_LIMIT_PER_WINDOW,
+                    "window_secs": SWITCH_WINDOW_SECS,
+                }),
+                actor,
+            )
+            .await;
+            return Err(conflict("E_FLAPPING_LOCKED", "1 小时内切换次数已达上限，scope 已锁定"));
         }
     }
 
@@ -1144,6 +1410,7 @@ async fn apply_scope_switch(
                 old.active_egress.clone(),
                 Some(target.clone()),
                 json!({ "error": e, "restored": true }),
+                actor,
             )
             .await;
             return Err(conflict(publish_error_code(&e), &e));
@@ -1164,6 +1431,7 @@ async fn apply_scope_switch(
             "flow_id": published["flow_id"],
             "compiled_revision": published["compiled_revision"],
         }),
+        actor,
     )
     .await;
 
@@ -1213,7 +1481,7 @@ async fn preview_system_flow(
         .map_err(|e| conflict("E_MANAGEMENT_CIDR_OVERLAP", &e))?;
 
     let routes = state.route_service.get_all_ipv4_wan_routes().await;
-    let is_tun_default = wiring.app_id == MIHOMO_APP;
+    let is_tun_default = wiring.app_id == MIHOMO_APP || wiring.app_id == SINGBOX_APP;
     let (target_chain_id, publishable, reason, mode) = match routes.get(&RouteOwner::Link(link_id))
     {
         Some(route) if is_tun_default && route.link_chain_id == 0 => {
@@ -1274,6 +1542,7 @@ async fn switch_scope(
         &target_kind,
         "manual_switch",
         "manual_switch",
+        "user",
         body.expected_version,
         false,
     )
@@ -1292,7 +1561,17 @@ async fn failback_scope(
     State(state): State<LandscapeApp>,
     Path(scope_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    apply_scope_switch(&state, &scope_id, "primary", "failback", "manual_switch", None, false).await
+    apply_scope_switch(
+        &state,
+        &scope_id,
+        "primary",
+        "failback",
+        "manual_switch",
+        "user",
+        None,
+        false,
+    )
+    .await
 }
 
 #[utoipa::path(
@@ -1307,8 +1586,17 @@ async fn takeover_scope(
     State(state): State<LandscapeApp>,
     Path(scope_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    apply_scope_switch(&state, &scope_id, "standby", "manual_takeover", "manual_switch", None, true)
-        .await
+    apply_scope_switch(
+        &state,
+        &scope_id,
+        "standby",
+        "manual_takeover",
+        "manual_switch",
+        "user",
+        None,
+        true,
+    )
+    .await
 }
 
 #[utoipa::path(
@@ -1356,6 +1644,7 @@ async fn reset_scope_flapping(
         scope.active_egress.clone(),
         scope.active_egress.clone(),
         json!({ "action": "reset_flapping", "from_state": scope.state, "to_state": next_state }),
+        "user",
     )
     .await;
     scope_switch_result(&db, &scope_id, json!({ "noop": false }), false).await
@@ -1811,6 +2100,75 @@ async fn delete_system_flow(Path(_system_flow_id): Path<String>) -> ApiResult<Js
     Err(readonly_error("E_SYSTEM_RESOURCE_READONLY", "系统 Flow 只读"))
 }
 
+#[derive(Debug, Deserialize, Default)]
+struct StandbyBody {
+    egress_id: String,
+    expected_version: Option<i32>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/scopes/{scope_id}/standby",
+    tag = "AppWiring",
+    operation_id = "attach_scope_standby",
+    params(("scope_id" = String, Path, description = "scope ID")),
+    responses((status = 200, description = "Success"), (status = 404, description = "Not found"), (status = 409, description = "Rejected"))
+)]
+async fn attach_scope_standby(
+    State(state): State<LandscapeApp>,
+    Path(scope_id): Path<String>,
+    Json(body): Json<StandbyBody>,
+) -> ApiResult<Json<Value>> {
+    let db = db_state()?;
+    let _guard = SCOPE_PUBLISH_LOCK.lock().await;
+    let scope = ScopeEntity::find_by_id(scope_id.clone())
+        .one(&db)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(|| not_found("E_SCOPE_NOT_FOUND", "scope 不存在"))?;
+    if let Some(expected) = body.expected_version
+        && expected != scope.version
+    {
+        return Err(conflict("E_VERSION_CONFLICT", "scope 版本已变化，请刷新后重试"));
+    }
+    if scope.active_egress.as_deref() == Some(body.egress_id.as_str()) {
+        return Err(conflict("E_STANDBY_NOT_READY", "standby 不能与当前 active 是同一个出口"));
+    }
+
+    // Reuse the same readiness gate as a switch: a wiring row that is only
+    // `reserved` or whose TUN is not in the dataplane must not become standby.
+    ready_egress(&state, &body.egress_id, "E_STANDBY_NOT_READY", "standby").await?;
+    let wiring = WiringEntity::find_by_id(body.egress_id.clone())
+        .one(&db)
+        .await
+        .map_err(db_error)?
+        .ok_or_else(|| not_found("E_APP_WIRING_NOT_FOUND", "standby wiring 不存在"))?;
+
+    let now = now_secs();
+    let mut active: ScopeActive = scope.clone().into();
+    active.standby_egress = sea_orm::Set(Some(wiring.wiring_id.clone()));
+    active.last_reason = sea_orm::Set(Some("standby_attach".to_string()));
+    active.version = sea_orm::Set(scope.version.saturating_add(1));
+    active.updated_at = sea_orm::Set(now);
+    update_scope_row(&db, active, Some(scope.version), &scope_id).await?;
+    write_switch_event(
+        &db,
+        &scope_id,
+        "standby_attach",
+        "standby_attach",
+        scope.standby_egress.clone(),
+        Some(wiring.wiring_id.clone()),
+        json!({
+            "app_id": wiring.app_id,
+            "iface_name": wiring.iface_name,
+            "from_state": scope.state,
+        }),
+        "user",
+    )
+    .await;
+    scope_switch_result(&db, &scope_id, json!({ "noop": false }), false).await
+}
+
 pub fn get_wiring_paths() -> OpenApiRouter<LandscapeApp> {
     OpenApiRouter::new()
         // `routes!` 把同一组里的所有 handler 注册到组内每个 path；列表和详情是
@@ -1823,6 +2181,7 @@ pub fn get_wiring_paths() -> OpenApiRouter<LandscapeApp> {
         .routes(routes!(switch_scope))
         .routes(routes!(failback_scope))
         .routes(routes!(takeover_scope))
+        .routes(routes!(attach_scope_standby))
         .routes(routes!(reset_scope_flapping))
         .routes(routes!(list_system_flows))
         .routes(routes!(get_system_flow, put_system_flow, delete_system_flow))
@@ -1888,6 +2247,16 @@ mod tests {
             Some("other-wiring"),
             wiring
         ));
+    }
+
+    #[test]
+    fn auto_failover_gate_respects_holds_and_policy() {
+        assert!(auto_failover_allowed("normal", "on_unexpected_failure", 0));
+        assert!(auto_failover_allowed("standby_active", "on_unexpected_failure", 0));
+        assert!(!auto_failover_allowed("manual_hold", "on_unexpected_failure", 0));
+        assert!(!auto_failover_allowed("flapping", "on_unexpected_failure", 0));
+        assert!(!auto_failover_allowed("normal", "manual", 0));
+        assert!(!auto_failover_allowed("normal", "on_unexpected_failure", 1));
     }
 
     #[test]

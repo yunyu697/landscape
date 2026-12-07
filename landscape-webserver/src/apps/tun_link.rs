@@ -28,9 +28,16 @@ pub const MIHOMO_TUN_LINK_ID: Uuid = landscape_common::wan_link::MIHOMO_TUN_LINK
 /// mihomo gvisor 栈为 TUN 使用的设备名（与 `compile.rs` 写出的 `tun.device` 一致）。
 pub const MIHOMO_TUN_IFACE: &str = landscape_common::wan_link::MIHOMO_TUN_IFACE;
 
+/// sing-box TUN 的固定链路 id 与设备名。
+pub const SINGBOX_TUN_LINK_ID: Uuid = landscape_common::wan_link::SINGBOX_TUN_LINK_ID;
+pub const SINGBOX_TUN_IFACE: &str = landscape_common::wan_link::SINGBOX_TUN_IFACE;
+
+/// sing-box 的 TUN 地址（与 `landscape-apps/src/singbox.rs` 的 `SB_TUN_ADDR` 一致）。
+const SINGBOX_TUN_ADDR: Ipv4Addr = Ipv4Addr::new(198, 19, 0, 1);
+const SINGBOX_TUN_PEER: Ipv4Addr = Ipv4Addr::new(198, 19, 0, 2);
+
 /// mihomo gvisor 栈给这张网卡配的地址与掩码。
 const MIHOMO_TUN_ADDR: Ipv4Addr = Ipv4Addr::new(198, 18, 0, 1);
-const MIHOMO_TUN_MASK: u8 = 30;
 /// 点对点设备的对端地址。它不响应任何东西，只用于构造一个合法的出口条目。
 const MIHOMO_TUN_PEER: Ipv4Addr = Ipv4Addr::new(198, 18, 0, 2);
 
@@ -55,8 +62,8 @@ const MIHOMO_TUN_PEER: Ipv4Addr = Ipv4Addr::new(198, 18, 0, 2);
 ///
 /// mihomo 每次重启都会重建网卡，per-device 的 sysctl 随之复位，因此每次注册
 /// 都要重新写一次（`watch_loop` 已经保证这一点）。
-fn ensure_tun_ipv4_forward() {
-    let path = format!("/proc/sys/net/ipv4/conf/{MIHOMO_TUN_IFACE}/forwarding");
+fn ensure_tun_ipv4_forward(iface: &str) {
+    let path = format!("/proc/sys/net/ipv4/conf/{iface}/forwarding");
     match std::fs::write(&path, "1") {
         Ok(()) => tracing::info!(path, "ipv4 forwarding enabled on tun interface only"),
         Err(err) => tracing::warn!(
@@ -68,34 +75,62 @@ fn ensure_tun_ipv4_forward() {
 }
 
 pub async fn register(state: &LandscapeApp) -> Result<u32, String> {
-    register_in(&state.route_service).await
+    register_tun_in(
+        &state.route_service,
+        MIHOMO_TUN_IFACE,
+        MIHOMO_TUN_LINK_ID,
+        MIHOMO_TUN_ADDR,
+        MIHOMO_TUN_PEER,
+    )
+    .await
 }
 
 /// 与 [`register`] 相同，但不依赖完整的 `LandscapeApp`：启动阶段只有路由服务可用。
 pub async fn register_in(route_service: &IpRouteService) -> Result<u32, String> {
-    let iface = wait_for_iface(MIHOMO_TUN_IFACE, 20).await?;
-    let info = RouteTargetInfo::new_gateway_v4(
-        iface.index,
+    register_tun_in(
+        route_service,
         MIHOMO_TUN_IFACE,
-        None,
+        MIHOMO_TUN_LINK_ID,
         MIHOMO_TUN_ADDR,
         MIHOMO_TUN_PEER,
-        false,
-    );
+    )
+    .await
+}
+
+pub async fn register_singbox_in(route_service: &IpRouteService) -> Result<u32, String> {
+    register_tun_in(
+        route_service,
+        SINGBOX_TUN_IFACE,
+        SINGBOX_TUN_LINK_ID,
+        SINGBOX_TUN_ADDR,
+        SINGBOX_TUN_PEER,
+    )
+    .await
+}
+
+async fn register_tun_in(
+    route_service: &IpRouteService,
+    iface_name: &str,
+    link_id: Uuid,
+    addr: Ipv4Addr,
+    peer: Ipv4Addr,
+) -> Result<u32, String> {
+    let iface = wait_for_iface(iface_name, 20).await?;
+    let info = RouteTargetInfo::new_gateway_v4(iface.index, iface_name, None, addr, peer, false);
     let mut target = WanRouteTarget::link(0, info);
     // TUN 是点对点设备：没有 ARP 可达的网关，内核与数据面都只能按设备出包。
     target.info.dev_only_nexthop = true;
     // 面板重启后路由表是空的，SystemFlow 的 active 记录还在。这里按库里的
     // 真实状态恢复「只做 LAN 默认」标记，避免重启把局域网悄悄退回物理 WAN。
-    target.info.lan_only_default = crate::apps::wiring::tun_default_requested().await;
+    target.info.lan_only_default = crate::apps::wiring::tun_default_requested(link_id).await;
 
-    route_service.insert_ipv4_link_route(MIHOMO_TUN_LINK_ID, target).await;
-    ensure_tun_ipv4_forward();
+    route_service.insert_ipv4_link_route(link_id, target).await;
+    ensure_tun_ipv4_forward(iface_name);
     tracing::info!(
         ifindex = iface.index,
-        iface = MIHOMO_TUN_IFACE,
-        addr = %format!("{MIHOMO_TUN_ADDR}/{MIHOMO_TUN_MASK}"),
-        "mihomo tun registered as a route target"
+        iface = iface_name,
+        addr = %format!("{addr}/30"),
+        "app tun registered as a route target"
     );
     Ok(iface.index)
 }
@@ -144,6 +179,34 @@ pub async fn watch_loop(route_service: IpRouteService) {
             Err(reason) => {
                 registered = None;
                 tracing::warn!(reason, "mihomo tun link registration failed, will retry");
+            }
+        }
+    }
+}
+
+/// 守护 sing-box 的 `landscape-tun2`。sing-box 是否开 TUN 由它自己的配置
+/// 决定；这里只看网卡是否出现，出现就登记，消失就撤销。
+pub async fn watch_singbox_loop(route_service: IpRouteService) {
+    let mut registered: Option<u32> = None;
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        let Some(iface) = landscape::get_iface_by_name(SINGBOX_TUN_IFACE).await else {
+            registered = None;
+            continue;
+        };
+        if registered == Some(iface.index) {
+            continue;
+        }
+        let prev = registered;
+        match register_singbox_in(&route_service).await {
+            Ok(ifindex) => {
+                registered = Some(ifindex);
+                tracing::info!(ifindex, prev = ?prev, "sing-box tun link (re)registered");
+                crate::apps::wiring::on_app_started(landscape_apps::AppId::SingBox).await;
+            }
+            Err(reason) => {
+                registered = None;
+                tracing::warn!(reason, "sing-box tun link registration failed, will retry");
             }
         }
     }
