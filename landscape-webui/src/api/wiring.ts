@@ -1,0 +1,99 @@
+import axios from "axios";
+import { applyInterceptors } from "@/api";
+
+const wiringAxios = applyInterceptors(
+  axios.create({ baseURL: "/api/v1", timeout: 30000 }),
+);
+
+/** 一条应用接线（app_wiring）。Phase 4 只读，不提供写入口。 */
+export interface AppWiring {
+  wiring_id: string;
+  app_id: string;
+  wiring_kind: string;
+  iface_name: string | null;
+  link_id: string | null;
+  subnet: string | null;
+  mixed_port: number | null;
+  controller_port: number | null;
+  dns_port: number | null;
+  dns_upstream: string | null;
+  mtu: number | null;
+  state: string;
+  last_error: string | null;
+  last_health_at: number | null;
+  last_ifindex: number | null;
+  health_json: {
+    process_alive?: boolean | null;
+    mixed_port_ok?: boolean | null;
+    tun_present?: boolean | null;
+    checked_at?: number | null;
+    ifindex?: number | null;
+  } | null;
+}
+
+/** scope 的只读快照，system_flow 嵌在里面一起返回。 */
+export interface EgressScope {
+  scope_id: string;
+  scope_kind: string;
+  scope_ref: string | null;
+  preferred_primary_egress: string | null;
+  standby_egress: string | null;
+  active_egress: string | null;
+  failover_policy: string;
+  ipv6_policy: string;
+  state: string;
+  maintenance: boolean;
+  last_switch_at: number | null;
+  switch_count_1h: number;
+  health_epoch: number;
+  last_reason: string | null;
+  version: number;
+  system_flow: {
+    system_flow_id: string;
+    flow_id: number | null;
+    flow_config_id: string | null;
+    target_egress: string | null;
+    fallback_action: string;
+    compiled_revision: number;
+    state: string;
+    last_error: string | null;
+  } | null;
+}
+
+export interface FailoverEvent {
+  event_id: string;
+  scope_id: string;
+  event_type: string;
+  actor: string;
+  reason: string | null;
+  from_egress: string | null;
+  to_egress: string | null;
+  result: string;
+  occurred_at: number;
+  completed_at: number | null;
+  duration_ms: number | null;
+  detail_json: Record<string, unknown> | null;
+}
+
+type ListResponse<T> = { items: T[]; readonly?: boolean };
+
+export async function get_app_wirings(): Promise<AppWiring[]> {
+  const data: ListResponse<AppWiring> = await wiringAxios.get("/app-wirings");
+  return data.items;
+}
+
+export async function get_scopes(): Promise<EgressScope[]> {
+  const data: ListResponse<EgressScope> = await wiringAxios.get("/scopes");
+  return data.items;
+}
+
+export async function get_failover_events(
+  scopeId?: string,
+  limit = 24,
+): Promise<FailoverEvent[]> {
+  const data: ListResponse<FailoverEvent> = await wiringAxios.get(
+    "/failover-events",
+    { params: scopeId ? { scope_id: scopeId } : undefined },
+  );
+  return data.items.slice(0, limit);
+}
