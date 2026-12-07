@@ -1195,6 +1195,7 @@ async fn update_scope_row(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn write_switch_event(
     db: &DatabaseConnection,
     scope_id: &str,
@@ -1246,6 +1247,7 @@ async fn scope_switch_result(
     Ok(Json(value))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn apply_scope_switch(
     state: &LandscapeApp,
     scope_id: &str,
