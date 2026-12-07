@@ -7,6 +7,7 @@
 
 #include "base/landscape.h"
 #include "route/route4_path.h"
+#include "route/route4_lan_default.h"
 #include "route/route6_path.h"
 #include "route/route4_context.h"
 #include "route/route6_context.h"
@@ -31,7 +32,13 @@ static __always_inline int tc_route4_pick_wan_in_lan(struct __sk_buff *skb, u32 
         .flow_id = resolved_flow_id,
         .slot = route4_target_slot(context->daddr),
     };
-    struct route4_target_info *target_info = bpf_map_lookup_elem(&rt4_slot_map, &slot_key);
+    struct route4_target_info *target_info = NULL;
+    if (resolved_flow_id == 0) {
+        target_info = bpf_map_lookup_elem(&rt4_lan_default_map, &slot_key);
+    }
+    if (target_info == NULL) {
+        target_info = bpf_map_lookup_elem(&rt4_slot_map, &slot_key);
+    }
 
     if (target_info == NULL) {
         if (resolved_flow_id == 0) {
@@ -130,10 +137,24 @@ int tc_route4_lan_ingress(struct __sk_buff *skb) {
         return TC_ACT_UNSPEC;
     }
 
-    ret = route4_search_cache_in_lan(skb, current_l3_offset, &context, &flow_mark);
-    if (ret != TC_ACT_OK) {
-        skb_set_mark(skb, flow_mark);
-        return ret;
+    // A LAN-only default (mihomo TUN) must win over the per-destination LAN
+    // cache.  The cache remembers the physical WAN slot from before the
+    // switch and would otherwise redirect the packet straight to `ens18`
+    // without ever reaching `tc_route4_pick_wan_in_lan`.
+    bool has_lan_default = false;
+    if (get_flow_id(flow_mark) == 0) {
+        struct route4_slot_key default_key = {
+            .flow_id = 0,
+            .slot = route4_target_slot(context.daddr),
+        };
+        has_lan_default = bpf_map_lookup_elem(&rt4_lan_default_map, &default_key) != NULL;
+    }
+    if (!has_lan_default) {
+        ret = route4_search_cache_in_lan(skb, current_l3_offset, &context, &flow_mark);
+        if (ret != TC_ACT_OK) {
+            skb_set_mark(skb, flow_mark);
+            return ret;
+        }
     }
 
     learn_src_ip_mac_v4_tc(skb, &context, current_l3_offset);

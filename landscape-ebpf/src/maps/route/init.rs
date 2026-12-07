@@ -34,6 +34,7 @@ const ROUTE_CACHE_OUTER_ENTRIES: u32 = 2;
 pub(crate) const RT4_LAN_MAP_PIN: &str = "rt4_lan_map";
 pub(crate) const RT6_LAN_MAP_PIN: &str = "rt6_lan_map";
 pub(crate) const RT4_SLOT_MAP_PIN: &str = "rt4_slot_map";
+pub(crate) const RT4_LAN_DEFAULT_MAP_PIN: &str = "rt4_lan_default_map";
 pub(crate) const RT6_SLOT_MAP_PIN: &str = "rt6_slot_map";
 pub(crate) const RT4_CACHE_MAP_PIN: &str = "rt4_cache_map";
 pub(crate) const RT6_CACHE_MAP_PIN: &str = "rt6_cache_map";
@@ -71,6 +72,19 @@ pub(crate) const RT4_SLOT_MAP_SPEC: MapCreateSpec = MapCreateSpec {
     key_size: size_of::<Route4SlotKey>() as u32,
     value_size: size_of::<Route4TargetInfo>() as u32,
     max_entries: TARGET_SLOT_MAX_ENTRIES,
+    map_flags: libbpf_sys::BPF_F_NO_PREALLOC,
+    inner: None,
+};
+
+/// `rt4_lan_default_map`: LAN-only default target, flow-0 keys in the
+/// `tc_lan_ingress_route` program. Kept separate from `rt4_slot_map` so the
+/// WAN egress path never follows an app TUN.
+pub(crate) const RT4_LAN_DEFAULT_MAP_SPEC: MapCreateSpec = MapCreateSpec {
+    map_type: MapType::Hash,
+    name: RT4_LAN_DEFAULT_MAP_PIN,
+    key_size: size_of::<Route4SlotKey>() as u32,
+    value_size: size_of::<Route4TargetInfo>() as u32,
+    max_entries: 16,
     map_flags: libbpf_sys::BPF_F_NO_PREALLOC,
     inner: None,
 };
@@ -148,6 +162,11 @@ pub fn init_rt6_lan_map(path: &Path) -> LdEbpfResult<MapHandle> {
 /// on every boot).
 pub fn init_rt4_slot_map(path: &Path) -> LdEbpfResult<MapHandle> {
     recreate_pinned_map(&RT4_SLOT_MAP_SPEC, path)
+}
+
+/// Recreate the pinned `rt4_lan_default_map` at `path`.
+pub fn init_rt4_lan_default_map(path: &Path) -> LdEbpfResult<MapHandle> {
+    recreate_pinned_map(&RT4_LAN_DEFAULT_MAP_SPEC, path)
 }
 
 /// Recreate the pinned `rt6_slot_map` at `path` (slots are re-synced

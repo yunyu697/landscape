@@ -40,6 +40,23 @@ pub fn del_wan_route_slots_v6(paths: &LandscapeMapPath, flow_id: FlowId) {
     clear_wan_route_slots_v6(&rt_target_map, flow_id);
 }
 
+/// Install flow-0 slots in the LAN-only default map. The WAN egress path keeps
+/// using `rt4_slot_map`, so host/management traffic is unaffected.
+pub fn replace_lan_default_slots_v4(
+    paths: &LandscapeMapPath,
+    targets: &[(WanRouteTarget, u32)],
+) {
+    let rt_target_map =
+        libbpf_rs::MapHandle::from_pinned_path(&paths.rt4_lan_default_map).unwrap();
+    replace_wan_route_slots_v4_with_map(&rt_target_map, 0, targets);
+}
+
+pub fn del_lan_default_slots_v4(paths: &LandscapeMapPath) {
+    let rt_target_map =
+        libbpf_rs::MapHandle::from_pinned_path(&paths.rt4_lan_default_map).unwrap();
+    clear_wan_route_slots_v4(&rt_target_map, 0);
+}
+
 fn build_slot_indices(weights: &[u32]) -> Vec<usize> {
     let total_weight: u32 = weights.iter().sum();
     if total_weight == 0 {

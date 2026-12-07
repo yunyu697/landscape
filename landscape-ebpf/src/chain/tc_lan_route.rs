@@ -57,6 +57,13 @@ pub fn init_tc_lan_route(
         "tc_lan_route pin rt4_slot_map"
     )?;
     crate::bpf_ctx!(
+        pin_and_reuse_map(
+            &mut open_skel.maps.rt4_lan_default_map,
+            &paths.rt4_lan_default_map
+        ),
+        "tc_lan_route pin rt4_lan_default_map"
+    )?;
+    crate::bpf_ctx!(
         pin_and_reuse_map(&mut open_skel.maps.rt6_slot_map, &paths.rt6_slot_map),
         "tc_lan_route pin rt6_slot_map"
     )?;

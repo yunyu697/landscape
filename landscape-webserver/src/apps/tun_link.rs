@@ -85,6 +85,9 @@ pub async fn register_in(route_service: &IpRouteService) -> Result<u32, String> 
     let mut target = WanRouteTarget::link(0, info);
     // TUN 是点对点设备：没有 ARP 可达的网关，内核与数据面都只能按设备出包。
     target.info.dev_only_nexthop = true;
+    // 面板重启后路由表是空的，SystemFlow 的 active 记录还在。这里按库里的
+    // 真实状态恢复「只做 LAN 默认」标记，避免重启把局域网悄悄退回物理 WAN。
+    target.info.lan_only_default = crate::apps::wiring::tun_default_requested().await;
 
     route_service.insert_ipv4_link_route(MIHOMO_TUN_LINK_ID, target).await;
     ensure_tun_ipv4_forward();

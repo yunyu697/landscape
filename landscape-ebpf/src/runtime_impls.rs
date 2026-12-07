@@ -260,6 +260,17 @@ impl RouteTableDataplane for EbpfRouteTableDataplane {
         maps::route::del_wan_route_slots_v4(&self.rt.paths, flow_id);
     }
 
+    fn replace_lan_default_slots_v4(
+        &self,
+        targets: &[(landscape_common::sys_service::route_service::WanRouteTarget, u32)],
+    ) {
+        maps::route::replace_lan_default_slots_v4(&self.rt.paths, targets);
+    }
+
+    fn del_lan_default_slots_v4(&self) {
+        maps::route::del_lan_default_slots_v4(&self.rt.paths);
+    }
+
     fn del_wan_slots_v6(&self, flow_id: u32) {
         maps::route::del_wan_route_slots_v6(&self.rt.paths, flow_id);
     }

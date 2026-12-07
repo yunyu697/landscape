@@ -409,6 +409,19 @@ async fn ensure_default_scope(
     Ok(true)
 }
 
+fn keeps_published_lan_default(
+    state: &str,
+    flow_id: Option<i32>,
+    flow_config_id: Option<&str>,
+    target_egress: Option<&str>,
+    wiring_id: &str,
+) -> bool {
+    state == "active"
+        && flow_id == Some(0)
+        && flow_config_id.is_none()
+        && target_egress == Some(wiring_id)
+}
+
 async fn sync_system_flow(
     db: &DatabaseConnection,
     scope_id: &str,
@@ -422,6 +435,19 @@ async fn sync_system_flow(
     else {
         return Ok(());
     };
+    // A published LAN-only redirect (mihomo TUN) owns flow 0 and has no
+    // flow_config row.  App health refreshes must not knock it back to
+    // pending: that would clear the LAN default on the next restart and
+    // silently send LAN traffic back to the physical WAN.
+    if keeps_published_lan_default(
+        &flow.state,
+        flow.flow_id,
+        flow.flow_config_id.as_deref(),
+        flow.target_egress.as_deref(),
+        wiring_id,
+    ) {
+        return Ok(());
+    }
     SystemFlowActive {
         system_flow_id: sea_orm::Set(flow.system_flow_id),
         target_egress: sea_orm::Set(Some(wiring_id.to_string())),
@@ -501,11 +527,12 @@ async fn reject_wan_overlap(
     Ok(())
 }
 
-/// A SystemFlow target must have a dedicated WAN egress chain. App TUN links
-/// register with `link_chain_id = 0` on purpose: LAN packets are redirected
-/// into the TUN from `tc_lan_ingress`, not re-routed through the generic WAN
-/// egress slot path. Publishing a SystemFlow against chain 0 installs a slot
-/// that has no egress root and can blackhole the LAN and management plane.
+/// A SystemFlow target must have a dedicated WAN egress chain *unless* it is
+/// the mihomo TUN handled by the `lan_default_redirect` path below. App TUN
+/// links register with `link_chain_id = 0` on purpose: LAN packets are
+/// redirected into the TUN from `tc_lan_ingress` through flow 0, not re-routed
+/// through the generic WAN egress slot path. Any other chain-0 target would
+/// install a slot with no egress root and can blackhole the LAN.
 fn ensure_supported_target_chain(link_chain_id: u16, iface_name: &str) -> Result<(), String> {
     if link_chain_id == 0 {
         return Err(format!(
@@ -521,6 +548,24 @@ fn publish_error_code(error: &str) -> &'static str {
     } else {
         "E_SYSTEM_FLOW_PUBLISH_FAILED"
     }
+}
+
+/// Whether the persisted SystemFlow says the mihomo TUN owns the default LAN
+/// egress. Used by `tun_link` when it re-registers the device (including after
+/// a panel restart, when the in-memory route map is empty).
+pub(crate) async fn tun_default_requested() -> bool {
+    let Some(db) = db() else { return false };
+    let Ok(flow) = SystemFlowEntity::find()
+        .filter(SystemFlowColumn::State.eq("active"))
+        .filter(SystemFlowColumn::FlowId.eq(0))
+        .one(&db)
+        .await
+    else {
+        return false;
+    };
+    let Some(target) = flow.and_then(|f| f.target_egress) else { return false };
+    let Ok(wiring) = WiringEntity::find_by_id(target).one(&db).await else { return false };
+    wiring.is_some_and(|w| w.app_id == MIHOMO_APP && w.state == "active")
 }
 
 async fn mixed_proxy_ready(port: i32) -> bool {
@@ -550,24 +595,15 @@ async fn mixed_proxy_ready(port: i32) -> bool {
 }
 
 /// Compile the scope's current active egress into a real `flow_configs` row
-/// and publish it through `FlowRuleService`.
+/// and publish it through `FlowRuleService`. The caller holds
+/// `SCOPE_PUBLISH_LOCK`: scope switching updates `scope_ownership` and then
+/// publishes, and must hold the lock across both steps so a second switch
+/// cannot interleave between the row update and the compiler read.
 ///
 /// This is intentionally the only write path for `system_flow`: it validates
 /// that the TUN route slot exists before creating a flow (otherwise the eBPF
 /// target would resolve to nothing and drop LAN traffic), and it rolls the
 /// flow back if the `system_flow` row cannot be moved to `active`.
-pub async fn publish_active_scope(
-    state: &LandscapeApp,
-    scope_id: &str,
-) -> Result<Value, String> {
-    let _guard = SCOPE_PUBLISH_LOCK.lock().await;
-    publish_active_scope_locked(state, scope_id).await
-}
-
-/// Same as [`publish_active_scope`], but the caller already holds
-/// `SCOPE_PUBLISH_LOCK`. Scope switching updates `scope_ownership` and then
-/// publishes; it must hold the lock across both steps so a second switch
-/// cannot interleave between the row update and the compiler read.
 async fn publish_active_scope_locked(
     state: &LandscapeApp,
     scope_id: &str,
@@ -620,7 +656,14 @@ async fn publish_active_scope_locked(
             wiring.iface_name, wiring.link_id
         ));
     };
-    ensure_supported_target_chain(route.link_chain_id, &wiring.iface_name)?;
+    // App TUN links register with `link_chain_id = 0` on purpose. They cannot
+    // use a generic WAN egress slot, but they *can* own flow 0 (the default LAN
+    // egress) through `lan_only_default`, which never touches the kernel
+    // default route. Every other chain-0 target is still unsupported.
+    let is_tun_default = wiring.app_id == MIHOMO_APP && route.link_chain_id == 0;
+    if route.link_chain_id == 0 && !is_tun_default {
+        ensure_supported_target_chain(route.link_chain_id, &wiring.iface_name)?;
+    }
 
     let cidrs = state.route_service.get_ipv4_lan_cidrs().await;
     if cidrs.is_empty() {
@@ -650,6 +693,109 @@ async fn publish_active_scope_locked(
 
     let summary = match_summary(&scope.scope_kind, &cidrs);
     let hash = match_hash(&summary);
+    let next_revision = system_flow.compiled_revision.saturating_add(1);
+
+    if is_tun_default {
+        // App TUNs cannot go through the generic WAN slot path. Make the TUN
+        // the default LAN egress instead: flow 0 carries every LAN packet,
+        // `lan_only_default` keeps it out of the kernel default-route set, so
+        // host/management traffic stays on the physical WAN.
+        let previous = route.clone();
+        let mut tun_target = route.clone();
+        tun_target.info.lan_only_default = true;
+        state.route_service.insert_ipv4_link_route(link_id, tun_target).await;
+
+        let updated = SystemFlowActive {
+            system_flow_id: sea_orm::Set(system_flow.system_flow_id.clone()),
+            flow_id: sea_orm::Set(Some(0)),
+            flow_config_id: sea_orm::Set(None),
+            target_egress: sea_orm::Set(Some(wiring.wiring_id.clone())),
+            match_summary_json: sea_orm::Set(summary.clone()),
+            match_hash: sea_orm::Set(hash),
+            compiled_revision: sea_orm::Set(next_revision),
+            state: sea_orm::Set("active".to_string()),
+            last_compiled_at: sea_orm::Set(Some(now_secs())),
+            last_error: sea_orm::Set(None),
+            updated_at: sea_orm::Set(now_secs()),
+            ..Default::default()
+        }
+        .update(&db)
+        .await;
+
+        if let Err(e) = updated {
+            state.route_service.insert_ipv4_link_route(link_id, previous).await;
+            return Err(format!("system_flow update failed: {e}"));
+        }
+
+        // A flow row from a previous non-TUN publish would still match the
+        // same LAN CIDRs and shadow flow 0. Remove it only after the
+        // system_flow pointer moved.
+        if let Some(old) = old_flow {
+            if let Err(e) =
+                state.managed.flow_rule_service.delete_flow_cascade(old.id).await
+            {
+                tracing::warn!(error = %e, "failed to delete old flow after switching to TUN default");
+            }
+        }
+
+        // A manually rolled-back DB leaves no flow row but can leave a stale
+        // `flow_match_map` entry pointing at the old flow id. That entry makes
+        // LAN packets resolve to a non-zero flow and bypass the flow-0
+        // `rt4_lan_default_map`. Clear every match rule for LAN-only mode.
+        if let Err(e) =
+            landscape_ebpf::maps::flow::reconcile_flow_match_map(&state.ebpf_paths, &[])
+        {
+            tracing::warn!(error = %e, "failed to clear flow_match_map for TUN default");
+        }
+
+        let _ = EventActive {
+            event_id: sea_orm::Set(uuid::Uuid::new_v4().to_string()),
+            scope_id: sea_orm::Set(scope_id.to_string()),
+            event_type: sea_orm::Set("system_flow_publish".to_string()),
+            from_egress: sea_orm::Set(system_flow.target_egress.clone()),
+            to_egress: sea_orm::Set(Some(wiring.wiring_id.clone())),
+            reason: sea_orm::Set("system_flow_publish".to_string()),
+            actor: sea_orm::Set("system".to_string()),
+            result: sea_orm::Set("success".to_string()),
+            occurred_at: sea_orm::Set(now_secs()),
+            completed_at: sea_orm::Set(Some(now_secs())),
+            detail_json: sea_orm::Set(json!({
+                "flow_id": 0,
+                "flow_config_id": Value::Null,
+                "compiled_revision": next_revision,
+                "mode": "lan_default_redirect",
+            })),
+            ..Default::default()
+        }
+        .insert(&db)
+        .await
+        .map_err(|e| tracing::warn!("failed to write system_flow_publish event: {e}"));
+
+        return Ok(json!({
+            "scope_id": scope_id,
+            "flow_id": 0,
+            "flow_config_id": Value::Null,
+            "compiled_revision": next_revision,
+            "target_egress": wiring.wiring_id,
+            "ipv4_cidrs": summary["ipv4_cidrs"],
+            "mode": "lan_default_redirect",
+        }));
+    }
+
+    // Any other target means the TUN is no longer the LAN default. Clear a
+    // stale `lan_only_default` flag so the next default refresh falls back to
+    // the physical WAN instead of keeping LAN traffic on the TUN.
+    if let Some(tun) = routes.get(&RouteOwner::Link(MIHOMO_TUN_LINK_ID)).cloned() {
+        if tun.info.lan_only_default {
+            let mut cleared = tun;
+            cleared.info.lan_only_default = false;
+            state
+                .route_service
+                .insert_ipv4_link_route(MIHOMO_TUN_LINK_ID, cleared)
+                .await;
+        }
+    }
+
     let rules = flow_match_rules(&cidrs);
     let target = WeightedFlowTarget::new(
         FlowTarget::Interface { link_id, name: wiring.iface_name.clone() },
@@ -690,7 +836,6 @@ async fn publish_active_scope_locked(
         saved
     };
 
-    let next_revision = system_flow.compiled_revision.saturating_add(1);
     let updated = SystemFlowActive {
         system_flow_id: sea_orm::Set(system_flow.system_flow_id.clone()),
         flow_id: sea_orm::Set(Some(saved.flow_id as i32)),
@@ -957,7 +1102,9 @@ async fn apply_scope_switch(
         // can still be `pending` with no compiled flow. An explicit switch to
         // the current owner is also the reconcile path that publishes it.
         let already_published = flow.as_ref().is_some_and(|f| {
-            f.state == "active" && f.flow_config_id.is_some() && f.flow_id.is_some()
+            f.state == "active"
+                && f.flow_id.is_some()
+                && (f.flow_config_id.is_some() || f.flow_id == Some(0))
         });
         if already_published {
             let published = json!({
@@ -1105,20 +1252,30 @@ async fn preview_system_flow(
         .map_err(|e| conflict("E_MANAGEMENT_CIDR_OVERLAP", &e))?;
 
     let routes = state.route_service.get_all_ipv4_wan_routes().await;
-    let (target_chain_id, publishable, reason) = match routes.get(&RouteOwner::Link(link_id)) {
-        Some(route) => match ensure_supported_target_chain(route.link_chain_id, &wiring.iface_name) {
-            Ok(()) => (Some(route.link_chain_id), true, Value::Null),
-            Err(e) => (Some(route.link_chain_id), false, Value::String(e)),
-        },
-        None => (
-            None,
-            false,
-            Value::String(format!(
-                "app egress route {} ({}) is not registered in the dataplane",
-                wiring.iface_name, wiring.link_id
-            )),
-        ),
-    };
+    let is_tun_default = wiring.app_id == MIHOMO_APP;
+    let (target_chain_id, publishable, reason, mode) =
+        match routes.get(&RouteOwner::Link(link_id)) {
+            Some(route) if is_tun_default && route.link_chain_id == 0 => (
+                Some(route.link_chain_id),
+                true,
+                Value::Null,
+                "lan_default_redirect",
+            ),
+            Some(route) => match ensure_supported_target_chain(route.link_chain_id, &wiring.iface_name)
+            {
+                Ok(()) => (Some(route.link_chain_id), true, Value::Null, "flow_match"),
+                Err(e) => (Some(route.link_chain_id), false, Value::String(e), "unsupported"),
+            },
+            None => (
+                None,
+                false,
+                Value::String(format!(
+                    "app egress route {} ({}) is not registered in the dataplane",
+                    wiring.iface_name, wiring.link_id
+                )),
+                "unregistered",
+            ),
+        };
 
     Ok(Json(json!({
         "scope_id": scope_id,
@@ -1128,6 +1285,7 @@ async fn preview_system_flow(
         "ipv4_cidrs": cidrs.iter().map(|(ip, p)| format!("{ip}/{p}")).collect::<Vec<_>>(),
         "publishable": publishable,
         "reason": reason,
+        "mode": mode,
     })))
 }
 
@@ -1749,6 +1907,39 @@ mod tests {
             &by_id,
             MIHOMO_TUN_IFACE,
             &MIHOMO_TUN_LINK_ID.to_string()
+        ));
+    }
+
+    #[test]
+    fn lan_default_survives_app_health_sync() {
+        let wiring = "wiring-1";
+        assert!(keeps_published_lan_default(
+            "active",
+            Some(0),
+            None,
+            Some(wiring),
+            wiring
+        ));
+        assert!(!keeps_published_lan_default(
+            "pending",
+            Some(0),
+            None,
+            Some(wiring),
+            wiring
+        ));
+        assert!(!keeps_published_lan_default(
+            "active",
+            Some(1),
+            Some("flow-1"),
+            Some(wiring),
+            wiring
+        ));
+        assert!(!keeps_published_lan_default(
+            "active",
+            Some(0),
+            None,
+            Some("other-wiring"),
+            wiring
         ));
     }
 

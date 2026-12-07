@@ -885,6 +885,26 @@ fn kernel_default_nexthops_filters_dedups_and_sorts() {
 }
 
 #[test]
+fn lan_default_prefers_lan_only_and_stays_out_of_kernel() {
+    let mut routes = WanRoutesByOwner::new();
+    routes.insert(link_owner("wan0"), ipv4_wan_route("wan0", Ipv4Addr::new(198, 51, 100, 1)));
+
+    let mut tun = ipv4_wan_route("landscape-tun", Ipv4Addr::new(198, 18, 0, 1));
+    tun.info.default_route = false;
+    tun.info.lan_only_default = true;
+    routes.insert(link_owner("landscape-tun"), tun);
+
+    let chosen = super::wan::lan_only_default_route(&routes).expect("lan default");
+    assert_eq!(chosen.info.iface_name, "landscape-tun");
+
+    // The TUN owns a LAN-only slot but must never become a kernel
+    // default-route nexthop, or host/management traffic follows it.
+    let nexthops = super::wan::kernel_default_nexthops(&routes);
+    assert_eq!(nexthops.len(), 1);
+    assert_eq!(nexthops[0].iface_name, "wan0");
+}
+
+#[test]
 fn kernel_default_skips_unspecified_gateway() {
     let mut routes = WanRoutesByOwner::new();
 
