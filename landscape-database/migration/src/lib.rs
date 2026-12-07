@@ -62,6 +62,7 @@ mod m20261031_053957_ddns_per_record_limit;
 mod m20261206_010000_update_jobs;
 mod m20261206_020000_app_wiring;
 mod m20261206_030000_system_flow_pointer_fk;
+mod m20261208_010000_scope_action_switch_to_primary;
 mod tables;
 
 pub struct Migrator;
@@ -130,6 +131,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261206_010000_update_jobs::Migration),
             Box::new(m20261206_020000_app_wiring::Migration),
             Box::new(m20261206_030000_system_flow_pointer_fk::Migration),
+            Box::new(m20261208_010000_scope_action_switch_to_primary::Migration),
         ]
     }
 }

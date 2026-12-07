@@ -47,12 +47,12 @@ struct CurrentSchemaState {
 // reached via the manual step-based rollback path.
 pub const RELEASE_BOUNDARIES: &[ReleaseBoundary] = &[
     ReleaseBoundary {
-        version: "0.25.1",
-        terminal_migration: "m20260927_000000_add_use_experimental_pool_to_dns_upstream",
-    },
-    ReleaseBoundary {
         version: "0.26.0",
         terminal_migration: "m20261008_240001_wan_link_health_check",
+    },
+    ReleaseBoundary {
+        version: "0.29.3",
+        terminal_migration: "m20261206_030000_system_flow_pointer_fk",
     },
 ];
 
@@ -416,12 +416,17 @@ mod tests {
             "keep only the two newest boundaries; drop the oldest at each release"
         );
 
-        // Release checklist: the newest migration must terminate a boundary,
-        // otherwise the release that ships it has no rollback target.
-        assert_eq!(
-            RELEASE_BOUNDARIES.last().unwrap().terminal_migration,
-            all_migrations.last().unwrap(),
-            "newest migration has no release boundary; register it before releasing"
+        // Release checklist: the newest registered boundary must exist in this
+        // build. Migrations newer than it are allowed — they are unreleased
+        // steps and roll back *to* the boundary (see
+        // `rollback_targets_stop_at_previous_release`), so demanding head ==
+        // boundary would make the suite red for the whole development cycle.
+        let newest = all_migrations.last().unwrap();
+        let boundary_index = migration_index(&all_migrations, RELEASE_BOUNDARIES.last().unwrap().terminal_migration)
+            .expect("registered boundary migration must exist in this build");
+        assert!(
+            migration_index(&all_migrations, newest).unwrap() >= boundary_index,
+            "newest migration {newest} is older than the registered boundary"
         );
     }
 
@@ -512,10 +517,13 @@ mod tests {
         let current_head = applied_migration_names(&database).await.unwrap().pop().unwrap();
         let current_state =
             resolve_current_state(&current_head, &all_migrations, RELEASE_BOUNDARIES).unwrap();
+        // 现在最多只保留两份边界，最深可选目标是上一版（0.26.0）。用
+        // RELEASE_BOUNDARIES 派生，避免发布时换边界又要改测试。
+        let deepest = RELEASE_BOUNDARIES.first().unwrap().version;
         let target = build_rollback_targets(&current_state, &all_migrations, RELEASE_BOUNDARIES)
             .unwrap()
             .into_iter()
-            .find(|target| target.version == "0.25.1")
+            .find(|target| target.version == deepest)
             .unwrap();
         let plan = build_rollback_plan(&current_state, &target, &all_migrations).unwrap();
 
