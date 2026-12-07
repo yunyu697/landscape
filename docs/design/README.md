@@ -1,13 +1,13 @@
 # Landscape 应用接线与故障接管设计
 
-- 状态：v1.4（Phase 1/2 已实现；Phase 3 自动切备、Phase 5 sing-box TUN 已在 `feat/phase5-singbox-tun` 落地，待合并；Phase 3.5 部分；Phase 4/6 未开始）
+- 状态：v1.5（Phase 1/2 已实现；Phase 3 自动切备、Phase 5 sing-box TUN 已合并；Phase 3.5 部分；Phase 4/6 未开始）
 - 最后更新：2026-12-07
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
-- 适用分支：`main`（`a4229ffd`）；代码验收分支 `feat/phase5-singbox-tun`（`45718dad`）
+- 适用分支：`main`（`bfa33aaa`）
 
 ## 当前状态（唯一状态入口）
 
-最后核对：2026-12-07 20:20（本会话 220 验收）；`main@a4229ffd`；代码分支 `feat/phase5-singbox-tun@45718dad`；220 运行二进制 `7ee4cbcb`（`7e9c51df` 行为，后续仅补 clippy allow）。
+最后核对：2026-12-07 20:35（本会话 220 验收）；`main@bfa33aaa`；220 运行二进制 `7ee4cbcb`（由 `7e9c51df` 构建，`main` 后续仅补 clippy allow 与文档）。
 
 | 阶段 | 状态 | 已落地 | 缺口 / 边界 | 证据 |
 |---|---|---|---|---|
@@ -16,7 +16,7 @@
 | Phase 3 Scope 状态机与自动故障转移 | 部分（自动切备已落地） | 手动 switch / failback / takeover / reset-flapping；`normal`、`standby_active`、`manual_hold`、`flapping`；10 秒硬健康轮询，连续 2 次失败自动切备；1 小时 3 次上限持久化 `flapping` | `both_down` 自动恢复、主动探测、`proxy_ready` 纳入每轮 active 判定未实现 | [scope-failover.md](scope-failover.md)；220 停 mihomo 后 20 秒切 sing-box |
 | Phase 3.5 更新维护作业 | 部分（主体已落地） | `update_jobs` 三入口、阶段迁移、`reconcile`、220 作业矩阵 | `update_scope_actions` 无写入路径；scope 级 `switch_to_standby` / `fallback_direct` / `fallback_drop` 未接 | [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) Step 1–8；`update_scope_actions=0` |
 | Phase 4 UI 只读展示 | 未开始 | sing-box 能力位 `tun=true`，应用抽屉可显示 TUN 开关 | 应用 TUN、接线、Scope、事件时间线均未进前端 | 前端没有 `app-wirings` / `scopes` 消费 |
-| Phase 5 sing-box TUN 双活 | 已实现（核心，待合并） | `landscape-tun2` / `198.19.0.1/30` TUN 入站；sing-box wiring 回填与 chain-0；`POST /scopes/{id}/standby` 挂备；健康循环自动切备；220 实机切换与 failback 通过 | `both_down` 的 direct fallback、面板 stop 的数据面清理、真实节点配置未收口 | 分支 `feat/phase5-singbox-tun@45718dad`；220 `rt4_lan_default_map` 全量指向 `landscape-tun2` |
+| Phase 5 sing-box TUN 双活 | 已实现（核心） | `landscape-tun2` / `198.19.0.1/30` TUN 入站；sing-box wiring 回填与 chain-0；`POST /scopes/{id}/standby` 挂备；健康循环自动切备；220 实机切换与 failback 通过 | `both_down` 的 direct fallback、面板 stop 的数据面清理、真实节点配置未收口 | `main@bfa33aaa`；220 `rt4_lan_default_map` 全量指向 `landscape-tun2` |
 | Phase 6 全应用能力清单 | 未开始 | — | manifest 引擎与新应用接入检查 | 后端能力仍为硬编码 |
 
 一句话：当前可用的是 **mihomo / sing-box 双出口 + Phase 2 LAN 默认 + Phase 3 自动切备**；主出口硬故障会切到已挂载的 sing-box，主恢复后仍要手动 failback；`both_down` 和 UI 观测未做。
@@ -140,7 +140,7 @@ Landscape 的目标是“应用之外零配置”：
 | Phase 3 | Scope 状态机、故障判定、自动 failover 与事件 | 部分（自动切备已落地） | 硬健康自动切备、flapping 锁定已满足；主动探测、`both_down` 未实现 |
 | Phase 3.5 | 更新维护接管、作业落库、地址边界与 IPv6 策略 | 部分（主体） | 三入口与 `reconcile` 已满足；`update_scope_actions` 与 scope 级 quiesce 未接 |
 | Phase 4 | UI 只读展示、状态标签、事件时间线 | 未开始 | 应用 TUN 尚不可见、不可跳转 |
-| Phase 5 | sing-box TUN 接入 | 已实现（核心，待合并） | TUN、主备、自动切备与 failback 已在 220 验收；`both_down` 与数据面清理未收口 |
+| Phase 5 | sing-box TUN 接入 | 已实现（核心） | TUN、主备、自动切备与 failback 已在 220 验收；`both_down` 与数据面清理未收口 |
 | Phase 6 | 全应用能力清单 | 未开始 | 尚无 manifest 引擎，非代理应用接入检查未落地 |
 
 ## 9. 评审清单
@@ -207,3 +207,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-07 | preview 的 scope 不存在改为 404 `E_SCOPE_NOT_FOUND`，OpenAPI 与 Phase 2 文档同步 |
 | 2026-12-07 | 文档状态收口：README 增加唯一“当前状态”表；各文档改为“已实现记录 / 目标契约 / 未开始 / 历史记录”；修正 Phase 3.5“Phase 1 运行时尚未存在”的过期陈述 |
 | 2026-12-07 | 同步 Phase 3 自动切备与 Phase 5 sing-box TUN 落地：状态表、文档性质列与能力清单改为“已实现（待合并）”，缺口收敛到 `both_down`、主动探测、数据面清理 |
+| 2026-12-07 | PR #4 / #5 合并进 `main@bfa33aaa`；状态入口改为“已实现”，220 运行二进制与合并提交差异仅 clippy allow 和文档 |
