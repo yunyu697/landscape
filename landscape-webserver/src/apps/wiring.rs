@@ -803,6 +803,13 @@ async fn sync_transparent_app(
     }))
 }
 
+/// Resolve the egress an existing scope should keep targeting during wiring
+/// reconciliation.  The current active egress wins over the configured primary:
+/// a standby takeover must survive a panel restart.
+fn next_scope_egress(preferred: Option<&str>, active: Option<&str>, wiring_id: &str) -> String {
+    active.or(preferred).unwrap_or(wiring_id).to_string()
+}
+
 async fn ensure_default_scope(db: &DatabaseConnection, wiring_id: &str) -> Result<bool, String> {
     let scope = ScopeEntity::find()
         .filter(ScopeColumn::ScopeKind.eq("default_lan"))
@@ -812,20 +819,30 @@ async fn ensure_default_scope(db: &DatabaseConnection, wiring_id: &str) -> Resul
     let now = now_secs();
 
     if let Some(scope) = scope {
+        // Wiring reconciliation runs on every panel start and on every app
+        // health refresh.  It must not re-assert "this wiring is primary" on an
+        // existing scope: doing so silently cancels a standby takeover and
+        // rewrites last_reason on each restart.
+        let preferred = scope.preferred_primary_egress.clone();
+        let next_active =
+            next_scope_egress(preferred.as_deref(), scope.active_egress.as_deref(), wiring_id);
         let mut active = ScopeActive {
             scope_id: sea_orm::Set(scope.scope_id.clone()),
-            preferred_primary_egress: sea_orm::Set(Some(wiring_id.to_string())),
-            active_egress: sea_orm::Set(Some(wiring_id.to_string())),
-            state: sea_orm::Set("normal".to_string()),
-            last_reason: sea_orm::Set(Some("migration".to_string())),
             updated_at: sea_orm::Set(now),
             ..Default::default()
         };
-        if scope.active_egress.as_deref() != Some(wiring_id) {
-            active.version = sea_orm::Set(scope.version + 1);
+        if preferred.is_none() {
+            active.preferred_primary_egress = sea_orm::Set(Some(wiring_id.to_string()));
         }
-        active.update(db).await.map_err(|e| e.to_string())?;
-        sync_system_flow(db, &scope.scope_id, wiring_id).await?;
+        if scope.active_egress.is_none() {
+            active.active_egress = sea_orm::Set(Some(next_active.clone()));
+            active.state = sea_orm::Set("normal".to_string());
+            active.last_reason = sea_orm::Set(Some("migration".to_string()));
+        }
+        if preferred.is_none() || scope.active_egress.is_none() {
+            active.update(db).await.map_err(|e| e.to_string())?;
+        }
+        sync_system_flow(db, &scope.scope_id, &next_active).await?;
         return Ok(false);
     }
 
@@ -2531,6 +2548,14 @@ mod tests {
             Some("other-wiring"),
             wiring
         ));
+    }
+
+    #[test]
+    fn wiring_reconcile_keeps_active_standby() {
+        // A standby takeover must not be reset to the primary by a panel restart.
+        assert_eq!(next_scope_egress(Some("mihomo"), Some("sing-box"), "mihomo"), "sing-box");
+        assert_eq!(next_scope_egress(Some("mihomo"), None, "sing-box"), "mihomo");
+        assert_eq!(next_scope_egress(None, None, "mihomo"), "mihomo");
     }
 
     #[test]
