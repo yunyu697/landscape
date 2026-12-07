@@ -117,7 +117,10 @@ async function deactivate() {
       <n-ellipsis>{{ frontEndStore.MASK_INFO(rule.name) }}</n-ellipsis>
     </template>
 
-    <div class="m3-detail-summary" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
+    <div
+      class="m3-detail-summary"
+      style="grid-template-columns: repeat(2, minmax(0, 1fr))"
+    >
       <div class="m3-detail-cell">
         <div class="m3-detail-label">{{ t("cert.account_status") }}</div>
         <n-tag size="small" :bordered="false" :type="status_type(rule.status)">
@@ -138,7 +141,9 @@ async function deactivate() {
 
     <div class="m3-detail-row">
       <div class="m3-detail-label">{{ t("cert.account_provider") }}</div>
-      <div class="m3-detail-value">{{ provider_label(rule.provider_config) }}</div>
+      <div class="m3-detail-value">
+        {{ provider_label(rule.provider_config) }}
+      </div>
     </div>
 
     <div class="m3-detail-row">

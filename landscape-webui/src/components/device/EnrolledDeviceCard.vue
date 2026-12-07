@@ -119,7 +119,9 @@ async function del() {
       <div class="m3-detail-label">{{ t("device.iface") }}</div>
       <div class="m3-detail-value">
         <n-flex v-if="rule.iface_name || rule.ipv6" align="center" :size="6">
-          <span v-if="rule.iface_name" class="m3-detail-chip">{{ rule.iface_name }}</span>
+          <span v-if="rule.iface_name" class="m3-detail-chip">{{
+            rule.iface_name
+          }}</span>
           <span v-if="rule.ipv6" class="m3-detail-value m3-detail-mono">
             {{ frontEndStore.MASK_INFO(rule.ipv6) }}
           </span>

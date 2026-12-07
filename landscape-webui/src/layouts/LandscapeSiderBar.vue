@@ -104,11 +104,16 @@ function handleGroup(group: NavigationItem) {
       <button
         v-if="!is_wide && !mobile"
         class="rail-toggle"
-        :aria-label="show_full ? t('common.collapse_nav') : t('common.expand_nav')"
+        :aria-label="
+          show_full ? t('common.collapse_nav') : t('common.expand_nav')
+        "
         :title="show_full ? t('common.collapse_nav') : t('common.expand_nav')"
         @click="expanded = !expanded"
       >
-        <AppIcon :role="show_full ? 'chevron-left' : 'chevron-right'" :size="14" />
+        <AppIcon
+          :role="show_full ? 'chevron-left' : 'chevron-right'"
+          :size="14"
+        />
       </button>
       <button
         v-if="mobile"
@@ -146,7 +151,9 @@ function handleGroup(group: NavigationItem) {
             v-for="child in group.children"
             :key="child.name"
             class="rail-child"
-            :class="{ on: String(route.meta.activeMenu ?? route.name) === child.name }"
+            :class="{
+              on: String(route.meta.activeMenu ?? route.name) === child.name,
+            }"
             :aria-current="
               String(route.meta.activeMenu ?? route.name) === child.name
                 ? 'page'

@@ -4,14 +4,14 @@
 
 ## 来源与参数
 
-| 项 | 值 | 出处 |
-| --- | --- | --- |
-| 图标集 | Lucide 1.87.0（ISC） | `https://cdn.jsdelivr.net/npm/lucide-static@1.87.0/icons/` |
-| 本地副本 | `design/icons/lucide-1.87.0/*.svg` | 已 vendored，构建不联网 |
-| 网格 | 24×24 | 所有文件 `viewBox="0 0 24 24"`，构建脚本强校验 |
-| 描边 | 2.0（@24 网格） | 显示 16px 时约 1.33px，与 SF Symbols 在 16pt 的观感一致 |
-| 显示尺寸 | 16×16，线帽 round、连接 round | `.i` 类 |
-| 不透明度 | 普通项 0.75 / 悬浮 0.9 / 选中 1 + accent 色 | `.rail-item .i` |
+| 项       | 值                                          | 出处                                                       |
+| -------- | ------------------------------------------- | ---------------------------------------------------------- |
+| 图标集   | Lucide 1.87.0（ISC）                        | `https://cdn.jsdelivr.net/npm/lucide-static@1.87.0/icons/` |
+| 本地副本 | `design/icons/lucide-1.87.0/*.svg`          | 已 vendored，构建不联网                                    |
+| 网格     | 24×24                                       | 所有文件 `viewBox="0 0 24 24"`，构建脚本强校验             |
+| 描边     | 2.0（@24 网格）                             | 显示 16px 时约 1.33px，与 SF Symbols 在 16pt 的观感一致    |
+| 显示尺寸 | 16×16，线帽 round、连接 round               | `.i` 类                                                    |
+| 不透明度 | 普通项 0.75 / 悬浮 0.9 / 选中 1 + accent 色 | `.rail-item .i`                                            |
 
 选 Lucide 而不是 SF Symbols：SF Symbols 的授权不允许把字形随 Web 产物分发；Lucide 是同一类 24 网格、圆帽描边的几何风格，可直接 vendored。
 
@@ -20,22 +20,22 @@
 改图标只改 `design/icons/build-icons.mjs` 的 `ROLE`，然后 `node design/icons/build-icons.mjs`。
 HTML 里只写 `<!--ICON:role-->`，不写 `<path d="...">`。
 
-| role | Lucide | 用在哪 |
-| --- | --- | --- |
-| `dashboard` | `gauge` | 系统概览 |
-| `flow` | `route` | 分流策略 |
-| `devices` | `laptop` | 设备管理 |
-| `network` | `router` | 网络状态 |
-| `firewall` | `shield` | 防火墙与 NAT |
-| `dns` | `globe` | DNS |
-| `geo` | `earth` | Geo 数据库 |
-| `domains` | `badge-check` | 域名与证书 |
-| `gateway` | `network` | 服务网关 |
-| `docker` | `container` | Docker 管理 |
-| `apps` | `layout-grid` | 应用 |
-| `metrics` | `activity` | 监控分析 |
-| `settings` | `settings`（齿轮） | 系统设置 |
-| `about` | `info` | 关于 |
+| role        | Lucide             | 用在哪       |
+| ----------- | ------------------ | ------------ |
+| `dashboard` | `gauge`            | 系统概览     |
+| `flow`      | `route`            | 分流策略     |
+| `devices`   | `laptop`           | 设备管理     |
+| `network`   | `router`           | 网络状态     |
+| `firewall`  | `shield`           | 防火墙与 NAT |
+| `dns`       | `globe`            | DNS          |
+| `geo`       | `earth`            | Geo 数据库   |
+| `domains`   | `badge-check`      | 域名与证书   |
+| `gateway`   | `network`          | 服务网关     |
+| `docker`    | `container`        | Docker 管理  |
+| `apps`      | `layout-grid`      | 应用         |
+| `metrics`   | `activity`         | 监控分析     |
+| `settings`  | `settings`（齿轮） | 系统设置     |
+| `about`     | `info`             | 关于         |
 
 ## 硬规则
 

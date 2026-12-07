@@ -17,7 +17,9 @@ import { onBeforeUnmount, onMounted } from "vue";
 const RAIL = ".n-scrollbar-rail--horizontal";
 
 function sync(container: HTMLElement) {
-  const rail = container.closest(".n-scrollbar")?.querySelector<HTMLElement>(RAIL);
+  const rail = container
+    .closest(".n-scrollbar")
+    ?.querySelector<HTMLElement>(RAIL);
   if (!rail) return;
   const max = container.scrollWidth - container.clientWidth;
   if (max <= 2) {
@@ -25,7 +27,10 @@ function sync(container: HTMLElement) {
     return;
   }
   const railW = rail.clientWidth || container.clientWidth;
-  const w = Math.max(28, Math.round((container.clientWidth / container.scrollWidth) * railW));
+  const w = Math.max(
+    28,
+    Math.round((container.clientWidth / container.scrollWidth) * railW),
+  );
   const x = Math.round((container.scrollLeft / max) * (railW - w));
   rail.style.setProperty("--ls-thumb-w", `${w}px`);
   rail.style.setProperty("--ls-thumb-x", `${x}px`);
@@ -46,8 +51,15 @@ function syncHybrid(host: HTMLElement) {
     thumb.style.setProperty("--ls-thumb-w", "0px");
     return;
   }
-  const w = Math.max(28, Math.round((scroller.clientWidth / scroller.scrollWidth) * scroller.clientWidth));
-  const x = Math.round((scroller.scrollLeft / max) * (scroller.clientWidth - w));
+  const w = Math.max(
+    28,
+    Math.round(
+      (scroller.clientWidth / scroller.scrollWidth) * scroller.clientWidth,
+    ),
+  );
+  const x = Math.round(
+    (scroller.scrollLeft / max) * (scroller.clientWidth - w),
+  );
   thumb.style.setProperty("--ls-thumb-w", `${w}px`);
   thumb.style.setProperty("--ls-thumb-x", `${x}px`);
 }
@@ -60,8 +72,12 @@ export function useHScrollIndicator() {
   });
 
   const scan = () => {
-    document.querySelectorAll<HTMLElement>(".n-scrollbar-container").forEach(sync);
-    document.querySelectorAll<HTMLElement>("[data-hscroll]").forEach(syncHybrid);
+    document
+      .querySelectorAll<HTMLElement>(".n-scrollbar-container")
+      .forEach(sync);
+    document
+      .querySelectorAll<HTMLElement>("[data-hscroll]")
+      .forEach(syncHybrid);
   };
   const schedule = () => {
     cancelAnimationFrame(raf);
@@ -71,12 +87,16 @@ export function useHScrollIndicator() {
     clearTimeout(timer);
     timer = window.setTimeout(() => {
       scan();
-      document.querySelectorAll<HTMLElement>(".n-scrollbar-container").forEach((el) => {
-        ro.observe(el);
-      });
-      document.querySelectorAll<HTMLElement>("[data-hscroll-scroller]").forEach((el) => {
-        ro.observe(el);
-      });
+      document
+        .querySelectorAll<HTMLElement>(".n-scrollbar-container")
+        .forEach((el) => {
+          ro.observe(el);
+        });
+      document
+        .querySelectorAll<HTMLElement>("[data-hscroll-scroller]")
+        .forEach((el) => {
+          ro.observe(el);
+        });
     }, 200);
   };
   const onScroll = (e: Event) => {

@@ -11,23 +11,38 @@
  * 退出码：0 全通过；1 有差异或运行失败。报告写 design/render-audit/audit.{md,json}。
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
-const cfg = JSON.parse(readFileSync(join(root, "design/parity.config.json"), "utf8"));
-const targets = JSON.parse(readFileSync(join(root, "design/audit-targets.json"), "utf8"));
-const contract = JSON.parse(readFileSync(join(root, "design/design-contract.json"), "utf8"));
+const cfg = JSON.parse(
+  readFileSync(join(root, "design/parity.config.json"), "utf8"),
+);
+const targets = JSON.parse(
+  readFileSync(join(root, "design/audit-targets.json"), "utf8"),
+);
+const contract = JSON.parse(
+  readFileSync(join(root, "design/design-contract.json"), "utf8"),
+);
 const CONTRACT_TOKENS = Object.fromEntries(
   (contract.themes?.hig?.light?.tokens || []).map((t) => [t.name, t.value]),
 );
 const tol = cfg.gate?.geometryTolerancePx ?? 2;
 
 const LOCAL = process.argv.includes("--local");
-const BASE = (process.env.DESIGN_AUDIT_URL || "http://127.0.0.1:6443").replace(/\/$/, "");
+const BASE = (process.env.DESIGN_AUDIT_URL || "http://127.0.0.1:6443").replace(
+  /\/$/,
+  "",
+);
 const TOKEN = process.env.DESIGN_AUDIT_TOKEN || "";
 const PORT = Number(process.env.DESIGN_AUDIT_PORT || 9444);
 const PROFILE = join(tmpdir(), `design-audit-${Date.now()}`);
@@ -61,7 +76,9 @@ const chrome = spawn(
 async function targetWs() {
   for (let i = 0; i < 40; i++) {
     try {
-      const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+      const list = await (
+        await fetch(`http://127.0.0.1:${PORT}/json/list`)
+      ).json();
       const page = list.find((t) => t.type === "page");
       if (page) return page.webSocketDebuggerUrl;
     } catch {
@@ -136,7 +153,11 @@ try {
   const measure = async (url, pairs, waitMs, side) => {
     await rpc(ws, "Page.navigate", { url });
     await sleep(waitMs);
-    const probe = pairs.map((m) => ({ key: m.key, sel: m[side], props: m.props || PROPS }));
+    const probe = pairs.map((m) => ({
+      key: m.key,
+      sel: m[side],
+      props: m.props || PROPS,
+    }));
     const raw = await rpc(ws, "Runtime.evaluate", {
       expression: `(${PROBE})(${JSON.stringify(probe)})`,
       returnByValue: true,
@@ -155,14 +176,32 @@ try {
 
     const designFile = c.design;
     if (!existsSync(join(root, designFile))) {
-      rows.push({ case: c.name, key: "-", prop: "-", design: "缺失", app: designFile, pass: false });
+      rows.push({
+        case: c.name,
+        key: "-",
+        prop: "-",
+        design: "缺失",
+        app: designFile,
+        pass: false,
+      });
       continue;
     }
-    const design = await measure(pathToFileURL(join(root, designFile)).href, c.maps, 1200, "design");
+    const design = await measure(
+      pathToFileURL(join(root, designFile)).href,
+      c.maps,
+      1200,
+      "design",
+    );
 
     let app;
     if (LOCAL) {
-      app = await measure(pathToFileURL(join(root, cfg.app.dist, cfg.app.url.replace(/^\//, ""))).href, c.maps, 2500, "app");
+      app = await measure(
+        pathToFileURL(join(root, cfg.app.dist, cfg.app.url.replace(/^\//, "")))
+          .href,
+        c.maps,
+        2500,
+        "app",
+      );
     } else {
       if (TOKEN) {
         await rpc(ws, "Page.navigate", { url: `${BASE}/login` });
@@ -183,18 +222,26 @@ try {
     if (c.storage) {
       // 清掉用例注入的偏好，避免影响后续用例
       for (const k of Object.keys(c.storage)) {
-        await rpc(ws, "Runtime.evaluate", { expression: `localStorage.removeItem(${JSON.stringify(k)})` });
+        await rpc(ws, "Runtime.evaluate", {
+          expression: `localStorage.removeItem(${JSON.stringify(k)})`,
+        });
       }
     }
 
     // 合同令牌用例：期望值取自 design-contract.json（源自官方 kit），不手写。
     if (c.contract?.length) {
-      const pairs = c.contract.map((x) => ({ key: `${x.key}|${x.prop}|${x.token}`, sel: x.sel, props: [x.prop] }));
+      const pairs = c.contract.map((x) => ({
+        key: `${x.key}|${x.prop}|${x.token}`,
+        sel: x.sel,
+        props: [x.prop],
+      }));
       const raw = await rpc(ws, "Runtime.evaluate", {
         expression: `(${PROBE})(${JSON.stringify(pairs)})`,
         returnByValue: true,
       });
-      const got = Object.fromEntries((raw.result?.value || []).map((r) => [r.key, r]));
+      const got = Object.fromEntries(
+        (raw.result?.value || []).map((r) => [r.key, r]),
+      );
       for (const x of c.contract) {
         const k = `${x.key}|${x.prop}|${x.token}`;
         const expected = CONTRACT_TOKENS[x.token];
@@ -203,7 +250,10 @@ try {
           case: c.name,
           key: x.key,
           prop: x.prop,
-          design: expected === undefined ? `(合同无 ${x.token})` : `${expected} · ${x.token}`,
+          design:
+            expected === undefined
+              ? `(合同无 ${x.token})`
+              : `${expected} · ${x.token}`,
           app: a,
           pass: expected !== undefined && got[k]?.found && near(expected, a),
         });
@@ -213,9 +263,16 @@ try {
     // 行为/结构断言：数值 token 覆盖不到的地方（选中态归属、分区线、文案），用固定判据兜回归。
     if (c.styles?.length) {
       const evalJS = async (expr) =>
-        (await rpc(ws, "Runtime.evaluate", { expression: expr, returnByValue: true })).result?.value;
+        (
+          await rpc(ws, "Runtime.evaluate", {
+            expression: expr,
+            returnByValue: true,
+          })
+        ).result?.value;
       if (c.click) {
-        await evalJS(`document.querySelector(${JSON.stringify(c.click)})?.click(); true`);
+        await evalJS(
+          `document.querySelector(${JSON.stringify(c.click)})?.click(); true`,
+        );
         await sleep(c.clickWaitMs ?? 600);
       }
       for (const s of c.styles) {
@@ -225,23 +282,31 @@ try {
         let pass = false;
         if (s.absentAttr) {
           // 必须区分「元素不存在」与「属性不存在」，否则选择器写错也会判绿。
-          const v = await evalJS(`(() => { const el = document.querySelector(${sel}); if (!el) return "(无元素)"; return el.getAttribute(${JSON.stringify(s.absentAttr)}) ?? null; })()`);
+          const v = await evalJS(
+            `(() => { const el = document.querySelector(${sel}); if (!el) return "(无元素)"; return el.getAttribute(${JSON.stringify(s.absentAttr)}) ?? null; })()`,
+          );
           got = v === null || v === undefined ? "null" : String(v);
           want = "属性不存在";
           pass = got === "null";
         } else if (s.attr) {
-          const v = await evalJS(`(() => { const el = document.querySelector(${sel}); if (!el) return "(无元素)"; return el.getAttribute(${JSON.stringify(s.attr)}) ?? null; })()`);
+          const v = await evalJS(
+            `(() => { const el = document.querySelector(${sel}); if (!el) return "(无元素)"; return el.getAttribute(${JSON.stringify(s.attr)}) ?? null; })()`,
+          );
           got = v === null || v === undefined ? "null" : String(v);
           want = String(s.equals);
           pass = got === want;
         } else if (s.text !== undefined) {
-          const v = await evalJS(`document.querySelector(${sel})?.textContent.trim() ?? "(无元素)"`);
+          const v = await evalJS(
+            `document.querySelector(${sel})?.textContent.trim() ?? "(无元素)"`,
+          );
           got = String(v);
           const options = Array.isArray(s.text) ? s.text : [s.text];
           want = options.join(" | ");
           pass = options.includes(got);
         } else {
-          const v = await evalJS(`(() => { const el = document.querySelector(${sel}); return el ? getComputedStyle(el)[${JSON.stringify(s.prop)}] : "(无元素)"; })()`);
+          const v = await evalJS(
+            `(() => { const el = document.querySelector(${sel}); return el ? getComputedStyle(el)[${JSON.stringify(s.prop)}] : "(无元素)"; })()`,
+          );
           got = String(v);
           if (s.notEquals !== undefined) {
             want = `≠ ${s.notEquals}`;
@@ -264,7 +329,9 @@ try {
 
     for (const m of c.maps) {
       for (const prop of m.props || PROPS) {
-        const d = design[m.key]?.found ? design[m.key].v[prop] : "(设计稿无此元素)";
+        const d = design[m.key]?.found
+          ? design[m.key].v[prop]
+          : "(设计稿无此元素)";
         const a = app[m.key]?.found ? app[m.key].v[prop] : "(应用无此元素)";
         rows.push({
           case: c.name,
@@ -279,7 +346,14 @@ try {
   }
   ws.close();
 } catch (err) {
-  rows.push({ case: "harness", key: "-", prop: "-", design: "-", app: String(err?.message || err), pass: false });
+  rows.push({
+    case: "harness",
+    key: "-",
+    prop: "-",
+    design: "-",
+    app: String(err?.message || err),
+    pass: false,
+  });
 } finally {
   chrome.kill();
   try {
@@ -302,10 +376,20 @@ const md = [
   "| 用例 | 映射 | 属性 | 设计稿 | 应用 | 结论 |",
   "| --- | --- | --- | --- | --- | --- |",
   ...rows.map(
-    (r) => `| ${r.case} | ${r.key} | ${r.prop} | ${r.design} | ${r.app} | ${r.pass ? "通过" : "**不符**"} |`,
+    (r) =>
+      `| ${r.case} | ${r.key} | ${r.prop} | ${r.design} | ${r.app} | ${r.pass ? "通过" : "**不符**"} |`,
   ),
   "",
-  failed.length ? "## 未达标项\n\n" + failed.map((r) => `- ${r.case} / ${r.key} / ${r.prop}：设计 ${r.design}，实测 ${r.app}`).join("\n") + "\n" : "0 项未达标。\n",
+  failed.length
+    ? "## 未达标项\n\n" +
+      failed
+        .map(
+          (r) =>
+            `- ${r.case} / ${r.key} / ${r.prop}：设计 ${r.design}，实测 ${r.app}`,
+        )
+        .join("\n") +
+      "\n"
+    : "0 项未达标。\n",
 ].join("\n");
 
 const outDir = join(root, "design/render-audit");
@@ -313,7 +397,16 @@ mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, "audit.md"), md, "utf8");
 writeFileSync(
   join(outDir, "audit.json"),
-  JSON.stringify({ base: LOCAL ? "local" : BASE, at: new Date().toISOString(), tolerance: tol, rows }, null, 2),
+  JSON.stringify(
+    {
+      base: LOCAL ? "local" : BASE,
+      at: new Date().toISOString(),
+      tolerance: tol,
+      rows,
+    },
+    null,
+    2,
+  ),
   "utf8",
 );
 console.log(md);

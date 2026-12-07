@@ -143,10 +143,20 @@ async function confirm_disable() {
 
       <!-- 未开启 -->
       <n-flex v-if="mode === 'idle'" :size="8">
-        <n-button v-if="!enabled" type="primary" :loading="loading" @click="start_setup">
+        <n-button
+          v-if="!enabled"
+          type="primary"
+          :loading="loading"
+          @click="start_setup"
+        >
           {{ t("config.totp_enable") }}
         </n-button>
-        <n-button v-else type="warning" :loading="loading" @click="mode = 'disable'">
+        <n-button
+          v-else
+          type="warning"
+          :loading="loading"
+          @click="mode = 'disable'"
+        >
           {{ t("config.totp_disable") }}
         </n-button>
       </n-flex>
@@ -189,8 +199,12 @@ async function confirm_disable() {
 
       <!-- 恢复码，只显示一次 -->
       <div v-else-if="mode === 'recovery'" class="totp-recovery">
-        <div class="totp-recovery-title">{{ t("config.totp_recovery_title") }}</div>
-        <div class="totp-recovery-desc">{{ t("config.totp_recovery_desc") }}</div>
+        <div class="totp-recovery-title">
+          {{ t("config.totp_recovery_title") }}
+        </div>
+        <div class="totp-recovery-desc">
+          {{ t("config.totp_recovery_desc") }}
+        </div>
         <div class="totp-recovery-grid">
           <code v-for="item in recovery" :key="item" class="totp-recovery-item">
             {{ item }}
@@ -198,7 +212,11 @@ async function confirm_disable() {
         </div>
         <n-flex :size="8">
           <n-button @click="copy_recovery">
-            {{ copied ? t("config.totp_recovery_copied") : t("config.totp_recovery_copy") }}
+            {{
+              copied
+                ? t("config.totp_recovery_copied")
+                : t("config.totp_recovery_copy")
+            }}
           </n-button>
           <n-button type="primary" @click="finish_recovery">
             {{ t("config.totp_recovery_done") }}

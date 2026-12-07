@@ -57,7 +57,11 @@ const { t } = useI18n();
       </n-tooltip>
       <n-tooltip trigger="hover">
         <template #trigger>
-          <n-button text :aria-label="t('about.title')" @click="router.push('/about')">
+          <n-button
+            text
+            :aria-label="t('about.title')"
+            @click="router.push('/about')"
+          >
             <n-icon>
               <Information />
             </n-icon>

@@ -59,10 +59,7 @@ async function stop() {
     content-style="display: flex; align-items: center; padding: 12px 20px;"
   >
     <template #header>
-      <n-icon
-        :color="dot_color"
-        size="16"
-      >
+      <n-icon :color="dot_color" size="16">
         <DotMark />
       </n-icon>
       Docker

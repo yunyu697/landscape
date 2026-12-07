@@ -60,7 +60,8 @@ body {
 /* 连接历史的自定义横向列表不经过 naive，交给原生细滚动条。 */
 .connection-list {
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--m3-on-surface) 42%, transparent) transparent;
+  scrollbar-color: color-mix(in srgb, var(--m3-on-surface) 42%, transparent)
+    transparent;
 }
 
 @media (max-width: 1240px) {

@@ -1,96 +1,218 @@
 {
- "schemaVersion": 1,
- "project": "landscape",
- "skin": "hig",
- "state": "pending-baseline",
- "pendingReason": "设计基准 HTML 已产出（design-baseline/hig-*.html 四份）；仍未完成：P2 实测（render 段）、配色令牌、实现侧 selectors。",
- "standard": {
-  "name": "DPP-1.0",
-  "version": "1.6.5",
-  "checkedAt": "2026-12-05",
-  "checkResult": "已是最新（落后 0 提交）"
- },
- "kit": {
-  "name": "Apple Design Resources — macOS 27 UI Kit",
-  "version": "macOS 27 (Sketch 2026.3.1)",
-  "source": "https://www.sketch.com/s/57153a31-3379-4737-8ac6-dbfd6525f052",
-  "sourceSha256": "见 design/hig-kit-values.json 的 sourceSha256",
-  "valuesFile": "design/hig-kit-values.json",
-  "mapping": "pt -> px 1:1（用户已确认）",
-  "tierNote": "HIG 的 Mn/Sm/Rg/Lg/XL 五档不是 M3 的密度开关，是控件尺寸档，只按控件用途选一档，不做全局密度切换"
- },
- "scope": {
-  "themes": ["light", "dark"],
-  "breakpoints": ["1440", "1100"],
-  "excluded": ["390 窄屏（本期声明不在范围）"]
- },
- "themes": {
-  "hig": {
-   "light": {
-    "tokens": [
-     {"name": "control.height.regular", "value": 24, "source": "button.push.regular / field.text.regular"},
-     {"name": "control.height.small", "value": 20, "source": "button.push.small / field.text.small"},
-     {"name": "control.height.mini", "value": 16, "source": "button.push.mini / field.text.mini"},
-     {"name": "control.height.large", "value": 28, "source": "field.text.large"},
-     {"name": "control.height.xlarge", "value": 36, "source": "field.text.xlarge"},
-     {"name": "radius.control.mini", "value": 4, "source": "Text Fields/Light/1 Mn Focus Ring"},
-     {"name": "radius.control.small", "value": 5, "source": "Text Fields/Light/2 Sm Focus Ring"},
-     {"name": "radius.control.regular", "value": 6, "source": "Text Fields/Light/3 Rg Focus Ring"},
-     {"name": "radius.control.large", "value": 7, "source": "Text Fields/Light/4 Lg Focus Ring"},
-     {"name": "radius.control.xlarge", "value": 9, "source": "Text Fields/Light/5 XL Focus Ring"},
-     {"name": "radius.pill", "value": "9999px", "source": "Search Fields/Light/3 Rg Focus Ring（FLT_MAX 完全圆角）"},
-     {"name": "text.control.mini", "value": 10, "lineHeight": 13, "source": "Control Labels 10/13"},
-     {"name": "text.control.small", "value": 11, "lineHeight": 14, "source": "Control Labels 11/14"},
-     {"name": "text.control.regular", "value": 13, "lineHeight": 16, "source": "Control Labels 13/16（942 处）"},
-     {"name": "text.body", "value": 15, "lineHeight": 20, "source": "15/20（48 处）"},
-     {"name": "text.title", "value": 17, "lineHeight": 22, "source": "17/22"},
-     {"name": "text.largeTitle", "value": 24, "lineHeight": 36, "source": "24/36（68 处）"},
-     {"name": "sidebar.width", "value": 256, "source": "Sidebars/Light/Examples/Active/Medium"},
-     {"name": "switch.size", "value": "54x24", "source": "Toggles - Switches/Light/Content Area/3 Rg"},
-     {"name": "checkbox.box.regular", "value": "16x16", "source": "Toggles - Checkboxes/Light/Content Area/3 Rg"}
-    ],
-    "font": {"family": "SF Pro", "fallback": ["-apple-system", "BlinkMacSystemFont", "system-ui"], "weights": {"regular": "SFPro-Regular", "medium": "SFPro-Medium", "semibold": "SFPro-Semibold"}}
-   },
-   "dark": {
-    "tokens": [],
+  "schemaVersion": 1,
+  "project": "landscape",
+  "skin": "hig",
+  "state": "pending-baseline",
+  "pendingReason": "设计基准 HTML 已产出（design-baseline/hig-*.html 四份）；仍未完成：P2 实测（render 段）、配色令牌、实现侧 selectors。",
+  "standard": {
+    "name": "DPP-1.0",
+    "version": "1.6.5",
+    "checkedAt": "2026-12-05",
+    "checkResult": "已是最新（落后 0 提交）"
+  },
+  "kit": {
+    "name": "Apple Design Resources — macOS 27 UI Kit",
+    "version": "macOS 27 (Sketch 2026.3.1)",
+    "source": "https://www.sketch.com/s/57153a31-3379-4737-8ac6-dbfd6525f052",
+    "sourceSha256": "见 design/hig-kit-values.json 的 sourceSha256",
+    "valuesFile": "design/hig-kit-values.json",
+    "mapping": "pt -> px 1:1（用户已确认）",
+    "tierNote": "HIG 的 Mn/Sm/Rg/Lg/XL 五档不是 M3 的密度开关，是控件尺寸档，只按控件用途选一档，不做全局密度切换"
+  },
+  "scope": {
+    "themes": ["light", "dark"],
+    "breakpoints": ["1440", "1100"],
+    "excluded": ["390 窄屏（本期声明不在范围）"]
+  },
+  "themes": {
+    "hig": {
+      "light": {
+        "tokens": [
+          {
+            "name": "control.height.regular",
+            "value": 24,
+            "source": "button.push.regular / field.text.regular"
+          },
+          {
+            "name": "control.height.small",
+            "value": 20,
+            "source": "button.push.small / field.text.small"
+          },
+          {
+            "name": "control.height.mini",
+            "value": 16,
+            "source": "button.push.mini / field.text.mini"
+          },
+          {
+            "name": "control.height.large",
+            "value": 28,
+            "source": "field.text.large"
+          },
+          {
+            "name": "control.height.xlarge",
+            "value": 36,
+            "source": "field.text.xlarge"
+          },
+          {
+            "name": "radius.control.mini",
+            "value": 4,
+            "source": "Text Fields/Light/1 Mn Focus Ring"
+          },
+          {
+            "name": "radius.control.small",
+            "value": 5,
+            "source": "Text Fields/Light/2 Sm Focus Ring"
+          },
+          {
+            "name": "radius.control.regular",
+            "value": 6,
+            "source": "Text Fields/Light/3 Rg Focus Ring"
+          },
+          {
+            "name": "radius.control.large",
+            "value": 7,
+            "source": "Text Fields/Light/4 Lg Focus Ring"
+          },
+          {
+            "name": "radius.control.xlarge",
+            "value": 9,
+            "source": "Text Fields/Light/5 XL Focus Ring"
+          },
+          {
+            "name": "radius.pill",
+            "value": "9999px",
+            "source": "Search Fields/Light/3 Rg Focus Ring（FLT_MAX 完全圆角）"
+          },
+          {
+            "name": "text.control.mini",
+            "value": 10,
+            "lineHeight": 13,
+            "source": "Control Labels 10/13"
+          },
+          {
+            "name": "text.control.small",
+            "value": 11,
+            "lineHeight": 14,
+            "source": "Control Labels 11/14"
+          },
+          {
+            "name": "text.control.regular",
+            "value": 13,
+            "lineHeight": 16,
+            "source": "Control Labels 13/16（942 处）"
+          },
+          {
+            "name": "text.body",
+            "value": 15,
+            "lineHeight": 20,
+            "source": "15/20（48 处）"
+          },
+          {
+            "name": "text.title",
+            "value": 17,
+            "lineHeight": 22,
+            "source": "17/22"
+          },
+          {
+            "name": "text.largeTitle",
+            "value": 24,
+            "lineHeight": 36,
+            "source": "24/36（68 处）"
+          },
+          {
+            "name": "sidebar.width",
+            "value": 256,
+            "source": "Sidebars/Light/Examples/Active/Medium"
+          },
+          {
+            "name": "switch.size",
+            "value": "54x24",
+            "source": "Toggles - Switches/Light/Content Area/3 Rg"
+          },
+          {
+            "name": "checkbox.box.regular",
+            "value": "16x16",
+            "source": "Toggles - Checkboxes/Light/Content Area/3 Rg"
+          }
+        ],
+        "font": {
+          "family": "SF Pro",
+          "fallback": ["-apple-system", "BlinkMacSystemFont", "system-ui"],
+          "weights": {
+            "regular": "SFPro-Regular",
+            "medium": "SFPro-Medium",
+            "semibold": "SFPro-Semibold"
+          }
+        }
+      },
+      "dark": {
+        "tokens": [],
+        "status": "pending-baseline",
+        "reason": "kit 的 Dark 页与 Light 页同结构，尺寸/圆角同值可复用；颜色令牌需设计稿定稿后实测补入"
+      },
+      "colors": {
+        "status": "pending-baseline",
+        "reason": "kit 提供的是主题色块与 Material 层，未做本项目配色；按用户偏好不默认上紫，需定稿设计稿确定配色后再填"
+      }
+    }
+  },
+  "icons": {
+    "set": "Lucide",
+    "version": "1.87.0",
+    "license": "ISC",
+    "source": "https://cdn.jsdelivr.net/npm/lucide-static@1.87.0/icons/",
+    "vendoredAt": "design/icons/lucide-1.87.0/",
+    "registry": "design/icons/icons.gen.json",
+    "spec": "design/icons/ICON-SPEC.md",
+    "grid": 24,
+    "stroke": 2,
+    "size": 16,
+    "strokeLinecap": "round",
+    "strokeLinejoin": "round",
+    "opacity": { "idle": 0.75, "hover": 0.9, "active": 1 },
+    "rule": "页面内只允许出现本登记表注入的 .i 图标；settings 角色固定齿轮；禁止手写 path、禁止混用其它图标集（含 @vicons/material）"
+  },
+  "structure": {
+    "shell": "左侧 rail（256 展开 / 96 图标轨）+ 右侧内容区；rail 与内容区同层级，不因皮肤增删 wrapper",
+    "density": "控件档由控件用途决定（常规交互用 regular，密集表格内用 small），不做全局密度切换",
+    "rowCard": "连接表行卡圆角画在 ::before，真实行保持整宽（DPP P5）",
+    "hitArea": "可点击行不低于 32px；表格行高若低于 32，点击热区用上下各留 4px 的透明扩展，不得改行高"
+  },
+  "render": {
     "status": "pending-baseline",
-    "reason": "kit 的 Dark 页与 Light 页同结构，尺寸/圆角同值可复用；颜色令牌需设计稿定稿后实测补入"
-   },
-   "colors": {
-    "status": "pending-baseline",
-    "reason": "kit 提供的是主题色块与 Material 层，未做本项目配色；按用户偏好不默认上紫，需定稿设计稿确定配色后再填"
-   }
-  }
- },
- "icons": {
-  "set": "Lucide",
-  "version": "1.87.0",
-  "license": "ISC",
-  "source": "https://cdn.jsdelivr.net/npm/lucide-static@1.87.0/icons/",
-  "vendoredAt": "design/icons/lucide-1.87.0/",
-  "registry": "design/icons/icons.gen.json",
-  "spec": "design/icons/ICON-SPEC.md",
-  "grid": 24,
-  "stroke": 2,
-  "size": 16,
-  "strokeLinecap": "round",
-  "strokeLinejoin": "round",
-  "opacity": {"idle": 0.75, "hover": 0.9, "active": 1},
-  "rule": "页面内只允许出现本登记表注入的 .i 图标；settings 角色固定齿轮；禁止手写 path、禁止混用其它图标集（含 @vicons/material）"
- },
- "structure": {
-  "shell": "左侧 rail（256 展开 / 96 图标轨）+ 右侧内容区；rail 与内容区同层级，不因皮肤增删 wrapper",
-  "density": "控件档由控件用途决定（常规交互用 regular，密集表格内用 small），不做全局密度切换",
-  "rowCard": "连接表行卡圆角画在 ::before，真实行保持整宽（DPP P5）",
-  "hitArea": "可点击行不低于 32px；表格行高若低于 32，点击热区用上下各留 4px 的透明扩展，不得改行高"
- },
- "render": {
-  "status": "pending-baseline",
-  "reason": "无定稿设计 HTML，P2 未执行，render 段为空；不得手填"
- },
- "deviations": [
-  {"id": "D-HIG-01", "subject": "按钮圆角", "reason": "kit 未覆盖：按钮 symbolMaster 内只有 Label 文本层，圆角落在 master 的 fill 上，Sketch 不存该值", "proposed": {"regular": 6, "small": 5, "mini": 4}, "approvedBy": "用户", "approvedAt": "2026-12-05"},
-  {"id": "D-HIG-02", "subject": "分段控件圆角", "reason": "kit 未覆盖：分段控件由 Segment 母版（只有文本）与 Separator（r=1）拼成，外框圆角未编码", "proposed": {"mini": 4, "small": 5, "regular": 6, "large": 7, "xlarge": 9}, "approvedBy": "用户", "approvedAt": "2026-12-05"},
-  {"id": "D-HIG-03", "subject": "复选框 mini/small 圆角", "reason": "kit 未覆盖：12×12 与 14×14 尺寸无任何带圆角的形状图层，阶梯表里也没有这两档证据", "proposed": null, "approvedBy": "用户", "approvedAt": "2026-12-05", "note": "确认不拟值、不实施"}
- ]
+    "reason": "无定稿设计 HTML，P2 未执行，render 段为空；不得手填"
+  },
+  "deviations": [
+    {
+      "id": "D-HIG-01",
+      "subject": "按钮圆角",
+      "reason": "kit 未覆盖：按钮 symbolMaster 内只有 Label 文本层，圆角落在 master 的 fill 上，Sketch 不存该值",
+      "proposed": { "regular": 6, "small": 5, "mini": 4 },
+      "approvedBy": "用户",
+      "approvedAt": "2026-12-05"
+    },
+    {
+      "id": "D-HIG-02",
+      "subject": "分段控件圆角",
+      "reason": "kit 未覆盖：分段控件由 Segment 母版（只有文本）与 Separator（r=1）拼成，外框圆角未编码",
+      "proposed": {
+        "mini": 4,
+        "small": 5,
+        "regular": 6,
+        "large": 7,
+        "xlarge": 9
+      },
+      "approvedBy": "用户",
+      "approvedAt": "2026-12-05"
+    },
+    {
+      "id": "D-HIG-03",
+      "subject": "复选框 mini/small 圆角",
+      "reason": "kit 未覆盖：12×12 与 14×14 尺寸无任何带圆角的形状图层，阶梯表里也没有这两档证据",
+      "proposed": null,
+      "approvedBy": "用户",
+      "approvedAt": "2026-12-05",
+      "note": "确认不拟值、不实施"
+    }
+  ]
 }

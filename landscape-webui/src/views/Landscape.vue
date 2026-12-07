@@ -41,7 +41,9 @@ function loadCards(): CardId[] {
     if (!raw) return [...DEFAULT_CARDS];
     const list = JSON.parse(raw);
     if (!Array.isArray(list)) return [...DEFAULT_CARDS];
-    const ids = list.filter((id: string) => CARDS.some((c) => c.id === id)) as CardId[];
+    const ids = list.filter((id: string) =>
+      CARDS.some((c) => c.id === id),
+    ) as CardId[];
     return ids.length ? ids : [...DEFAULT_CARDS];
   } catch {
     return [...DEFAULT_CARDS];
@@ -131,7 +133,9 @@ function removeCard(id: CardId) {
           :type="editing ? 'primary' : 'default'"
           @click="editing = !editing"
         >
-          <template #icon><n-icon :component="editing ? Close : Edit" /></template>
+          <template #icon
+            ><n-icon :component="editing ? Close : Edit"
+          /></template>
           {{ editing ? "完成" : "编辑卡片" }}
         </n-button>
         <n-button
@@ -142,7 +146,9 @@ function removeCard(id: CardId) {
           aria-controls="overview-cards"
           @click="showDetails = !showDetails"
         >
-          {{ showDetails ? t("common.hide_details") : t("common.show_details") }}
+          {{
+            showDetails ? t("common.hide_details") : t("common.show_details")
+          }}
           <template #icon>
             <n-icon :component="showDetails ? ChevronUp : ChevronDown" />
           </template>
@@ -230,7 +236,11 @@ function removeCard(id: CardId) {
   cursor: pointer;
 }
 .card-remove:hover {
-  background: color-mix(in srgb, var(--m3-error, #b3261e) 16%, var(--m3-surface-lowest));
+  background: color-mix(
+    in srgb,
+    var(--m3-error, #b3261e) 16%,
+    var(--m3-surface-lowest)
+  );
   color: var(--m3-error, #b3261e);
 }
 .overview-empty {

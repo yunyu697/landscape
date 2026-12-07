@@ -190,9 +190,7 @@ mod tests {
         db.execute_unprepared("PRAGMA foreign_keys = ON").await.unwrap();
         // 正式迁移链里 flow_configs 已在更早的迁移建好；单测只补一个最小父表，
         // 否则 SQLite 在开启外键时拒绝创建引用不存在表的 system_flow。
-        db.execute_unprepared("CREATE TABLE flow_configs (id TEXT PRIMARY KEY)")
-            .await
-            .unwrap();
+        db.execute_unprepared("CREATE TABLE flow_configs (id TEXT PRIMARY KEY)").await.unwrap();
         let manager = SchemaManager::new(&db);
         Migration.up(&manager).await.unwrap();
         let conn = manager.get_connection();
@@ -225,8 +223,8 @@ mod tests {
             .await
             .is_err());
         // readonly 固定为 1
-        assert!(conn
-            .execute_unprepared(
+        assert!(
+            conn.execute_unprepared(
                 "INSERT INTO app_wiring (
                     wiring_id, app_id, wiring_kind, iface_name, subnet, link_id,
                     mixed_port, controller_port, dns_port, dns_upstream, state,
@@ -235,19 +233,18 @@ mod tests {
                     'l2', 7892, 9096, 1054, '127.0.0.1:53', 'reserved', 1, 1, 0)"
             )
             .await
-            .is_err());
+            .is_err()
+        );
         // 未知状态拒绝
-        assert!(conn
-            .execute_unprepared(
+        assert!(
+            conn.execute_unprepared(
                 "UPDATE scope_ownership SET state = 'bogus' WHERE scope_id = 's1'"
             )
             .await
-            .is_err());
+            .is_err()
+        );
 
         Migration.down(&manager).await.unwrap();
-        assert!(conn
-            .execute_unprepared(WIRING)
-            .await
-            .is_err());
+        assert!(conn.execute_unprepared(WIRING).await.is_err());
     }
 }

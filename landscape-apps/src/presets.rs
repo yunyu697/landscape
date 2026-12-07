@@ -32,10 +32,7 @@ pub fn scenes() -> Vec<SceneDef> {
             id: SceneId::Smart,
             name_zh: "智能分流",
             desc_zh: "国内网站和 App 直连，境外走代理。绝大多数家庭的推荐选择。",
-            rules: vec![
-                "GEOSITE,cn,DIRECT",
-                "GEOIP,CN,DIRECT",
-            ],
+            rules: vec!["GEOSITE,cn,DIRECT", "GEOIP,CN,DIRECT"],
             fallback: PolicyTarget::Auto,
         },
         SceneDef {
@@ -56,41 +53,28 @@ pub fn scenes() -> Vec<SceneDef> {
             id: SceneId::Media,
             name_zh: "流媒体优先",
             desc_zh: "在智能分流基础上，Netflix、Disney+、YouTube 等走流媒体专用出口。",
-            rules: vec![
-                "GEOSITE,cn,DIRECT",
-                "GEOIP,CN,DIRECT",
-            ],
+            rules: vec!["GEOSITE,cn,DIRECT", "GEOIP,CN,DIRECT"],
             fallback: PolicyTarget::Auto,
         },
         SceneDef {
             id: SceneId::Ai,
             name_zh: "AI 服务优先",
             desc_zh: "在智能分流基础上，OpenAI、Claude、Gemini 等固定走 AI 专用出口。",
-            rules: vec![
-                "GEOSITE,cn,DIRECT",
-                "GEOIP,CN,DIRECT",
-            ],
+            rules: vec!["GEOSITE,cn,DIRECT", "GEOIP,CN,DIRECT"],
             fallback: PolicyTarget::Auto,
         },
         SceneDef {
             id: SceneId::Gaming,
             name_zh: "游戏低延迟",
             desc_zh: "在智能分流基础上，游戏平台与语音流量直连，减少中转绕路。",
-            rules: vec![
-                "GEOSITE,cn,DIRECT",
-                "GEOIP,CN,DIRECT",
-                "GEOSITE,category-games,DIRECT",
-            ],
+            rules: vec!["GEOSITE,cn,DIRECT", "GEOIP,CN,DIRECT", "GEOSITE,category-games,DIRECT"],
             fallback: PolicyTarget::Auto,
         },
     ]
 }
 
 pub fn scene_def(id: SceneId) -> SceneDef {
-    scenes()
-        .into_iter()
-        .find(|s| s.id == id)
-        .expect("every SceneId has a definition")
+    scenes().into_iter().find(|s| s.id == id).expect("every SceneId has a definition")
 }
 
 #[derive(Debug, Clone)]

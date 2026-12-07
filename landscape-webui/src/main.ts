@@ -33,7 +33,11 @@ pinia.use(piniaPluginPersistedstate);
 createApp(App).use(i18n).use(pinia).use(router).mount("#app");
 
 // PWA：仅在生产环境的 http(s) 页面注册，避免 dev 缓存干扰。
-if (import.meta.env.PROD && "serviceWorker" in navigator && location.protocol.startsWith("http")) {
+if (
+  import.meta.env.PROD &&
+  "serviceWorker" in navigator &&
+  location.protocol.startsWith("http")
+) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => {
       /* 离线能力不可用时不影响主流程 */

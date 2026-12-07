@@ -23,7 +23,10 @@ let last_error_toast = { message: "", at: 0 };
 function notifyError(message: string) {
   if (!window.$message) return;
   const now = Date.now();
-  if (message === last_error_toast.message && now - last_error_toast.at < 2000) {
+  if (
+    message === last_error_toast.message &&
+    now - last_error_toast.at < 2000
+  ) {
     return;
   }
   last_error_toast = { message, at: now };

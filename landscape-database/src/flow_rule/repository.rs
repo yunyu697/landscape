@@ -90,14 +90,9 @@ impl FlowConfigRepository {
         let _guard = FLOW_ID_ALLOC_LOCK.lock().await;
 
         let max = self.list().await?.into_iter().map(|c| c.flow_id).max().unwrap_or(0);
-        let next = max
-            .checked_add(1)
-            .filter(|id| *id <= MAX_FLOW_ID)
-            .ok_or_else(|| {
-                DbError::Internal(format!(
-                    "flow_id space exhausted: max allocatable is {MAX_FLOW_ID}"
-                ))
-            })?;
+        let next = max.checked_add(1).filter(|id| *id <= MAX_FLOW_ID).ok_or_else(|| {
+            DbError::Internal(format!("flow_id space exhausted: max allocatable is {MAX_FLOW_ID}"))
+        })?;
 
         config.flow_id = next;
         self.checked_upsert(config).await
@@ -547,7 +542,13 @@ mod allocator_tests {
         for _ in 0..16 {
             let provider = provider.clone();
             handles.push(tokio::spawn(async move {
-                provider.flow_rule_store().create_with_next_flow_id(flow()).await.unwrap().new.flow_id
+                provider
+                    .flow_rule_store()
+                    .create_with_next_flow_id(flow())
+                    .await
+                    .unwrap()
+                    .new
+                    .flow_id
             }));
         }
 

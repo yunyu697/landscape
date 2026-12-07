@@ -64,7 +64,8 @@ export default {
     delete_btn: "Delete",
     create_pppd: "Add PPPoE connection",
     edit_pppd: "Edit PPPoE config",
-    delete_bridge: "Delete this bridge? All attached interfaces will be detached.",
+    delete_bridge:
+      "Delete this bridge? All attached interfaces will be detached.",
     delete_success: "Deleted successfully",
     delete_failed: "Delete failed",
     perm_mac: "Permanent MAC",
@@ -83,7 +84,8 @@ export default {
     disable_boot: "Disable at boot",
     change_zone: "Change zone",
     detach_title: "Disconnect bridge member",
-    detach_content: "Remove {child} from bridge {bridge}. The interface itself is kept and can be attached again from the topology.",
+    detach_content:
+      "Remove {child} from bridge {bridge}. The interface itself is kept and can be attached again from the topology.",
     detach_confirm: "Disconnect",
     detach_bridge_only: "Only bridge-to-port links can be disconnected here",
     detach_not_member: "This link is not a bridge membership relation",

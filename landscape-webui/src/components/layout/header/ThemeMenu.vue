@@ -17,7 +17,9 @@ const themeMode = computed<HigThemeMode>(() => store.themeMode);
 const bg = useLoginBgStore();
 const bgCfg = computed(() => bg.cfg);
 const bgHint = computed(() => {
-  const hintKey = LOGIN_BG_MODES.find((m) => m.id === bgCfg.value.mode)?.hintKey;
+  const hintKey = LOGIN_BG_MODES.find(
+    (m) => m.id === bgCfg.value.mode,
+  )?.hintKey;
   return hintKey ? t(hintKey) : "";
 });
 
@@ -54,7 +56,14 @@ function paintPreview() {
 }
 
 watch(
-  () => [showPanel.value, bgCfg.value.mode, bgCfg.value.density, bgCfg.value.speed, bgCfg.value.lines, bgCfg.value.glow],
+  () => [
+    showPanel.value,
+    bgCfg.value.mode,
+    bgCfg.value.density,
+    bgCfg.value.speed,
+    bgCfg.value.lines,
+    bgCfg.value.glow,
+  ],
   () => {
     if (showPanel.value) requestAnimationFrame(paintPreview);
   },
@@ -105,7 +114,9 @@ onBeforeUnmount(() => stopLoginBackdrop());
       <section class="panel-section">
         <p class="label label-row">
           <span>{{ t("common.theme.login_bg") }}</span>
-          <span class="saving" v-if="bg.saving">{{ t("common.theme.saving") }}</span>
+          <span class="saving" v-if="bg.saving">{{
+            t("common.theme.saving")
+          }}</span>
         </p>
         <div class="bg-modes">
           <button
@@ -123,22 +134,54 @@ onBeforeUnmount(() => stopLoginBackdrop());
         <template v-if="bgCfg.mode !== 'off'">
           <label class="slider-row">
             <span>{{ t("common.theme.density") }}</span>
-            <input v-model.number="bg.cfg.density" type="range" min="0.3" max="2" step="0.1" @change="commitBg" />
+            <input
+              v-model.number="bg.cfg.density"
+              type="range"
+              min="0.3"
+              max="2"
+              step="0.1"
+              @change="commitBg"
+            />
             <em>{{ bgCfg.density.toFixed(1) }}×</em>
           </label>
           <label class="slider-row">
             <span>{{ t("common.theme.speed") }}</span>
-            <input v-model.number="bg.cfg.speed" type="range" min="0" max="2" step="0.1" @change="commitBg" />
-            <em>{{ bgCfg.speed === 0 ? t("common.theme.still") : bgCfg.speed.toFixed(1) + "×" }}</em>
+            <input
+              v-model.number="bg.cfg.speed"
+              type="range"
+              min="0"
+              max="2"
+              step="0.1"
+              @change="commitBg"
+            />
+            <em>{{
+              bgCfg.speed === 0
+                ? t("common.theme.still")
+                : bgCfg.speed.toFixed(1) + "×"
+            }}</em>
           </label>
           <label class="slider-row">
             <span>{{ t("common.theme.lines") }}</span>
-            <input v-model.number="bg.cfg.lines" type="range" min="0" max="1.6" step="0.1" @change="commitBg" />
+            <input
+              v-model.number="bg.cfg.lines"
+              type="range"
+              min="0"
+              max="1.6"
+              step="0.1"
+              @change="commitBg"
+            />
             <em>{{ bgCfg.lines.toFixed(1) }}</em>
           </label>
           <label class="slider-row">
             <span>{{ t("common.theme.glow") }}</span>
-            <input v-model.number="bg.cfg.glow" type="range" min="0" max="2" step="0.1" @change="commitBg" />
+            <input
+              v-model.number="bg.cfg.glow"
+              type="range"
+              min="0"
+              max="2"
+              step="0.1"
+              @change="commitBg"
+            />
             <em>{{ bgCfg.glow.toFixed(1) }}</em>
           </label>
         </template>
@@ -149,17 +192,39 @@ onBeforeUnmount(() => stopLoginBackdrop());
 
 <style scoped>
 /* 数值依据：DPP-1.0 / HIG 合同（面板内控件 24 高、圆角 6、字号 11/13/17、胶囊只用于状态） */
-.hig-theme-panel { width: 320px; padding: 16px; color: var(--hig-text); }
-.hig-theme-panel h3 { margin: 0 0 12px; font-size: 17px; line-height: 22px; font-weight: 600; }
+.hig-theme-panel {
+  width: 320px;
+  padding: 16px;
+  color: var(--hig-text);
+}
+.hig-theme-panel h3 {
+  margin: 0 0 12px;
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 600;
+}
 /* 两段之间用分隔线断开：外观 ≠ 登录页背景，避免「关闭」被读成关掉面板（AUD-13）。 */
 .panel-section {
   margin-top: 12px;
   padding-top: 12px;
   border-top: 0.5px solid var(--hig-separator);
 }
-.hig-theme-panel .label { margin: 14px 0 6px; font-size: 11px; line-height: 13px; font-weight: 500; color: var(--hig-text2); }
-.label-row { display: flex; align-items: center; justify-content: space-between; }
-.saving { font-size: 11px; color: var(--hig-text3); }
+.hig-theme-panel .label {
+  margin: 14px 0 6px;
+  font-size: 11px;
+  line-height: 13px;
+  font-weight: 500;
+  color: var(--hig-text2);
+}
+.label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.saving {
+  font-size: 11px;
+  color: var(--hig-text3);
+}
 
 .mode-seg {
   display: grid;
@@ -179,12 +244,24 @@ onBeforeUnmount(() => stopLoginBackdrop());
   cursor: pointer;
   font-size: 13px;
   font-weight: 500;
-  transition: background-color .15s ease, color .15s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
-.mode-seg button:hover { background: var(--hig-hover); color: var(--hig-text); }
-.mode-seg button.on { background: var(--hig-selected); color: var(--hig-accent); }
+.mode-seg button:hover {
+  background: var(--hig-hover);
+  color: var(--hig-text);
+}
+.mode-seg button.on {
+  background: var(--hig-selected);
+  color: var(--hig-accent);
+}
 
-.bg-modes { display: flex; flex-wrap: wrap; gap: 6px; }
+.bg-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .bg-modes button {
   height: 24px;
   padding: 0 8px;
@@ -194,11 +271,26 @@ onBeforeUnmount(() => stopLoginBackdrop());
   color: var(--hig-text2);
   font-size: 11px;
   cursor: pointer;
-  transition: background-color .15s ease, color .15s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
-.bg-modes button:hover { background: var(--hig-hover); color: var(--hig-text); }
-.bg-modes button.on { background: var(--hig-selected); border-color: transparent; color: var(--hig-accent); font-weight: 500; }
-.hint { margin: 8px 0 4px; font-size: 11px; line-height: 1.45; color: var(--hig-text3); }
+.bg-modes button:hover {
+  background: var(--hig-hover);
+  color: var(--hig-text);
+}
+.bg-modes button.on {
+  background: var(--hig-selected);
+  border-color: transparent;
+  color: var(--hig-accent);
+  font-weight: 500;
+}
+.hint {
+  margin: 8px 0 4px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--hig-text3);
+}
 
 .preview {
   display: block;
@@ -219,8 +311,37 @@ onBeforeUnmount(() => stopLoginBackdrop());
   font-size: 11px;
   color: var(--hig-text2);
 }
-.slider-row em { font-style: normal; text-align: right; color: var(--hig-text3); font-variant-numeric: tabular-nums; }
-.slider-row input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 3px; border-radius: 999px; background: var(--hig-separator); outline: none; }
-.slider-row input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--hig-accent); cursor: pointer; border: 0; }
-.slider-row input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--hig-accent); cursor: pointer; }
+.slider-row em {
+  font-style: normal;
+  text-align: right;
+  color: var(--hig-text3);
+  font-variant-numeric: tabular-nums;
+}
+.slider-row input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--hig-separator);
+  outline: none;
+}
+.slider-row input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--hig-accent);
+  cursor: pointer;
+  border: 0;
+}
+.slider-row input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--hig-accent);
+  cursor: pointer;
+}
 </style>

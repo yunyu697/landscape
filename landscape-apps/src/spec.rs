@@ -137,7 +137,9 @@ pub fn spec(id: AppId) -> AppSpec {
             probes: vec![
                 ProbeSpec { key: "login", label: "是否已登录".into() },
                 ProbeSpec { key: "peers", label: "在线设备数".into() },
-                ProbeSpec { key: "ping", label: "能否连通一个对端".into() },
+                ProbeSpec {
+                    key: "ping", label: "能否连通一个对端".into()
+                },
             ],
         },
     }
@@ -157,7 +159,11 @@ fn proxy_spec(id: AppId, name: &'static str, port: u16) -> AppSpec {
         }],
         scenes: crate::presets::scenes()
             .into_iter()
-            .map(|s| SceneSpec { id: scene_key(s.id), name: s.name_zh, desc: s.desc_zh })
+            .map(|s| SceneSpec {
+                id: scene_key(s.id),
+                name: s.name_zh,
+                desc: s.desc_zh,
+            })
             .collect(),
         slots: vec![
             SlotSpec {
@@ -182,10 +188,18 @@ fn proxy_spec(id: AppId, name: &'static str, port: u16) -> AppSpec {
             },
         ],
         probes: vec![
-            ProbeSpec { key: "egress", label: format!("出口可用（127.0.0.1:{port}）") },
+            ProbeSpec {
+                key: "egress",
+                label: format!("出口可用（127.0.0.1:{port}）"),
+            },
             ProbeSpec { key: "location", label: "出口位置".into() },
-            ProbeSpec { key: "split_cn", label: "国内域名直连".into() },
-            ProbeSpec { key: "split_global", label: "境外域名走代理".into() },
+            ProbeSpec {
+                key: "split_cn", label: "国内域名直连".into()
+            },
+            ProbeSpec {
+                key: "split_global",
+                label: "境外域名走代理".into(),
+            },
         ],
     }
 }

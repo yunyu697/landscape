@@ -80,4 +80,6 @@ writeFileSync(
   ),
   "utf8",
 );
-console.log(`[ok] icons.gen.json (${Object.keys(icons).length} roles, vendored svg ${readdirSync(dir).length})`);
+console.log(
+  `[ok] icons.gen.json (${Object.keys(icons).length} roles, vendored svg ${readdirSync(dir).length})`,
+);

@@ -21,13 +21,13 @@ pub mod singbox;
 pub mod spec;
 pub mod tailscale;
 
-pub use compile::{compile_mihomo, preview, CompileOutput, PreviewSummary};
+pub use compile::{CompileOutput, PreviewSummary, compile_mihomo, preview};
 pub use model::*;
-pub use presets::{fixes, rule_sets, scenes, FixDef, RuleSetDef, SceneDef};
-pub use singbox::{compile_singbox, SingBoxOutput};
-pub use runtime::{probe_defs, spec as runtime_spec, unit_file, Archive, RuntimeSpec};
+pub use presets::{FixDef, RuleSetDef, SceneDef, fixes, rule_sets, scenes};
+pub use runtime::{Archive, RuntimeSpec, probe_defs, spec as runtime_spec, unit_file};
+pub use singbox::{SingBoxOutput, compile_singbox};
 pub use spec::{AppId, AppSpec};
-pub use tailscale::{plan as tailscale_plan, TailscalePlan, TailscaleProfile};
+pub use tailscale::{TailscalePlan, TailscaleProfile, plan as tailscale_plan};
 
 /// 各应用在配置目录下的位置（相对 `/root/.landscape-router/apps`）。
 pub fn app_dir(kind: &str) -> String {

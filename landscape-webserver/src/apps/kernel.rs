@@ -18,17 +18,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use landscape_apps::runtime::Archive;
 use landscape_apps::AppId;
+use landscape_apps::runtime::Archive;
 use landscape_database::update_job::update_jobs::entity::{
     ActiveModel as UpdateJobActiveModel, Column as UpdateJobColumn, Entity as UpdateJobEntity,
 };
 use once_cell::sync::{Lazy, OnceCell};
-use sea_orm::{
-    ActiveValue, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, Set,
-};
+use sea_orm::{ActiveValue, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::{impact, runtime};
@@ -324,8 +322,9 @@ fn same_version(a: &str, b: &str) -> bool {
     }
 }
 
-static JOBS: Lazy<Mutex<HashMap<&'static str, Arc<Mutex<JobState>>>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
+type JobHandles = Lazy<Mutex<HashMap<&'static str, Arc<Mutex<JobState>>>>>;
+
+static JOBS: JobHandles = Lazy::new(|| Mutex::new(HashMap::new()));
 
 fn handle(id: AppId) -> Arc<Mutex<JobState>> {
     let mut m = JOBS.lock().unwrap();
@@ -399,10 +398,7 @@ pub fn maintenance_block(id: AppId) -> Option<(String, String)> {
 // ---------------------------------------------------------------- 路径与落盘
 
 fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 fn cache_file(id: AppId) -> PathBuf {
@@ -463,9 +459,7 @@ fn db_progress(v: u32) -> i32 {
 }
 
 fn job_id_of(id: AppId, s: &JobState) -> String {
-    s.job_id
-        .clone()
-        .unwrap_or_else(|| format!("{}-legacy-{}", id.key(), s.started_at))
+    s.job_id.clone().unwrap_or_else(|| format!("{}-legacy-{}", id.key(), s.started_at))
 }
 
 fn job_row(id: AppId, s: &JobState) -> UpdateJobActiveModel {
@@ -600,7 +594,9 @@ fn load_job(id: AppId) -> Option<JobState> {
                 s.stage = "failed".into();
                 s.progress = s.progress.min(99);
                 s.finished_at = Some(now_secs());
-                s.error = Some("面板重启或进程退出发生在停服/替换之前，作业已中止，可直接重新执行".into());
+                s.error = Some(
+                    "面板重启或进程退出发生在停服/替换之前，作业已中止，可直接重新执行".into(),
+                );
                 s.message = "作业中断（停服前）".into();
             }
             RestartAction::Reconcile => {
@@ -777,7 +773,6 @@ fn sha256_file(path: &Path) -> Option<String> {
     std::fs::read(path).ok().map(|b| sha256_hex(&b))
 }
 
-
 // ---------------------------------------------------------------- 上游版本
 
 async fn fetch_json(path: &str, secs: u64) -> Result<String, String> {
@@ -794,7 +789,11 @@ async fn fetch_json(path: &str, secs: u64) -> Result<String, String> {
                 if head.starts_with('{') || head.starts_with('[') {
                     return Ok(body);
                 }
-                last = format!("{} 返回的不是 JSON：{}", url, head.chars().take(100).collect::<String>());
+                last = format!(
+                    "{} 返回的不是 JSON：{}",
+                    url,
+                    head.chars().take(100).collect::<String>()
+                );
             }
             Err(e) => last = e,
         }
@@ -846,10 +845,7 @@ fn read_cache(id: AppId) -> serde_json::Map<String, Value> {
 
 fn write_cache(id: AppId, ch: Channel, rel: &Release) {
     let mut m = read_cache(id);
-    m.insert(
-        ch.as_str().to_string(),
-        serde_json::to_value(rel).unwrap_or(Value::Null),
-    );
+    m.insert(ch.as_str().to_string(), serde_json::to_value(rel).unwrap_or(Value::Null));
     let path = cache_file(id);
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -928,7 +924,8 @@ pub async fn fetch_release_ex(
                 if let Some(hint) = api_error_hint(&body) {
                     return Err(hint);
                 }
-                let v: Value = serde_json::from_str(&body).map_err(|e| format!("解析 release 失败：{e}"))?;
+                let v: Value =
+                    serde_json::from_str(&body).map_err(|e| format!("解析 release 失败：{e}"))?;
                 parse_release(&v).ok_or_else(|| "release 结构不认识".to_string())
             }
             Channel::Preview => {
@@ -936,7 +933,8 @@ pub async fn fetch_release_ex(
                 if let Some(hint) = api_error_hint(&body) {
                     return Err(hint);
                 }
-                let arr: Vec<Value> = serde_json::from_str(&body).map_err(|e| format!("解析 releases 失败：{e}"))?;
+                let arr: Vec<Value> =
+                    serde_json::from_str(&body).map_err(|e| format!("解析 releases 失败：{e}"))?;
                 arr.iter()
                     .find(|v| {
                         v["prerelease"].as_bool().unwrap_or(false)
@@ -955,9 +953,7 @@ pub async fn fetch_release_ex(
             write_cache(id, ch, &rel);
             Ok((rel, true, None))
         }
-        Err(e) => cached
-            .map(|(c, _)| (c, false, Some(e.clone())))
-            .ok_or(e),
+        Err(e) => cached.map(|(c, _)| (c, false, Some(e.clone()))).ok_or(e),
     }
 }
 
@@ -989,8 +985,7 @@ fn cpu_supports_x86_64_v3() -> bool {
         return true;
     };
     let need = ["avx", "avx2", "bmi1", "bmi2", "fma", "movbe", "f16c"];
-    need.iter()
-        .all(|f| line.split_whitespace().any(|x| x == *f))
+    need.iter().all(|f| line.split_whitespace().any(|x| x == *f))
 }
 
 /// 从发布资产里挑本机要下的那个。
@@ -1031,7 +1026,9 @@ fn pick_asset_variant(id: AppId, rel: &Release, want_compatible: bool) -> Option
                     20
                 };
                 if n == format!("mihomo-linux-{arch}-{variant}{tag}.gz").to_ascii_lowercase() {
-                } else if n == format!("mihomo-linux-{arch}-{variant}v1-{tag}.gz").to_ascii_lowercase() {
+                } else if n
+                    == format!("mihomo-linux-{arch}-{variant}v1-{tag}.gz").to_ascii_lowercase()
+                {
                     score -= 10;
                 } else {
                     score -= 50;
@@ -1045,11 +1042,7 @@ fn pick_asset_variant(id: AppId, rel: &Release, want_compatible: bool) -> Option
                 {
                     continue;
                 }
-                if n.contains(&format!("-linux-{arch}.tar.gz")) {
-                    90
-                } else {
-                    50
-                }
+                if n.contains(&format!("-linux-{arch}.tar.gz")) { 90 } else { 50 }
             }
             AppId::Tailscale => continue,
         };
@@ -1072,19 +1065,14 @@ fn needs_compatible(err: &str) -> bool {
 /// `mihomo-linux-amd64-alpha-faf5a5e.gz`（没有数字版本），只能取短哈希，
 /// 而 `-v` 输出形如 `Mihomo Meta v1.19.34-alpha-faf5a5e` —— 哈希能对上。
 fn describe_asset(name: &str, fallback: &str) -> String {
-    pick_version(name)
-        .or_else(|| alpha_tag(name))
-        .unwrap_or_else(|| fallback.to_string())
+    pick_version(name).or_else(|| alpha_tag(name)).unwrap_or_else(|| fallback.to_string())
 }
 
 fn alpha_tag(name: &str) -> Option<String> {
     let lower = name.to_ascii_lowercase();
     let (i, _) = lower.match_indices("-alpha-").next()?;
     let rest = &lower[i + "-alpha-".len()..];
-    let hash: String = rest
-        .chars()
-        .take_while(|c| c.is_ascii_hexdigit())
-        .collect();
+    let hash: String = rest.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
     if hash.len() >= 6 && hash.chars().any(|c| c.is_ascii_digit()) {
         Some(format!("alpha-{hash}"))
     } else {
@@ -1118,14 +1106,14 @@ fn mirrors_for(id: AppId, asset: &Asset) -> Vec<Mirror> {
         .collect();
     // 最后一手：本机内核自己就是代理，官方直连和镜像都挂了时还能从它出去。
     // 只在端口确实在听时加进来，避免白白多等一轮超时。
-    if let Some((host, port)) = runtime::spec(id).listen {
-        if runtime::tcp_ok_blocking(host, port) {
-            out.push(Mirror {
-                name: "local-proxy".to_string(),
-                url: asset.url.clone(),
-                proxy: Some(format!("socks5h://{host}:{port}")),
-            });
-        }
+    if let Some((host, port)) = runtime::spec(id).listen
+        && runtime::tcp_ok_blocking(host, port)
+    {
+        out.push(Mirror {
+            name: "local-proxy".to_string(),
+            url: asset.url.clone(),
+            proxy: Some(format!("socks5h://{host}:{port}")),
+        });
     }
     out
 }
@@ -1150,9 +1138,8 @@ async fn probe_one(m: &Mirror) -> Value {
     }
     args.push(m.url.clone());
     let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    let (_, out, _) = runtime::run_timeout("curl", &refs, 12)
-        .await
-        .unwrap_or((-1, String::new(), String::new()));
+    let (_, out, _) =
+        runtime::run_timeout("curl", &refs, 12).await.unwrap_or((-1, String::new(), String::new()));
     let parts: Vec<&str> = out.split_whitespace().collect();
     let code: u16 = parts.first().and_then(|s| s.parse().ok()).unwrap_or(0);
     let size: u64 = parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -1195,19 +1182,17 @@ async fn probe_mirrors(
 // ---------------------------------------------------------------- 下载 + 校验
 
 fn verify_size_sha(asset: &Asset, path: &Path) -> Result<(), String> {
-    let n = std::fs::metadata(path)
-        .map_err(|e| format!("读不到下载文件：{e}"))?
-        .len();
+    let n = std::fs::metadata(path).map_err(|e| format!("读不到下载文件：{e}"))?.len();
     if asset.size > 0 && n != asset.size {
         return Err(format!("大小不符：期望 {} 字节，实际 {n} 字节", asset.size));
     }
     let want = asset.sha256.clone();
     let bytes = std::fs::read(path).map_err(|e| format!("读取下载文件失败：{e}"))?;
     let got = sha256_hex(&bytes);
-    if let Some(want) = want {
-        if got != want {
-            return Err(format!("sha256 不符：期望 {want}，实际 {got}"));
-        }
+    if let Some(want) = want
+        && got != want
+    {
+        return Err(format!("sha256 不符：期望 {want}，实际 {got}"));
     }
     Ok(())
 }
@@ -1256,11 +1241,8 @@ async fn download_from(
                 tokio::time::sleep(Duration::from_millis(400)).await;
                 if let Ok(meta) = tokio::fs::metadata(&p).await {
                     let n = meta.len();
-                    let pct = if total > 0 {
-                        ((n.saturating_mul(88)) / total).min(88) as u32
-                    } else {
-                        0
-                    };
+                    let pct =
+                        n.saturating_mul(88).checked_div(total).map_or(0, |v| v.min(88) as u32);
                     set(id, &h, |s| {
                         s.bytes = Some(n);
                         s.progress = 6 + pct;
@@ -1277,7 +1259,10 @@ async fn download_from(
     let (code, _, err) = res?;
     if code != 0 {
         let _ = std::fs::remove_file(dest);
-        return Err(format!("下载失败（curl {code}）：{}", err.trim().lines().next().unwrap_or("")));
+        return Err(format!(
+            "下载失败（curl {code}）：{}",
+            err.trim().lines().next().unwrap_or("")
+        ));
     }
     Ok(())
 }
@@ -1398,9 +1383,8 @@ async fn unpack_and_check(
             .map_err(|e| format!("设置可执行权限失败：{e}"))?;
     }
 
-    let line = binary_line(dest, id)
-        .await
-        .ok_or_else(|| format!("新二进制无法运行：{}", dest_s))?;
+    let line =
+        binary_line(dest, id).await.ok_or_else(|| format!("新二进制无法运行：{}", dest_s))?;
     if !expect.is_empty() {
         let lower = line.to_ascii_lowercase();
         match version_key(expect) {
@@ -1441,11 +1425,7 @@ async fn binary_line(path: &Path, id: AppId) -> Option<String> {
     if code != 0 {
         return None;
     }
-    out.lines()
-        .chain(err.lines())
-        .map(|l| l.trim())
-        .find(|l| !l.is_empty())
-        .map(|s| s.to_string())
+    out.lines().chain(err.lines()).map(|l| l.trim()).find(|l| !l.is_empty()).map(|s| s.to_string())
 }
 
 // ---------------------------------------------------------------- 出口闸门
@@ -1470,9 +1450,8 @@ async fn egress_once(id: AppId) -> bool {
         "%{http_code}",
         EGRESS_URL,
     ];
-    let (code, out, _) = runtime::run_timeout("curl", &args, 12)
-        .await
-        .unwrap_or((-1, String::new(), String::new()));
+    let (code, out, _) =
+        runtime::run_timeout("curl", &args, 12).await.unwrap_or((-1, String::new(), String::new()));
     if code != 0 {
         return false;
     }
@@ -1593,11 +1572,7 @@ async fn quiesce_job(
             report["failed"]
                 .as_array()
                 .map(|items| {
-                    items
-                        .iter()
-                        .filter_map(|v| v["label"].as_str())
-                        .collect::<Vec<_>>()
-                        .join("、")
+                    items.iter().filter_map(|v| v["label"].as_str()).collect::<Vec<_>>().join("、")
                 })
                 .unwrap_or_default()
         });
@@ -1695,7 +1670,7 @@ async fn swap_in(
         // 旧文件已在 backup 里；这里直接原子覆盖目标路径，不再先 remove/rename 旧文件。
         if let Err(e) = std::fs::rename(new_bin, &bin) {
             if was_active {
-                reset_failed(&s.service).await;
+                reset_failed(s.service).await;
                 let _ = runtime::run_timeout("systemctl", &["start", s.service], 60).await;
                 let _ = runtime::wait_listening(id, 30).await;
             }
@@ -1713,7 +1688,7 @@ async fn swap_in(
                 st.message = "启动新内核".into();
             });
         }
-        reset_failed(&s.service).await;
+        reset_failed(s.service).await;
         let (code, _, err) = runtime::run_timeout("systemctl", &["start", s.service], 60).await?;
         if code != 0 {
             let msg = format!("启动失败：{}", err.trim());
@@ -1878,12 +1853,7 @@ fn backup_entries(id: AppId) -> Vec<(PathBuf, u64, u64)> {
                         return None;
                     }
                     let meta = e.metadata().ok()?;
-                    let secs = meta
-                        .modified()
-                        .ok()?
-                        .duration_since(UNIX_EPOCH)
-                        .ok()?
-                        .as_secs();
+                    let secs = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs();
                     Some((p, meta.len(), secs))
                 })
                 .collect()
@@ -2010,7 +1980,8 @@ pub async fn info(id: AppId, refresh: bool) -> Value {
                 };
                 let base_newer = match &installed {
                     Some(cur) => {
-                        let numeric = pick_version(cur).map(|c| compare_version(&to, &c) > 0).unwrap_or(true);
+                        let numeric =
+                            pick_version(cur).map(|c| compare_version(&to, &c) > 0).unwrap_or(true);
                         let key_diff = version_key(&to) != version_key(cur);
                         numeric || key_diff
                     }
@@ -2176,10 +2147,7 @@ fn controller_port(id: AppId) -> Option<u16> {
 
 /// 核对“服务真的可用”的硬检查。这里不重复探测业务域名（那属于 insight），
 /// 只回答进程、端口、控制器和出口闸门；任何一项不过都不能判 `done`。
-async fn reconcile_checks(
-    id: AppId,
-    expect_egress: bool,
-) -> (bool, Vec<String>, Option<bool>) {
+async fn reconcile_checks(id: AppId, expect_egress: bool) -> (bool, Vec<String>, Option<bool>) {
     let mut bad = vec![];
     let st = runtime::status(id).await;
     if !st["active"].as_bool().unwrap_or(false) {
@@ -2191,10 +2159,10 @@ async fn reconcile_checks(
     if !st["binary_ok"].as_bool().unwrap_or(false) {
         bad.push("内核无法执行".to_string());
     }
-    if let Some(port) = controller_port(id) {
-        if !runtime::tcp_ok("127.0.0.1", port).await {
-            bad.push(format!("控制器 127.0.0.1:{port} 未响应"));
-        }
+    if let Some(port) = controller_port(id)
+        && !runtime::tcp_ok("127.0.0.1", port).await
+    {
+        bad.push(format!("控制器 127.0.0.1:{port} 未响应"));
     }
     let mut egress_after = None;
     if expect_egress {
@@ -2215,7 +2183,7 @@ async fn start_existing(id: AppId) -> bool {
     if active {
         return runtime::wait_listening(id, 5).await;
     }
-    reset_failed(&service).await;
+    reset_failed(service).await;
     let (code, _, _) = runtime::run_timeout("systemctl", &["start", service], 60)
         .await
         .unwrap_or((1, String::new(), String::new()));
@@ -2240,7 +2208,7 @@ async fn restore_backup_since(
     std::fs::copy(&bak, &tmp).map_err(|e| format!("恢复备份失败：{e}"))?;
     let _ = runtime::run_timeout("systemctl", &["stop", s.service], 30).await;
     std::fs::rename(&tmp, &bin).map_err(|e| format!("恢复备份失败：{e}"))?;
-    reset_failed(&s.service).await;
+    reset_failed(s.service).await;
     let (code, _, err) = runtime::run_timeout("systemctl", &["start", s.service], 60)
         .await
         .unwrap_or((1, String::new(), String::new()));
@@ -2253,9 +2221,7 @@ async fn restore_backup_since(
         return Err("恢复备份后服务没有起来".to_string());
     }
     let _ = impact::restore(state, id).await;
-    Ok(Some(
-        bak.file_name().and_then(|n| n.to_str()).unwrap_or("备份").to_string(),
-    ))
+    Ok(Some(bak.file_name().and_then(|n| n.to_str()).unwrap_or("备份").to_string()))
 }
 
 fn finish_reconcile(
@@ -2343,9 +2309,7 @@ pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> 
     // rolling_back 已经决定放弃新版本：无论盘上是哪个版本，都不能判成功。
     // 但不能在这里直接返回——需要先确认旧内核是否已经被换回并健康运行，
     // 否则会把“确实回滚成功”误报成“未回滚”。下面只允许恢复引用，不主动启动。
-    if prev == "rolling_back"
-        && runtime::status(id).await["active"].as_bool().unwrap_or(false)
-    {
+    if prev == "rolling_back" && runtime::status(id).await["active"].as_bool().unwrap_or(false) {
         let _ = impact::restore(&state, id).await;
     }
 
@@ -2355,11 +2319,7 @@ pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> 
     let sha_ok = |p: &Path| {
         want_sha
             .as_deref()
-            .map(|want| {
-                sha256_file(p)
-                    .map(|got| got.eq_ignore_ascii_case(want))
-                    .unwrap_or(false)
-            })
+            .map(|want| sha256_file(p).map(|got| got.eq_ignore_ascii_case(want)).unwrap_or(false))
             .unwrap_or(true)
     };
     let target_ok = |actual: &Option<String>| {
@@ -2447,7 +2407,7 @@ pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> 
             "自动回滚过程中面板重启，未自动继续；请检查当前内核后重试".to_string()
         };
         if !detail.is_empty() {
-            msg.push_str("；");
+            msg.push('；');
             msg.push_str(&detail.join("；"));
         }
         Some(msg)
@@ -2460,7 +2420,7 @@ pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> 
             prev
         );
         if !detail.is_empty() {
-            msg.push_str("；");
+            msg.push('；');
             msg.push_str(&detail.join("；"));
         }
         Some(msg)
@@ -2475,12 +2435,7 @@ pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> 
 enum JobRequest {
     Upgrade { ch: Channel, force: bool },
     Rollback,
-    Upload {
-        bytes: Vec<u8>,
-        filename: String,
-        expect_sha: Option<String>,
-        force: bool,
-    },
+    Upload { bytes: Vec<u8>, filename: String, expect_sha: Option<String>, force: bool },
 }
 
 /// 准备阶段只产出“装什么、怎么装”，替换/重启/闸门/终态由 `install_plan` 统一收口。
@@ -2499,7 +2454,7 @@ struct JobPlan {
 enum Prepared {
     /// 已是最新 / 同字节：不替换，但仍要落 `done + skipped=1`。
     Skip(Value),
-    Install(JobPlan),
+    Install(Box<JobPlan>),
 }
 
 pub fn start_upgrade(
@@ -2518,18 +2473,18 @@ async fn run_job(id: AppId, req: JobRequest, h: Arc<Mutex<JobState>>, state: Lan
     let r = match req {
         JobRequest::Upgrade { ch, force } => match prepare_upgrade(id, ch, force, &h).await {
             Ok(Prepared::Skip(v)) => Ok(v),
-            Ok(Prepared::Install(plan)) => install_plan(id, plan, &h, &state).await,
+            Ok(Prepared::Install(plan)) => install_plan(id, *plan, &h, &state).await,
             Err(e) => Err(e),
         },
         JobRequest::Rollback => match prepare_rollback(id, &h).await {
             Ok(Prepared::Skip(v)) => Ok(v),
-            Ok(Prepared::Install(plan)) => install_plan(id, plan, &h, &state).await,
+            Ok(Prepared::Install(plan)) => install_plan(id, *plan, &h, &state).await,
             Err(e) => Err(e),
         },
         JobRequest::Upload { bytes, filename, expect_sha, force } => {
             match prepare_upload(id, bytes, filename, expect_sha, force, &h).await {
                 Ok(Prepared::Skip(v)) => Ok(v),
-                Ok(Prepared::Install(plan)) => install_plan(id, plan, &h, &state).await,
+                Ok(Prepared::Install(plan)) => install_plan(id, *plan, &h, &state).await,
                 Err(e) => Err(e),
             }
         }
@@ -2554,15 +2509,7 @@ async fn install_plan(
         extra,
         success_message,
     } = plan;
-    let report = swap_in(
-        id,
-        &tmp_bin,
-        Some(h),
-        backup_current,
-        auto_rollback,
-        state,
-    )
-    .await?;
+    let report = swap_in(id, &tmp_bin, Some(h), backup_current, auto_rollback, state).await?;
     let now = runtime::binary_version(id).await;
     manifest.installed_at = now_secs();
     write_manifest(id, &manifest);
@@ -2584,10 +2531,10 @@ async fn install_plan(
         "egress_before": report.egress_before,
         "egress_after": report.egress_after,
     });
-    if let Value::Object(extra) = extra {
-        if let Value::Object(map) = &mut out {
-            map.extend(extra);
-        }
+    if let Value::Object(extra) = extra
+        && let Value::Object(map) = &mut out
+    {
+        map.extend(extra);
     }
     Ok(out)
 }
@@ -2604,7 +2551,8 @@ async fn prepare_upgrade(
         s.message = "查询上游最新版本".into();
     });
     let rel = fetch_release(id, ch).await?;
-    let predicted = pick_asset(id, &rel).ok_or_else(|| format!("{} 没有本机架构的可用包", rel.tag))?;
+    let predicted =
+        pick_asset(id, &rel).ok_or_else(|| format!("{} 没有本机架构的可用包", rel.tag))?;
     let predicted_to = describe_asset(&predicted.name, &rel.version);
     let from = runtime::binary_version(id).await;
 
@@ -2616,18 +2564,18 @@ async fn prepare_upgrade(
 
     if !force {
         let mut reason: Option<String> = None;
-        if let Some(cur) = &from {
-            if version_key(cur).is_some() && version_key(cur) == version_key(&predicted_to) {
-                reason = Some(pick_version(cur).unwrap_or_else(|| cur.clone()));
-            }
+        if let Some(cur) = &from
+            && version_key(cur).is_some()
+            && version_key(cur) == version_key(&predicted_to)
+        {
+            reason = Some(pick_version(cur).unwrap_or_else(|| cur.clone()));
         }
         // 滚动 alpha 的 tag 不变、版本号数字也不变，只有产物会换：比 sha 才准
-        if reason.is_none() {
-            if let (Some(m), Some(d)) = (read_manifest(id), predicted.sha256.clone()) {
-                if m.sha256.as_deref() == Some(d.as_str()) {
-                    reason = Some(short_of(&from.clone().unwrap_or_default()));
-                }
-            }
+        if reason.is_none()
+            && let (Some(m), Some(d)) = (read_manifest(id), predicted.sha256.clone())
+            && m.sha256.as_deref() == Some(d.as_str())
+        {
+            reason = Some(short_of(&from.clone().unwrap_or_default()));
         }
         if let Some(v) = reason {
             set(id, h, |s| {
@@ -2657,7 +2605,7 @@ async fn prepare_upgrade(
         s.message = format!("新内核自检通过：{real}");
     });
 
-    Ok(Prepared::Install(JobPlan {
+    Ok(Prepared::Install(Box::new(JobPlan {
         from,
         to: to.clone(),
         tmp_bin,
@@ -2674,7 +2622,7 @@ async fn prepare_upgrade(
         source: mirror.clone(),
         extra: json!({ "mirror": mirror, "sha256": asset.sha256 }),
         success_message: format!("已升级到 {to}"),
-    }))
+    })))
 }
 
 // ---------------------------------------------------------------- 对外：回滚
@@ -2685,10 +2633,7 @@ pub fn start_rollback(id: AppId, state: LandscapeApp) -> Result<Value, String> {
     Ok(job_snapshot(id))
 }
 
-async fn prepare_rollback(
-    id: AppId,
-    h: &Arc<Mutex<JobState>>,
-) -> Result<Prepared, String> {
+async fn prepare_rollback(id: AppId, h: &Arc<Mutex<JobState>>) -> Result<Prepared, String> {
     set(id, h, |s| {
         s.stage = "checking".into();
         s.progress = 5;
@@ -2709,7 +2654,7 @@ async fn prepare_rollback(
         s.message = format!("回滚到 {}", short_of(&target));
     });
 
-    Ok(Prepared::Install(JobPlan {
+    Ok(Prepared::Install(Box::new(JobPlan {
         from,
         to: target.clone(),
         tmp_bin: bak,
@@ -2726,7 +2671,7 @@ async fn prepare_rollback(
         source: "rollback".into(),
         extra: json!({}),
         success_message: format!("已回滚到 {}", short_of(&target)),
-    }))
+    })))
 }
 
 fn short_of(line: &str) -> String {
@@ -2772,13 +2717,7 @@ pub fn start_upload(
     }
     let h = start_job(id, "upload", None, "准备安装上传的内核包")?;
     tokio::spawn(async move {
-        run_job(
-            id,
-            JobRequest::Upload { bytes, filename, expect_sha, force },
-            h,
-            state,
-        )
-        .await
+        run_job(id, JobRequest::Upload { bytes, filename, expect_sha, force }, h, state).await
     });
     Ok(job_snapshot(id))
 }
@@ -2797,10 +2736,10 @@ async fn prepare_upload(
         s.message = "校验上传文件".into();
     });
     let got = sha256_hex(&bytes);
-    if let Some(want) = &expect_sha {
-        if !want.eq_ignore_ascii_case(&got) {
-            return Err(format!("sha256 不符：期望 {want}，实际 {got}"));
-        }
+    if let Some(want) = &expect_sha
+        && !want.eq_ignore_ascii_case(&got)
+    {
+        return Err(format!("sha256 不符：期望 {want}，实际 {got}"));
     }
     let from = runtime::binary_version(id).await;
     set(id, h, |s| {
@@ -2857,7 +2796,7 @@ async fn prepare_upload(
     }
     set(id, h, |s| s.message = format!("上传包自检通过：{line}"));
 
-    Ok(Prepared::Install(JobPlan {
+    Ok(Prepared::Install(Box::new(JobPlan {
         from,
         to: version.clone(),
         tmp_bin,
@@ -2874,14 +2813,14 @@ async fn prepare_upload(
         source: "upload".into(),
         extra: json!({ "sha256": got, "source": "upload" }),
         success_message: format!("已安装上传的 {version}"),
-    }))
+    })))
 }
 
 fn fmt_mb(n: u64) -> String {
     if n >= 1048576 {
         format!("{:.1} MB", n as f64 / 1048576.0)
     } else {
-        format!("{} KB", (n + 1023) / 1024)
+        format!("{} KB", n.div_ceil(1024))
     }
 }
 
@@ -2993,10 +2932,7 @@ mod tests {
             pick_version("mihomo-linux-amd64-v1.19.34-alpha-abc1234.gz").as_deref(),
             Some("1.19.34-alpha-abc1234")
         );
-        assert_eq!(
-            pick_version("sing-box-1.12.0-linux-amd64.tar.gz").as_deref(),
-            Some("1.12.0")
-        );
+        assert_eq!(pick_version("sing-box-1.12.0-linux-amd64.tar.gz").as_deref(), Some("1.12.0"));
     }
 
     #[test]
@@ -3057,7 +2993,8 @@ mod tests {
     #[test]
     fn legacy_job_kind_is_inferred_from_channel() {
         let mut rollback: JobState =
-            serde_json::from_str(r#"{"running":false,"stage":"done","channel":"rollback"}"#).unwrap();
+            serde_json::from_str(r#"{"running":false,"stage":"done","channel":"rollback"}"#)
+                .unwrap();
         rollback.normalize_legacy();
         assert_eq!(rollback.job_kind, "rollback");
         assert!(rollback.channel.is_none());
@@ -3074,7 +3011,8 @@ mod tests {
         assert_eq!(stable.job_kind, "upgrade");
         assert_eq!(stable.channel.as_deref(), Some("stable"));
 
-        let mut old: JobState = serde_json::from_str(r#"{"running":false,"stage":"done"}"#).unwrap();
+        let mut old: JobState =
+            serde_json::from_str(r#"{"running":false,"stage":"done"}"#).unwrap();
         old.normalize_legacy();
         assert_eq!(old.job_kind, "upgrade");
         assert!(old.channel.is_none());
@@ -3095,11 +3033,7 @@ mod tests {
 
         let provider = LandscapeDBServiceProvider::mem_test_db().await;
         let db = provider.db();
-        let cases = [
-            ("upgrade", Some("stable")),
-            ("rollback", None),
-            ("upload", None),
-        ];
+        let cases = [("upgrade", Some("stable")), ("rollback", None), ("upload", None)];
         for (kind, channel) in cases {
             let s = JobState {
                 job_id: Some(format!("test-{kind}")),
@@ -3198,11 +3132,14 @@ mod tests {
     #[test]
     fn restart_action_splits_before_and_after_replace() {
         // 还没停服：直接 failed，允许重新发起
-        for s in ["checking", "downloading", "verifying", "backing_up", "queued", "resolving", "probing"] {
+        for s in
+            ["checking", "downloading", "verifying", "backing_up", "queued", "resolving", "probing"]
+        {
             assert_eq!(restart_action(s), RestartAction::BeforeReplace, "{s}");
         }
         // 可能已停服/换包：必须进 reconciling
-        for s in ["quiescing", "installing", "restarting", "gating", "rolling_back", "reconciling"] {
+        for s in ["quiescing", "installing", "restarting", "gating", "rolling_back", "reconciling"]
+        {
             assert_eq!(restart_action(s), RestartAction::Reconcile, "{s}");
         }
         assert_eq!(restart_action("done"), RestartAction::Terminal);
@@ -3298,10 +3235,7 @@ mod tests {
             describe_asset("mihomo-linux-amd64-alpha-faf5a5e.gz", "Prerelease-Alpha"),
             "alpha-faf5a5e"
         );
-        assert_eq!(
-            describe_asset("mihomo-linux-amd64-v1.19.34.gz", "1.19.34"),
-            "1.19.34"
-        );
+        assert_eq!(describe_asset("mihomo-linux-amd64-v1.19.34.gz", "1.19.34"), "1.19.34");
     }
 
     #[test]

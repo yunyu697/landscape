@@ -83,8 +83,7 @@ function confirmInterval() {
     "
     :aria-label="t('common.auto_refresh')"
     @click="
-      fetchIntervalStore.enable_interval =
-        !fetchIntervalStore.enable_interval
+      fetchIntervalStore.enable_interval = !fetchIntervalStore.enable_interval
     "
   >
     <template #icon>
@@ -119,10 +118,14 @@ function confirmInterval() {
         <template #icon>
           <AppIcon
             :role="
-              fetchIntervalStore.enable_interval || has_error ? 'refresh' : 'pause'
+              fetchIntervalStore.enable_interval || has_error
+                ? 'refresh'
+                : 'pause'
             "
             :size="18"
-            :class="{ element: fetchIntervalStore.enable_interval && !has_error }"
+            :class="{
+              element: fetchIntervalStore.enable_interval && !has_error,
+            }"
           />
         </template>
       </n-button>

@@ -10,7 +10,9 @@ const router = useRouter();
 const data = ref<AppInsight>();
 let timer: ReturnType<typeof setInterval> | undefined;
 
-const alive = computed(() => (data.value?.nodes ?? []).filter((n) => n.alive).length);
+const alive = computed(
+  () => (data.value?.nodes ?? []).filter((n) => n.alive).length,
+);
 const total = computed(() => (data.value?.nodes ?? []).length);
 const connections = computed(() => data.value?.totals?.connections ?? 0);
 
@@ -36,11 +38,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <n-card content-style="display: flex; flex-direction: column; height: 100%; padding-top: 22px;">
+  <n-card
+    content-style="display: flex; flex-direction: column; height: 100%; padding-top: 22px;"
+  >
     <template #header>
       <n-flex align="center" justify="space-between">
         <span>mihomo</span>
-        <n-tag v-if="data" size="small" :bordered="false" :type="data.active ? 'success' : 'default'">
+        <n-tag
+          v-if="data"
+          size="small"
+          :bordered="false"
+          :type="data.active ? 'success' : 'default'"
+        >
           {{ data.active ? "运行中" : "未运行" }}
         </n-tag>
       </n-flex>

@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 pub use landscape_common::dev::iface::{IfaceInfo, IfaceTopology, IfacesInfo, RawIfaceInfo};
-use landscape_common::service::controller::ConfigStoreController;
 use landscape_common::service::ServiceConfigError;
+use landscape_common::service::controller::ConfigStoreController;
 use landscape_common::{
     config_service::iface::{IfaceCpuSoftBalance, IfaceZoneType, NetworkIfaceConfig, WifiMode},
     database::store::ConfigStore,
@@ -149,12 +149,12 @@ impl IfaceManagerService {
                 reason: format!("failed to update controller for '{link_name}'"),
             });
         };
-        let mut link_config = if let Some(link_config) = self.get_iface_config(link_name.clone()).await
-        {
-            link_config
-        } else {
-            from_phy_dev(&iface_info)
-        };
+        let mut link_config =
+            if let Some(link_config) = self.get_iface_config(link_name.clone()).await {
+                link_config
+            } else {
+                from_phy_dev(&iface_info)
+            };
         link_config.controller_name = master_name;
         self.set_iface_config(link_config).await;
         Ok(())

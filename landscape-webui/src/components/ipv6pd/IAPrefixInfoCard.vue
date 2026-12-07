@@ -58,13 +58,18 @@ const status = computed(() => {
     <template #header>
       <StatusTitle :enable="status" :remark="props.iface_name"></StatusTitle>
     </template>
-    <div class="m3-detail-summary" style="grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr)">
+    <div
+      class="m3-detail-summary"
+      style="grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr)"
+    >
       <div class="m3-detail-cell">
         <div class="m3-detail-label">
           {{ t("lan_ipv6.prefix_info.prefix") }}
         </div>
         <div class="m3-detail-value-lg m3-detail-mono">
-          {{ frontEndStore.MASK_INFO(actualPrefix.prefix_ip) }}/{{ actualPrefix.prefix_len }}
+          {{ frontEndStore.MASK_INFO(actualPrefix.prefix_ip) }}/{{
+            actualPrefix.prefix_len
+          }}
         </div>
       </div>
       <div class="m3-detail-cell">
@@ -90,7 +95,10 @@ const status = computed(() => {
       </div>
     </div>
 
-    <div class="m3-detail-summary" style="grid-template-columns: repeat(3, minmax(0, 1fr))">
+    <div
+      class="m3-detail-summary"
+      style="grid-template-columns: repeat(3, minmax(0, 1fr))"
+    >
       <div class="m3-detail-cell">
         <div class="m3-detail-label">
           <n-flex align="center" :size="2">
@@ -103,7 +111,9 @@ const status = computed(() => {
                   </template>
                 </n-button>
               </template>
-              <span>{{ t("lan_ipv6.prefix_info.ip_preferred_time_desc") }}</span>
+              <span>{{
+                t("lan_ipv6.prefix_info.ip_preferred_time_desc")
+              }}</span>
             </n-popover>
           </n-flex>
         </div>
@@ -131,7 +141,10 @@ const status = computed(() => {
           </n-flex>
         </div>
         <div class="m3-detail-value">
-          <DurationTime :seconds="actualPrefix.valid_lifetime" mode="detailed" />
+          <DurationTime
+            :seconds="actualPrefix.valid_lifetime"
+            mode="detailed"
+          />
         </div>
       </div>
       <div class="m3-detail-cell">
@@ -146,7 +159,9 @@ const status = computed(() => {
                   </template>
                 </n-button>
               </template>
-              <span>{{ t("lan_ipv6.prefix_info.dhcpv6_client_prefix_time") }}</span>
+              <span>{{
+                t("lan_ipv6.prefix_info.dhcpv6_client_prefix_time")
+              }}</span>
             </n-popover>
           </n-flex>
         </div>

@@ -140,6 +140,8 @@ mod tests {
     use super::*;
     use sea_orm_migration::sea_orm::{ConnectionTrait, Database};
 
+    /// 测试用建行 SQL：参数与 `update_jobs` 的列一一对应，拆结构体反而更难对照。
+    #[allow(clippy::too_many_arguments)]
     fn job_insert(
         id: &str,
         kind: &str,
@@ -295,8 +297,8 @@ mod tests {
         }
 
         Migration.down(&manager).await.unwrap();
-        assert!(conn
-            .execute_unprepared(&job_insert(
+        assert!(
+            conn.execute_unprepared(&job_insert(
                 "after-down",
                 "rollback",
                 "NULL",
@@ -307,6 +309,7 @@ mod tests {
                 0
             ))
             .await
-            .is_err());
+            .is_err()
+        );
     }
 }

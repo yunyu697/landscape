@@ -83,7 +83,8 @@ export default {
     disable_boot: "取消开机启用",
     change_zone: "更改区域",
     detach_title: "断开网桥连接",
-    detach_content: "将 {child} 从网桥 {bridge} 移除。网口本身不会被删除，之后仍可在拓扑中重新接入。",
+    detach_content:
+      "将 {child} 从网桥 {bridge} 移除。网口本身不会被删除，之后仍可在拓扑中重新接入。",
     detach_confirm: "断开连接",
     detach_bridge_only: "只有网桥与网口之间的连线可以直接断开",
     detach_not_member: "这条连线不是网桥成员关系，无法在这里断开",

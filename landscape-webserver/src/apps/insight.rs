@@ -7,9 +7,9 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use landscape_apps::singbox::{SB_CTRL_PORT, SB_MIXED_PORT};
 use landscape_apps::AppId;
-use serde_json::{json, Value};
+use landscape_apps::singbox::{SB_CTRL_PORT, SB_MIXED_PORT};
+use serde_json::{Value, json};
 use tokio::process::Command;
 
 use super::runtime;
@@ -53,11 +53,7 @@ fn enc(s: &str) -> String {
 /// 控制器密钥写在生效配置里（`compile.rs` / `singbox.rs` 生成的那一段）。这里每次
 /// 现读，不做缓存：改完配置会重启内核并可能换密钥，缓存一份旧的会让整页一直 401。
 fn controller_secret(id: AppId) -> Option<String> {
-    let name = if id == AppId::SingBox {
-        "config.json"
-    } else {
-        "config.yaml"
-    };
+    let name = if id == AppId::SingBox { "config.json" } else { "config.yaml" };
     let path = super::app_dir(id.key()).join(name);
     let text = std::fs::read_to_string(path).ok()?;
     if id == AppId::SingBox {
@@ -119,11 +115,7 @@ fn last_test(proxies: &Value, name: &str) -> LastTest {
         .and_then(|h| h.as_array())
         .and_then(|h| h.last());
     let Some(last) = last else {
-        return LastTest {
-            delay: None,
-            at: None,
-            failed: false,
-        };
+        return LastTest { delay: None, at: None, failed: false };
     };
     let raw = last.get("delay").and_then(|x| x.as_i64()).unwrap_or(0);
     let at = last
@@ -172,10 +164,7 @@ fn collect_egress_nodes(
     }
     let Some(o) = proxies.get(name) else { return };
     let kind = str_of(o, "type");
-    if matches!(
-        kind,
-        "Selector" | "URLTest" | "Fallback" | "LoadBalance"
-    ) {
+    if matches!(kind, "Selector" | "URLTest" | "Fallback" | "LoadBalance") {
         if let Some(all) = o.get("all").and_then(|a| a.as_array()) {
             for n in all.iter().filter_map(|x| x.as_str()) {
                 collect_egress_nodes(proxies, n, out, seen, depth + 1);
@@ -198,10 +187,7 @@ fn resolve_egress(proxies: &Value, start: &str) -> String {
     let mut name = start.to_string();
     for _ in 0..5 {
         let Some(o) = proxies.get(&name) else { break };
-        if !matches!(
-            str_of(o, "type"),
-            "Selector" | "URLTest" | "Fallback" | "LoadBalance"
-        ) {
+        if !matches!(str_of(o, "type"), "Selector" | "URLTest" | "Fallback" | "LoadBalance") {
             break;
         }
         let next = str_of(o, "now");
@@ -224,10 +210,8 @@ fn mihomo_dns_enabled(text: &str) -> bool {
             in_dns = line.trim_end() == "dns:";
             continue;
         }
-        if in_dns {
-            if let Some(v) = line.trim().strip_prefix("enable:") {
-                return v.trim() == "true";
-            }
+        if in_dns && let Some(v) = line.trim().strip_prefix("enable:") {
+            return v.trim() == "true";
         }
     }
     false
@@ -288,11 +272,7 @@ pub async fn snapshot(id: AppId) -> Value {
     }
 
     let empty = json!({});
-    let proxies = px
-        .as_ref()
-        .ok()
-        .and_then(|v| v.get("proxies"))
-        .unwrap_or(&empty);
+    let proxies = px.as_ref().ok().and_then(|v| v.get("proxies")).unwrap_or(&empty);
 
     // ---- 策略组与节点
     let mut groups: Vec<Value> = vec![];
@@ -310,11 +290,7 @@ pub async fn snapshot(id: AppId) -> Value {
         let now = str_of(o, "now").to_string();
         // 组里选中的可能还是下一层组（sing-box 的 LAND-PROXY → LAND-AUTO）。
         // `now` 保留原值给排障，`now_leaf` 给界面直接显示真正承载流量的节点。
-        let now_leaf = if now.is_empty() {
-            String::new()
-        } else {
-            resolve_egress(proxies, &now)
-        };
+        let now_leaf = if now.is_empty() { String::new() } else { resolve_egress(proxies, &now) };
         if selected.is_empty() && !now.is_empty() {
             selected = now_leaf.clone();
             selected_group = g.to_string();
@@ -352,16 +328,9 @@ pub async fn snapshot(id: AppId) -> Value {
         let chains: Vec<String> = c
             .get("chains")
             .and_then(|x| x.as_array())
-            .map(|a| {
-                a.iter()
-                    .filter_map(|x| x.as_str().map(str::to_string))
-                    .collect()
-            })
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
             .unwrap_or_default();
-        let node = chains
-            .first()
-            .map(|n| resolve_egress(proxies, n))
-            .unwrap_or_default();
+        let node = chains.first().map(|n| resolve_egress(proxies, n)).unwrap_or_default();
         let target = chains.last().cloned().unwrap_or_default();
         let rule = str_of(c, "rule").to_string();
         let payload = str_of(c, "rulePayload").to_string();
@@ -379,19 +348,13 @@ pub async fn snapshot(id: AppId) -> Value {
         } else {
             (rule.clone(), payload.clone())
         };
-        let e = by_rule
-            .entry(key.clone())
-            .or_insert((0, target.clone()));
+        let e = by_rule.entry(key.clone()).or_insert((0, target.clone()));
         e.0 += 1;
 
         let meta = c.get("metadata").cloned().unwrap_or(empty.clone());
         let host = {
             let h = str_of(&meta, "host");
-            if h.is_empty() {
-                str_of(&meta, "destinationIP").to_string()
-            } else {
-                h.to_string()
-            }
+            if h.is_empty() { str_of(&meta, "destinationIP").to_string() } else { h.to_string() }
         };
         rows.push(json!({
             "host": host,
@@ -517,11 +480,7 @@ pub async fn speedtest(id: AppId) -> Value {
     }
     let names: Vec<String> = snap["nodes"]
         .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|n| n["name"].as_str().map(str::to_string))
-                .collect()
-        })
+        .map(|a| a.iter().filter_map(|n| n["name"].as_str().map(str::to_string)).collect())
         .unwrap_or_default();
 
     let mut set = tokio::task::JoinSet::new();
@@ -546,10 +505,7 @@ pub async fn speedtest(id: AppId) -> Value {
         }
     }
     results.sort_by(|a, b| {
-        a["delay"]
-            .as_i64()
-            .unwrap_or(i64::MAX)
-            .cmp(&b["delay"].as_i64().unwrap_or(i64::MAX))
+        a["delay"].as_i64().unwrap_or(i64::MAX).cmp(&b["delay"].as_i64().unwrap_or(i64::MAX))
     });
     json!({ "ok": true, "results": results })
 }

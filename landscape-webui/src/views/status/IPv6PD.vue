@@ -45,7 +45,11 @@ async function get_info() {
     </n-flex>
     <n-flex v-if="infos.length > 0">
       <n-grid x-gap="12" y-gap="10" cols="1 600:2 1200:3 1600:3">
-        <n-grid-item v-for="(data, index) in infos" :key="index" style="display: flex">
+        <n-grid-item
+          v-for="(data, index) in infos"
+          :key="index"
+          style="display: flex"
+        >
           <IAPrefixInfoCard
             :prefix_status="data.value"
             :iface_name="data.label"

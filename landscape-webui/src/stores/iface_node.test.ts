@@ -374,7 +374,11 @@ describe("compute_layout", () => {
   });
 
   it("四列结构：WAN 根 → 路由核心 → 下联接入口 → 桥成员", () => {
-    const wan = net_dev({ name: "ens18", index: 2, zone_type: IfaceZoneType.wan });
+    const wan = net_dev({
+      name: "ens18",
+      index: 2,
+      zone_type: IfaceZoneType.wan,
+    });
     const bridge = net_dev({
       name: "br-lan",
       index: 4,
@@ -415,7 +419,11 @@ describe("compute_layout", () => {
   });
 
   it("不带核心节点时保持旧三列行为（无 core 键）", () => {
-    const wan = net_dev({ name: "ens18", index: 2, zone_type: IfaceZoneType.wan });
+    const wan = net_dev({
+      name: "ens18",
+      index: 2,
+      zone_type: IfaceZoneType.wan,
+    });
     const bridge = net_dev({
       name: "br-lan",
       index: 4,

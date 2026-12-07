@@ -192,7 +192,14 @@ function back_to_password() {
             @click="showLostHelp = !showLostHelp"
           >
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-              <circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.4" />
+              <circle
+                cx="8"
+                cy="8"
+                r="6.6"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.4"
+              />
               <path
                 d="M6.2 6.3a1.9 1.9 0 1 1 2.55 1.78c-.42.15-.65.47-.65.9v.2"
                 fill="none"
@@ -204,7 +211,11 @@ function back_to_password() {
             </svg>
           </button>
         </template>
-        <n-form v-if="step === 'password'" label-placement="top" :show-feedback="false">
+        <n-form
+          v-if="step === 'password'"
+          label-placement="top"
+          :show-feedback="false"
+        >
           <n-form-item-row :label="t('common.username')">
             <n-input v-model:value="login_info.username" />
           </n-form-item-row>
@@ -237,7 +248,9 @@ function back_to_password() {
           <n-collapse-transition :show="showLostHelp">
             <div id="totp-lost-help" class="totp-lost">
               <p>{{ t("config.totp_lost_desc") }}</p>
-              <code class="totp-lost-cmd">rm -f /root/.landscape-router/totp.json</code>
+              <code class="totp-lost-cmd"
+                >rm -f /root/.landscape-router/totp.json</code
+              >
               <p>{{ t("config.totp_lost_after") }}</p>
             </div>
           </n-collapse-transition>

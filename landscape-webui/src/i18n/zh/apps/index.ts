@@ -1,6 +1,7 @@
 export default {
   title: "应用",
-  subtitle: "常用网络应用统一放在这里，按需启用，默认关闭，避免与路由、DNS 和端口配置冲突。",
+  subtitle:
+    "常用网络应用统一放在这里，按需启用，默认关闭，避免与路由、DNS 和端口配置冲突。",
   runtime_note:
     "当前版本先提供统一入口与状态目录。安装、启停接口尚未接入，应用均保持默认关闭。",
   installed: "已安装",
@@ -20,8 +21,10 @@ export default {
   act_uninstall: "卸载",
   act_purge: "清除配置",
   disable_title: "停用 {name}？",
-  disable_body: "会停止运行并摘掉左侧入口。配置、订阅和规则都留着，随时可以重新启用。",
-  disable_impact: "有 {n} 项设置正指着它，会一并置灰，等它下次真正启动后自动放回：",
+  disable_body:
+    "会停止运行并摘掉左侧入口。配置、订阅和规则都留着，随时可以重新启用。",
+  disable_impact:
+    "有 {n} 项设置正指着它，会一并置灰，等它下次真正启动后自动放回：",
   disable_impact_none: "目前没有数据面配置引用它，停用不会影响路由和端口转发。",
   disable_impact_failed: "{n} 项没改成，需要手动确认",
   impact_pending: "还有 {n} 项设置等着这次启动后恢复",
@@ -33,7 +36,8 @@ export default {
   uninstall_gone: "这一步不可恢复，要重新用只能从零再配一次。",
   uninstall_ok: "卸载",
   purge_title: "清除 {name} 的残留配置？",
-  purge_will: "这个应用当前没有安装，只会删掉它留下的配置与状态文件，不涉及任何程序。",
+  purge_will:
+    "这个应用当前没有安装，只会删掉它留下的配置与状态文件，不涉及任何程序。",
   purge_keep: "删掉后配置不能恢复，下次启用要从零填一次。",
   purge_ok: "清除",
   purged_ok: "残留配置已清除",
@@ -124,7 +128,8 @@ export default {
   version: "版本",
   src_static_nat: "静态 NAT",
   src_dst_ip_rule: "目的 IP 规则",
-  summary_proxy: "接管需要走代理的流量。Landscape 负责把流量送进来，你只需要给它一个出口。",
+  summary_proxy:
+    "接管需要走代理的流量。Landscape 负责把流量送进来，你只需要给它一个出口。",
   summary_mesh: "把设备连成一张私有网，不需要公网 IP，也不需要配端口映射。",
   singbox_desc: "支持多种入站、出站协议与透明代理，适合作为轻量代理核心。",
   tailscale_desc: "基于 WireGuard 的组网工具，用于远程访问和管理内网设备。",
@@ -162,7 +167,8 @@ export default {
     stage_rolling_back: "回滚旧内核",
     stage_reconciling: "核对中断的作业",
     reconcile_btn: "核对并收口",
-    reconcile_hint: "面板重启打断了作业。先核对实际版本、进程、端口和出口，再决定成功或失败。",
+    reconcile_hint:
+      "面板重启打断了作业。先核对实际版本、进程、端口和出口，再决定成功或失败。",
     reconcile_ok: "核对通过，作业已完成",
     reconcile_fail: "核对未通过，作业已标记为失败",
     stage_done: "完成",
@@ -183,9 +189,11 @@ export default {
     rollback_confirm_title: "回滚内核",
     rollback_confirm: "切回 {v}？当前这份会留成新备份，之后还能再切回来。",
     upload: "上传内核包",
-    upload_hint: "外网全挂时用：传 .gz / .tar.gz，或直接传解压好的二进制，同样校验 sha256 与自检。",
+    upload_hint:
+      "外网全挂时用：传 .gz / .tar.gz，或直接传解压好的二进制，同样校验 sha256 与自检。",
     switch_stable: "切回稳定版",
-    switch_stable_confirm: "当前是预发布版。切回最新稳定版会重新下载并替换内核，期间中断约 1–2 秒。",
+    switch_stable_confirm:
+      "当前是预发布版。切回最新稳定版会重新下载并替换内核，期间中断约 1–2 秒。",
     mirrors: "下载通道（{ok}/{n} 可用）",
     mirror_down: "不可用",
     toast_ok: "内核已更新到 {v}",
@@ -226,16 +234,20 @@ export default {
     basic_meta: "留空则首次启用时给登录链接",
     src_subscription: "订阅链接",
     src_nodes: "节点链接",
-    nodes_placeholder: "一行一个：ss://… / trojan://… / vless://… / hysteria2://…",
-    proxy_only_note: "默认只监听本机 127.0.0.1:7891。同一局域网的手机、电视等设备不会自动经过它，需要开启下面的 TUN 网卡，并在流量规则里把这张网卡设为出口。",
-    proxy_only_note_singbox: "只监听本机回环，流量由 Landscape 的流量规则送进来，不需要 TUN 网卡。sing-box 不读 Clash 订阅，节点请用链接或导入 JSON。",
+    nodes_placeholder:
+      "一行一个：ss://… / trojan://… / vless://… / hysteria2://…",
+    proxy_only_note:
+      "默认只监听本机 127.0.0.1:7891。同一局域网的手机、电视等设备不会自动经过它，需要开启下面的 TUN 网卡，并在流量规则里把这张网卡设为出口。",
+    proxy_only_note_singbox:
+      "只监听本机回环，流量由 Landscape 的流量规则送进来，不需要 TUN 网卡。sing-box 不读 Clash 订阅，节点请用链接或导入 JSON。",
     tun_label: "开 TUN 网卡给局域网用",
     tun_note:
       "建出 landscape-tun，不接管本机路由，因此不会影响远程管理连接。启动后会自动把它登记成一条出口链路，再去「流量规则」里把这张网卡设为出口，局域网设备才会真的走代理。",
     auth_key: "授权 Key",
     auth_key_placeholder: "tskey-auth-…（留空则首次启用时给登录链接）",
     accept_routes: "接受对端子网路由",
-    accept_routes_note: "开启后对端网段会进入本机路由表，可能与现有局域网冲突。",
+    accept_routes_note:
+      "开启后对端网段会进入本机路由表，可能与现有局域网冲突。",
     scene_title: "分流场景",
     scene_meta: "选一个即可",
     scene_desc: "场景决定默认的分流倾向，选一个就行，不需要自己写规则。",
@@ -243,7 +255,8 @@ export default {
     rules_desc: "勾选需要的规则集；每一组都能单独选出口，不选就用推荐值。",
     rules_count: "{on} / {total} 已启用",
     rs_refresh: "更新缓存",
-    rs_refresh_hint: "按当前勾选强制重下规则集；只更新本机缓存，不改配置，内核下次启动生效。",
+    rs_refresh_hint:
+      "按当前勾选强制重下规则集；只更新本机缓存，不改配置，内核下次启动生效。",
     rs_refresh_done: "已更新 {n} 份规则集，重启应用后生效",
     rs_refresh_empty: "当前配置没有需要下载的规则集",
     rs_refresh_failed: "更新规则集失败",
@@ -258,7 +271,8 @@ export default {
     recommended: "推荐",
     fixes_desc: "症状对得上就勾上，不用管规则怎么写。",
     fixes_count: "{n} 项已启用",
-    packs_desc: "把一组规则存成一张卡片，比如几条 Mediafire 规则存成「Mediafire」，以后勾一下就用。",
+    packs_desc:
+      "把一组规则存成一张卡片，比如几条 Mediafire 规则存成「Mediafire」，以后勾一下就用。",
     packs_count: "{n} 个",
     pack_name_placeholder: "规则包名称",
     delete: "删除",
@@ -272,12 +286,15 @@ export default {
     remove_rule: "删",
     add_rule: "+ 一条规则",
     paste_many: "粘贴多条",
-    paste_rules_placeholder: "一行一条，例如 DOMAIN-SUFFIX,mediafire.com,DIRECT",
+    paste_rules_placeholder:
+      "一行一条，例如 DOMAIN-SUFFIX,mediafire.com,DIRECT",
     cancel: "取消",
     parse_add: "解析并加入",
     new_pack: "+ 新建规则包",
-    pending_warn: "还有 {n} 条规则没定出口：有包级出口就跟随包，否则按「代理」处理。",
-    config_desc: "这里管的是「哪个配置文件在跑」：保存当前运行配置，或者在已保存的几份之间切换。",
+    pending_warn:
+      "还有 {n} 条规则没定出口：有包级出口就跟随包，否则按「代理」处理。",
+    config_desc:
+      "这里管的是「哪个配置文件在跑」：保存当前运行配置，或者在已保存的几份之间切换。",
     config_count: "{n} 份",
     config_current: "· 当前 {name}",
     config_name_placeholder: "给这份配置起个名字",
@@ -324,7 +341,8 @@ export default {
     impact_pending: "条数待预览",
     status_after_login: "登录后自动回读状态",
     origin_title: "原件 · {name}",
-    origin_note: "导入当时的原始文件，只读。运行用的是覆写件，原件只用来核对与重新导入。",
+    origin_note:
+      "导入当时的原始文件，只读。运行用的是覆写件，原件只用来核对与重新导入。",
     loading: "加载中…",
     close: "关闭",
     download_origin: "下载原件",
@@ -339,7 +357,8 @@ export default {
     paste_config_name: "粘贴的配置",
     msg_no_config_yet: "还没有生成过配置文件，先保存并生效一次",
     msg_read_runtime_failed: "读取运行配置失败",
-    origin_empty: "（这份还没有留下原件：它是更早版本导入的，或者是运行态导出的）",
+    origin_empty:
+      "（这份还没有留下原件：它是更早版本导入的，或者是运行态导出的）",
     origin_read_failed: "取原件失败：{msg}",
     runtime_config_name: "运行配置 {md} {hm}",
     legacy_config: "原来的配置",

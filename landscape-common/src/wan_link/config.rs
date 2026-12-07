@@ -97,9 +97,7 @@ impl WanLinkConfig {
     pub fn section_iface_name(&self) -> &str {
         match &self.kind {
             WanLinkKind::Pppd { ppp_iface_name, .. } => ppp_iface_name,
-            WanLinkKind::Ethernet | WanLinkKind::PppoeNative { .. } => {
-                &self.attach_iface_name
-            }
+            WanLinkKind::Ethernet | WanLinkKind::PppoeNative { .. } => &self.attach_iface_name,
         }
     }
 }

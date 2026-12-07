@@ -50,12 +50,17 @@ export async function get_totp_status(): Promise<TotpStatus> {
   return unwrap<TotpStatus>(body);
 }
 
-export async function setup_totp(): Promise<{ secret: string; otpauth_url: string }> {
+export async function setup_totp(): Promise<{
+  secret: string;
+  otpauth_url: string;
+}> {
   const body: any = await authAxios.post("/api/auth/totp/setup");
   return unwrap(body);
 }
 
-export async function enable_totp(code: string): Promise<{ recovery_codes: string[] }> {
+export async function enable_totp(
+  code: string,
+): Promise<{ recovery_codes: string[] }> {
   const body: any = await authAxios.post("/api/auth/totp/enable", { code });
   return unwrap(body);
 }

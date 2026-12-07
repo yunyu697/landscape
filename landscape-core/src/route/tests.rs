@@ -1343,10 +1343,7 @@ fn get_ipv4_lan_cidrs_skips_wan_reachable() {
             )
             .await;
 
-        assert_eq!(
-            service.get_ipv4_lan_cidrs().await,
-            vec![(Ipv4Addr::new(192, 168, 5, 0), 24)]
-        );
+        assert_eq!(service.get_ipv4_lan_cidrs().await, vec![(Ipv4Addr::new(192, 168, 5, 0), 24)]);
     });
 }
 

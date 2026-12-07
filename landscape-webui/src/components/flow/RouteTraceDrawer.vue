@@ -479,7 +479,9 @@ function actionTagType(
               </div>
             </div>
             <div class="m3-detail-cell">
-              <div class="m3-detail-label">{{ t("flow.trace.ipv4_match") }}</div>
+              <div class="m3-detail-label">
+                {{ t("flow.trace.ipv4_match") }}
+              </div>
               <div class="m3-detail-value">
                 <FlowExhibit
                   v-if="matchResult.flow_id_by_ipv4 != null"
@@ -491,7 +493,9 @@ function actionTagType(
               </div>
             </div>
             <div class="m3-detail-cell">
-              <div class="m3-detail-label">{{ t("flow.trace.ipv6_match") }}</div>
+              <div class="m3-detail-label">
+                {{ t("flow.trace.ipv6_match") }}
+              </div>
               <div class="m3-detail-value">
                 <FlowExhibit
                   v-if="matchResult.flow_id_by_ipv6 != null"
@@ -503,7 +507,9 @@ function actionTagType(
               </div>
             </div>
             <div class="m3-detail-cell">
-              <div class="m3-detail-label">{{ t("flow.trace.effective_flow_v4") }}</div>
+              <div class="m3-detail-label">
+                {{ t("flow.trace.effective_flow_v4") }}
+              </div>
               <div class="m3-detail-value">
                 <n-tag
                   v-if="matchResult.effective_flow_id_v4 === 0"
@@ -511,11 +517,16 @@ function actionTagType(
                   size="small"
                   >{{ t("flow.trace.default_flow") }}</n-tag
                 >
-                <FlowExhibit v-else :flow_id="matchResult.effective_flow_id_v4" />
+                <FlowExhibit
+                  v-else
+                  :flow_id="matchResult.effective_flow_id_v4"
+                />
               </div>
             </div>
             <div class="m3-detail-cell">
-              <div class="m3-detail-label">{{ t("flow.trace.effective_flow_v6") }}</div>
+              <div class="m3-detail-label">
+                {{ t("flow.trace.effective_flow_v6") }}
+              </div>
               <div class="m3-detail-value">
                 <n-tag
                   v-if="matchResult.effective_flow_id_v6 === 0"
@@ -523,7 +534,10 @@ function actionTagType(
                   size="small"
                   >{{ t("flow.trace.default_flow") }}</n-tag
                 >
-                <FlowExhibit v-else :flow_id="matchResult.effective_flow_id_v6" />
+                <FlowExhibit
+                  v-else
+                  :flow_id="matchResult.effective_flow_id_v6"
+                />
               </div>
             </div>
           </div>
@@ -639,7 +653,9 @@ function actionTagType(
                 </div>
               </div>
               <div class="m3-detail-cell">
-                <div class="m3-detail-label">{{ t("flow.trace.dns_rule") }}</div>
+                <div class="m3-detail-label">
+                  {{ t("flow.trace.dns_rule") }}
+                </div>
                 <div class="m3-detail-value">
                   <template v-if="v.dns_rule_match">
                     <n-flex align="center" :size="4">
@@ -664,7 +680,9 @@ function actionTagType(
                 </div>
               </div>
               <div class="m3-detail-cell">
-                <div class="m3-detail-label">{{ t("flow.trace.final_action") }}</div>
+                <div class="m3-detail-label">
+                  {{ t("flow.trace.final_action") }}
+                </div>
                 <div class="m3-detail-value">
                   <n-tag
                     :type="actionTagType(v.effective_mark as any)"

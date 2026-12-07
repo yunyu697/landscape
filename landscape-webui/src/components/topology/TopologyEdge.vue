@@ -56,20 +56,31 @@ const geometry = computed(() => {
   stroke: var(--topology-flow-edge, #79747e);
   stroke-width: 1.5;
   stroke-linecap: round;
-  stroke-opacity: .72;
+  stroke-opacity: 0.72;
   stroke-dasharray: 5 7;
   animation: topo-dash 1.4s linear infinite;
 }
-.topo-edge { cursor: pointer; }
-.topo-edge:hover .topo-edge__line { stroke-opacity: 1; stroke-dasharray: 4 5; }
+.topo-edge {
+  cursor: pointer;
+}
+.topo-edge:hover .topo-edge__line {
+  stroke-opacity: 1;
+  stroke-dasharray: 4 5;
+}
 .topo-edge.is-selected .topo-edge__line {
   stroke: var(--topology-flow-edge-active, currentColor);
   stroke-opacity: 1;
   stroke-width: 2;
   stroke-dasharray: none;
 }
-@keyframes topo-dash { to { stroke-dashoffset: -12; } }
+@keyframes topo-dash {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .topo-edge__line { animation: none; }
+  .topo-edge__line {
+    animation: none;
+  }
 }
 </style>

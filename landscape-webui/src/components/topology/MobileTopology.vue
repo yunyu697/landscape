@@ -13,7 +13,9 @@ const store = useIfaceNodeStore();
 const selectedIndex = ref<number>();
 
 const devices = computed(() => get_visible_devices(store.net_devs, false));
-const selected = computed(() => devices.value.find((d) => d.index === selectedIndex.value));
+const selected = computed(() =>
+  devices.value.find((d) => d.index === selectedIndex.value),
+);
 
 function parentName(index?: number) {
   if (index === undefined) return undefined;
@@ -33,7 +35,9 @@ function zoneOf(dev: NetDev) {
 
 function zoneLabel(dev: NetDev) {
   const zone = zoneOf(dev);
-  return zone === "undefined" ? t("interface.zone_undefined") : zone.toUpperCase();
+  return zone === "undefined"
+    ? t("interface.zone_undefined")
+    : zone.toUpperCase();
 }
 
 /** 与桌面端同一套枚举映射：dev_type 原文只在缺键时回落。 */
@@ -70,9 +74,7 @@ function stateLabel(dev: NetDev) {
           <span v-if="dev.controller_id !== undefined" class="mt-rel">
             ↔ {{ parentName(dev.controller_id) || "br-lan" }}
           </span>
-          <span v-else class="mt-rel">
-            → {{ t("topology.core.title") }}
-          </span>
+          <span v-else class="mt-rel"> → {{ t("topology.core.title") }} </span>
         </div>
       </button>
     </div>
@@ -81,19 +83,88 @@ function stateLabel(dev: NetDev) {
 </template>
 
 <style scoped>
-.mobile-topo { padding: 12px 14px 24px; }
-.mt-row { display: flex; gap: 8px; }
-.mt-spine { position: relative; width: 14px; flex: 0 0 14px; display: flex; justify-content: center; }
-.mt-dot { width: 8px; height: 8px; margin-top: 22px; border-radius: 50%; background: var(--hig-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--hig-accent) 14%, transparent); }
-.mt-dot.lan { background: var(--hig-ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--hig-ok) 14%, transparent); }
-.mt-line { position: absolute; top: 30px; bottom: -8px; width: 1px; background: var(--hig-separator); }
-.mt-card { flex: 1; min-width: 0; margin-bottom: 10px; padding: 12px 14px; border: 0.5px solid var(--hig-separator); border-radius: var(--hig-r-7); background: var(--hig-card); color: var(--hig-text); text-align: left; }
-.mt-head { display: flex; align-items: center; gap: 8px; }
-.mt-name { font-size: 15px; font-weight: 600; }
-.mt-state { margin-left: auto; font-size: 11px; color: var(--hig-ok); }
-.mt-state.down { color: var(--hig-text3); }
-.mt-chev { display: grid; place-items: center; width: 16px; color: var(--hig-text3); }
-.mt-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: 11px; color: var(--hig-text3); }
-.mt-zone { padding: 1px 7px; border-radius: var(--hig-r-5); background: var(--hig-subtle); color: var(--hig-text2); }
-.mt-rel { color: var(--hig-accent); }
+.mobile-topo {
+  padding: 12px 14px 24px;
+}
+.mt-row {
+  display: flex;
+  gap: 8px;
+}
+.mt-spine {
+  position: relative;
+  width: 14px;
+  flex: 0 0 14px;
+  display: flex;
+  justify-content: center;
+}
+.mt-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 22px;
+  border-radius: 50%;
+  background: var(--hig-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--hig-accent) 14%, transparent);
+}
+.mt-dot.lan {
+  background: var(--hig-ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--hig-ok) 14%, transparent);
+}
+.mt-line {
+  position: absolute;
+  top: 30px;
+  bottom: -8px;
+  width: 1px;
+  background: var(--hig-separator);
+}
+.mt-card {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 10px;
+  padding: 12px 14px;
+  border: 0.5px solid var(--hig-separator);
+  border-radius: var(--hig-r-7);
+  background: var(--hig-card);
+  color: var(--hig-text);
+  text-align: left;
+}
+.mt-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mt-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+.mt-state {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--hig-ok);
+}
+.mt-state.down {
+  color: var(--hig-text3);
+}
+.mt-chev {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  color: var(--hig-text3);
+}
+.mt-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--hig-text3);
+}
+.mt-zone {
+  padding: 1px 7px;
+  border-radius: var(--hig-r-5);
+  background: var(--hig-subtle);
+  color: var(--hig-text2);
+}
+.mt-rel {
+  color: var(--hig-accent);
+}
 </style>

@@ -9,17 +9,15 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::Json;
 use landscape::get_iface_by_name;
 use landscape_apps::AppId;
 use landscape_common::flow::config::FlowConfig;
-use landscape_common::flow::{
-    FlowEntryMatchMode, FlowEntryRule, FlowTarget, WeightedFlowTarget,
-};
-use landscape_common::sys_service::route_service::RouteOwner;
+use landscape_common::flow::{FlowEntryMatchMode, FlowEntryRule, FlowTarget, WeightedFlowTarget};
 use landscape_common::service::controller::ConfigStoreController;
+use landscape_common::sys_service::route_service::RouteOwner;
 use landscape_common::wan_link::{MIHOMO_TUN_IFACE, MIHOMO_TUN_LINK_ID};
 use landscape_database::app_wiring::entity::{
     ActiveModel as WiringActive, Column as WiringColumn, Entity as WiringEntity,
@@ -27,9 +25,7 @@ use landscape_database::app_wiring::entity::{
 use landscape_database::failover_event::entity::{
     ActiveModel as EventActive, Column as EventColumn, Entity as EventEntity,
 };
-use landscape_database::flow_rule::entity::{
-    Column as FlowColumn, Entity as FlowEntity,
-};
+use landscape_database::flow_rule::entity::{Column as FlowColumn, Entity as FlowEntity};
 use landscape_database::scope_ownership::entity::{
     ActiveModel as ScopeActive, Column as ScopeColumn, Entity as ScopeEntity,
 };
@@ -41,13 +37,13 @@ use sea_orm::{
     TransactionTrait,
 };
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use crate::apps::runtime;
 use crate::LandscapeApp;
+use crate::apps::runtime;
 
 type ApiError = (StatusCode, Json<Value>);
 type ApiResult<T> = Result<T, ApiError>;
@@ -69,10 +65,7 @@ const MIHOMO_CONTROLLER_PORT: i32 = 9095;
 const MIHOMO_DNS_PORT: i32 = 1053;
 
 fn now_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 fn db() -> Option<DatabaseConnection> {
@@ -313,10 +306,7 @@ async fn sync_mihomo(db: &DatabaseConnection) -> Result<Value, String> {
     }))
 }
 
-async fn ensure_default_scope(
-    db: &DatabaseConnection,
-    wiring_id: &str,
-) -> Result<bool, String> {
+async fn ensure_default_scope(db: &DatabaseConnection, wiring_id: &str) -> Result<bool, String> {
     let scope = ScopeEntity::find()
         .filter(ScopeColumn::ScopeKind.eq("default_lan"))
         .one(db)
@@ -484,10 +474,7 @@ fn match_summary(scope_kind: &str, cidrs: &[(std::net::Ipv4Addr, u8)]) -> Value 
 }
 
 fn match_hash(summary: &Value) -> String {
-    Sha256::digest(summary.to_string().as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    Sha256::digest(summary.to_string().as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn ipv4_cidr_contains(network: Ipv4Addr, prefix: u8, ip: Ipv4Addr) -> bool {
@@ -503,10 +490,7 @@ fn ipv4_cidr_contains(network: Ipv4Addr, prefix: u8, ip: Ipv4Addr) -> bool {
 /// this guard is the last line of defense: a misclassified interface or a
 /// future caller must not be able to redirect the management plane into the
 /// app TUN.
-async fn reject_wan_overlap(
-    state: &LandscapeApp,
-    cidrs: &[(Ipv4Addr, u8)],
-) -> Result<(), String> {
+async fn reject_wan_overlap(state: &LandscapeApp, cidrs: &[(Ipv4Addr, u8)]) -> Result<(), String> {
     let wan_routes = state.route_service.get_all_ipv4_wan_routes().await;
     for (network, prefix) in cidrs {
         for target in wan_routes.values() {
@@ -575,12 +559,9 @@ async fn mixed_proxy_ready(port: i32) -> bool {
         return false;
     }
     let probe = async {
-        let mut stream =
-            tokio::net::TcpStream::connect(("127.0.0.1", port as u16)).await.ok()?;
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port as u16)).await.ok()?;
         stream
-            .write_all(
-                b"CONNECT www.gstatic.com:443 HTTP/1.1\r\nHost: www.gstatic.com:443\r\n\r\n",
-            )
+            .write_all(b"CONNECT www.gstatic.com:443 HTTP/1.1\r\nHost: www.gstatic.com:443\r\n\r\n")
             .await
             .ok()?;
         let mut buf = [0u8; 64];
@@ -667,7 +648,9 @@ async fn publish_active_scope_locked(
 
     let cidrs = state.route_service.get_ipv4_lan_cidrs().await;
     if cidrs.is_empty() {
-        return Err("no IPv4 LAN CIDR is registered; refusing to compile an empty match".to_string());
+        return Err(
+            "no IPv4 LAN CIDR is registered; refusing to compile an empty match".to_string()
+        );
     }
     reject_wan_overlap(state, &cidrs).await?;
     tracing::info!(scope_id = %scope_id, ?cidrs, "publishing SystemFlow after CIDR guard");
@@ -681,12 +664,7 @@ async fn publish_active_scope_locked(
     let old_flow = match system_flow.flow_config_id.as_deref() {
         Some(id) => {
             let uuid = uuid::Uuid::parse_str(id).map_err(|e| e.to_string())?;
-            state
-                .managed
-                .flow_rule_service
-                .find_by_id(uuid)
-                .await
-                .map_err(|e| e.to_string())?
+            state.managed.flow_rule_service.find_by_id(uuid).await.map_err(|e| e.to_string())?
         }
         None => None,
     };
@@ -730,20 +708,17 @@ async fn publish_active_scope_locked(
         // A flow row from a previous non-TUN publish would still match the
         // same LAN CIDRs and shadow flow 0. Remove it only after the
         // system_flow pointer moved.
-        if let Some(old) = old_flow {
-            if let Err(e) =
-                state.managed.flow_rule_service.delete_flow_cascade(old.id).await
-            {
-                tracing::warn!(error = %e, "failed to delete old flow after switching to TUN default");
-            }
+        if let Some(old) = old_flow
+            && let Err(e) = state.managed.flow_rule_service.delete_flow_cascade(old.id).await
+        {
+            tracing::warn!(error = %e, "failed to delete old flow after switching to TUN default");
         }
 
         // A manually rolled-back DB leaves no flow row but can leave a stale
         // `flow_match_map` entry pointing at the old flow id. That entry makes
         // LAN packets resolve to a non-zero flow and bypass the flow-0
         // `rt4_lan_default_map`. Clear every match rule for LAN-only mode.
-        if let Err(e) =
-            landscape_ebpf::maps::flow::reconcile_flow_match_map(&state.ebpf_paths, &[])
+        if let Err(e) = landscape_ebpf::maps::flow::reconcile_flow_match_map(&state.ebpf_paths, &[])
         {
             tracing::warn!(error = %e, "failed to clear flow_match_map for TUN default");
         }
@@ -785,15 +760,12 @@ async fn publish_active_scope_locked(
     // Any other target means the TUN is no longer the LAN default. Clear a
     // stale `lan_only_default` flag so the next default refresh falls back to
     // the physical WAN instead of keeping LAN traffic on the TUN.
-    if let Some(tun) = routes.get(&RouteOwner::Link(MIHOMO_TUN_LINK_ID)).cloned() {
-        if tun.info.lan_only_default {
-            let mut cleared = tun;
-            cleared.info.lan_only_default = false;
-            state
-                .route_service
-                .insert_ipv4_link_route(MIHOMO_TUN_LINK_ID, cleared)
-                .await;
-        }
+    if let Some(tun) = routes.get(&RouteOwner::Link(MIHOMO_TUN_LINK_ID)).cloned()
+        && tun.info.lan_only_default
+    {
+        let mut cleared = tun;
+        cleared.info.lan_only_default = false;
+        state.route_service.insert_ipv4_link_route(MIHOMO_TUN_LINK_ID, cleared).await;
     }
 
     let rules = flow_match_rules(&cidrs);
@@ -861,12 +833,11 @@ async fn publish_active_scope_locked(
             if let Err(restore) = state.managed.flow_rule_service.checked_set(old).await {
                 tracing::error!(error = %restore, "failed to restore old flow after system_flow write error");
             }
-        } else if let Some(created) = created_flow {
-            if let Err(cleanup) =
+        } else if let Some(created) = created_flow
+            && let Err(cleanup) =
                 state.managed.flow_rule_service.delete_flow_cascade(created.id).await
-            {
-                tracing::error!(error = %cleanup, "failed to delete new flow after system_flow write error");
-            }
+        {
+            tracing::error!(error = %cleanup, "failed to delete new flow after system_flow write error");
         }
         return Err(format!("system_flow update failed: {e}"));
     }
@@ -874,10 +845,10 @@ async fn publish_active_scope_locked(
     // The new flow replaced the old one for this scope. Delete the old row
     // only after the system_flow pointer moved, so a crash leaves an orphan
     // (harmless) rather than a pointer to a deleted flow.
-    if let Some(old) = old_flow {
-        if old.id != saved.id {
-            let _ = state.managed.flow_rule_service.delete_flow_cascade(old.id).await;
-        }
+    if let Some(old) = old_flow
+        && old.id != saved.id
+    {
+        let _ = state.managed.flow_rule_service.delete_flow_cascade(old.id).await;
     }
 
     let _ = EventActive {
@@ -945,11 +916,8 @@ async fn ready_egress(
     }
     let link_id = uuid::Uuid::parse_str(&wiring.link_id)
         .map_err(|e| conflict(error_code, &format!("{label} 的 link_id 不是 UUID: {e}")))?;
-    let present = state
-        .route_service
-        .get_ipv4_wan_route(&RouteOwner::Link(link_id))
-        .await
-        .is_some();
+    let present =
+        state.route_service.get_ipv4_wan_route(&RouteOwner::Link(link_id)).await.is_some();
     if !present {
         return Err(conflict(
             error_code,
@@ -960,10 +928,7 @@ async fn ready_egress(
 }
 
 fn conflict(code: &str, message: &str) -> ApiError {
-    (
-        StatusCode::CONFLICT,
-        Json(json!({ "code": code, "message": message, "detail": {} })),
-    )
+    (StatusCode::CONFLICT, Json(json!({ "code": code, "message": message, "detail": {} })))
 }
 
 fn db_error(e: sea_orm::DbErr) -> ApiError {
@@ -1069,10 +1034,10 @@ async fn apply_scope_switch(
             &format!("takeover 只允许在 manual_hold 下执行，当前状态为 {}", scope.state),
         ));
     }
-    if let Some(expected) = expected_version {
-        if expected != scope.version {
-            return Err(conflict("E_VERSION_CONFLICT", "scope 版本已变化，请刷新后重试"));
-        }
+    if let Some(expected) = expected_version
+        && expected != scope.version
+    {
+        return Err(conflict("E_VERSION_CONFLICT", "scope 版本已变化，请刷新后重试"));
     }
 
     let target = match target_kind {
@@ -1085,10 +1050,7 @@ async fn apply_scope_switch(
             .clone()
             .ok_or_else(|| conflict("E_STANDBY_NOT_READY", "scope 没有 standby"))?,
         other => {
-            return Err(conflict(
-                "E_SCOPE_DECISION_REQUIRED",
-                &format!("未知切换目标 {other}"),
-            ))
+            return Err(conflict("E_SCOPE_DECISION_REQUIRED", &format!("未知切换目标 {other}")));
         }
     };
 
@@ -1139,14 +1101,12 @@ async fn apply_scope_switch(
     ready_egress(state, &target, error_code, label).await?;
 
     let old = scope.clone();
-    let next_count = if scope
-        .last_switch_at
-        .is_some_and(|ts| now.saturating_sub(ts) < SWITCH_WINDOW_SECS)
-    {
-        scope.switch_count_1h.saturating_add(1)
-    } else {
-        1
-    };
+    let next_count =
+        if scope.last_switch_at.is_some_and(|ts| now.saturating_sub(ts) < SWITCH_WINDOW_SECS) {
+            scope.switch_count_1h.saturating_add(1)
+        } else {
+            1
+        };
     let next_state = if target_kind == "primary" { "normal" } else { "standby_active" };
 
     let mut active: ScopeActive = scope.into();
@@ -1237,8 +1197,9 @@ async fn preview_system_flow(
         .await
         .map_err(db_error)?
         .ok_or_else(|| conflict("E_STANDBY_NOT_READY", "active egress 不存在"))?;
-    let link_id = uuid::Uuid::parse_str(&wiring.link_id)
-        .map_err(|e| conflict("E_SYSTEM_FLOW_PUBLISH_FAILED", &format!("wiring link_id is not a uuid: {e}")))?;
+    let link_id = uuid::Uuid::parse_str(&wiring.link_id).map_err(|e| {
+        conflict("E_SYSTEM_FLOW_PUBLISH_FAILED", &format!("wiring link_id is not a uuid: {e}"))
+    })?;
 
     let cidrs = state.route_service.get_ipv4_lan_cidrs().await;
     if cidrs.is_empty() {
@@ -1253,29 +1214,26 @@ async fn preview_system_flow(
 
     let routes = state.route_service.get_all_ipv4_wan_routes().await;
     let is_tun_default = wiring.app_id == MIHOMO_APP;
-    let (target_chain_id, publishable, reason, mode) =
-        match routes.get(&RouteOwner::Link(link_id)) {
-            Some(route) if is_tun_default && route.link_chain_id == 0 => (
-                Some(route.link_chain_id),
-                true,
-                Value::Null,
-                "lan_default_redirect",
-            ),
-            Some(route) => match ensure_supported_target_chain(route.link_chain_id, &wiring.iface_name)
-            {
-                Ok(()) => (Some(route.link_chain_id), true, Value::Null, "flow_match"),
-                Err(e) => (Some(route.link_chain_id), false, Value::String(e), "unsupported"),
-            },
-            None => (
-                None,
-                false,
-                Value::String(format!(
-                    "app egress route {} ({}) is not registered in the dataplane",
-                    wiring.iface_name, wiring.link_id
-                )),
-                "unregistered",
-            ),
-        };
+    let (target_chain_id, publishable, reason, mode) = match routes.get(&RouteOwner::Link(link_id))
+    {
+        Some(route) if is_tun_default && route.link_chain_id == 0 => {
+            (Some(route.link_chain_id), true, Value::Null, "lan_default_redirect")
+        }
+        Some(route) => match ensure_supported_target_chain(route.link_chain_id, &wiring.iface_name)
+        {
+            Ok(()) => (Some(route.link_chain_id), true, Value::Null, "flow_match"),
+            Err(e) => (Some(route.link_chain_id), false, Value::String(e), "unsupported"),
+        },
+        None => (
+            None,
+            false,
+            Value::String(format!(
+                "app egress route {} ({}) is not registered in the dataplane",
+                wiring.iface_name, wiring.link_id
+            )),
+            "unregistered",
+        ),
+    };
 
     Ok(Json(json!({
         "scope_id": scope_id,
@@ -1334,16 +1292,7 @@ async fn failback_scope(
     State(state): State<LandscapeApp>,
     Path(scope_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    apply_scope_switch(
-        &state,
-        &scope_id,
-        "primary",
-        "failback",
-        "manual_switch",
-        None,
-        false,
-    )
-    .await
+    apply_scope_switch(&state, &scope_id, "primary", "failback", "manual_switch", None, false).await
 }
 
 #[utoipa::path(
@@ -1358,16 +1307,8 @@ async fn takeover_scope(
     State(state): State<LandscapeApp>,
     Path(scope_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    apply_scope_switch(
-        &state,
-        &scope_id,
-        "standby",
-        "manual_takeover",
-        "manual_switch",
-        None,
-        true,
-    )
-    .await
+    apply_scope_switch(&state, &scope_id, "standby", "manual_takeover", "manual_switch", None, true)
+        .await
 }
 
 #[utoipa::path(
@@ -1422,7 +1363,6 @@ async fn reset_scope_flapping(
 
 // ---------------------------------------------------------------- 只读 API
 
-
 fn readonly_error(code: &str, message: &str) -> ApiError {
     (
         StatusCode::CONFLICT,
@@ -1458,7 +1398,10 @@ fn db_state() -> ApiResult<DatabaseConnection> {
     })
 }
 
-fn scope_json(scope: &landscape_database::scope_ownership::entity::Model, flow: Option<&landscape_database::system_flow::entity::Model>) -> Value {
+fn scope_json(
+    scope: &landscape_database::scope_ownership::entity::Model,
+    flow: Option<&landscape_database::system_flow::entity::Model>,
+) -> Value {
     json!({
         "scope_id": scope.scope_id,
         "scope_kind": scope.scope_kind,
@@ -1534,11 +1477,12 @@ async fn list_app_wirings(
     if let Some(state) = q.state {
         query = query.filter(WiringColumn::State.eq(state));
     }
-    let rows = query
-        .order_by_asc(WiringColumn::AppId)
-        .all(&db)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}}))))?;
+    let rows = query.order_by_asc(WiringColumn::AppId).all(&db).await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}})),
+        )
+    })?;
     Ok(Json(json!({ "items": rows, "readonly": true })))
 }
 
@@ -1559,14 +1503,21 @@ async fn get_app_wiring(
         .filter(WiringColumn::AppId.eq(app_id.clone()))
         .one(&db)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}}))))?
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}})),
+            )
+        })?
     else {
         return Err(not_found("E_APP_WIRING_NOT_FOUND", "该应用没有接线"));
     };
-    let scopes = ScopeEntity::find()
-        .all(&db)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}}))))?;
+    let scopes = ScopeEntity::find().all(&db).await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}})),
+        )
+    })?;
     let participating: Vec<Value> = scopes
         .iter()
         .filter(|s| {
@@ -1607,21 +1558,29 @@ async fn list_scopes(
     if let Some(state) = q.state {
         query = query.filter(ScopeColumn::State.eq(state));
     }
-    let rows = query
-        .order_by_asc(ScopeColumn::ScopeKind)
-        .all(&db)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}}))))?;
-    let flows = SystemFlowEntity::find()
-        .all(&db)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}}))))?;
+    let rows = query.order_by_asc(ScopeColumn::ScopeKind).all(&db).await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}})),
+        )
+    })?;
+    let flows = SystemFlowEntity::find().all(&db).await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}})),
+        )
+    })?;
     let app_filter = if let Some(app) = q.app {
         WiringEntity::find()
             .filter(WiringColumn::AppId.eq(app))
             .one(&db)
             .await
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}}))))?
+            .map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}})),
+                )
+            })?
             .map(|w| w.wiring_id)
     } else {
         None
@@ -1657,10 +1616,12 @@ async fn get_scope(
     Path(scope_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let db = db_state()?;
-    let Some(scope) = ScopeEntity::find_by_id(scope_id.clone())
-        .one(&db)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}}))))?
+    let Some(scope) = ScopeEntity::find_by_id(scope_id.clone()).one(&db).await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}})),
+        )
+    })?
     else {
         return Err(not_found("E_SCOPE_NOT_FOUND", "scope 不存在"));
     };
@@ -1668,7 +1629,12 @@ async fn get_scope(
         .filter(SystemFlowColumn::ScopeId.eq(scope_id.clone()))
         .one(&db)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}}))))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}})),
+            )
+        })?;
     let last_event = EventEntity::find()
         .filter(EventColumn::ScopeId.eq(scope_id))
         .order_by_desc(EventColumn::OccurredAt)
@@ -1690,11 +1656,15 @@ async fn get_scope(
 )]
 async fn list_system_flows(State(_state): State<LandscapeApp>) -> ApiResult<Json<Value>> {
     let db = db_state()?;
-    let rows = SystemFlowEntity::find()
-        .order_by_asc(SystemFlowColumn::ScopeId)
-        .all(&db)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}}))))?;
+    let rows =
+        SystemFlowEntity::find().order_by_asc(SystemFlowColumn::ScopeId).all(&db).await.map_err(
+            |e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}})),
+                )
+            },
+        )?;
     Ok(Json(json!({ "items": rows, "readonly": true })))
 }
 
@@ -1711,10 +1681,12 @@ async fn get_system_flow(
     Path(system_flow_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let db = db_state()?;
-    let Some(flow) = SystemFlowEntity::find_by_id(system_flow_id)
-        .one(&db)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}}))))?
+    let Some(flow) = SystemFlowEntity::find_by_id(system_flow_id).one(&db).await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}})),
+        )
+    })?
     else {
         return Err(not_found("E_SYSTEM_FLOW_NOT_FOUND", "系统 Flow 不存在"));
     };
@@ -1738,11 +1710,12 @@ async fn list_failover_events(
     if let Some(scope_id) = q.scope_id {
         query = query.filter(EventColumn::ScopeId.eq(scope_id));
     }
-    let rows = query
-        .order_by_desc(EventColumn::OccurredAt)
-        .all(&db)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}}))))?;
+    let rows = query.order_by_desc(EventColumn::OccurredAt).all(&db).await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}})),
+        )
+    })?;
     Ok(Json(json!({ "items": rows, "readonly": true })))
 }
 
@@ -1755,24 +1728,28 @@ async fn list_failover_events(
 )]
 async fn list_legacy_flows(State(_state): State<LandscapeApp>) -> ApiResult<Json<Value>> {
     let db = db_state()?;
-    let flows = FlowEntity::find()
-        .filter(FlowColumn::Enable.eq(true))
-        .all(&db)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}}))))?;
+    let flows =
+        FlowEntity::find().filter(FlowColumn::Enable.eq(true)).all(&db).await.map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}})),
+            )
+        })?;
     let tun = MIHOMO_TUN_IFACE;
     let link = MIHOMO_TUN_LINK_ID.to_string();
     let items: Vec<Value> = flows
         .into_iter()
         .filter(|f| value_mentions(&f.packet_handle_iface_name, tun, &link))
-        .map(|f| json!({
-            "flow_id": f.flow_id,
-            "name": f.name,
-            "enable": f.enable,
-            "target": f.packet_handle_iface_name,
-            "reason": "app_egress_not_user_editable",
-            "legacy_invalid": true,
-        }))
+        .map(|f| {
+            json!({
+                "flow_id": f.flow_id,
+                "name": f.name,
+                "enable": f.enable,
+                "target": f.packet_handle_iface_name,
+                "reason": "app_egress_not_user_editable",
+                "legacy_invalid": true,
+            })
+        })
         .collect();
     Ok(Json(json!({ "items": items, "readonly": true })))
 }
@@ -1867,16 +1844,8 @@ mod tests {
         let management = Ipv4Addr::new(10, 0, 0, 220);
         assert!(ipv4_cidr_contains(Ipv4Addr::new(10, 0, 0, 0), 24, management));
         assert!(ipv4_cidr_contains(Ipv4Addr::new(0, 0, 0, 0), 0, management));
-        assert!(!ipv4_cidr_contains(
-            Ipv4Addr::new(192, 168, 5, 0),
-            24,
-            management
-        ));
-        assert!(!ipv4_cidr_contains(
-            Ipv4Addr::new(10, 0, 1, 0),
-            24,
-            management
-        ));
+        assert!(!ipv4_cidr_contains(Ipv4Addr::new(192, 168, 5, 0), 24, management));
+        assert!(!ipv4_cidr_contains(Ipv4Addr::new(10, 0, 1, 0), 24, management));
     }
 
     #[test]
@@ -1884,10 +1853,7 @@ mod tests {
         let error = ensure_supported_target_chain(0, "landscape-tun").unwrap_err();
         assert_eq!(publish_error_code(&error), "E_SYSTEM_FLOW_UNSUPPORTED_TARGET");
         assert!(ensure_supported_target_chain(3, "ens18").is_ok());
-        assert_eq!(
-            publish_error_code("some other publish error"),
-            "E_SYSTEM_FLOW_PUBLISH_FAILED"
-        );
+        assert_eq!(publish_error_code("some other publish error"), "E_SYSTEM_FLOW_PUBLISH_FAILED");
     }
 
     #[test]
@@ -1896,37 +1862,18 @@ mod tests {
             { "target": { "t": "interface", "name": "eth0" }, "weight": 1 },
             { "target": { "t": "interface", "name": "landscape-tun" }, "weight": 2 }
         ]);
-        assert!(value_mentions(
-            &by_name,
-            MIHOMO_TUN_IFACE,
-            &MIHOMO_TUN_LINK_ID.to_string()
-        ));
+        assert!(value_mentions(&by_name, MIHOMO_TUN_IFACE, &MIHOMO_TUN_LINK_ID.to_string()));
 
-        let by_id = json!({ "target": { "t": "interface", "link_id": MIHOMO_TUN_LINK_ID.to_string() } });
-        assert!(value_mentions(
-            &by_id,
-            MIHOMO_TUN_IFACE,
-            &MIHOMO_TUN_LINK_ID.to_string()
-        ));
+        let by_id =
+            json!({ "target": { "t": "interface", "link_id": MIHOMO_TUN_LINK_ID.to_string() } });
+        assert!(value_mentions(&by_id, MIHOMO_TUN_IFACE, &MIHOMO_TUN_LINK_ID.to_string()));
     }
 
     #[test]
     fn lan_default_survives_app_health_sync() {
         let wiring = "wiring-1";
-        assert!(keeps_published_lan_default(
-            "active",
-            Some(0),
-            None,
-            Some(wiring),
-            wiring
-        ));
-        assert!(!keeps_published_lan_default(
-            "pending",
-            Some(0),
-            None,
-            Some(wiring),
-            wiring
-        ));
+        assert!(keeps_published_lan_default("active", Some(0), None, Some(wiring), wiring));
+        assert!(!keeps_published_lan_default("pending", Some(0), None, Some(wiring), wiring));
         assert!(!keeps_published_lan_default(
             "active",
             Some(1),
@@ -1949,10 +1896,6 @@ mod tests {
             { "target": { "t": "interface", "name": "eth0" } },
             { "target": { "t": "interface", "name": "landscape-tun0" } }
         ]);
-        assert!(!value_mentions(
-            &value,
-            MIHOMO_TUN_IFACE,
-            &MIHOMO_TUN_LINK_ID.to_string()
-        ));
+        assert!(!value_mentions(&value, MIHOMO_TUN_IFACE, &MIHOMO_TUN_LINK_ID.to_string()));
     }
 }

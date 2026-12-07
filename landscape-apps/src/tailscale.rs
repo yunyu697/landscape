@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct TailscaleProfile {
     /// 一次性授权 key（tskey-auth-...）。为空表示走浏览器登录。
     #[serde(default)]
@@ -28,19 +28,6 @@ pub struct TailscaleProfile {
     /// 允许通过 Tailscale 登录 SSH
     #[serde(default)]
     pub ssh: bool,
-}
-
-impl Default for TailscaleProfile {
-    fn default() -> Self {
-        Self {
-            auth_key: None,
-            accept_routes: false,
-            advertise_subnets: vec![],
-            exit_node: None,
-            accept_dns: false,
-            ssh: false,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize)]

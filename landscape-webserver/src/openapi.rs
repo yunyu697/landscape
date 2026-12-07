@@ -4,6 +4,7 @@ use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::LandscapeApp;
+use crate::apps::get_apps_paths;
 use crate::auth::get_auth_openapi_router;
 use crate::cert::accounts::get_cert_account_paths;
 use crate::cert::certs::get_cert_paths;
@@ -14,7 +15,6 @@ use crate::dns::redirects::get_dns_redirect_config_paths;
 use crate::dns::rules::get_dns_rule_config_paths;
 use crate::dns::service::get_dns_service_paths;
 use crate::dns::upstreams::get_dns_upstream_config_paths;
-use crate::apps::get_apps_paths;
 use crate::docker::get_docker_paths;
 use crate::firewall::blacklists::get_firewall_blacklist_config_paths;
 use crate::flow::dst_ip_rules::get_dst_ip_rule_config_paths;

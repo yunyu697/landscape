@@ -108,133 +108,133 @@ function openChart(item: T) {
          按同一口径自绘：原生细滚动条是 overlay，静止时不显示（实测占位 0）。
          见 LS-35 / LS-36。 -->
     <div class="conn-scroll" data-hscroll-scroller>
-    <div
-      v-if="cards"
-      class="connection-cards"
-      :aria-label="$t('metric.connect.switcher.connections')"
-    >
-      <div class="sort-controls">
-        <label>
-          {{ $t("metric.connect.sort_by") }}
-          <select v-model="sortKey" @change="list?.scrollTo({ top: 0 })">
-            <template v-for="col in columns" :key="col.label">
-              <option v-if="'key' in col" :value="col.key">
-                {{ $t(col.label) }}
-              </option>
-            </template>
-          </select>
-        </label>
-        <n-button size="small" quaternary @click="toggleSort(sortKey)">
-          <template #icon
-            ><n-icon :component="sortOrder === 'asc' ? ArrowUp : ArrowDown"
-          /></template>
-          {{
-            $t(
-              sortOrder === "asc"
-                ? "metric.connect.ascending"
-                : "metric.connect.descending",
-            )
-          }}
-        </n-button>
-      </div>
-      <n-virtual-list
-        ref="list"
-        class="list-body"
-        :items="mobileRows"
-        :item-size="110"
-        item-resizable
+      <div
+        v-if="cards"
+        class="connection-cards"
+        :aria-label="$t('metric.connect.switcher.connections')"
       >
-        <template #default="{ item: row, index }">
-          <ConnectListRow
-            :item="row.item"
-            :mode="mode"
-            :index="index"
-            mobile
-            :expanded="expandedKey === row.key"
-            @toggle="
-              expandedKey = expandedKey === row.key ? undefined : row.key
-            "
-            @filter="emit('filter', row.item)"
-            @chart="openChart(row.item)"
-          />
-        </template>
-      </n-virtual-list>
-    </div>
-    <div
-      v-else
-      class="connection-table"
-      role="table"
-      :aria-rowcount="items.length + 1"
-      :aria-label="$t('metric.connect.switcher.connections')"
-      :style="{ '--row-height': rowHeight + 'px' }"
-    >
-      <div class="connection-line list-header" role="row" aria-rowindex="1">
-        <div
-          v-for="column in columns"
-          :key="column.label"
-          role="columnheader"
-          :aria-sort="
-            'key' in column && sortKey === column.key
-              ? sortOrder === 'asc'
-                ? 'ascending'
-                : 'descending'
-              : undefined
-          "
-          :class="{
-            numeric:
-              'key' in column &&
-              (column.key === 'ingress' || column.key === 'egress'),
-          }"
-        >
-          <template v-if="'prefix' in column"
-            >{{ $t(column.prefix) }} ·
-          </template>
-          <button
-            v-if="'key' in column"
-            type="button"
-            @click="toggleSort(column.key)"
-          >
-            <n-icon
-              v-if="column.key === 'egress' || column.key === 'ingress'"
-              aria-hidden="true"
-              :component="column.key === 'egress' ? ArrowUp : ArrowDown"
-              :color="
-                column.key === 'egress' ? theme.infoColor : theme.successColor
-              "
-            />
-            {{ $t(column.label) }}
-            <n-icon
-              aria-hidden="true"
-              :component="
-                sortKey !== column.key
-                  ? ChevronSort
-                  : sortOrder === 'asc'
-                    ? ChevronUp
-                    : ChevronDown
-              "
-            />
-          </button>
-          <template v-else>{{ $t(column.label) }}</template>
+        <div class="sort-controls">
+          <label>
+            {{ $t("metric.connect.sort_by") }}
+            <select v-model="sortKey" @change="list?.scrollTo({ top: 0 })">
+              <template v-for="col in columns" :key="col.label">
+                <option v-if="'key' in col" :value="col.key">
+                  {{ $t(col.label) }}
+                </option>
+              </template>
+            </select>
+          </label>
+          <n-button size="small" quaternary @click="toggleSort(sortKey)">
+            <template #icon
+              ><n-icon :component="sortOrder === 'asc' ? ArrowUp : ArrowDown"
+            /></template>
+            {{
+              $t(
+                sortOrder === "asc"
+                  ? "metric.connect.ascending"
+                  : "metric.connect.descending",
+              )
+            }}
+          </n-button>
         </div>
+        <n-virtual-list
+          ref="list"
+          class="list-body"
+          :items="mobileRows"
+          :item-size="110"
+          item-resizable
+        >
+          <template #default="{ item: row, index }">
+            <ConnectListRow
+              :item="row.item"
+              :mode="mode"
+              :index="index"
+              mobile
+              :expanded="expandedKey === row.key"
+              @toggle="
+                expandedKey = expandedKey === row.key ? undefined : row.key
+              "
+              @filter="emit('filter', row.item)"
+              @chart="openChart(row.item)"
+            />
+          </template>
+        </n-virtual-list>
       </div>
-      <n-virtual-list
-        ref="list"
-        class="list-body"
-        :item-size="rowHeight"
-        :items="items"
-        :visible-items-props="{ role: 'rowgroup' }"
+      <div
+        v-else
+        class="connection-table"
+        role="table"
+        :aria-rowcount="items.length + 1"
+        :aria-label="$t('metric.connect.switcher.connections')"
+        :style="{ '--row-height': rowHeight + 'px' }"
       >
-        <template #default="{ item, index }">
-          <ConnectListRow
-            :item="item"
-            :mode="mode"
-            :index="index"
-            @filter="emit('filter', item)"
-            @chart="openChart(item)"
-          />
-        </template>
-      </n-virtual-list>
-    </div>
+        <div class="connection-line list-header" role="row" aria-rowindex="1">
+          <div
+            v-for="column in columns"
+            :key="column.label"
+            role="columnheader"
+            :aria-sort="
+              'key' in column && sortKey === column.key
+                ? sortOrder === 'asc'
+                  ? 'ascending'
+                  : 'descending'
+                : undefined
+            "
+            :class="{
+              numeric:
+                'key' in column &&
+                (column.key === 'ingress' || column.key === 'egress'),
+            }"
+          >
+            <template v-if="'prefix' in column"
+              >{{ $t(column.prefix) }} ·
+            </template>
+            <button
+              v-if="'key' in column"
+              type="button"
+              @click="toggleSort(column.key)"
+            >
+              <n-icon
+                v-if="column.key === 'egress' || column.key === 'ingress'"
+                aria-hidden="true"
+                :component="column.key === 'egress' ? ArrowUp : ArrowDown"
+                :color="
+                  column.key === 'egress' ? theme.infoColor : theme.successColor
+                "
+              />
+              {{ $t(column.label) }}
+              <n-icon
+                aria-hidden="true"
+                :component="
+                  sortKey !== column.key
+                    ? ChevronSort
+                    : sortOrder === 'asc'
+                      ? ChevronUp
+                      : ChevronDown
+                "
+              />
+            </button>
+            <template v-else>{{ $t(column.label) }}</template>
+          </div>
+        </div>
+        <n-virtual-list
+          ref="list"
+          class="list-body"
+          :item-size="rowHeight"
+          :items="items"
+          :visible-items-props="{ role: 'rowgroup' }"
+        >
+          <template #default="{ item, index }">
+            <ConnectListRow
+              :item="item"
+              :mode="mode"
+              :index="index"
+              @filter="emit('filter', item)"
+              @chart="openChart(item)"
+            />
+          </template>
+        </n-virtual-list>
+      </div>
     </div>
     <i class="conn-thumb" data-hscroll-thumb aria-hidden="true"></i>
     <n-empty

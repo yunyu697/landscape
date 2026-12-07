@@ -316,7 +316,14 @@ export function drawLoginBackdrop(
     // 中心辉光：全画面唯一稳定的"亮"，但峰值也在 20% 以下
     const cx = w * 0.5;
     const cy = h * 0.42;
-    const glow = ctx!.createRadialGradient(cx, cy, 0, cx, cy, Math.max(w, h) * GLOW_RADIUS_K);
+    const glow = ctx!.createRadialGradient(
+      cx,
+      cy,
+      0,
+      cx,
+      cy,
+      Math.max(w, h) * GLOW_RADIUS_K,
+    );
     glow.addColorStop(0, css(P.glow, GLOW_A[0] * P.mul * glowK));
     glow.addColorStop(0.45, css(P.glow, GLOW_A[1] * P.mul * glowK));
     glow.addColorStop(1, css(P.glow, GLOW_A[2]));

@@ -1,12 +1,27 @@
 <script setup lang="ts">
-import type { CheckChainDnsResult, CheckDomainParams } from "@landscape-router/types/api/schemas";
-import { AlertCircleOutline, CheckmarkCircleOutline, Refresh, Search, SpeedometerOutline } from "@vicons/ionicons5";
+import type {
+  CheckChainDnsResult,
+  CheckDomainParams,
+} from "@landscape-router/types/api/schemas";
+import {
+  AlertCircleOutline,
+  CheckmarkCircleOutline,
+  Refresh,
+  Search,
+  SpeedometerOutline,
+} from "@vicons/ionicons5";
 import { useMessage } from "naive-ui";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 
-import type { AppInsight, AppKind, InsightConnection, InsightGroup, InsightNode } from "@/api/apps";
+import type {
+  AppInsight,
+  AppKind,
+  InsightConnection,
+  InsightGroup,
+  InsightNode,
+} from "@/api/apps";
 import { get_insight, run_speedtest } from "@/api/apps";
 import { check_domain } from "@/api/dns_service";
 import DnsQueryRecords from "@/components/dns/DnsQueryRecords.vue";
@@ -67,7 +82,9 @@ const visible_connections = computed(() => {
   const q = conn_q.value.trim().toLowerCase();
   const list = q
     ? connections.value.filter(
-        (c) => (c.host ?? "").toLowerCase().includes(q) || (c.dest ?? "").toLowerCase().includes(q),
+        (c) =>
+          (c.host ?? "").toLowerCase().includes(q) ||
+          (c.dest ?? "").toLowerCase().includes(q),
       )
     : [...connections.value];
   if (conn_sort.value === "since") {
@@ -81,7 +98,9 @@ const visible_connections = computed(() => {
   return list;
 });
 /// 分母只算真正的出口节点（后端已把策略组和 DIRECT 滤掉）。
-const okCount = computed(() => nodes.value.filter((n) => n.delay != null).length);
+const okCount = computed(
+  () => nodes.value.filter((n) => n.delay != null).length,
+);
 /// 没有出口节点时，控制器仍可读，但测速没有任何意义；别让按钮点下去只弹一句失败。
 const can_speedtest = computed(
   () => nodes.value.length > 0 && data.value?.proxy_ready !== false,
@@ -94,7 +113,12 @@ const FRESH_SECS = 600;
 function delay_state(node: InsightNode): "ok" | "down" | "none" {
   if (node.delay != null) return "ok";
   const at = node.tested_at;
-  if (node.last_failed && at != null && Math.floor(now.value / 1000) - at <= FRESH_SECS) return "down";
+  if (
+    node.last_failed &&
+    at != null &&
+    Math.floor(now.value / 1000) - at <= FRESH_SECS
+  )
+    return "down";
   return "none";
 }
 
@@ -116,7 +140,8 @@ function fmt_since(start: string): string {
   const s = Math.max(0, Math.floor((now.value - at) / 1000));
   if (s < 60) return `${s}s`;
   if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h${Math.floor((s % 3600) / 60)}m`;
+  if (s < 86400)
+    return `${Math.floor(s / 3600)}h${Math.floor((s % 3600) / 60)}m`;
   return `${Math.floor(s / 86400)}d`;
 }
 
@@ -222,7 +247,8 @@ const probe_failed = ref("");
 const probe_hit = computed(() => {
   const r = probe_result.value;
   if (!r) return "";
-  if (r.rule_id) return t("apps.mihomo_insight.dns_hit_rule", { id: r.rule_id });
+  if (r.rule_id)
+    return t("apps.mihomo_insight.dns_hit_rule", { id: r.rule_id });
   return t("apps.mihomo_insight.dns_hit_none");
 });
 
@@ -271,7 +297,9 @@ onBeforeUnmount(() => {
       :description="data.reason || t('apps.mihomo_insight.inactive')"
     >
       <template #extra>
-        <n-button secondary @click="go_apps">{{ t("apps.mihomo_insight.open_apps") }}</n-button>
+        <n-button secondary @click="go_apps">{{
+          t("apps.mihomo_insight.open_apps")
+        }}</n-button>
       </template>
     </n-empty>
 
@@ -280,8 +308,18 @@ onBeforeUnmount(() => {
         <!-- 运行状态与版本已由页头统一展示，这里只留本页自己的元信息，避免同屏两处互否 -->
         <span v-if="data.mode" class="bar__meta">{{ data.mode }}</span>
         <span class="bar__spacer" />
-        <span class="bar__meta">{{ t("apps.mihomo_insight.updated", { time: fmt_time(data.generated_at) }) }}</span>
-        <n-button quaternary size="small" :loading="refreshing" :aria-label="t('common.refresh')" @click="load()">
+        <span class="bar__meta">{{
+          t("apps.mihomo_insight.updated", {
+            time: fmt_time(data.generated_at),
+          })
+        }}</span>
+        <n-button
+          quaternary
+          size="small"
+          :loading="refreshing"
+          :aria-label="t('common.refresh')"
+          @click="load()"
+        >
           <template #icon><n-icon :component="Refresh" /></template>
         </n-button>
       </div>
@@ -290,9 +328,22 @@ onBeforeUnmount(() => {
       <section class="card">
         <header class="card__head">
           <h2 class="card__title">{{ t("apps.mihomo_insight.nodes") }}</h2>
-          <span class="card__sub">{{ t("apps.mihomo_insight.nodes_sub", { ok: okCount, total: nodes.length }) }}</span>
-          <n-button size="small" secondary :loading="testing" :disabled="!can_speedtest" @click="speedtest">
-            <template #icon><n-icon :component="SpeedometerOutline" /></template>
+          <span class="card__sub">{{
+            t("apps.mihomo_insight.nodes_sub", {
+              ok: okCount,
+              total: nodes.length,
+            })
+          }}</span>
+          <n-button
+            size="small"
+            secondary
+            :loading="testing"
+            :disabled="!can_speedtest"
+            @click="speedtest"
+          >
+            <template #icon
+              ><n-icon :component="SpeedometerOutline"
+            /></template>
             {{ t("apps.mihomo_insight.speedtest") }}
           </n-button>
         </header>
@@ -307,17 +358,23 @@ onBeforeUnmount(() => {
           <div v-for="node in nodes" :key="node.name" class="tr" role="row">
             <span class="cell-main" :title="`${node.name} · ${node.type}`">
               {{ node.name }}
-              <em v-if="node.name === data.selected" class="tag">{{ t("apps.mihomo_insight.egress_tag") }}</em>
+              <em v-if="node.name === data.selected" class="tag">{{
+                t("apps.mihomo_insight.egress_tag")
+              }}</em>
             </span>
             <span class="muted">{{ node.type }}</span>
-            <span><i :class="delay_class(node)">{{ delay_text(node) }}</i></span>
+            <span
+              ><i :class="delay_class(node)">{{ delay_text(node) }}</i></span
+            >
             <span class="muted num-flow">
               {{ fmt_flow(node.upload, node.download) }}
             </span>
             <span class="num muted">{{ node.connections }}</span>
           </div>
         </div>
-        <p v-else class="empty-line">{{ t("apps.mihomo_insight.nodes_empty") }}</p>
+        <p v-else class="empty-line">
+          {{ t("apps.mihomo_insight.nodes_empty") }}
+        </p>
       </section>
 
       <!-- 3. DNS -->
@@ -329,15 +386,28 @@ onBeforeUnmount(() => {
           <!-- 内核 DNS 开着是"要注意"，不是"坏了"：用 ⚠ 不用 ✕，
                否则用户第一眼以为内核挂了，其实流量正常在跑。 -->
           <n-icon
-            :component="data.dns?.mihomo_enabled ? AlertCircleOutline : CheckmarkCircleOutline"
-            :class="['dns__icon', data.dns?.mihomo_enabled ? 'is-warn' : 'is-ok']"
+            :component="
+              data.dns?.mihomo_enabled
+                ? AlertCircleOutline
+                : CheckmarkCircleOutline
+            "
+            :class="[
+              'dns__icon',
+              data.dns?.mihomo_enabled ? 'is-warn' : 'is-ok',
+            ]"
             :size="18"
           />
           <div>
             <p class="dns__head">
-              {{ data.dns?.mihomo_enabled ? t("apps.mihomo_insight.dns_on") : t("apps.mihomo_insight.dns_off") }}
+              {{
+                data.dns?.mihomo_enabled
+                  ? t("apps.mihomo_insight.dns_on")
+                  : t("apps.mihomo_insight.dns_off")
+              }}
             </p>
-            <p class="muted dns__note">{{ catDnsNote(data.dns?.note ?? "") }}</p>
+            <p class="muted dns__note">
+              {{ catDnsNote(data.dns?.note ?? "") }}
+            </p>
           </div>
         </div>
         <div class="probe">
@@ -348,7 +418,13 @@ onBeforeUnmount(() => {
             :disabled="probing"
             @keyup.enter="run_probe"
           />
-          <n-button size="small" secondary :loading="probing" :disabled="!probe.trim()" @click="run_probe">
+          <n-button
+            size="small"
+            secondary
+            :loading="probing"
+            :disabled="!probe.trim()"
+            @click="run_probe"
+          >
             <template #icon><n-icon :component="Search" /></template>
             {{ t("apps.mihomo_insight.probe") }}
           </n-button>
@@ -360,19 +436,37 @@ onBeforeUnmount(() => {
             <span>{{ probe_hit }}</span>
           </div>
           <div class="probe-out__row">
-            <span class="muted">{{ t("apps.mihomo_insight.probe_filter") }}</span>
-            <span>{{ probe_result.query_filtered ? t("apps.mihomo_insight.probe_filtered") : t("apps.mihomo_insight.probe_passed") }}</span>
+            <span class="muted">{{
+              t("apps.mihomo_insight.probe_filter")
+            }}</span>
+            <span>{{
+              probe_result.query_filtered
+                ? t("apps.mihomo_insight.probe_filtered")
+                : t("apps.mihomo_insight.probe_passed")
+            }}</span>
           </div>
-          <div v-if="probe_result.dynamic_redirect_source" class="probe-out__row">
-            <span class="muted">{{ t("apps.mihomo_insight.probe_redirect") }}</span>
+          <div
+            v-if="probe_result.dynamic_redirect_source"
+            class="probe-out__row"
+          >
+            <span class="muted">{{
+              t("apps.mihomo_insight.probe_redirect")
+            }}</span>
             <span>{{ probe_result.dynamic_redirect_source }}</span>
           </div>
           <div v-if="probe_result.records?.length" class="probe-out__block">
-            <span class="muted">{{ t("apps.mihomo_insight.probe_records") }}</span>
+            <span class="muted">{{
+              t("apps.mihomo_insight.probe_records")
+            }}</span>
             <DnsQueryRecords :records="probe_result.records" />
           </div>
-          <div v-if="probe_result.cache_records?.length" class="probe-out__block">
-            <span class="muted">{{ t("apps.mihomo_insight.probe_cache") }}</span>
+          <div
+            v-if="probe_result.cache_records?.length"
+            class="probe-out__block"
+          >
+            <span class="muted">{{
+              t("apps.mihomo_insight.probe_cache")
+            }}</span>
             <DnsQueryRecords :records="probe_result.cache_records" />
           </div>
         </div>
@@ -381,12 +475,19 @@ onBeforeUnmount(() => {
       <!-- 4. 连接列表（出口节点并进这张卡：单独一张卡只有一行组，占一整张卡的面积） -->
       <section class="card">
         <header class="card__head card__head--conns">
-          <h2 class="card__title">{{ t("apps.mihomo_insight.connections") }}</h2>
+          <h2 class="card__title">
+            {{ t("apps.mihomo_insight.connections") }}
+          </h2>
           <span v-if="connections.length" class="card__sub">
             {{
               conn_q.trim()
-                ? t("apps.mihomo_insight.conns_match", { n: visible_connections.length, total: connections.length })
-                : t("apps.mihomo_insight.connections_sub", { n: connections.length })
+                ? t("apps.mihomo_insight.conns_match", {
+                    n: visible_connections.length,
+                    total: connections.length,
+                  })
+                : t("apps.mihomo_insight.connections_sub", {
+                    n: connections.length,
+                  })
             }}
           </span>
           <span v-else class="bar__spacer" />
@@ -409,9 +510,15 @@ onBeforeUnmount(() => {
           </div>
         </header>
         <div class="egress">
-          <span class="egress__label">{{ t("apps.mihomo_insight.egress_now") }}</span>
-          <strong class="egress__name" :title="data.selected">{{ data.selected || t("apps.mihomo_insight.egress_none") }}</strong>
-          <span v-if="data.selected_group" class="egress__tag">{{ data.selected_group }}</span>
+          <span class="egress__label">{{
+            t("apps.mihomo_insight.egress_now")
+          }}</span>
+          <strong class="egress__name" :title="data.selected">{{
+            data.selected || t("apps.mihomo_insight.egress_none")
+          }}</strong>
+          <span v-if="data.selected_group" class="egress__tag">{{
+            data.selected_group
+          }}</span>
           <span
             v-for="group in other_groups"
             :key="group.name"
@@ -429,29 +536,51 @@ onBeforeUnmount(() => {
             <span>{{ t("apps.mihomo_insight.col_flow") }}</span>
             <span class="num">{{ t("apps.mihomo_insight.col_since") }}</span>
           </div>
-          <div v-for="(conn, i) in visible_connections" :key="`${conn.host}-${i}`" class="tr" role="row">
+          <div
+            v-for="(conn, i) in visible_connections"
+            :key="`${conn.host}-${i}`"
+            class="tr"
+            role="row"
+          >
             <span class="cell-main cell-host">
-              <span class="cell-host__name" :title="conn.host">{{ conn.host || "—" }}</span>
+              <span class="cell-host__name" :title="conn.host">{{
+                conn.host || "—"
+              }}</span>
               <span class="muted mono cell-host__dest">{{ conn.dest }}</span>
             </span>
             <span class="muted cell-rule" :title="fmt_rule(conn.rule)">
-              <span class="rule__name">{{ rule_parts(conn.rule).name }}</span><span
+              <span class="rule__name">{{
+                rule_parts(conn.rule).name
+              }}</span><span
                 v-if="rule_parts(conn.rule).payload"
                 class="rule__sep"
-              >,</span><span v-if="rule_parts(conn.rule).payload" class="rule__payload">{{
-                rule_parts(conn.rule).payload
-              }}</span>
+                >,</span
+              ><span
+                v-if="rule_parts(conn.rule).payload"
+                class="rule__payload"
+                >{{ rule_parts(conn.rule).payload }}</span
+              >
             </span>
-            <span class="cell-via" :title="conn.node">{{ conn.node || conn.target || "—" }}</span>
-            <span class="muted num-flow">{{ fmt_flow(conn.upload, conn.download) }}</span>
+            <span class="cell-via" :title="conn.node">{{
+              conn.node || conn.target || "—"
+            }}</span>
+            <span class="muted num-flow">{{
+              fmt_flow(conn.upload, conn.download)
+            }}</span>
             <span class="num muted">{{ fmt_since(conn.start) }}</span>
           </div>
         </div>
-        <p v-else-if="connections.length" class="empty-line">{{ t("apps.mihomo_insight.conns_no_match") }}</p>
-        <p v-else class="empty-line">{{ t("apps.mihomo_insight.connections_empty") }}</p>
+        <p v-else-if="connections.length" class="empty-line">
+          {{ t("apps.mihomo_insight.conns_no_match") }}
+        </p>
+        <p v-else class="empty-line">
+          {{ t("apps.mihomo_insight.connections_empty") }}
+        </p>
       </section>
 
-      <p v-if="data.errors?.length" class="warn-line">{{ data.errors.join(" · ") }}</p>
+      <p v-if="data.errors?.length" class="warn-line">
+        {{ data.errors.join(" · ") }}
+      </p>
     </template>
   </div>
 </template>

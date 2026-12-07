@@ -1,11 +1,6 @@
 {
   "note": "期望值不在此文件：design 选择器在设计基准 HTML 里实测取值，app 选择器在运行页面里取值，按容差比对。容器只比形态（宽度/高度取决于内容与栅格，不作为一致性判据）；lineHeight 只对文本元素测。",
-  "props": [
-    "width",
-    "height",
-    "borderTopLeftRadius",
-    "fontSize"
-  ],
+  "props": ["width", "height", "borderTopLeftRadius", "fontSize"],
   "cases": [
     {
       "name": "展开态 1440",
@@ -33,10 +28,7 @@
           "key": "rail-label",
           "design": ".rail-item .label",
           "app": ".m3-rail .rail-item .rail-label",
-          "props": [
-            "fontSize",
-            "lineHeight"
-          ]
+          "props": ["fontSize", "lineHeight"]
         },
         {
           "key": "topbar",
@@ -47,20 +39,13 @@
           "key": "panel",
           "design": ".panel",
           "app": ".layout-content .card",
-          "props": [
-            "borderTopLeftRadius"
-          ]
+          "props": ["borderTopLeftRadius"]
         },
         {
           "key": "chip",
           "design": ".tag",
           "app": ".app-head__chip",
-          "props": [
-            "height",
-            "borderTopLeftRadius",
-            "fontSize",
-            "lineHeight"
-          ]
+          "props": ["height", "borderTopLeftRadius", "fontSize", "lineHeight"]
         }
       ]
     },
@@ -115,32 +100,19 @@
           "key": "table-row",
           "design": ".trow",
           "app": ".n-data-table-td",
-          "props": [
-            "height",
-            "fontSize",
-            "lineHeight"
-          ]
+          "props": ["height", "fontSize", "lineHeight"]
         },
         {
           "key": "table-head",
           "design": ".table-head",
           "app": ".n-data-table-th",
-          "props": [
-            "height",
-            "fontSize",
-            "lineHeight"
-          ]
+          "props": ["height", "fontSize", "lineHeight"]
         },
         {
           "key": "tag",
           "design": ".tag",
           "app": ".n-tag",
-          "props": [
-            "height",
-            "borderTopLeftRadius",
-            "fontSize",
-            "lineHeight"
-          ]
+          "props": ["height", "borderTopLeftRadius", "fontSize", "lineHeight"]
         }
       ]
     },
@@ -187,17 +159,13 @@
           "key": "dns-card",
           "design": ".panel",
           "app": ".summary-stat",
-          "props": [
-            "borderTopLeftRadius"
-          ]
+          "props": ["borderTopLeftRadius"]
         },
         {
           "key": "dns-panel",
           "design": ".panel",
           "app": ".dns-dashboard .panel",
-          "props": [
-            "borderTopLeftRadius"
-          ]
+          "props": ["borderTopLeftRadius"]
         }
       ]
     },
@@ -244,9 +212,7 @@
           "key": "panel",
           "design": ".panel",
           "app": ".layout-content .card",
-          "props": [
-            "borderTopLeftRadius"
-          ]
+          "props": ["borderTopLeftRadius"]
         }
       ]
     },
@@ -405,10 +371,7 @@
         {
           "key": "bg-off-label",
           "sel": ".hig-theme-panel .bg-modes button:last-child",
-          "text": [
-            "无",
-            "None"
-          ]
+          "text": ["无", "None"]
         }
       ]
     }

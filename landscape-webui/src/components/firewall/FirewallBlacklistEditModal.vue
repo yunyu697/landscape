@@ -148,7 +148,10 @@ async function saveConfig() {
           </template>
           <template #default="{ value, index }">
             <n-flex style="flex: 1" :wrap="false">
-              <n-button :aria-label="t('common.switch_type')" @click="changeCurrentSourceType(value, index)">
+              <n-button
+                :aria-label="t('common.switch_type')"
+                @click="changeCurrentSourceType(value, index)"
+              >
                 <n-icon>
                   <ChangeCatalog />
                 </n-icon>

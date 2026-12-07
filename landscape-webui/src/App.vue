@@ -6,7 +6,12 @@ import router from "@/router";
 import { usePreferredDark } from "@vueuse/core";
 import { usePreferenceStore } from "@/stores/preference";
 import Env from "@/components/Env.vue";
-import { applyHigVars, HIG_PALETTES, higThemeOverrides, type HigThemeMode as HigPaletteMode } from "@/theme/hig";
+import {
+  applyHigVars,
+  HIG_PALETTES,
+  higThemeOverrides,
+  type HigThemeMode as HigPaletteMode,
+} from "@/theme/hig";
 import type { HigThemeMode } from "@/stores/preference";
 import { useHScrollIndicator } from "@/composables/useHScrollIndicator";
 

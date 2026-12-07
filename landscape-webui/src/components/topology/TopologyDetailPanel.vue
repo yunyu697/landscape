@@ -391,18 +391,26 @@ const action_sections = computed(() => {
 });
 const panelStyle = computed(() => ({
   "--topology-panel-border": themeVars.value.borderColor,
-  "--topology-panel-bg": changeColor(themeVars.value.cardColor, { alpha: 0.98 }),
-  "--topology-panel-bg-soft": changeColor(themeVars.value.bodyColor, { alpha: 0.94 }),
-  "--topology-panel-header-bg": changeColor(themeVars.value.bodyColor, { alpha: 0.92 }),
+  "--topology-panel-bg": changeColor(themeVars.value.cardColor, {
+    alpha: 0.98,
+  }),
+  "--topology-panel-bg-soft": changeColor(themeVars.value.bodyColor, {
+    alpha: 0.94,
+  }),
+  "--topology-panel-header-bg": changeColor(themeVars.value.bodyColor, {
+    alpha: 0.92,
+  }),
   "--topology-panel-shadow": `0 14px 30px ${changeColor(themeVars.value.textColor1, { alpha: 0.12 })}`,
   "--topology-panel-card-border": themeVars.value.borderColor,
   "--topology-panel-card-shadow": "none",
   "--topology-panel-rail-bg": "var(--m3-surface-container)",
-  "--topology-panel-rail-hover": "color-mix(in srgb, var(--m3-primary) 7%, transparent)",
+  "--topology-panel-rail-hover":
+    "color-mix(in srgb, var(--m3-primary) 7%, transparent)",
   "--topology-panel-rail-active-bg": "var(--m3-secondary-container)",
   "--topology-panel-rail-active-border": "transparent",
   "--topology-panel-rail-active-text": "var(--m3-on-secondary-container)",
-  "--topology-panel-rail-wan-bg": "color-mix(in srgb, var(--m3-error) 12%, transparent)",
+  "--topology-panel-rail-wan-bg":
+    "color-mix(in srgb, var(--m3-error) 12%, transparent)",
   "--topology-panel-rail-wan-border": "transparent",
   "--topology-panel-rail-wan-text": "var(--m3-error)",
   "--topology-panel-rail-lan-bg": "var(--m3-secondary-container)",
@@ -642,7 +650,9 @@ async function handleDeleteBridge() {
       class="topology-detail__rail-shell"
     >
       <div class="topology-detail__rail">
-        <span class="topology-detail__rail-caption">{{ t("topology.panel.actions") }}</span>
+        <span class="topology-detail__rail-caption">{{
+          t("topology.panel.actions")
+        }}</span>
         <n-tooltip
           v-for="section in action_sections"
           :key="section.key"
@@ -855,7 +865,9 @@ async function handleDeleteBridge() {
               </template>
               <div class="topology-detail__relationship">
                 <div class="m3-detail-row">
-                  <div class="m3-detail-label">{{ t("topology.panel.parent") }}</div>
+                  <div class="m3-detail-label">
+                    {{ t("topology.panel.parent") }}
+                  </div>
                   <div class="m3-detail-value">
                     <n-flex align="center" justify="space-between" wrap>
                       <span>
@@ -878,7 +890,9 @@ async function handleDeleteBridge() {
                   </div>
                 </div>
                 <div class="m3-detail-row">
-                  <div class="m3-detail-label">{{ t("topology.panel.children") }}</div>
+                  <div class="m3-detail-label">
+                    {{ t("topology.panel.children") }}
+                  </div>
                   <div v-if="child_devices.length" class="m3-detail-chips">
                     <span
                       v-for="child in child_devices"
@@ -893,9 +907,15 @@ async function handleDeleteBridge() {
                   </div>
                 </div>
                 <div class="m3-detail-row">
-                  <div class="m3-detail-label">{{ t("topology.panel.peer_link") }}</div>
+                  <div class="m3-detail-label">
+                    {{ t("topology.panel.peer_link") }}
+                  </div>
                   <div class="m3-detail-value">
-                    {{ node.peer_link_id == null ? t('topology.panel.peer_link_none') : node.peer_link_id }}
+                    {{
+                      node.peer_link_id == null
+                        ? t("topology.panel.peer_link_none")
+                        : node.peer_link_id
+                    }}
                   </div>
                 </div>
 
@@ -1123,7 +1143,11 @@ async function handleDeleteBridge() {
   color: var(--topology-panel-muted);
   cursor: pointer;
   font: inherit;
-  transition: background-color .18s ease, color .18s ease, border-color .18s ease, transform .18s ease;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease,
+    border-color 0.18s ease,
+    transform 0.18s ease;
 }
 .topology-detail__rail-button:hover {
   background: var(--topology-panel-rail-hover);
@@ -1200,7 +1224,13 @@ async function handleDeleteBridge() {
   align-items: stretch;
   box-sizing: border-box;
 }
-.in-drawer.topology-detail-shell { border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+.in-drawer.topology-detail-shell {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
 .in-drawer .topology-detail {
   border: 0;
   border-radius: 0;

@@ -15,14 +15,14 @@ pub mod wiring;
 
 use std::path::PathBuf;
 
-use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Path, Query};
-use axum::extract::State;
-use axum::http::StatusCode;
 use axum::Json;
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, Path, Query};
+use axum::http::StatusCode;
 use landscape_apps::model::MihomoProfile;
-use landscape_apps::{presets, AppId, TailscaleProfile};
 use landscape_apps::spec as app_spec;
+use landscape_apps::{AppId, TailscaleProfile, presets};
 use landscape_common::args::LAND_HOME_PATH;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -145,15 +145,9 @@ fn origin_file(kind: &str, id: &str) -> PathBuf {
 
 /// 配置 id 会来自界面，落成文件名前先收紧到字母数字与短横线。
 fn safe_id(id: &str) -> String {
-    let cleaned: String = id
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-        .collect();
-    if cleaned.is_empty() {
-        "cfg".to_string()
-    } else {
-        cleaned
-    }
+    let cleaned: String =
+        id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    if cleaned.is_empty() { "cfg".to_string() } else { cleaned }
 }
 
 fn now_secs() -> i64 {
@@ -327,22 +321,21 @@ async fn get_app_profile(Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
     let raw = std::fs::read_to_string(profile_file(id.key())).ok();
     let (profile, ready) = match id {
-        AppId::Tailscale => match raw.as_deref().map(|r| serde_json::from_str::<TailscaleProfile>(r)) {
+        AppId::Tailscale => match raw.as_deref().map(serde_json::from_str::<TailscaleProfile>) {
             Some(Ok(p)) => {
                 let ready = p.auth_key.as_ref().map(|k| !k.trim().is_empty()).unwrap_or(false);
                 (serde_json::to_value(p).map_err(io_err)?, ready)
             }
             _ => (serde_json::to_value(TailscaleProfile::default()).map_err(io_err)?, false),
         },
-        _ => match raw.as_deref().map(|r| serde_json::from_str::<MihomoProfile>(r)) {
+        _ => match raw.as_deref().map(serde_json::from_str::<MihomoProfile>) {
             Some(Ok(mut p)) => {
                 // 老库里的条目还是原件，这里补一次覆写并留档，再决定 ready
-                if migrate_imports(id, &mut p) {
-                    if let Ok(text) = serde_json::to_string_pretty(&p) {
-                        if let Err(e) = std::fs::write(profile_file(id.key()), text) {
-                            tracing::warn!("迁移后回写 profile 失败：{e}");
-                        }
-                    }
+                if migrate_imports(id, &mut p)
+                    && let Ok(text) = serde_json::to_string_pretty(&p)
+                    && let Err(e) = std::fs::write(profile_file(id.key()), text)
+                {
+                    tracing::warn!("迁移后回写 profile 失败：{e}");
                 }
                 let ready = p.is_ready();
                 (serde_json::to_value(p).map_err(io_err)?, ready)
@@ -353,12 +346,10 @@ async fn get_app_profile(Path(kind): Path<String>) -> ApiResult {
     // 规则集缓存只对 sing-box 有意义；这里按当前 profile 引用的集合做一次 stat，
     // 让抽屉打开时就能显示「几份、多久前」，而不是等用户点保存才发现缺文件。
     let rule_sets_cache = if id == AppId::SingBox {
-        serde_json::from_value::<MihomoProfile>(profile.clone())
-            .ok()
-            .map(|p| {
-                let out = landscape_apps::compile_singbox(&p);
-                serde_json::json!(singbox_rule_set_cache(&app_dir(id.key()), &out.rule_sets))
-            })
+        serde_json::from_value::<MihomoProfile>(profile.clone()).ok().map(|p| {
+            let out = landscape_apps::compile_singbox(&p);
+            serde_json::json!(singbox_rule_set_cache(&app_dir(id.key()), &out.rule_sets))
+        })
     } else {
         None
     };
@@ -454,7 +445,9 @@ async fn save_app_profile(
 async fn app_config(Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
     let (file, format) = match id {
-        AppId::Tailscale => return Ok(Json(serde_json::json!({ "path": null, "content": "", "exists": false }))),
+        AppId::Tailscale => {
+            return Ok(Json(serde_json::json!({ "path": null, "content": "", "exists": false })));
+        }
         AppId::Mihomo => ("config.yaml", "yaml"),
         _ => ("config.json", "json"),
     };
@@ -478,16 +471,9 @@ async fn app_config(Path(kind): Path<String>) -> ApiResult {
     params(("kind" = String, Path, description = "应用标识")),
     responses((status = 200, description = "Success"))
 )]
-async fn create_import(
-    Path(kind): Path<String>,
-    Json(body): Json<serde_json::Value>,
-) -> ApiResult {
+async fn create_import(Path(kind): Path<String>, Json(body): Json<serde_json::Value>) -> ApiResult {
     let id = resolve(&kind)?;
-    let raw = body
-        .get("content")
-        .and_then(|v| v.as_str())
-        .unwrap_or_default()
-        .to_string();
+    let raw = body.get("content").and_then(|v| v.as_str()).unwrap_or_default().to_string();
     if raw.trim().is_empty() {
         return Err(bad_req("配置内容为空"));
     }
@@ -497,23 +483,12 @@ async fn create_import(
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "导入的配置".to_string());
-    let source = body
-        .get("source")
-        .and_then(|v| v.as_str())
-        .unwrap_or("upload")
-        .to_string();
+    let source = body.get("source").and_then(|v| v.as_str()).unwrap_or("upload").to_string();
     // 运行态导出的 config.yaml 本身就是成品，不再走一遍覆写
-    let should_normalize = body
-        .get("normalize")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true)
-        && id == AppId::Mihomo;
+    let should_normalize =
+        body.get("normalize").and_then(|v| v.as_bool()).unwrap_or(true) && id == AppId::Mihomo;
 
-    let cfg_id = format!(
-        "cfg-{}-{:04x}",
-        now_secs(),
-        (raw.len() as u64 * 2654435761) % 0xffff
-    );
+    let cfg_id = format!("cfg-{}-{:04x}", now_secs(), (raw.len() as u64 * 2654435761) % 0xffff);
 
     if std::fs::create_dir_all(origins_dir(id.key())).is_err() {
         return Err(io_err("建原件目录失败".to_string()));
@@ -529,7 +504,12 @@ async fn create_import(
             out.schema,
         )
     } else {
-        (raw.clone(), serde_json::json!([]), serde_json::json!([]), landscape_apps::import::IMPORT_SCHEMA)
+        (
+            raw.clone(),
+            serde_json::json!([]),
+            serde_json::json!([]),
+            landscape_apps::import::IMPORT_SCHEMA,
+        )
     };
 
     Ok(Json(serde_json::json!({
@@ -570,11 +550,8 @@ async fn import_origin(Path((kind, cfg_id)): Path<(String, String)>) -> ApiResul
 /// 配置从库里删掉后，把不再被引用的原件一并删掉；只留仍在用的那些。
 /// 不可逆，所以先把删掉的文件名打一条日志，方便事后追。
 fn sweep_origins(id: AppId, p: &MihomoProfile) -> Vec<std::path::PathBuf> {
-    let keep: std::collections::HashSet<String> = p
-        .imports
-        .iter()
-        .map(|c| format!("{}.yaml", safe_id(&c.id)))
-        .collect();
+    let keep: std::collections::HashSet<String> =
+        p.imports.iter().map(|c| format!("{}.yaml", safe_id(&c.id))).collect();
     let dir = origins_dir(id.key());
     let Ok(rd) = std::fs::read_dir(&dir) else {
         return Vec::new();
@@ -652,28 +629,14 @@ async fn ensure_singbox_rule_sets(
     let mut updated = vec![];
     for (tag, url) in sets {
         let dest = rs_dir.join(format!("{tag}.srs"));
-        if !force
-            && std::fs::metadata(&dest)
-                .map(|m| m.len() > 0)
-                .unwrap_or(false)
-        {
+        if !force && std::fs::metadata(&dest).map(|m| m.len() > 0).unwrap_or(false) {
             continue;
         }
         let tmp = rs_dir.join(format!("{tag}.srs.tmp"));
         let tmp_s = tmp.to_string_lossy().to_string();
         let (code, _, err) = runtime::run_timeout(
             "curl",
-            &[
-                "-4",
-                "-L",
-                "--fail",
-                "--max-time",
-                "90",
-                "-sS",
-                "-o",
-                &tmp_s,
-                url,
-            ],
+            &["-4", "-L", "--fail", "--max-time", "90", "-sS", "-o", &tmp_s, url],
             100,
         )
         .await?;
@@ -715,8 +678,7 @@ async fn apply_profile(
         _ => {
             let mut p: MihomoProfile =
                 serde_json::from_value(body).map_err(|e| bad_req(e.to_string()))?;
-            if matches!(id, AppId::Mihomo | AppId::SingBox)
-                && p.controller_secret.trim().is_empty()
+            if matches!(id, AppId::Mihomo | AppId::SingBox) && p.controller_secret.trim().is_empty()
             {
                 // 这个字段不进表单，界面保存时不会带回来。照空值生成新的，会在每次保存后
                 // 换掉密钥，内核一重启面板的第一条请求就是 401。先继承旧值，真的没有才生成。
@@ -725,9 +687,8 @@ async fn apply_profile(
                     .and_then(|t| serde_json::from_str::<MihomoProfile>(&t).ok())
                     .map(|old| old.controller_secret)
                     .filter(|s| !s.trim().is_empty());
-                p.controller_secret = inherited.unwrap_or_else(|| {
-                    uuid::Uuid::new_v4().simple().to_string()
-                });
+                p.controller_secret =
+                    inherited.unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
             }
             std::fs::write(
                 profile_file(id.key()),
@@ -741,14 +702,12 @@ async fn apply_profile(
             } else {
                 let out = landscape_apps::compile_singbox(&p);
                 // 首次保存只补缺；手动刷新入口用 `force` 走同一条下载链路。
-                ensure_singbox_rule_sets(&dir, &out.rule_sets, false)
-                    .await
-                    .map_err(|e| {
-                        (
-                            StatusCode::BAD_REQUEST,
-                            format!("规则集下载失败，配置未保存：{e}，或先取消这条规则集再保存。"),
-                        )
-                    })?;
+                ensure_singbox_rule_sets(&dir, &out.rule_sets, false).await.map_err(|e| {
+                    (
+                        StatusCode::BAD_REQUEST,
+                        format!("规则集下载失败，配置未保存：{e}，或先取消这条规则集再保存。"),
+                    )
+                })?;
                 (out.json, "config.json")
             };
             let out_path = dir.join(file);
@@ -826,9 +785,7 @@ struct InstallQuery {
 async fn app_install(Path(kind): Path<String>, Query(q): Query<InstallQuery>) -> ApiResult {
     let id = resolve(&kind)?;
     ensure_lifecycle_allowed(id)?;
-    let v = runtime::ensure_binary(id, q.force.unwrap_or(false))
-        .await
-        .map_err(io_err)?;
+    let v = runtime::ensure_binary(id, q.force.unwrap_or(false)).await.map_err(io_err)?;
     Ok(Json(v))
 }
 
@@ -859,7 +816,9 @@ async fn app_start(State(state): State<LandscapeApp>, Path(kind): Path<String>) 
     // 重新导进一个没人听的端口。启动失败时快照原样留着，下次启动再试。
     if report["listening"].as_bool().unwrap_or(false) || !is_proxy_app(id) {
         let restored = impact::restore(&state, id).await;
-        if restored["restored"].as_u64().unwrap_or(0) > 0 || restored["skipped"].as_u64().unwrap_or(0) > 0 {
+        if restored["restored"].as_u64().unwrap_or(0) > 0
+            || restored["skipped"].as_u64().unwrap_or(0) > 0
+        {
             report["impact_restore"] = restored;
         }
     } else if impact::pending(id.key()) > 0 {
@@ -944,11 +903,7 @@ async fn app_logs(
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> ApiResult {
     let id = resolve(&kind)?;
-    let lines = q
-        .get("lines")
-        .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(100)
-        .min(2000);
+    let lines = q.get("lines").and_then(|v| v.parse::<usize>().ok()).unwrap_or(100).min(2000);
     let text = runtime::logs(id, lines).await;
     Ok(Json(serde_json::json!({ "lines": text })))
 }
@@ -984,9 +939,7 @@ async fn app_tun_link(Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
     let available = id == AppId::Mihomo
         && tun_enabled(id)
-        && landscape::get_iface_by_name(tun_link::MIHOMO_TUN_IFACE)
-            .await
-            .is_some();
+        && landscape::get_iface_by_name(tun_link::MIHOMO_TUN_IFACE).await.is_some();
     Ok(Json(serde_json::json!({
         "available": available,
         "id": tun_link::MIHOMO_TUN_LINK_ID.to_string(),
@@ -1016,9 +969,7 @@ async fn app_enable(
     let compiled = apply_profile(id, body).await?;
     // 本来就在跑的应用，保存完必须按新配置重来一遍，否则改了等于没改。
     // 没在跑就只登记不启动，启动仍然是应用页自己的按钮。
-    let was_running = runtime::status(id).await["active"]
-        .as_bool()
-        .unwrap_or(false);
+    let was_running = runtime::status(id).await["active"].as_bool().unwrap_or(false);
     let mut report = if was_running {
         runtime::start(id).await.map_err(io_err)?
     } else {
@@ -1128,10 +1079,7 @@ async fn app_insight_speedtest(Path(kind): Path<String>) -> ApiResult {
 async fn app_rule_sets_refresh(Path(kind): Path<String>, body: Bytes) -> ApiResult {
     let id = resolve(&kind)?;
     if id != AppId::SingBox {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            "只有 sing-box 使用本地规则集缓存".to_string(),
-        ));
+        return Err((StatusCode::BAD_REQUEST, "只有 sing-box 使用本地规则集缓存".to_string()));
     }
     // 刷新必须以界面当前勾选为准：只读已保存的 profile 时，用户新勾了一条
     // 但还没保存，点刷新会悄悄下旧集合。没有 body 的 curl 调用仍回落到落盘配置。
@@ -1210,10 +1158,9 @@ async fn app_kernel_upgrade(
 ) -> ApiResult {
     let id = resolve(&kind)?;
     let body = body.map(|Json(b)| b).unwrap_or_default();
-    let ch = kernel::Channel::parse(body.channel.as_deref().unwrap_or("stable")).map_err(bad_req)?;
-    kernel::start_upgrade(id, ch, body.force.unwrap_or(false), state)
-        .map(Json)
-        .map_err(bad_req)
+    let ch =
+        kernel::Channel::parse(body.channel.as_deref().unwrap_or("stable")).map_err(bad_req)?;
+    kernel::start_upgrade(id, ch, body.force.unwrap_or(false), state).map(Json).map_err(bad_req)
 }
 
 /// 升级作业的当前状态（阶段、进度、选中的镜像、结果、断流时长）。
