@@ -251,12 +251,12 @@ export default {
     nodes_placeholder:
       "One per line: ss://… / trojan://… / vless://… / hysteria2://…",
     proxy_only_note:
-      "Listens on 127.0.0.1:7891 only. Phones and TVs on the same LAN do not go through it by default — turn on the TUN device below and set it as the egress of a flow rule.",
+      "Listens on loopback only. Phones and TVs on the same LAN do not go through it by default — turn on the TUN device below and set it as the scope egress.",
     proxy_only_note_singbox:
-      "Listens on loopback only; Landscape flow rules feed it traffic, so no TUN device is needed. sing-box does not read Clash subscriptions — use node links or an imported JSON config.",
+      "Listens on loopback only; Landscape flow rules feed it traffic. sing-box does not read Clash subscriptions — use node links or an imported JSON config.",
     tun_label: "Create a TUN device for the LAN",
     tun_note:
-      "Creates landscape-tun without taking over host routes, so remote management stays reachable. Once the app starts, the device is registered as an egress link — pick it as the egress of a flow rule to send LAN traffic through the proxy.",
+      "Creates the app TUN (landscape-tun for mihomo, landscape-tun2 for sing-box) without taking over host routes, so remote management stays reachable. Once the app starts, the device is registered as an egress link — pick it as the scope egress to send LAN traffic through the proxy.",
     auth_key: "Auth key",
     auth_key_placeholder:
       "tskey-auth-… (leave empty to get a login link on first enable)",

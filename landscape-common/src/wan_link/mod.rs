@@ -24,7 +24,21 @@ pub const MIHOMO_TUN_LINK_ID: uuid::Uuid =
 /// mihomo TUN 的网卡名，也是它出现在链路/规则里的显示名。
 pub const MIHOMO_TUN_IFACE: &str = "landscape-tun";
 
-/// 虚拟链路的 id → 名字。目前只有 mihomo TUN 一条。
+/// sing-box TUN 的固定链路 id。与 mihomo 分开：两张网卡必须能被同一条
+/// `system_flow` 区分为不同的出口，切换时才不会把旧链路的默认标记留下。
+pub const SINGBOX_TUN_LINK_ID: uuid::Uuid =
+    uuid::Uuid::from_u128(0x8a4b_2c1d_6e3f_4a50_9b62_3c4d_5e6f_7081);
+
+/// sing-box TUN 的网卡名。
+pub const SINGBOX_TUN_IFACE: &str = "landscape-tun2";
+
+/// 虚拟链路的 id → 名字。目前只有两张应用 TUN。
 pub fn virtual_link_name(link_id: &uuid::Uuid) -> Option<&'static str> {
-    (*link_id == MIHOMO_TUN_LINK_ID).then_some(MIHOMO_TUN_IFACE)
+    if *link_id == MIHOMO_TUN_LINK_ID {
+        Some(MIHOMO_TUN_IFACE)
+    } else if *link_id == SINGBOX_TUN_LINK_ID {
+        Some(SINGBOX_TUN_IFACE)
+    } else {
+        None
+    }
 }

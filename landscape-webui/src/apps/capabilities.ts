@@ -10,7 +10,7 @@ import type { AppKind } from "@/api/apps";
 export type AppCapabilities = {
   /** 代理类应用：有接入源、规则、配置产物的概念 */
   proxy: boolean;
-  /** 有真正的 TUN 网卡开关（sing-box 编译期不启用 TUN） */
+  /** 有真正的 TUN 网卡开关（sing-box 可选 landscape-tun2 作为备出口） */
   tun: boolean;
   /** 支持 Clash 订阅链接直读（sing-box 只收节点链接或导入 JSON） */
   clashSubscription: boolean;
@@ -30,7 +30,7 @@ const MIHOMO: AppCapabilities = {
 
 const SING_BOX: AppCapabilities = {
   proxy: true,
-  tun: false,
+  tun: true,
   clashSubscription: false,
   insight: true,
   configExt: "json",

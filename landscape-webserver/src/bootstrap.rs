@@ -395,11 +395,14 @@ pub(crate) async fn build_app(
     // Phase 1：按 mihomo 当前运行态幂等回填 app_wiring / 默认 LAN scope /
     // SystemFlow 影子行。只写观测元数据，不创建 flow_configs，不改旧流量路径。
     crate::apps::wiring::init(db_store_provider.db()).await;
+    crate::apps::wiring::start_health_monitor(app.clone());
 
     // 面板自己重启时 mihomo 是独立单元、不会跟着重启：网卡还在，但路由槽是进程内
     // 状态，丢了就会出现「规则指着 TUN、流量却没反应」。mihomo 自己重启还会重建
     // 网卡、ifindex 跟着变，eBPF 只认数字。这活儿必须一直守着，不能只在启动时做一次。
     tokio::spawn(crate::apps::tun_link::watch_loop(app.route_service.clone()));
+    // sing-box 的 TUN 只在它的配置开启时出现；同样按网卡存在性持续登记。
+    tokio::spawn(crate::apps::tun_link::watch_singbox_loop(app.route_service.clone()));
 
     Ok(BootstrappedApp { app, auth: auth_share, ebpf_paths })
 }
