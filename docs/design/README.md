@@ -178,3 +178,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-07 | Phase 2 落地：SystemFlow 发布、TUN chain-0 门禁、`preview`、`switch`/`failback`/`takeover`；新增 `phase-2-system-flow.md` |
 | 2026-12-07 | 修复 LAN 默认切 TUN 不生效：`tc_lan_ingress` 在 LAN cache 前查 `rt4_lan_default_map`；修复重启把已发布 LAN-only Flow 写回 `pending`，提交 `645fbd9e` |
 | 2026-12-07 | 220 两次重启验收：`system_flow=active / flow_id=0 / flow_config_id=NULL`，map 16 条，LAN 走 TUN，SSH 22 正常 |
+| 2026-12-07 | preview 的 scope 不存在改为 404 `E_SCOPE_NOT_FOUND`，OpenAPI 与 Phase 2 文档同步 |

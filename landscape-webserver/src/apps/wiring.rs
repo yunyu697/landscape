@@ -1216,7 +1216,7 @@ async fn apply_scope_switch(
     tag = "AppWiring",
     operation_id = "preview_system_flow",
     params(("scope_id" = String, Path, description = "scope ID")),
-    responses((status = 200, description = "Success"), (status = 409, description = "Rejected"))
+    responses((status = 200, description = "Success"), (status = 404, description = "Not Found"), (status = 409, description = "Rejected"))
 )]
 async fn preview_system_flow(
     State(state): State<LandscapeApp>,
@@ -1227,7 +1227,7 @@ async fn preview_system_flow(
         .one(&db)
         .await
         .map_err(db_error)?
-        .ok_or_else(|| conflict("E_SCOPE_DECISION_REQUIRED", "scope 不存在"))?;
+        .ok_or_else(|| not_found("E_SCOPE_NOT_FOUND", "scope 不存在"))?;
     let target = scope
         .active_egress
         .clone()

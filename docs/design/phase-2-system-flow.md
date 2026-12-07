@@ -154,8 +154,7 @@ GET /api/v1/scopes/{scope_id}/system-flow/preview
 
 ## 7. 已知缺口
 
-- `preview_system_flow` 对“scope 不存在”仍返回 409 `E_SCOPE_DECISION_REQUIRED`，语义上应为 404 `E_SCOPE_NOT_FOUND`；修复前前端不要把它当“需要三选一”处理。
-- preview 目前不预检 mihomo 的 `proxy_ready` 与 alive 节点，可能出现 `publishable=true` 但 publish 才报 `E_SYSTEM_FLOW_PUBLISH_FAILED`。发布前仍以 publish 的错误为准。
+- preview 不预检 mihomo 的 `proxy_ready` 与 alive 节点，可能出现 `publishable=true` 但 publish 才报 `E_SYSTEM_FLOW_PUBLISH_FAILED`。发布前仍以 publish 的错误为准。
 - 物理出口的 active Flow 在服务重启后仍会被 `sync_system_flow` 写回 `pending`；本轮只保护 LAN-only TUN，未改普通 Flow 的重启语义。
 - 外部 6443/6300/80 的可达性未在本次复测范围内；22 管理面已验证不受 TUN 影响。
 
@@ -163,6 +162,7 @@ GET /api/v1/scopes/{scope_id}/system-flow/preview
 
 - 2026-12-07：`6ebb834a` 落地 SystemFlow 发布、TUN chain-0 门禁与 preview。
 - 2026-12-07：`645fbd9e` 修复 LAN cache 绕过与重启打回 `pending`，新增 `rt4_lan_default_map`、`keeps_published_lan_default` 与单测。
+- 2026-12-07：preview 的“scope 不存在”从 409 `E_SCOPE_DECISION_REQUIRED` 修正为 404 `E_SCOPE_NOT_FOUND`，OpenAPI 补 404 响应。
 - 最终二进制：`ce7d635ad3e345bd64a817bc115cfe72b9bac5df20dcf1178ac9ab7397c7209e`。
 - 220 部署日志：`/root/.landscape-router/deploy-clean-20261207-0828.txt`。
 - 220 最终验证日志：`/root/.landscape-router/final-verify-20261207-0916.txt`。
