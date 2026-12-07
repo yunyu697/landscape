@@ -843,6 +843,8 @@ async fn app_stop(State(state): State<LandscapeApp>, Path(kind): Path<String>) -
     // 规则还会往里导流量。
     if id == AppId::Mihomo {
         tun_link::unregister(&state).await;
+    } else if id == AppId::SingBox {
+        tun_link::unregister_singbox(&state).await;
     }
     // Phase 1 只把观测行改成 detached / manual_hold；影子 SystemFlow 不发布。
     wiring::on_app_stopped(id).await;
@@ -866,6 +868,8 @@ async fn app_disable(State(state): State<LandscapeApp>, Path(kind): Path<String>
     let mut report = runtime::disable(id).await.map_err(io_err)?;
     if id == AppId::Mihomo {
         tun_link::unregister(&state).await;
+    } else if id == AppId::SingBox {
+        tun_link::unregister_singbox(&state).await;
     }
     wiring::on_app_stopped(id).await;
     report["impact"] = impact;
@@ -1027,6 +1031,8 @@ async fn app_uninstall(State(state): State<LandscapeApp>, Path(kind): Path<Strin
     let report = runtime::uninstall(id).await.map_err(io_err)?;
     if id == AppId::Mihomo {
         tun_link::unregister(&state).await;
+    } else if id == AppId::SingBox {
+        tun_link::unregister_singbox(&state).await;
     }
     // 应用本体和配置都没了，留着这条「还有 N 条待恢复」的记录只会误导下一次判断。
     impact::drop_snapshot(id.key());

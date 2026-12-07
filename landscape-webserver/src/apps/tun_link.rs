@@ -218,6 +218,14 @@ pub async fn unregister(state: &LandscapeApp) {
     tracing::info!(iface = MIHOMO_TUN_IFACE, "mihomo tun route target withdrawn");
 }
 
+/// sing-box 的 TUN 撤销。与 mihomo 分开，因为两条链路 id 不同，而且
+/// sing-box 也能成为 active；只撤 mihomo 会让局域网继续指向已停的
+/// `landscape-tun2`。
+pub async fn unregister_singbox(state: &LandscapeApp) {
+    state.route_service.remove_ipv4_link_route(SINGBOX_TUN_LINK_ID).await;
+    tracing::info!(iface = SINGBOX_TUN_IFACE, "sing-box tun route target withdrawn");
+}
+
 /// 网卡存在与否直接查 netlink，不读缓存：网卡是进程刚建出来的，缓存还没刷新。
 async fn wait_for_iface(
     name: &str,
