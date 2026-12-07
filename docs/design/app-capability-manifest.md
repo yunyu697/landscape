@@ -1,10 +1,10 @@
 # 闭集应用能力清单（App Capability Manifest）
 
-- 状态：能力清单 v1.1（mihomo 已实现；sing-box 仅本机 mixed，Phase 5 TUN 未开始）
+- 状态：能力清单 v1.2（mihomo 已实现；sing-box TUN、主备与自动切备已在 `feat/phase5-singbox-tun` 落地，待合并）
 - 用途：每个内置应用接入 Landscape 前必须核对的唯一清单
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)
 
-> “当前”列是 2026-12-07 的代码事实；“Phase 5 目标”列是未实现目标，不能当现状引用。实现边界见 [README.md](README.md) 的“当前状态”。
+> “当前”列是 2026-12-07 代码分支 `feat/phase5-singbox-tun@45718dad` 的事实；剩余目标列是尚未实现项，不能当现状引用。实现边界见 [README.md](README.md) 的“当前状态”。
 
 ## 1. 目的
 
@@ -90,39 +90,39 @@ Landscape 的应用是闭集，用户不能添加未实现应用。因此每个�
 
 ### 3.2 sing-box
 
-| 字段 | 当前 | Phase 5 目标 |
+| 字段 | 当前（`feat/phase5-singbox-tun`） | 剩余目标 |
 |---|---|---|
 | `app_id` | `sing-box` | `sing-box` |
 | `wiring_kind` | `transparent_egress` | `transparent_egress` |
-| `provides_egress` | false（仅本机 mixed） | true |
-| `tun` | false | true |
+| `provides_egress` | true（`tun_enabled=true` 时） | 默认能力声明常开 |
+| `tun` | true（profile 可选，默认关） | `config_zone` 托管 |
 | `dns` | false | true |
 | `controller` | true | true |
-| `iface_name` | null | `landscape-tun2` |
-| `subnet` | null | `198.19.0.1/30` |
-| `link_id` | null | 安装时生成，永久不变 |
+| `iface_name` | `landscape-tun2` | `landscape-tun2` |
+| `subnet` | `198.19.0.1/30` | `198.19.0.1/30` |
+| `link_id` | `8a4b2c1d-6e3f-4a50-9b62-3c4d5e6f7081`（固定） | 安装时生成，永久不变 |
 | `mixed_port` | 7892 | 7892 |
 | `controller_port` | 9096 | 9096 |
 | `dns_port` | null | 1054 |
 | `dns_upstream` | null | `127.0.0.1:53` |
-| `stack` | — | `gvisor` |
-| `auto_route` | — | false |
-| `auto_detect_interface` | — | false |
+| `stack` | `system` | `system` |
+| `auto_route` | false | false |
+| `auto_detect_interface` | false（顶层 `route`） | false |
 | `ipv6_support` | false | false |
-| `config_zone.managed` | 端口 | 追加 TUN、DNS、`route.final` |
+| `config_zone.managed` | 端口、TUN | 追加 DNS、`route.final` |
 | `config_zone.user` | outbounds、rules、rule-sets | 同左 |
-| `scope_participation.primary` | false | true |
-| `scope_participation.standby` | false | true |
-| `scope_participation.auto_takeover` | false | true |
-| `health_checks` | 进程、7892、9096、`proxy_ready` | 追加 `landscape-tun2`、1054 |
-| `impact_ifaces` | [] | `landscape-tun2` |
-| `migration` | 无旧 TUN | 新接入 |
+| `scope_participation.primary` | true | true |
+| `scope_participation.standby` | true | true |
+| `scope_participation.auto_takeover` | true（硬健康自动切备） | 主动探测、`both_down` |
+| `health_checks` | 进程、7892、9096、`landscape-tun2`；切备前查 `proxy_ready` | 追加 1054、`proxy_ready` 纳入每轮 |
+| `impact_ifaces` | `landscape-tun2` | `landscape-tun2` |
+| `migration` | 无旧 TUN，预留行 `state=reserved` | 新接入 |
 
 说明：
 
-- 当前 `capabilities.ts` 中 `tun=false`，`impact.rs` 中 `ifaces=[]`。
-- Phase 5 打开 TUN 前，sing-box 不能作为主备。
-- 没有可用节点时 `proxy_ready=false`，不能进入 active。
+- `capabilities.ts` 中 sing-box `tun=true`；`impact.rs` 是否列出 `landscape-tun2` 仍需单独核对。
+- TUN 默认关闭，只有 profile 打开后才生成 TUN 入站并进入主备；没有可用节点时 `proxy_ready=false`，不能作为切备目标。
+- 自动切备只对 `default_lan`、已挂 standby、`failover_policy=on_unexpected_failure` 且非 `manual_hold`/`flapping` 的 scope 生效。
 
 ### 3.3 tailscale
 
