@@ -80,7 +80,7 @@
 - 维护接管不消耗 `switch_count_1h`、不走 `SWITCH_COOLDOWN_SECS`：升级不是 flap，不该吃 1 小时 3 次的故障转移预算；只复用 `publish_active_scope_locked` 的发布、`lan_only_default` 互斥和失败回滚。
 - `maintenance_release` 切回原 active 前同样过 `ready_egress`。应用起不来时切不回，scope 停在备位并如实记 `failed`，而不是把 LAN 指回死 TUN。
 - `fallback_direct` 分支复用 `enter_both_down` 的清路由顺序（先清两条 TUN 的 `lan_only_default`、`refresh_default_router`，再写 DB），但 scope 状态记 `manual_hold` 而不是 `both_down`——这是主动决策，不是双挂。该取值已于 2026-12-08 在 220 实测生效（见 Step 3.5.1），需要在 `scope-failover.md` 同步口径。
-- `fallback_action=drop` 没有数据面实现，`maintenance_choice` 直接返回错误：宁可拒绝作业，也不伪造“已丢包”。
+- `fallback_action=drop` 没有数据面实现，`maintenance_choice` 直接返回错误：宁可拒绝作业，也不伪造“已丢包”。2026-12-08 在 220 用 `system_flow.fallback_action=drop` + 停备位构造过一次，作业 `failed` 于该错误、scope 与 LAN 默认都没动（见 Step 3.5.1 场景 E）。
 - 没有 `active_egress`（已经 `both_down` 或空 scope）时只落一行 `noop`，`noop` 行在释放时原样保留。
 
 #### Step 3.5.1：220 实测与版本 CAS 修复（2026-12-08）
@@ -93,6 +93,7 @@
 | B 升级备位（active=sing-box，standby=mihomo 健康） | `normal` / mihomo / `maintenance=1` | `normal` / mihomo / `maintenance=0`，行 `switch_to_standby`（`switched_to=mihomo`） | 候选按“备位被升级先看主用”选中 preferred primary |
 | C 无健康候选（stop sing-box 后升级 mihomo） | `manual_hold` / `active_egress=NULL` / flow `disabled`，LAN 默认 16 → 0 条 | `normal` / mihomo / flow `active`(`flow_id=0`)，16 条恢复 | `fallback_direct` + `restore_active_on_success` 成立 |
 | D 修复后复跑 C（起始 `maintenance=true` 残留） | 同上 | `normal` / mihomo / `maintenance=0`，version 44 → 48 | 版本 CAS 修复生效，残留标记被清 |
+| E `fallback_action=drop` + 无健康候选 | 不接管：scope 保持 `normal` / mihomo、`maintenance=0`、LAN 默认 16 条不动 | `stage=failed`，`error=维护接管需要 fallback_action=drop，但 drop 数据面尚未实现；拒绝在升级窗口内丢包`，没有动作行 | 拒绝保护在真机成立；测完把 `system_flow.fallback_action` 改回 `direct` |
 
 C 首跑暴露一个 bug：`maintenance_release` 用进入释放时的旧 `scope.version` 去清 `maintenance`，而切流已经推高版本，CAS `rows_affected=0`，作业结束后 `maintenance` 卡在 1。同一处还把回切前的 `active_egress`（`NULL`）当 `before_active` 覆盖动作行。修法两条：
 
