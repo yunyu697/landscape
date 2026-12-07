@@ -52,7 +52,8 @@ export default {
   ipv6_target: "IPv6 Target",
   updated_at: "Updated At",
   no_firewall_rules: "No blacklist rules",
-  no_firewall_rules_hint: "Create a rule at the top right and add the MAC or IP to block.",
+  no_firewall_rules_hint:
+    "Create a rule at the top right and add the MAC or IP to block.",
   list_no_auto_refresh:
     "The list does not auto-refresh currently. IPs inactive for 30s will be marked as",
   refresh_interval_ms: "Refresh interval (ms):",

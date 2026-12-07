@@ -167,7 +167,11 @@ async function run(kind: string, todo: () => Promise<unknown>, okText: string) {
     await reload();
   } catch (e: any) {
     const msg = e?.response?.data ?? e?.message ?? String(e);
-    message.error(t("apps.action_failed", { msg: typeof msg === "string" ? msg : JSON.stringify(msg) }));
+    message.error(
+      t("apps.action_failed", {
+        msg: typeof msg === "string" ? msg : JSON.stringify(msg),
+      }),
+    );
   } finally {
     pending.value[kind] = false;
   }
@@ -194,7 +198,11 @@ const doReenable = (app: AppSummary) =>
     t("apps.reenabled_ok"),
   );
 const doUninstall = (app: AppSummary) =>
-  run(app.kind, () => uninstall_app(app.kind as AppKind), t("apps.uninstalled_ok"));
+  run(
+    app.kind,
+    () => uninstall_app(app.kind as AppKind),
+    t("apps.uninstalled_ok"),
+  );
 /** 走的还是卸载接口：它删的就是应用自己的目录（配置、原件、state），本来没有二进制 */
 const doPurge = (app: AppSummary) =>
   run(app.kind, () => uninstall_app(app.kind as AppKind), t("apps.purged_ok"));
@@ -233,7 +241,12 @@ onMounted(reload);
         >
           <template #header>
             <n-flex align="center" :size="12">
-              <n-avatar round :size="38" :color="accents[app.kind]?.color" class="app-avatar">
+              <n-avatar
+                round
+                :size="38"
+                :color="accents[app.kind]?.color"
+                class="app-avatar"
+              >
                 {{ accents[app.kind]?.initial }}
               </n-avatar>
               <div class="app-title">
@@ -254,12 +267,16 @@ onMounted(reload);
           <div class="app-meta">
             <span class="app-meta-label">{{ t("apps.version") }}</span>
             <span class="app-meta-value" :title="app.version ?? ''">
-              {{ app.version ? shortVersion(app.version) : t("apps.default_off") }}
+              {{
+                app.version ? shortVersion(app.version) : t("apps.default_off")
+              }}
             </span>
           </div>
 
           <n-flex :size="6" class="app-probes" v-if="app.probes?.length">
-            <span v-for="p in app.probes" :key="p.key" class="app-chip">{{ catProbe(app.kind, p.key, p.label) }}</span>
+            <span v-for="p in app.probes" :key="p.key" class="app-chip">{{
+              catProbe(app.kind, p.key, p.label)
+            }}</span>
           </n-flex>
 
           <div class="app-foot">
@@ -391,9 +408,13 @@ onMounted(reload);
       @update:show="closeConfirm"
     >
       <div class="uninstall-body">
-        <p class="uninstall-line uninstall-line--warn">{{ t("apps.uninstall_will") }}</p>
+        <p class="uninstall-line uninstall-line--warn">
+          {{ t("apps.uninstall_will") }}
+        </p>
         <p class="uninstall-line">{{ t("apps.uninstall_keep") }}</p>
-        <p class="uninstall-line uninstall-line--gone">{{ t("apps.uninstall_gone") }}</p>
+        <p class="uninstall-line uninstall-line--gone">
+          {{ t("apps.uninstall_gone") }}
+        </p>
       </div>
       <template #footer>
         <n-flex justify="end" :size="8">
@@ -424,8 +445,12 @@ onMounted(reload);
       @update:show="closeConfirm"
     >
       <div class="uninstall-body">
-        <p class="uninstall-line uninstall-line--warn">{{ t("apps.purge_will") }}</p>
-        <p class="uninstall-line uninstall-line--gone">{{ t("apps.purge_keep") }}</p>
+        <p class="uninstall-line uninstall-line--warn">
+          {{ t("apps.purge_will") }}
+        </p>
+        <p class="uninstall-line uninstall-line--gone">
+          {{ t("apps.purge_keep") }}
+        </p>
       </div>
       <template #footer>
         <n-flex justify="end" :size="8">
@@ -538,7 +563,11 @@ onMounted(reload);
   color: var(--m3-on-surface-variant);
 }
 .app-state-chip.is-running {
-  background: color-mix(in srgb, var(--m3-success, #2f9e44) 16%, var(--m3-surface-lowest));
+  background: color-mix(
+    in srgb,
+    var(--m3-success, #2f9e44) 16%,
+    var(--m3-surface-lowest)
+  );
   color: color-mix(in srgb, var(--m3-success, #2f9e44) 72%, #000);
 }
 .app-state-chip.is-enabled {

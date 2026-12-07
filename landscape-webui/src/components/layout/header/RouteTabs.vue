@@ -48,7 +48,9 @@ const page_title = computed(() => {
 <template>
   <div class="m3-tabs">
     <div v-if="!isOverview" class="page-location">
-      <span v-if="page_parent" class="page-location__parent">{{ page_parent }}</span>
+      <span v-if="page_parent" class="page-location__parent">{{
+        page_parent
+      }}</span>
       <span v-if="page_parent" class="page-location__sep">›</span>
       <span class="page-location__current">{{ page_title }}</span>
     </div>

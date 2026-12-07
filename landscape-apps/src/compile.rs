@@ -82,11 +82,7 @@ impl RuleBuilder {
 
 /// 是不是 `MATCH` 兜底规则。`MATCH,DIRECT` 只有两段，取第一段比对即可。
 fn is_match_rule(rule: &str) -> bool {
-    rule.split(',')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .eq_ignore_ascii_case("MATCH")
+    rule.split(',').next().unwrap_or("").trim().eq_ignore_ascii_case("MATCH")
 }
 
 /// 规则是否真的把流量交给了某个策略组。
@@ -124,17 +120,13 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
             ));
         }
         Subscription::Provider { .. } => {
-            warnings.push(
-                "订阅链接是空的，已跳过订阅源；现在只使用你自己提供的节点。".to_string(),
-            );
+            warnings.push("订阅链接是空的，已跳过订阅源；现在只使用你自己提供的节点。".to_string());
         }
         Subscription::None => {
             // 节点也可能全来自导入的配置文件。只看订阅会在这种情况下误报「没节点」，
             // 而实际上 proxies 块是从导入件原样搬过来的，代理是通的。
-            let from_import = profile
-                .active_imported()
-                .map(|c| !proxy_names(&c.raw).is_empty())
-                .unwrap_or(false);
+            let from_import =
+                profile.active_imported().map(|c| !proxy_names(&c.raw).is_empty()).unwrap_or(false);
             if !from_import {
                 warnings.push("还没有提供订阅链接或节点，代理不会生效。".to_string());
             }
@@ -209,20 +201,22 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
                 "tun" => overrides.push(Override {
                     field: "tun".into(),
                     action: "已移除".into(),
-                    reason: "路由器上由 Landscape 的 eBPF 数据面转发，开启 TUN 会与现有路由冲突。".into(),
+                    reason: "路由器上由 Landscape 的 eBPF 数据面转发，开启 TUN 会与现有路由冲突。"
+                        .into(),
                 }),
                 "dns" => overrides.push(Override {
                     field: "dns".into(),
                     action: "已关闭".into(),
                     reason: "DNS 由 Landscape 统一解析和记录，重复劫持会导致分流判定失效。".into(),
                 }),
-                "port" | "socks-port" | "redir-port" | "tproxy-port" | "mixed-port" => {
-                    overrides.push(Override {
+                "port" | "socks-port" | "redir-port" | "tproxy-port" | "mixed-port" => overrides
+                    .push(Override {
                         field: key.clone(),
                         action: "已覆写".into(),
-                        reason: format!("统一改为 127.0.0.1:{MIXED_PORT}，只接受 Landscape 转发过来的连接。"),
-                    })
-                }
+                        reason: format!(
+                            "统一改为 127.0.0.1:{MIXED_PORT}，只接受 Landscape 转发过来的连接。"
+                        ),
+                    }),
                 "allow-lan" | "bind-address" => overrides.push(Override {
                     field: key.clone(),
                     action: "已覆写".into(),
@@ -245,13 +239,12 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
                     action: "已替换".into(),
                     reason: "策略组统一改用 Landscape 的自动选择 / 流媒体 / AI 三个出口。".into(),
                 }),
-                "hosts" | "profile" | "geodata-mode" | "geo-auto-update" | "log-level" => {
-                    overrides.push(Override {
+                "hosts" | "profile" | "geodata-mode" | "geo-auto-update" | "log-level" => overrides
+                    .push(Override {
                         field: key.clone(),
                         action: "已覆写".into(),
                         reason: "统一按 Landscape 的基线设置，保证与其他功能行为一致。".into(),
-                    })
-                }
+                    }),
                 other => {
                     // 不认识但无害的字段原样丢弃并提示
                     warnings.push(format!("配置里的 `{other}` 未被使用。"));
@@ -316,10 +309,7 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
 
     // L2 场景
     let scene = scene_def(profile.scene);
-    rb.push_layer(
-        scene.name_zh,
-        scene.rules.iter().map(|r| expand(r)).collect(),
-    );
+    rb.push_layer(scene.name_zh, scene.rules.iter().map(|r| expand(r)).collect());
 
     // 3.1 规则集
     let mut set_rules = vec![];
@@ -378,10 +368,7 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
             ));
         }
     } else {
-        rb.push_layer(
-            "兜底",
-            vec![format!("MATCH,{}", target_name(scene.fallback))],
-        );
+        rb.push_layer("兜底", vec![format!("MATCH,{}", target_name(scene.fallback))]);
     }
 
     // ---- 策略组 ----
@@ -432,10 +419,7 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
     // 回环不等于安全：本机任何进程都能连 9095 改出口。profile 里存了密钥就一并写进配置，
     // 面板拿同一份去带 Authorization；老 profile 没有密钥时保持原样，避免升级后一重启就 401。
     if !profile.controller_secret.trim().is_empty() {
-        yaml.push_str(&format!(
-            "secret: \"{}\"\n",
-            profile.controller_secret.trim()
-        ));
+        yaml.push_str(&format!("secret: \"{}\"\n", profile.controller_secret.trim()));
     }
     // mixed-port 只监听回环，同网段的设备默认走不到它。开 TUN 是唯一的「让局域网
     // 也能用」路径，但这里刻意不写 `auto-route`：一旦让内核自己接管整机路由，
@@ -511,9 +495,7 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
 
 /// 预设里出现的 `{ai}` 之类占位替换
 fn expand(rule: &str) -> String {
-    rule.replace("{ai}", AI_GROUP)
-        .replace("{media}", MEDIA_GROUP)
-        .replace("{}", PROXY_GROUP)
+    rule.replace("{ai}", AI_GROUP).replace("{media}", MEDIA_GROUP).replace("{}", PROXY_GROUP)
 }
 
 /// 把 YAML 顶层字段切成 (key, 原样正文)。
@@ -523,26 +505,20 @@ pub(crate) fn split_top_level(raw: &str) -> Vec<(String, String)> {
     for line in raw.lines() {
         let trimmed_end = line.trim_end();
         if trimmed_end.trim().is_empty() || trimmed_end.trim_start().starts_with('#') {
-            if let Some(last) = out.last_mut() {
-                if !last.1.is_empty() {
-                    last.1.push('\n');
-                }
+            if let Some(last) = out.last_mut()
+                && !last.1.is_empty()
+            {
+                last.1.push('\n');
             }
             continue;
         }
         let is_top = !line.starts_with(' ') && !line.starts_with('\t') && !line.starts_with('-');
-        if is_top {
-            if let Some((key, rest)) = trimmed_end.split_once(':') {
-                let key = key.trim().to_string();
-                let inline = rest.trim();
-                let body = if inline.is_empty() {
-                    String::new()
-                } else {
-                    format!("  {inline}\n")
-                };
-                out.push((key, body));
-                continue;
-            }
+        if is_top && let Some((key, rest)) = trimmed_end.split_once(':') {
+            let key = key.trim().to_string();
+            let inline = rest.trim();
+            let body = if inline.is_empty() { String::new() } else { format!("  {inline}\n") };
+            out.push((key, body));
+            continue;
         }
         if let Some(last) = out.last_mut() {
             last.1.push_str(trimmed_end);
@@ -599,25 +575,25 @@ pub(crate) fn proxy_names(block: &str) -> Vec<String> {
         }
         if let Some(rest) = t.strip_prefix("- ") {
             // 新条目：先把上一条收尾
-            if let Some(name) = current.take() {
-                if !name.is_empty() {
-                    names.push(name);
-                }
+            if let Some(name) = current.take()
+                && !name.is_empty()
+            {
+                names.push(name);
             }
             current = Some(match rest.trim().strip_prefix("name:") {
                 Some(v) => clean(v),
                 None => String::new(),
             });
-        } else if current.is_some() {
-            if let Some(v) = t.strip_prefix("name:") {
-                current = Some(clean(v));
-            }
+        } else if current.is_some()
+            && let Some(v) = t.strip_prefix("name:")
+        {
+            current = Some(clean(v));
         }
     }
-    if let Some(name) = current {
-        if !name.is_empty() {
-            names.push(name);
-        }
+    if let Some(name) = current
+        && !name.is_empty()
+    {
+        names.push(name);
     }
     names
 }
@@ -681,10 +657,7 @@ mod tests {
         let out = compile_mihomo(&profile_with_provider());
         assert!(out.yaml.contains("tun:\n  enable: false"));
 
-        let p = MihomoProfile {
-            tun_enabled: true,
-            ..profile_with_provider()
-        };
+        let p = MihomoProfile { tun_enabled: true, ..profile_with_provider() };
         let out = compile_mihomo(&p);
         assert!(out.yaml.contains("tun:\n  enable: true"));
         assert!(out.yaml.contains("device: landscape-tun"));
@@ -715,10 +688,7 @@ mod tests {
 
     #[test]
     fn direct_scene_falls_back_to_direct() {
-        let p = MihomoProfile {
-            scene: SceneId::Direct,
-            ..profile_with_provider()
-        };
+        let p = MihomoProfile { scene: SceneId::Direct, ..profile_with_provider() };
         let out = compile_mihomo(&p);
         assert_eq!(out.rules.last().unwrap(), "MATCH,DIRECT");
     }
@@ -730,16 +700,9 @@ mod tests {
             ..profile_with_provider()
         };
         let out = compile_mihomo(&p);
-        let fix_idx = out
-            .rules
-            .iter()
-            .position(|r| r == "DOMAIN-SUFFIX,onedrive.live.com,DIRECT")
-            .unwrap();
-        let scene_idx = out
-            .rules
-            .iter()
-            .position(|r| r == "GEOSITE,cn,DIRECT")
-            .unwrap();
+        let fix_idx =
+            out.rules.iter().position(|r| r == "DOMAIN-SUFFIX,onedrive.live.com,DIRECT").unwrap();
+        let scene_idx = out.rules.iter().position(|r| r == "GEOSITE,cn,DIRECT").unwrap();
         assert!(fix_idx < scene_idx);
     }
 
@@ -827,15 +790,9 @@ mod tests {
             ..profile_with_provider()
         };
         let out = compile_mihomo(&p);
-        assert_eq!(
-            out.rules.iter().filter(|r| r.starts_with("MATCH,")).count(),
-            1
-        );
+        assert_eq!(out.rules.iter().filter(|r| r.starts_with("MATCH,")).count(), 1);
         assert_eq!(out.rules.last().unwrap(), "MATCH,DIRECT");
-        assert!(out
-            .rules
-            .iter()
-            .any(|r| r == "DOMAIN-SUFFIX,after.example,DIRECT"));
+        assert!(out.rules.iter().any(|r| r == "DOMAIN-SUFFIX,after.example,DIRECT"));
     }
 
     #[test]
@@ -846,10 +803,7 @@ mod tests {
         assert!(!out.yaml.contains("name: LAND-AI"));
 
         let p = MihomoProfile {
-            rule_sets: vec![RuleSetChoice {
-                id: "youtube".into(),
-                target: None,
-            }],
+            rule_sets: vec![RuleSetChoice { id: "youtube".into(), target: None }],
             ..profile_with_provider()
         };
         let out = compile_mihomo(&p);
@@ -998,11 +952,8 @@ mod tests {
             ..profile_with_provider()
         };
         let out = compile_mihomo(&p);
-        let hits = out
-            .rules
-            .iter()
-            .filter(|r| *r == "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve")
-            .count();
+        let hits =
+            out.rules.iter().filter(|r| *r == "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve").count();
         assert_eq!(hits, 1);
     }
 
@@ -1039,11 +990,7 @@ mod tests {
             overwrite_count: 0,
         }];
         let out = compile_mihomo(&p);
-        let top = out
-            .yaml
-            .lines()
-            .filter(|l| l.trim_end() == "proxy-providers:")
-            .count();
+        let top = out.yaml.lines().filter(|l| l.trim_end() == "proxy-providers:").count();
         assert_eq!(top, 1, "顶层 proxy-providers 只能出现一次：\n{}", out.yaml);
         assert!(out.yaml.contains("  own-sub:"), "导入的 provider 要合并进同一个块");
         assert!(out.yaml.contains(&format!("  {PROVIDER_NAME}:")), "自带的订阅也还在");
@@ -1056,7 +1003,9 @@ mod tests {
         p.imports = vec![crate::model::ImportedConfig {
             id: "cfg-2".into(),
             source_name: "own.yaml".into(),
-            raw: format!("proxy-providers:\n  {PROVIDER_NAME}:\n    type: http\n    url: \"https://x/y\"\n"),
+            raw: format!(
+                "proxy-providers:\n  {PROVIDER_NAME}:\n    type: http\n    url: \"https://x/y\"\n"
+            ),
             imported_at: 0,
             source: "upload".into(),
             schema: 1,

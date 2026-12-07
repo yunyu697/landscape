@@ -62,9 +62,12 @@ function focusRegion(id: string) {
 
 <template>
   <div style="flex: 1">
-    <a class="skip-link" href="#main-content" @click.prevent="focusRegion('main-content')">{{
-      t("common.skip_to_content")
-    }}</a>
+    <a
+      class="skip-link"
+      href="#main-content"
+      @click.prevent="focusRegion('main-content')"
+      >{{ t("common.skip_to_content") }}</a
+    >
     <a
       class="skip-link"
       href="#primary-navigation"

@@ -13,7 +13,7 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
 use landscape_common::args::LAND_HOME_PATH;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::LandscapeApp;
 
@@ -36,18 +36,13 @@ fn read_all() -> Value {
 /// 校验一份卡片列表：只认「短字符串数组」，具体 id 的合法性由前端决定
 /// （前端遇到不认识的 id 会直接过滤掉，后端不需要维护一份镜像清单）。
 fn normalize_cards(v: &Value) -> Result<Vec<String>, String> {
-    let arr = v
-        .as_array()
-        .ok_or_else(|| "cards 必须是数组".to_string())?;
+    let arr = v.as_array().ok_or_else(|| "cards 必须是数组".to_string())?;
     if arr.len() > MAX_CARDS {
         return Err(format!("卡片太多，最多 {MAX_CARDS} 个"));
     }
     let mut out: Vec<String> = vec![];
     for item in arr {
-        let id = item
-            .as_str()
-            .ok_or_else(|| "卡片的 id 必须是字符串".to_string())?
-            .trim();
+        let id = item.as_str().ok_or_else(|| "卡片的 id 必须是字符串".to_string())?.trim();
         if id.is_empty() || id.len() > 32 {
             return Err("卡片的 id 不能为空、也不能超过 32 个字符".to_string());
         }
@@ -82,20 +77,14 @@ fn login_bg_default() -> Value {
 }
 
 fn num_or(v: &Value, key: &str, def: f64, lo: f64, hi: f64) -> f64 {
-    v.get(key)
-        .and_then(|x| x.as_f64())
-        .map(|x| x.clamp(lo, hi))
-        .unwrap_or(def)
+    v.get(key).and_then(|x| x.as_f64()).map(|x| x.clamp(lo, hi)).unwrap_or(def)
 }
 
 /// 只挡明显越界的值（未知 mode、离谱的数字），具体渲染由前端决定。
 /// 这样以后前端加样式不用改后端，旧值也不会让登录页崩。
 fn normalize_login_bg(v: &Value) -> Result<Value, String> {
     let obj = v.as_object().ok_or_else(|| "login_bg 必须是对象".to_string())?;
-    let mode = obj
-        .get("mode")
-        .and_then(|x| x.as_str())
-        .unwrap_or("network");
+    let mode = obj.get("mode").and_then(|x| x.as_str()).unwrap_or("network");
     if !LOGIN_BG_MODES.contains(&mode) {
         return Err(format!("未知的登录背景样式：{mode}"));
     }
@@ -135,21 +124,14 @@ async fn put_login_bg(Json(body): Json<Value>) -> ApiResult {
     }
     all["login_bg"] = cfg.clone();
 
-    let text = serde_json::to_string_pretty(&all).map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("序列化偏好失败：{e}"),
-        )
-    })?;
+    let text = serde_json::to_string_pretty(&all)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("序列化偏好失败：{e}")))?;
     let path = prefs_file();
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
     if let Err(e) = std::fs::write(&path, text) {
-        return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("写偏好失败：{e}"),
-        ));
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("写偏好失败：{e}")));
     }
     Ok(Json(json!({ "login_bg": cfg, "saved": true })))
 }
@@ -171,21 +153,14 @@ async fn put_overview(Json(body): Json<Value>) -> ApiResult {
     }
     all["overview_cards"] = json!(cards);
 
-    let text = serde_json::to_string_pretty(&all).map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("序列化偏好失败：{e}"),
-        )
-    })?;
+    let text = serde_json::to_string_pretty(&all)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("序列化偏好失败：{e}")))?;
     let path = prefs_file();
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
     if let Err(e) = std::fs::write(&path, text) {
-        return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("写偏好失败：{e}"),
-        ));
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("写偏好失败：{e}")));
     }
     Ok(Json(json!({ "cards": cards, "saved": true })))
 }

@@ -84,10 +84,7 @@ fn sync_default_ipv6_wan_route(
 /// Pick the LAN-only default target. App TUNs use it to carry LAN traffic
 /// without joining the kernel default-route set.
 pub(crate) fn lan_only_default_route(routes: &WanRoutesByOwner) -> Option<WanRouteTarget> {
-    routes
-        .values()
-        .find(|entry| entry.info.lan_only_default)
-        .cloned()
+    routes.values().find(|entry| entry.info.lan_only_default).cloned()
 }
 
 /// Collect the kernel IPv4 default-route nexthops from the WAN route
@@ -265,10 +262,7 @@ impl IpRouteService {
         let (lan_only_default, ipv4_default) = {
             let routes = self.ipv4_wan_ifaces.read().await;
             let lan_only = lan_only_default_route(&routes);
-            let kernel = routes
-                .values()
-                .find(|entry| entry.info.default_route)
-                .cloned();
+            let kernel = routes.values().find(|entry| entry.info.default_route).cloned();
             (lan_only, kernel)
         };
 

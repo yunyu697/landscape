@@ -1,6 +1,12 @@
 // 自动生成，勿手改。源：design/icons/icons.gen.json
 // 图标集 Lucide 1.87.0（ISC），24 网格，描边 2 @ 16px
-export const ICON_SET = {"set":"Lucide","version":"1.87.0","grid":24,"stroke":2,"size":16};
+export const ICON_SET = {
+  set: "Lucide",
+  version: "1.87.0",
+  grid: 24,
+  stroke: 2,
+  size: 16,
+};
 
 export const ICONS = {
   dashboard: `<path d="m12 14 4-4" /> <path d="M3.34 19a10 10 0 1 1 17.32 0" />`,

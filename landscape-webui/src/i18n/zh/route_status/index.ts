@@ -22,7 +22,8 @@ export default {
   mode_reachable: "直连可达",
   mode_wan_reachable: "经 WAN 可达",
   mode_next_hop: "下一跳 {ip}",
-  empty_ipv4_wan: "没有 IPv4 上游路由。WAN 口拿到地址并建立默认路由后，这里会列出来。",
+  empty_ipv4_wan:
+    "没有 IPv4 上游路由。WAN 口拿到地址并建立默认路由后，这里会列出来。",
   empty_ipv6_wan: "没有 IPv6 上游路由。上游下发 IPv6 前缀后，这里会列出来。",
   empty_ipv4_lan: "没有 IPv4 内网路由。给局域网分配网段后，这里会列出来。",
   empty_ipv6_lan: "没有 IPv6 内网路由。把 PD 前缀分配给内网后，这里会列出来。",

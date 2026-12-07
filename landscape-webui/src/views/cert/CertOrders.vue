@@ -498,19 +498,19 @@ const columns = computed<DataTableColumns<CertConfig>>(() => [
 
     <div class="table-scroll">
       <n-spin :show="loading" :description="t('common.loading')">
-      <div v-if="load_error" class="list-loading-placeholder">
-        <n-empty :description="t('common.load_error')" />
-      </div>
-      <n-data-table
-        v-else-if="!loading || items.length > 0"
-        :columns="columns"
-        :data="items"
-        :bordered="true"
-        :single-line="false"
-        size="small"
-        :scroll-x="960"
-      />
-      <div v-else class="list-loading-placeholder" />
+        <div v-if="load_error" class="list-loading-placeholder">
+          <n-empty :description="t('common.load_error')" />
+        </div>
+        <n-data-table
+          v-else-if="!loading || items.length > 0"
+          :columns="columns"
+          :data="items"
+          :bordered="true"
+          :single-line="false"
+          size="small"
+          :scroll-x="960"
+        />
+        <div v-else class="list-loading-placeholder" />
       </n-spin>
     </div>
 

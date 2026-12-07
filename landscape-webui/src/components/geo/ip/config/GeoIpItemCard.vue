@@ -86,9 +86,14 @@ async function force_refresh() {
           :remark="title"
         ></StatusTitle>
       </template>
-      <div class="m3-detail-summary" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
+      <div
+        class="m3-detail-summary"
+        style="grid-template-columns: repeat(2, minmax(0, 1fr))"
+      >
         <div class="m3-detail-cell">
-          <div class="m3-detail-label">{{ t("geo.item_card.source_type") }}</div>
+          <div class="m3-detail-label">
+            {{ t("geo.item_card.source_type") }}
+          </div>
           <n-tag
             :bordered="false"
             :type="geo_ip_source.source.t === 'url' ? 'info' : 'success'"
@@ -99,7 +104,9 @@ async function force_refresh() {
         </div>
         <div class="m3-detail-cell">
           <template v-if="geo_ip_source.source.t === 'url'">
-            <div class="m3-detail-label">{{ t("geo.item_card.source_format") }}</div>
+            <div class="m3-detail-label">
+              {{ t("geo.item_card.source_format") }}
+            </div>
             <n-tag
               :bordered="false"
               :type="
@@ -113,8 +120,12 @@ async function force_refresh() {
             </n-tag>
           </template>
           <template v-else>
-            <div class="m3-detail-label">{{ t("geo.item_card.key_count") }}</div>
-            <div class="m3-detail-value-lg">{{ geo_ip_source.source.data.length }}</div>
+            <div class="m3-detail-label">
+              {{ t("geo.item_card.key_count") }}
+            </div>
+            <div class="m3-detail-value-lg">
+              {{ geo_ip_source.source.data.length }}
+            </div>
           </template>
         </div>
       </div>
@@ -138,7 +149,9 @@ async function force_refresh() {
         style="grid-template-columns: repeat(2, minmax(0, 1fr))"
       >
         <div class="m3-detail-cell">
-          <div class="m3-detail-label">{{ t("geo.item_card.next_update_time") }}</div>
+          <div class="m3-detail-label">
+            {{ t("geo.item_card.next_update_time") }}
+          </div>
           <div class="m3-detail-value">
             <n-time
               :time="geo_ip_source.source.next_update_at"
@@ -162,7 +175,9 @@ async function force_refresh() {
         <div class="m3-detail-label">{{ t("geo.task_status") }}</div>
         <div class="m3-detail-chips">
           <span class="m3-detail-chip">{{ phase_label }}</span>
-          <span v-if="download_label" class="m3-detail-value">{{ download_label }}</span>
+          <span v-if="download_label" class="m3-detail-value">{{
+            download_label
+          }}</span>
         </div>
       </div>
       <template #header-extra>

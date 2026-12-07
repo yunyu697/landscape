@@ -58,30 +58,30 @@ async function manualRefresh() {
         :description="t('common.loading')"
       >
         <n-grid x-gap="12" y-gap="12" cols="1 600:2 1000:3 1400:4">
-        <n-grid-item
-          v-for="item in enrolledDeviceStore.bindings"
-          :key="item.id"
-          style="display: flex"
-        >
-          <EnrolledDeviceCard :rule="item" />
-        </n-grid-item>
-      </n-grid>
+          <n-grid-item
+            v-for="item in enrolledDeviceStore.bindings"
+            :key="item.id"
+            style="display: flex"
+          >
+            <EnrolledDeviceCard :rule="item" />
+          </n-grid-item>
+        </n-grid>
 
-      <n-empty
-        v-if="
-          enrolledDeviceStore.bindings?.length === 0 &&
-          !enrolledDeviceStore.loading
-        "
-        style="margin-top: 100px"
-      >
-        <div class="hig-empty-desc">{{ t("device.empty_desc") }}</div>
-        <div class="hig-empty-hint">{{ t("device.empty_hint") }}</div>
-        <template #extra>
-          <n-button @click="show_edit_modal = true">{{
-            t("device.add_now")
-          }}</n-button>
-        </template>
-      </n-empty>
+        <n-empty
+          v-if="
+            enrolledDeviceStore.bindings?.length === 0 &&
+            !enrolledDeviceStore.loading
+          "
+          style="margin-top: 100px"
+        >
+          <div class="hig-empty-desc">{{ t("device.empty_desc") }}</div>
+          <div class="hig-empty-hint">{{ t("device.empty_hint") }}</div>
+          <template #extra>
+            <n-button @click="show_edit_modal = true">{{
+              t("device.add_now")
+            }}</n-button>
+          </template>
+        </n-empty>
       </n-spin>
     </div>
 

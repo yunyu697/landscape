@@ -26,10 +26,7 @@ async function handleSaveLanHostname() {
 </script>
 
 <template>
-  <n-card
-    :title="t('config.lan_hostname_title')"
-    id="lan-hostname-config"
-  >
+  <n-card :title="t('config.lan_hostname_title')" id="lan-hostname-config">
     <template #header-extra>
       <n-button type="primary" :loading="saving" @click="handleSaveLanHostname">
         {{ t("config.save_lan_hostname") }}

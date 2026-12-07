@@ -140,6 +140,5 @@ export default {
     zoom_back: "撤销缩放",
     reset_zoom: "重置缩放",
   },
-  ip_stats: {
-    },
+  ip_stats: {},
 };

@@ -76,8 +76,7 @@ impl MigrationTrait for Migration {
         .await?;
         db.execute_unprepared("DROP TABLE system_flow").await?;
         db.execute_unprepared("ALTER TABLE system_flow_new RENAME TO system_flow").await?;
-        db.execute_unprepared("CREATE INDEX ix_system_flow_state ON system_flow(state)")
-            .await?;
+        db.execute_unprepared("CREATE INDEX ix_system_flow_state ON system_flow(state)").await?;
         Ok(())
     }
 
@@ -94,10 +93,8 @@ impl MigrationTrait for Migration {
         ))
         .await?;
         db.execute_unprepared("DROP TABLE system_flow").await?;
-        db.execute_unprepared("ALTER TABLE system_flow_old RENAME TO system_flow")
-            .await?;
-        db.execute_unprepared("CREATE INDEX ix_system_flow_state ON system_flow(state)")
-            .await?;
+        db.execute_unprepared("ALTER TABLE system_flow_old RENAME TO system_flow").await?;
+        db.execute_unprepared("CREATE INDEX ix_system_flow_state ON system_flow(state)").await?;
         Ok(())
     }
 }
@@ -111,9 +108,7 @@ mod tests {
     async fn text_pointer_to_blob_flow_id_is_allowed() {
         let db = Database::connect("sqlite::memory:").await.unwrap();
         db.execute_unprepared("PRAGMA foreign_keys = ON").await.unwrap();
-        db.execute_unprepared("CREATE TABLE flow_configs (id UUID PRIMARY KEY)")
-            .await
-            .unwrap();
+        db.execute_unprepared("CREATE TABLE flow_configs (id UUID PRIMARY KEY)").await.unwrap();
         db.execute_unprepared(
             "CREATE TABLE app_wiring (
                 wiring_id TEXT PRIMARY KEY

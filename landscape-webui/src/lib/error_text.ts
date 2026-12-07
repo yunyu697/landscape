@@ -15,8 +15,7 @@ export function api_error_text(e: any, fallback: string): string {
       typeof i18n.global.locale === "string"
         ? i18n.global.locale
         : i18n.global.locale.value;
-    const errors =
-      (i18n.global.getLocaleMessage(locale) as any)?.errors ?? {};
+    const errors = (i18n.global.getLocaleMessage(locale) as any)?.errors ?? {};
     if (typeof errors[id] === "string") return errors[id];
   }
   return e?.message || fallback;

@@ -384,7 +384,10 @@ onBeforeUnmount(() => {
                 loading="lazy"
                 @error="markAvatarFailed(contributorKey(contributor, index))"
               />
-              <span v-else class="contributor-avatar contributor-avatar--fallback">
+              <span
+                v-else
+                class="contributor-avatar contributor-avatar--fallback"
+              >
                 <n-icon size="32"><UserAvatar /></n-icon>
               </span>
               <n-ellipsis class="contributor-name">

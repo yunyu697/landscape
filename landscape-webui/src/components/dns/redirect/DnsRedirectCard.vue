@@ -63,11 +63,7 @@ async function del() {
     <div class="redirect-field">
       <div class="field-label">{{ t("dns.redirect_card.apply_to") }}</div>
       <div class="tag-list">
-        <span
-          v-for="value in rule.apply_flows"
-          :key="value"
-          class="value-chip"
-        >
+        <span v-for="value in rule.apply_flows" :key="value" class="value-chip">
           {{ value === 0 ? t("dns.redirect_card.default_flow") : value }}
         </span>
         <span v-if="rule.apply_flows.length === 0" class="field-value">

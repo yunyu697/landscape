@@ -31,7 +31,8 @@ export default {
   bridge_name: "网桥名称",
   bridge_name_placeholder: "例如 br-lan-2",
   bridge_name_required: "网桥名称不能为空",
-  bridge_name_invalid: "网桥名称只能包含字母、数字、下划线和短横线，且不超过 15 个字符",
+  bridge_name_invalid:
+    "网桥名称只能包含字母、数字、下划线和短横线，且不超过 15 个字符",
   bridge_create_failed: "创建网桥失败，请重试",
   refresh: "刷新",
   force_refresh: "强制刷新",
@@ -50,7 +51,8 @@ export default {
   ipv6_target: "IPv6 目标",
   updated_at: "更新于",
   no_firewall_rules: "暂无黑名单规则",
-  no_firewall_rules_hint: "在右上角新建规则，把需要拦截的 MAC 或 IP 加进黑名单。",
+  no_firewall_rules_hint:
+    "在右上角新建规则，把需要拦截的 MAC 或 IP 加进黑名单。",
   list_no_auto_refresh: "目前列表不会自动刷新， 30s 不活跃的 IP 将会被标记为",
   refresh_interval_ms: "设置刷新间隔 (ms):",
   confirm: "确定",
@@ -58,7 +60,8 @@ export default {
   switch_current: "切换当前",
   privacy_mode: "隐私模式",
   privacy_mode_desc: "将会隐藏大部分的 IP MAC 等敏感信息",
-  privacy_mode_hint: "点击切换隐私模式：开启后会隐藏大部分 IP、MAC 等敏感信息。",
+  privacy_mode_hint:
+    "点击切换隐私模式：开启后会隐藏大部分 IP、MAC 等敏感信息。",
   select_geo_name: "选择 Geo 名称",
   filter_key: "筛选键",
   filter_attr: "筛选属性",

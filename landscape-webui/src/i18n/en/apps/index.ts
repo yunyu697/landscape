@@ -28,7 +28,8 @@ export default {
     "{n} setting(s) point at this app. They are greyed out together and put back the next time it actually starts:",
   disable_impact_none:
     "Nothing in the data plane references this app, so disabling it leaves routing and port forwarding untouched.",
-  disable_impact_failed: "{n} setting(s) could not be changed and need a manual check",
+  disable_impact_failed:
+    "{n} setting(s) could not be changed and need a manual check",
   impact_pending: "{n} setting(s) are waiting to be restored on this start",
   impact_restored: "Restored {n} setting(s) that were greyed out on disable",
   uninstall_title: "Uninstall {name}?",
@@ -36,17 +37,20 @@ export default {
     "Deletes the app, its configuration, imported source files and all data, and removes its sidebar entry.",
   uninstall_keep:
     "Local routing tables, DNS records and other apps' configuration are untouched.",
-  uninstall_gone: "This cannot be undone. Bringing it back means configuring it from scratch.",
+  uninstall_gone:
+    "This cannot be undone. Bringing it back means configuring it from scratch.",
   uninstall_ok: "Uninstall",
   purge_title: "Clear leftover config for {name}?",
   purge_will:
     "This app is not installed. Only the configuration and state files it left behind are removed — no program is touched.",
-  purge_keep: "This cannot be undone; enabling it again means filling the configuration from scratch.",
+  purge_keep:
+    "This cannot be undone; enabling it again means filling the configuration from scratch.",
   purge_ok: "Clear",
   purged_ok: "Leftover config cleared",
   cancel: "Cancel",
   disabled_ok: "Disabled, configuration kept",
-  disabled_impact_ok: "Disabled, and greyed out {n} setting(s) that pointed at it",
+  disabled_impact_ok:
+    "Disabled, and greyed out {n} setting(s) that pointed at it",
   reenabled_ok: "Enabled again — open its page to start it",
   uninstalled_ok: "Uninstalled",
   action_failed: "Action failed: {msg}",
@@ -55,7 +59,8 @@ export default {
   sec_rules: "Rules",
   sec_config: "Configuration",
   sec_log: "Logs",
-  sec_insight_off: "The app is not running, so there is nothing to show here yet. Start it first.",
+  sec_insight_off:
+    "The app is not running, so there is nothing to show here yet. Start it first.",
   sec_insight_na: "This app has no overview panel.",
   start: "Start",
   stop: "Stop",
@@ -73,7 +78,8 @@ export default {
     open_apps: "Start it on the app page",
     nodes: "Available nodes",
     nodes_sub: "{total} exits · {ok} reachable",
-    nodes_empty: "No nodes yet. Add a subscription or paste node links in Settings.",
+    nodes_empty:
+      "No nodes yet. Add a subscription or paste node links in Settings.",
     speedtest: "Test all",
     speedtest_done: "Speed test finished",
     speedtest_failed: "Speed test failed",
@@ -185,7 +191,8 @@ export default {
     done_rollback: "Rolled back to {v}, service was down for {ms} ms",
     done_reinstall: "Reinstalled {v}, service was down for {ms} ms",
     done_upload: "Installed uploaded kernel {v}, service was down for {ms} ms",
-    same_bytes: "Uploaded package is byte-identical to the installed kernel, nothing replaced ({v})",
+    same_bytes:
+      "Uploaded package is byte-identical to the installed kernel, nothing replaced ({v})",
     egress: "Egress check: before {before} · after {after}",
     egress_ok: "reachable",
     egress_fail: "unreachable",
@@ -193,11 +200,14 @@ export default {
     rollback_btn: "Roll back",
     rollback_none: "No backups yet (they appear after the first kernel swap)",
     rollback_confirm_title: "Roll back kernel",
-    rollback_confirm: "Switch back to {v}? The current build is kept as a backup, so you can switch forward again.",
+    rollback_confirm:
+      "Switch back to {v}? The current build is kept as a backup, so you can switch forward again.",
     upload: "Upload kernel package",
-    upload_hint: "For when every mirror is down: upload a .gz / .tar.gz, or the unpacked binary. Same sha256 and self-check apply.",
+    upload_hint:
+      "For when every mirror is down: upload a .gz / .tar.gz, or the unpacked binary. Same sha256 and self-check apply.",
     switch_stable: "Back to stable",
-    switch_stable_confirm: "You are on a prerelease. Switching to the latest stable downloads and swaps the kernel, with about 1–2 s of downtime.",
+    switch_stable_confirm:
+      "You are on a prerelease. Switching to the latest stable downloads and swaps the kernel, with about 1–2 s of downtime.",
     mirrors: "Download channels ({ok}/{n} reachable)",
     mirror_down: "unreachable",
     toast_ok: "Kernel updated to {v}",
@@ -238,7 +248,8 @@ export default {
     basic_meta: "Leave empty to get a login link on first enable",
     src_subscription: "Subscription URL",
     src_nodes: "Node links",
-    nodes_placeholder: "One per line: ss://… / trojan://… / vless://… / hysteria2://…",
+    nodes_placeholder:
+      "One per line: ss://… / trojan://… / vless://… / hysteria2://…",
     proxy_only_note:
       "Listens on 127.0.0.1:7891 only. Phones and TVs on the same LAN do not go through it by default — turn on the TUN device below and set it as the egress of a flow rule.",
     proxy_only_note_singbox:
@@ -247,7 +258,8 @@ export default {
     tun_note:
       "Creates landscape-tun without taking over host routes, so remote management stays reachable. Once the app starts, the device is registered as an egress link — pick it as the egress of a flow rule to send LAN traffic through the proxy.",
     auth_key: "Auth key",
-    auth_key_placeholder: "tskey-auth-… (leave empty to get a login link on first enable)",
+    auth_key_placeholder:
+      "tskey-auth-… (leave empty to get a login link on first enable)",
     accept_routes: "Accept peer subnet routes",
     accept_routes_note:
       "Peer subnets enter this host's routing table and may conflict with your local network.",
@@ -275,7 +287,8 @@ export default {
     rs_age_hour: "{n} hr ago",
     rs_age_day: "{n} d ago",
     recommended: "Recommended",
-    fixes_desc: "Tick what matches your symptoms; you do not need to write rules.",
+    fixes_desc:
+      "Tick what matches your symptoms; you do not need to write rules.",
     fixes_count: "{n} enabled",
     packs_desc:
       "Save a group of rules as a card, e.g. a few Mediafire rules as “Mediafire”, then tick it later.",
@@ -292,7 +305,8 @@ export default {
     remove_rule: "Del",
     add_rule: "+ Add rule",
     paste_many: "Paste several",
-    paste_rules_placeholder: "One per line, e.g. DOMAIN-SUFFIX,mediafire.com,DIRECT",
+    paste_rules_placeholder:
+      "One per line, e.g. DOMAIN-SUFFIX,mediafire.com,DIRECT",
     cancel: "Cancel",
     parse_add: "Parse and add",
     new_pack: "+ New rule pack",
@@ -305,7 +319,8 @@ export default {
     config_name_placeholder: "Name this config",
     save: "Save",
     save_running: "Save current runtime config",
-    save_running_note: "Reads the one in effect on disk and stores it in the list below.",
+    save_running_note:
+      "Reads the one in effect on disk and stores it in the list below.",
     unnamed_config: "Untitled config",
     current: "Current",
     lines: "{n} lines",
@@ -317,7 +332,8 @@ export default {
     rename: "Rename",
     delete_confirm:
       "The original file is deleted too and cannot be recovered. Delete “{name}”?",
-    no_config: "No config saved yet. Save the current runtime config, or import one below.",
+    no_config:
+      "No config saved yet. Save the current runtime config, or import one below.",
     import_section: "Import",
     drop_title: "Drop config files here",
     drop_note: "Multiple files at once (.yaml / .yml / .conf / .txt / .json)",
@@ -330,7 +346,8 @@ export default {
     exit_node: "Exit node",
     exit_node_placeholder: "Leave empty to disable",
     accept_dns: "Let Tailscale manage DNS",
-    accept_dns_note: "It competes with Landscape DNS for port 53. Off by default.",
+    accept_dns_note:
+      "It competes with Landscape DNS for port 53. Off by default.",
     ssh_login: "Allow SSH login over Tailscale",
     compiled: "Compiled result",
     result_rules: "{n} rules",
@@ -338,7 +355,8 @@ export default {
     overrides: "Overridden settings",
     written_to: "Written to {path}",
     commands: "Commands to run",
-    foot_config_saved: "Config edits are written immediately; no need to save again",
+    foot_config_saved:
+      "Config edits are written immediately; no need to save again",
     preview: "Preview",
     save_only: "Save only",
     save_apply: "Save and apply",
@@ -352,16 +370,19 @@ export default {
     loading: "Loading…",
     close: "Close",
     download_origin: "Download original",
-    msg_imported_overridden: "Imported and overrode {n} items (original archived)",
+    msg_imported_overridden:
+      "Imported and overrode {n} items (original archived)",
     msg_imported: "Imported (original archived)",
     msg_import_failed: "Import failed",
-    msg_active_delete_blocked: "The active config cannot be deleted. Switch to another one first.",
+    msg_active_delete_blocked:
+      "The active config cannot be deleted. Switch to another one first.",
     msg_deleted: "Deleted “{name}”, original file removed too",
     msg_delete_failed: "Delete failed",
     msg_renamed: "Renamed to “{name}”",
     msg_rename_failed: "Rename failed",
     paste_config_name: "Pasted config",
-    msg_no_config_yet: "No config file generated yet. Save and apply once first.",
+    msg_no_config_yet:
+      "No config file generated yet. Save and apply once first.",
     msg_read_runtime_failed: "Failed to read the runtime config",
     origin_empty:
       "(No original archived: imported by an older version, or exported from the runtime)",

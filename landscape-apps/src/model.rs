@@ -53,6 +53,7 @@ impl PolicyTarget {
 /// 出口来源。用户只需要给出一种。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Default)]
 pub enum Subscription {
     /// 订阅链接
     Provider {
@@ -63,17 +64,12 @@ pub enum Subscription {
     /// 单条或多条节点链接（ss / trojan / vless / hysteria2）
     Nodes { links: Vec<String> },
     /// 还没填
+    #[default]
     None,
 }
 
 fn default_interval() -> u32 {
     12
-}
-
-impl Default for Subscription {
-    fn default() -> Self {
-        Subscription::None
-    }
 }
 
 /// 使用场景。单选：场景决定「什么流量走代理」的骨架。
@@ -269,10 +265,10 @@ impl MihomoProfile {
     /// 当前生效的那份配置文件。优先级：`active_import` 指向的库内条目 →
     /// 库里第一条 → 老的单份 `imported`。三者都没有就是没导入。
     pub fn active_imported(&self) -> Option<&ImportedConfig> {
-        if let Some(id) = self.active_import.as_deref() {
-            if let Some(hit) = self.imports.iter().find(|c| c.id == id) {
-                return Some(hit);
-            }
+        if let Some(id) = self.active_import.as_deref()
+            && let Some(hit) = self.imports.iter().find(|c| c.id == id)
+        {
+            return Some(hit);
         }
         if let Some(first) = self.imports.first() {
             return Some(first);

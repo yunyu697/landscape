@@ -87,8 +87,17 @@ async function remove() {
 
 const state_label = computed(() => {
   const raw = (props.container.State || "").toLowerCase();
-  const known = ["running", "exited", "created", "restarting", "paused", "dead"];
-  return t(`docker.docker_container.state_${known.includes(raw) ? raw : "unknown"}`);
+  const known = [
+    "running",
+    "exited",
+    "created",
+    "restarting",
+    "paused",
+    "dead",
+  ];
+  return t(
+    `docker.docker_container.state_${known.includes(raw) ? raw : "unknown"}`,
+  );
 });
 
 const state_type = computed(() => {
@@ -184,7 +193,10 @@ const tags = computed(() => {
       </n-flex>
     </template>
 
-    <div class="m3-detail-summary" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
+    <div
+      class="m3-detail-summary"
+      style="grid-template-columns: repeat(2, minmax(0, 1fr))"
+    >
       <div class="m3-detail-cell">
         <div class="m3-detail-label">{{ t("common.status") }}</div>
         <n-tag size="small" :bordered="false" :type="state_type">

@@ -31,8 +31,16 @@ const showBridge = ref(false);
             <n-icon :component="Add" :size="18" />
           </template>
         </n-button>
-        <div class="view-switch" role="group" :aria-label="t('topology.interfaces')">
-          <button type="button" :aria-pressed="!mapOpen" @click="mapOpen = false">
+        <div
+          class="view-switch"
+          role="group"
+          :aria-label="t('topology.interfaces')"
+        >
+          <button
+            type="button"
+            :aria-pressed="!mapOpen"
+            @click="mapOpen = false"
+          >
             {{ t("topology.list_view") }}
           </button>
           <button type="button" :aria-pressed="mapOpen" @click="mapOpen = true">

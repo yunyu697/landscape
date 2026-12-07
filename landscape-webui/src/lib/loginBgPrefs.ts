@@ -4,7 +4,8 @@
 // 都应该看到同一套背景。localStorage 只做首屏缓存——后端万一慢一拍或离线，
 // 登录页也能立刻用上次的配置画出来，不会先闪一下默认样式。
 
-export type LoginBgMode = "network" | "constellation" | "aurora" | "grid" | "off";
+export type LoginBgMode =
+  "network" | "constellation" | "aurora" | "grid" | "off";
 
 export interface LoginBgConfig {
   mode: LoginBgMode;
@@ -98,7 +99,9 @@ export function normalizeLoginBg(raw: unknown): LoginBgConfig {
 /** 首屏用：同步读本地缓存，读不到就是默认值 */
 export function readCachedLoginBg(): LoginBgConfig {
   try {
-    return normalizeLoginBg(JSON.parse(localStorage.getItem(CACHE_KEY) || "null"));
+    return normalizeLoginBg(
+      JSON.parse(localStorage.getItem(CACHE_KEY) || "null"),
+    );
   } catch {
     return { ...LOGIN_BG_DEFAULT };
   }

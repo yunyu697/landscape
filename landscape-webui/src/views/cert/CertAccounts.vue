@@ -56,7 +56,11 @@ onMounted(async () => {
         </n-flex>
         <n-flex v-else-if="items.length > 0">
           <n-grid x-gap="12" y-gap="10" cols="1 600:2 1200:3">
-            <n-grid-item v-for="item in items" :key="item.id" style="display: flex">
+            <n-grid-item
+              v-for="item in items"
+              :key="item.id"
+              style="display: flex"
+            >
               <CertAccountCard @refresh="refresh()" :rule="item" />
             </n-grid-item>
           </n-grid>

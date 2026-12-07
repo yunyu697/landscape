@@ -76,7 +76,8 @@ pub fn spec(id: AppId) -> RuntimeSpec {
 
 /// 生成 systemd unit。`dir` 是应用的绝对目录（含 bin/）。
 pub fn unit_file(s: &RuntimeSpec, dir: &str) -> String {
-    let path_env = format!("{dir}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
+    let path_env =
+        format!("{dir}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
     format!(
         "[Unit]\n\
          Description=Landscape 应用：{kind}\n\
@@ -163,7 +164,16 @@ pub fn pick_tailscale_tarball(html: &str, arch: &str) -> Option<(String, String)
         _ => return None,
     };
     let mut best: Option<(Vec<u32>, String, String)> = None;
-    for token in html.split(|c: char| c == '"' || c == '\'' || c == '>' || c == '<' || c == ' ' || c == '\n' || c == '\t' || c == '=') {
+    for token in html.split(|c: char| {
+        c == '"'
+            || c == '\''
+            || c == '>'
+            || c == '<'
+            || c == ' '
+            || c == '\n'
+            || c == '\t'
+            || c == '='
+    }) {
         let t = token.trim();
         if !t.starts_with("tailscale_") || !t.ends_with(".tgz") {
             continue;
@@ -175,10 +185,7 @@ pub fn pick_tailscale_tarball(html: &str, arch: &str) -> Option<(String, String)
             .trim_start_matches("tailscale_")
             .trim_end_matches(&format!("_{arch_tag}.tgz"))
             .to_string();
-        let nums: Vec<u32> = version
-            .split('.')
-            .filter_map(|p| p.parse::<u32>().ok())
-            .collect();
+        let nums: Vec<u32> = version.split('.').filter_map(|p| p.parse::<u32>().ok()).collect();
         if nums.len() != 3 {
             continue;
         }
@@ -187,12 +194,7 @@ pub fn pick_tailscale_tarball(html: &str, arch: &str) -> Option<(String, String)
             _ => best = Some((nums, version, t.to_string())),
         }
     }
-    best.map(|(_, v, f)| {
-        (
-            v,
-            format!("https://pkgs.tailscale.com/stable/{f}"),
-        )
-    })
+    best.map(|(_, v, f)| (v, format!("https://pkgs.tailscale.com/stable/{f}")))
 }
 
 /// 一个探测步骤。`key` 与 `spec.rs` 里声明的 probes 一致。
@@ -211,14 +213,30 @@ pub fn probe_defs(id: AppId) -> Vec<ProbeDef> {
     let proxy = matches!(id, AppId::Mihomo | AppId::SingBox);
     if !proxy {
         return vec![
-            ProbeDef { key: "daemon", label: "守护进程在跑", url: None },
-            ProbeDef { key: "backend", label: "能连上控制面", url: None },
+            ProbeDef {
+                key: "daemon", label: "守护进程在跑", url: None
+            },
+            ProbeDef {
+                key: "backend", label: "能连上控制面", url: None
+            },
         ];
     }
     vec![
-        ProbeDef { key: "egress", label: "出口可用", url: Some("https://www.gstatic.com/generate_204") },
-        ProbeDef { key: "location", label: "出口位置", url: Some("https://ipinfo.io/json") },
-        ProbeDef { key: "split_cn", label: "国内域名可达", url: Some("http://www.baidu.com") },
+        ProbeDef {
+            key: "egress",
+            label: "出口可用",
+            url: Some("https://www.gstatic.com/generate_204"),
+        },
+        ProbeDef {
+            key: "location",
+            label: "出口位置",
+            url: Some("https://ipinfo.io/json"),
+        },
+        ProbeDef {
+            key: "split_cn",
+            label: "国内域名可达",
+            url: Some("http://www.baidu.com"),
+        },
         ProbeDef {
             key: "split_global",
             label: "境外域名可达",
@@ -234,10 +252,7 @@ pub fn parse_active(s: &str) -> bool {
 
 /// 从 `mihomo -v` / `sing-box version` 这类输出里取第一行非空内容当版本号。
 pub fn parse_version_line(s: &str) -> Option<String> {
-    s.lines()
-        .map(|l| l.trim())
-        .find(|l| !l.is_empty())
-        .map(|l| l.to_string())
+    s.lines().map(|l| l.trim()).find(|l| !l.is_empty()).map(|l| l.to_string())
 }
 
 #[cfg(test)]
@@ -261,14 +276,8 @@ mod tests {
                 "mihomo-linux-amd64-compatible-v1.19.0.gz".to_string(),
                 "https://x/compatible".to_string(),
             ),
-            (
-                "mihomo-linux-amd64-v1.19.0.gz".to_string(),
-                "https://x/plain".to_string(),
-            ),
-            (
-                "mihomo-darwin-arm64-v1.19.0.gz".to_string(),
-                "https://x/mac".to_string(),
-            ),
+            ("mihomo-linux-amd64-v1.19.0.gz".to_string(), "https://x/plain".to_string()),
+            ("mihomo-darwin-arm64-v1.19.0.gz".to_string(), "https://x/mac".to_string()),
         ];
         let (url, name, kind) = pick_github_asset(AppId::Mihomo, "x86_64", &assets).unwrap();
         assert_eq!(url, "https://x/plain");
@@ -279,14 +288,8 @@ mod tests {
     #[test]
     fn singbox_asset_matches_linux_amd64() {
         let assets = vec![
-            (
-                "sing-box-1.12.0-linux-arm64.tar.gz".to_string(),
-                "https://x/arm".to_string(),
-            ),
-            (
-                "sing-box-1.12.0-linux-amd64.tar.gz".to_string(),
-                "https://x/amd".to_string(),
-            ),
+            ("sing-box-1.12.0-linux-arm64.tar.gz".to_string(), "https://x/arm".to_string()),
+            ("sing-box-1.12.0-linux-amd64.tar.gz".to_string(), "https://x/amd".to_string()),
         ];
         let (url, _, kind) = pick_github_asset(AppId::SingBox, "x86_64", &assets).unwrap();
         assert_eq!(url, "https://x/amd");

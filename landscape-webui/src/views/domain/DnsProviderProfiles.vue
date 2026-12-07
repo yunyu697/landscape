@@ -354,20 +354,24 @@ onMounted(refresh);
 
     <div class="table-scroll">
       <n-spin :show="loading" :description="t('common.loading')">
-      <div v-if="load_error" class="list-loading-placeholder">
-        <n-empty :description="t('common.load_error')" />
-      </div>
-      <n-data-table
-        v-else-if="!loading || items.length > 0"
-        :columns="columns"
-        :data="items"
-        :bordered="false"
-      >
-        <template #empty>
-          <n-empty size="small" class="table-empty" :description="t('dns_provider.profile_empty')" />
-        </template>
-      </n-data-table>
-      <div v-else class="list-loading-placeholder" />
+        <div v-if="load_error" class="list-loading-placeholder">
+          <n-empty :description="t('common.load_error')" />
+        </div>
+        <n-data-table
+          v-else-if="!loading || items.length > 0"
+          :columns="columns"
+          :data="items"
+          :bordered="false"
+        >
+          <template #empty>
+            <n-empty
+              size="small"
+              class="table-empty"
+              :description="t('dns_provider.profile_empty')"
+            />
+          </template>
+        </n-data-table>
+        <div v-else class="list-loading-placeholder" />
       </n-spin>
     </div>
 
@@ -525,8 +529,6 @@ onMounted(refresh);
 </template>
 
 <style scoped>
-
-
 .table-empty :deep(.n-empty__description) {
   max-width: 520px;
   margin: 0 auto;

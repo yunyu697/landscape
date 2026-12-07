@@ -188,11 +188,7 @@ impl IpRouteService {
             if route.prefix > 32 {
                 continue;
             }
-            let mask = if route.prefix == 0 {
-                0
-            } else {
-                u32::MAX << (32 - route.prefix)
-            };
+            let mask = if route.prefix == 0 { 0 } else { u32::MAX << (32 - route.prefix) };
             let network = Ipv4Addr::from(u32::from(ip) & mask);
             if seen.insert((network, route.prefix)) {
                 result.push((network, route.prefix));

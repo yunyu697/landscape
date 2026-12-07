@@ -88,11 +88,7 @@ onMounted(async () => {
     <div class="side-nav hidden-mobile">
       <div class="config-toc">
         <div class="config-toc__title">{{ t("config.directory") }}</div>
-        <n-anchor
-          :bound="24"
-          :ignore-gap="true"
-          listen-to=".main-body"
-        >
+        <n-anchor :bound="24" :ignore-gap="true" listen-to=".main-body">
           <n-anchor-link :title="t('config.ui_title')" href="#ui-config" />
           <n-anchor-link :title="t('config.dns_title')" href="#dns-config" />
           <n-anchor-link :title="t('config.doh_title')" href="#doh-config" />
@@ -118,10 +114,7 @@ onMounted(async () => {
             :title="t('config.password_title')"
             href="#password-config"
           />
-          <n-anchor-link
-            :title="t('config.totp_title')"
-            href="#totp-config"
-          />
+          <n-anchor-link :title="t('config.totp_title')" href="#totp-config" />
           <n-anchor-link
             :title="t('config.backup_title')"
             href="#backup-config"
@@ -174,7 +167,7 @@ onMounted(async () => {
   color: var(--m3-on-surface);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: .04em;
+  letter-spacing: 0.04em;
 }
 
 /* 响应式：在窄屏下隐藏目录，主内容自动占满 */
@@ -196,7 +189,9 @@ onMounted(async () => {
   padding: 10px 14px;
   border-radius: var(--hig-r-6, 6px);
   font-size: 14px;
-  transition: background-color .18s ease, color .18s ease;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease;
 }
 
 :deep(.n-anchor-link:hover) {

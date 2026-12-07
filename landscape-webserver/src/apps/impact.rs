@@ -106,11 +106,7 @@ fn nat_label(c: &StaticNatMappingV4Config) -> String {
     } else {
         "静态 NAT".to_string()
     };
-    if ports.is_empty() {
-        base
-    } else {
-        format!("{base}（{}）", ports.join(", "))
-    }
+    if ports.is_empty() { base } else { format!("{base}（{}）", ports.join(", ")) }
 }
 
 /// 静态 NAT 是否把外部端口转进应用的端口。
@@ -240,8 +236,11 @@ pub async fn quiesce(state: &LandscapeApp, id: AppId) -> serde_json::Value {
         return json!({ "total": 0, "disabled": 0, "items": [], "failed": [] });
     }
 
-    let mut snap =
-        Snapshot { kind: id.key().to_string(), at: now_secs(), items: Vec::with_capacity(s.len()) };
+    let mut snap = Snapshot {
+        kind: id.key().to_string(),
+        at: now_secs(),
+        items: Vec::with_capacity(s.len()),
+    };
     for f in &s.flows {
         snap.items.push(SnapItem {
             source: "flow".into(),
@@ -275,7 +274,9 @@ pub async fn quiesce(state: &LandscapeApp, id: AppId) -> serde_json::Value {
     let mut note = None;
     if std::fs::create_dir_all(&dir).is_err() {
         note = Some("快照目录建不起来，置灰动作已放弃".to_string());
-    } else if let Err(e) = std::fs::write(snapshot_path(id.key()), serde_json::to_string(&snap).unwrap_or_default()) {
+    } else if let Err(e) =
+        std::fs::write(snapshot_path(id.key()), serde_json::to_string(&snap).unwrap_or_default())
+    {
         note = Some(format!("快照没写下去，置灰动作已放弃：{e}"));
     }
     if let Some(note) = note {
@@ -293,7 +294,9 @@ pub async fn quiesce(state: &LandscapeApp, id: AppId) -> serde_json::Value {
         next.enable = false;
         match state.managed.flow_rule_service.checked_set(next).await {
             Ok(_) => disabled += 1,
-            Err(e) => failed.push(json!({ "source": "flow", "label": flow_label(&f), "reason": e.to_string() })),
+            Err(e) => failed.push(
+                json!({ "source": "flow", "label": flow_label(&f), "reason": e.to_string() }),
+            ),
         }
     }
     for r in s.dst_ips {
@@ -304,7 +307,9 @@ pub async fn quiesce(state: &LandscapeApp, id: AppId) -> serde_json::Value {
         next.enable = false;
         match state.managed.dst_ip_rule_service.checked_set(next).await {
             Ok(_) => disabled += 1,
-            Err(e) => failed.push(json!({ "source": "dst_ip", "label": r.remark.clone(), "reason": e.to_string() })),
+            Err(e) => failed.push(
+                json!({ "source": "dst_ip", "label": r.remark.clone(), "reason": e.to_string() }),
+            ),
         }
     }
     for c in s.nat4 {
@@ -315,7 +320,9 @@ pub async fn quiesce(state: &LandscapeApp, id: AppId) -> serde_json::Value {
         next.enable = false;
         match state.managed.static_nat4_mapping_service.checked_set(next).await {
             Ok(_) => disabled += 1,
-            Err(e) => failed.push(json!({ "source": "static_nat4", "label": nat_label(&c), "reason": e.to_string() })),
+            Err(e) => failed.push(
+                json!({ "source": "static_nat4", "label": nat_label(&c), "reason": e.to_string() }),
+            ),
         }
     }
 
@@ -362,7 +369,8 @@ pub async fn restore(state: &LandscapeApp, id: AppId) -> serde_json::Value {
                 Ok(_) => false,
                 Err(_) => false,
             },
-            "static_nat4" => match state.managed.static_nat4_mapping_service.find_by_id(uuid).await {
+            "static_nat4" => match state.managed.static_nat4_mapping_service.find_by_id(uuid).await
+            {
                 Ok(Some(c)) if c.enable == item.was_enabled => true,
                 Ok(Some(mut c)) if !c.enable => {
                     c.enable = item.was_enabled;
@@ -376,7 +384,9 @@ pub async fn restore(state: &LandscapeApp, id: AppId) -> serde_json::Value {
         if done {
             restored += 1;
         } else {
-            skipped.push(json!({ "source": item.source, "label": item.label, "reason": "已被改动或已删除" }));
+            skipped.push(
+                json!({ "source": item.source, "label": item.label, "reason": "已被改动或已删除" }),
+            );
         }
     }
 

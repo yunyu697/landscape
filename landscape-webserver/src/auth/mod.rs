@@ -267,7 +267,11 @@ struct ChallengeClaims {
 fn create_challenge(user: &str) -> Result<String, AuthError> {
     let exp =
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as usize + CHALLENGE_TTL;
-    let claims = ChallengeClaims { sub: user.to_owned(), exp, purpose: CHALLENGE_PURPOSE.into() };
+    let claims = ChallengeClaims {
+        sub: user.to_owned(),
+        exp,
+        purpose: CHALLENGE_PURPOSE.into(),
+    };
     Ok(encode(&Header::default(), &claims, &EncodingKey::from_secret(SECRET_KEY.as_bytes()))?)
 }
 
@@ -289,8 +293,7 @@ fn require_admin(
     headers: &axum::http::HeaderMap,
     auth: &AuthRuntimeConfig,
 ) -> Result<(), AuthError> {
-    let Some(header) =
-        headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok())
+    let Some(header) = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok())
     else {
         return Err(AuthError::MissingAuthorizationHeader);
     };
@@ -304,11 +307,7 @@ fn require_admin(
     ) else {
         return Err(AuthError::InvalidToken);
     };
-    if data.claims.sub == auth.admin_user {
-        Ok(())
-    } else {
-        Err(AuthError::UnauthorizedUser)
-    }
+    if data.claims.sub == auth.admin_user { Ok(()) } else { Err(AuthError::UnauthorizedUser) }
 }
 
 #[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]

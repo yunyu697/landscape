@@ -70,7 +70,9 @@ async function add_bridge() {
       </n-form-item>
       <template #footer>
         <n-flex justify="end">
-          <n-button @click="showModal = false">{{ t("common.cancel") }}</n-button>
+          <n-button @click="showModal = false">{{
+            t("common.cancel")
+          }}</n-button>
           <n-button
             :loading="loading"
             :disabled="bridge_name.trim() === ''"

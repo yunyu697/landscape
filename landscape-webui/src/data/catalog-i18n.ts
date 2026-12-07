@@ -11,7 +11,8 @@
  */
 import i18n from "@/i18n";
 
-type Field = "name" | "desc" | "note" | "symptom" | "label" | "help" | "summary";
+type Field =
+  "name" | "desc" | "note" | "symptom" | "label" | "help" | "summary";
 
 const EN: Record<string, Partial<Record<Field, string>>> = {
   // ---- 应用简介（列表卡与详情页共用）----
@@ -173,11 +174,13 @@ const EN: Record<string, Partial<Record<Field, string>>> = {
   },
   "fix:apple_update": {
     name: "iOS won't update / App Store spins",
-    symptom: "The system update hangs at preparing and the store keeps spinning.",
+    symptom:
+      "The system update hangs at preparing and the store keeps spinning.",
   },
   "fix:wechat_call": {
     name: "WeChat / QQ calls fail",
-    symptom: "Messages send fine, but voice or video calls won't connect or have no sound.",
+    symptom:
+      "Messages send fine, but voice or video calls won't connect or have no sound.",
   },
   "fix:lan_access": {
     name: "LAN devices unreachable",
@@ -185,11 +188,13 @@ const EN: Record<string, Partial<Record<Field, string>>> = {
   },
   "fix:game_voice": {
     name: "Game voice drops",
-    symptom: "The game connects, but voice chat cuts in and out or nobody can be heard.",
+    symptom:
+      "The game connects, but voice chat cuts in and out or nobody can be heard.",
   },
   "fix:chatgpt_login": {
     name: "ChatGPT won't sign in",
-    symptom: "The login page loops on human verification, or says your region is unavailable.",
+    symptom:
+      "The login page loops on human verification, or says your region is unavailable.",
   },
 
   // ---- 运行态 ----
@@ -220,27 +225,47 @@ export function catProbe(kind: string, key: string, fallback: string): string {
 }
 
 /** 场景名与说明：`scene:<id>` */
-export function catScene(id: string, field: "name" | "desc", fallback: string): string {
+export function catScene(
+  id: string,
+  field: "name" | "desc",
+  fallback: string,
+): string {
   return pick(`scene:${id}`, field, fallback);
 }
 
 /** 能力区块：`slot:<key>` */
-export function catSlot(key: string, field: "label" | "desc", fallback: string): string {
+export function catSlot(
+  key: string,
+  field: "label" | "desc",
+  fallback: string,
+): string {
   return pick(`slot:${key}`, field, fallback);
 }
 
 /** 必填字段：`field:<key>` */
-export function catField(key: string, field: "label" | "help", fallback: string): string {
+export function catField(
+  key: string,
+  field: "label" | "help",
+  fallback: string,
+): string {
   return pick(`field:${key}`, field, fallback);
 }
 
 /** 规则集：`ruleset:<id>` */
-export function catRuleSet(id: string, field: "name" | "note", fallback: string): string {
+export function catRuleSet(
+  id: string,
+  field: "name" | "note",
+  fallback: string,
+): string {
   return pick(`ruleset:${id}`, field, fallback);
 }
 
 /** 问题修复：`fix:<id>` */
-export function catFix(id: string, field: "name" | "symptom", fallback: string): string {
+export function catFix(
+  id: string,
+  field: "name" | "symptom",
+  fallback: string,
+): string {
   return pick(`fix:${id}`, field, fallback);
 }
 

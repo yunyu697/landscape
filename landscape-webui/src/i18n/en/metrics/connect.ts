@@ -140,6 +140,5 @@ export default {
     zoom_back: "Undo Zoom",
     reset_zoom: "Reset Zoom",
   },
-  ip_stats: {
-    },
+  ip_stats: {},
 };

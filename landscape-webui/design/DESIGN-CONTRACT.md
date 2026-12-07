@@ -2,17 +2,17 @@
 
 [设计基准确认卡]
 
-| 项 | 值 |
-| --- | --- |
-| 项目 | Landscape（Rust + Vue3 路由器面板，仓库 7B18，分支 `feat/m3-redesign`） |
-| 设计规范 | Apple HIG（macOS 27 UI Kit）；Fluent 2 本期冻结在结构层，不出数值合同 |
-| 标准版本 | DPP-1.0 **1.6.5**（`kits.py check`，2026-12-05，落后 0 提交） |
+| 项       | 值                                                                                                              |
+| -------- | --------------------------------------------------------------------------------------------------------------- |
+| 项目     | Landscape（Rust + Vue3 路由器面板，仓库 7B18，分支 `feat/m3-redesign`）                                         |
+| 设计规范 | Apple HIG（macOS 27 UI Kit）；Fluent 2 本期冻结在结构层，不出数值合同                                           |
+| 标准版本 | DPP-1.0 **1.6.5**（`kits.py check`，2026-12-05，落后 0 提交）                                                   |
 | 设计文件 | `design-baseline/` 四份（`hig.template.html` + `build.mjs` 生成：light/dark × 1440/1100），用户 2026-12-05 认可 |
-| 设计视口 | 1440×900、1100×900 |
-| 应用视口 | 1440×1000、1100×900 |
-| 状态 | 语言 zh-CN；主题 light / dark；数据 = 真实内核数据只读快照；rail 展开 / 折叠 |
-| 门禁命令 | `npm run design:verify` → `e2e/design-audit.mjs`（期望值取自设计稿实测，容差 ±2px） |
-| 当前状态 | **active**（2026-12-05 220 实机 36/36 通过、0 项未达标，报告 `design/render-audit/audit.md`） |
+| 设计视口 | 1440×900、1100×900                                                                                              |
+| 应用视口 | 1440×1000、1100×900                                                                                             |
+| 状态     | 语言 zh-CN；主题 light / dark；数据 = 真实内核数据只读快照；rail 展开 / 折叠                                    |
+| 门禁命令 | `npm run design:verify` → `e2e/design-audit.mjs`（期望值取自设计稿实测，容差 ±2px）                             |
+| 当前状态 | **active**（2026-12-05 220 实机 36/36 通过、0 项未达标，报告 `design/render-audit/audit.md`）                   |
 
 ---
 
@@ -25,60 +25,60 @@ kit 版本：macOS 27（Sketch 2026.3.1）
 
 ### 控件高度
 
-| 令牌 | 值 (px) | 来源组件 |
-| --- | --- | --- |
-| control.height.mini | 16 | button.push.mini / field.text.mini |
-| control.height.small | 20 | button.push.small / field.text.small |
-| control.height.regular | 24 | button.push.regular / field.text.regular |
-| control.height.large | 28 | field.text.large |
-| control.height.xlarge | 36 | field.text.xlarge |
+| 令牌                   | 值 (px) | 来源组件                                 |
+| ---------------------- | ------- | ---------------------------------------- |
+| control.height.mini    | 16      | button.push.mini / field.text.mini       |
+| control.height.small   | 20      | button.push.small / field.text.small     |
+| control.height.regular | 24      | button.push.regular / field.text.regular |
+| control.height.large   | 28      | field.text.large                         |
+| control.height.xlarge  | 36      | field.text.xlarge                        |
 
 ### 圆角
 
-| 令牌 | 值 (px) | 来源组件 |
-| --- | --- | --- |
-| radius.control.mini | 4 | Text Fields/Light/1 Mn Focus Ring |
-| radius.control.small | 5 | Text Fields/Light/2 Sm Focus Ring |
-| radius.control.regular | 6 | Text Fields/Light/3 Rg Focus Ring |
-| radius.control.large | 7 | Text Fields/Light/4 Lg Focus Ring |
-| radius.control.xlarge | 9 | Text Fields/Light/5 XL Focus Ring |
-| radius.pill | 完全圆角 | Search Fields/Light/3 Rg Focus Ring |
+| 令牌                   | 值 (px)  | 来源组件                            |
+| ---------------------- | -------- | ----------------------------------- |
+| radius.control.mini    | 4        | Text Fields/Light/1 Mn Focus Ring   |
+| radius.control.small   | 5        | Text Fields/Light/2 Sm Focus Ring   |
+| radius.control.regular | 6        | Text Fields/Light/3 Rg Focus Ring   |
+| radius.control.large   | 7        | Text Fields/Light/4 Lg Focus Ring   |
+| radius.control.xlarge  | 9        | Text Fields/Light/5 XL Focus Ring   |
+| radius.pill            | 完全圆角 | Search Fields/Light/3 Rg Focus Ring |
 
 圆角阶梯 `4 / 5 / 6 / 7 / 9` 由各类控件的 Mask 与 Focus Ring 形状实测而得，每档各 4 处一致；原始路径在 `hig-kit-values.json` 的 `radiusLadderByHeight`。
 
 ### 字号与行高
 
-| 令牌 | 字号 / 行高 | 依据 |
-| --- | --- | --- |
-| text.control.mini | 10 / 13 | kit 内 152 处 |
-| text.control.small | 11 / 14 | kit 内 80 处 |
-| text.control.regular | 13 / 16 | kit 内 942 处（控件标签主档） |
-| text.body | 15 / 20 | kit 内 48 处 |
-| text.title | 17 / 22 | kit 内 10 处 |
-| text.largeTitle | 24 / 36 | kit 内 68 处 |
+| 令牌                 | 字号 / 行高 | 依据                          |
+| -------------------- | ----------- | ----------------------------- |
+| text.control.mini    | 10 / 13     | kit 内 152 处                 |
+| text.control.small   | 11 / 14     | kit 内 80 处                  |
+| text.control.regular | 13 / 16     | kit 内 942 处（控件标签主档） |
+| text.body            | 15 / 20     | kit 内 48 处                  |
+| text.title           | 17 / 22     | kit 内 10 处                  |
+| text.largeTitle      | 24 / 36     | kit 内 68 处                  |
 
 字体：SF Pro（Medium 2457、Semibold 419、Bold 396），回退 `-apple-system, BlinkMacSystemFont, system-ui`。
 
 ### 其它控件
 
-| 项 | 值 | 来源 |
-| --- | --- | --- |
-| 侧栏展开宽 | 256 | Sidebars/Light/Examples/Active/Medium |
-| 开关 | 54×24，完全圆角 | Toggles - Switches/Light/Content Area/3 Rg |
-| 复选框（常规） | 16×16 | Toggles - Checkboxes/Light/Content Area/3 Rg |
+| 项             | 值              | 来源                                         |
+| -------------- | --------------- | -------------------------------------------- |
+| 侧栏展开宽     | 256             | Sidebars/Light/Examples/Active/Medium        |
+| 开关           | 54×24，完全圆角 | Toggles - Switches/Light/Content Area/3 Rg   |
+| 复选框（常规） | 16×16           | Toggles - Checkboxes/Light/Content Area/3 Rg |
 
 ---
 
 ## 1.5 图标
 
-| 项 | 值 | 来源 |
-| --- | --- | --- |
-| 图标集 | Lucide 1.87.0（ISC） | `design/icons/lucide-1.87.0/`（vendored） |
-| 网格 / 描边 | 24×24 / 2.0 | 24 网格统一，16px 显示时约 1.33px |
-| 显示尺寸 | 16×16，圆帽圆角连接 | `.i` 类 |
-| 不透明度 | 静默 0.75 / 悬浮 0.9 / 选中 1 + accent | `.rail-item .i` |
-| 登记表 | 14 个角色 → Lucide 名 | `design/icons/icons.gen.json` |
-| 规则 | `settings` 固定齿轮；禁止手写 path；禁止混用其它图标集 | `design/icons/ICON-SPEC.md` |
+| 项          | 值                                                     | 来源                                      |
+| ----------- | ------------------------------------------------------ | ----------------------------------------- |
+| 图标集      | Lucide 1.87.0（ISC）                                   | `design/icons/lucide-1.87.0/`（vendored） |
+| 网格 / 描边 | 24×24 / 2.0                                            | 24 网格统一，16px 显示时约 1.33px         |
+| 显示尺寸    | 16×16，圆帽圆角连接                                    | `.i` 类                                   |
+| 不透明度    | 静默 0.75 / 悬浮 0.9 / 选中 1 + accent                 | `.rail-item .i`                           |
+| 登记表      | 14 个角色 → Lucide 名                                  | `design/icons/icons.gen.json`             |
+| 规则        | `settings` 固定齿轮；禁止手写 path；禁止混用其它图标集 | `design/icons/ICON-SPEC.md`               |
 
 图标来源换成 Lucide 的原因：SF Symbols 不能随 Web 产物分发，而 Lucide 是同一类 24 网格、圆帽描边的几何风格，可 vendored、可校验。**实现阶段必须把侧栏现用的 `@vicons/material` 按角色表换掉**，否则同一侧栏会出现两种笔触。
 

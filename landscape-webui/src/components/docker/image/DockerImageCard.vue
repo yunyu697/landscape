@@ -94,7 +94,10 @@ const show_create_model = ref(false);
       </n-flex>
     </template>
 
-    <div class="m3-detail-summary" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
+    <div
+      class="m3-detail-summary"
+      style="grid-template-columns: repeat(2, minmax(0, 1fr))"
+    >
       <div class="m3-detail-cell">
         <div class="m3-detail-label">{{ t("common.created_at") }}</div>
         <div class="m3-detail-value">

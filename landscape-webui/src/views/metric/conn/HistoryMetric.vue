@@ -247,7 +247,12 @@ onMounted(() => {
 </script>
 
 <template>
-  <n-flex vertical :wrap="false" class="history-page" style="flex: 1; overflow: hidden">
+  <n-flex
+    vertical
+    :wrap="false"
+    class="history-page"
+    style="flex: 1; overflow: hidden"
+  >
     <!-- History global summary -->
     <n-card
       size="small"

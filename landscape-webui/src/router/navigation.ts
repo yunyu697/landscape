@@ -19,7 +19,10 @@ export const APP_ROUTE: Record<string, string> = {
  * 应用组：启用的应用排在前面（顺序由调用方按 orderApps 排好），
  * 「应用管理」永远最后——它是常驻入口，不跟着应用增删动位置。
  */
-export function withApps(base: NavigationItem[], enabled: string[]): NavigationItem[] {
+export function withApps(
+  base: NavigationItem[],
+  enabled: string[],
+): NavigationItem[] {
   return base.map((item) => {
     if (item.name !== "routes.apps") return item;
     const kids = enabled
@@ -109,10 +112,7 @@ export const navigation: NavigationItem[] = [
     // 由页面顶部的 switcher 切，不再在侧栏重复列一遍。
     name: "routes.metric-group",
     iconRole: "metrics",
-    children: [
-      { name: "routes.dns-metric" },
-      { name: "routes.connect-live" },
-    ],
+    children: [{ name: "routes.dns-metric" }, { name: "routes.connect-live" }],
   },
   {
     name: "routes.config",

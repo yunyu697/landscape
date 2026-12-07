@@ -41,7 +41,10 @@ const props = defineProps<{
   /** inline 时只显示这一段，其余 section 收起来 */
   only?: "settings" | "rules" | "config";
 }>();
-const emit = defineEmits<{ (e: "update:show", v: boolean): void; (e: "saved"): void }>();
+const emit = defineEmits<{
+  (e: "update:show", v: boolean): void;
+  (e: "saved"): void;
+}>();
 
 const { t } = useI18n();
 
@@ -100,7 +103,11 @@ const stateText = computed(() =>
       : t("apps.state_absent"),
 );
 const stateTone = computed(() =>
-  status.value?.active ? "is-live" : status.value?.installed ? "is-idle" : "is-off",
+  status.value?.active
+    ? "is-live"
+    : status.value?.installed
+      ? "is-idle"
+      : "is-off",
 );
 const versionShort = computed(() => {
   const raw = status.value?.version ?? "";
@@ -118,7 +125,10 @@ const targets = computed(() => [
 ]);
 
 function targetLabel(v?: string | null) {
-  return targets.value.find((x) => x.value === v)?.label ?? t("apps.drawer.target_auto");
+  return (
+    targets.value.find((x) => x.value === v)?.label ??
+    t("apps.drawer.target_auto")
+  );
 }
 
 const kindOptions = computed(() => [
@@ -147,7 +157,8 @@ const sub = ref<SubId>("rules");
 function showPane(id: "basic" | "scene" | "advanced"): boolean {
   if (!props.inline) return tab.value === id;
   if (props.only === "settings") return id === "basic" || id === "scene";
-  if (props.only === "rules" || props.only === "config") return id === "advanced";
+  if (props.only === "rules" || props.only === "config")
+    return id === "advanced";
   return true;
 }
 function showSub(id: SubId): boolean {
@@ -169,7 +180,11 @@ const impactSummary = computed(() => {
 });
 
 /// 分段控件：左右键可切，不用鼠标也能走完
-function stepSeg<T extends { id: string }>(list: T[], cur: string, delta: number): string {
+function stepSeg<T extends { id: string }>(
+  list: T[],
+  cur: string,
+  delta: number,
+): string {
   const i = list.findIndex((x) => x.id === cur);
   const next = (i + delta + list.length) % list.length;
   return list[next].id;
@@ -177,15 +192,27 @@ function stepSeg<T extends { id: string }>(list: T[], cur: string, delta: number
 function onSegKey(e: KeyboardEvent) {
   if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
   e.preventDefault();
-  const order = ["basic", ...(catalog.value?.spec.scenes.length ? ["scene"] : []), "advanced"];
-  const next = stepSeg(order.map((id) => ({ id })), tab.value, e.key === "ArrowRight" ? 1 : -1);
+  const order = [
+    "basic",
+    ...(catalog.value?.spec.scenes.length ? ["scene"] : []),
+    "advanced",
+  ];
+  const next = stepSeg(
+    order.map((id) => ({ id })),
+    tab.value,
+    e.key === "ArrowRight" ? 1 : -1,
+  );
   tab.value = next;
   (document.getElementById(`seg-${next}`) as HTMLElement | null)?.focus();
 }
 function onSubKey(e: KeyboardEvent) {
   if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
   e.preventDefault();
-  const next = stepSeg(subs.value, sub.value, e.key === "ArrowRight" ? 1 : -1) as SubId;
+  const next = stepSeg(
+    subs.value,
+    sub.value,
+    e.key === "ArrowRight" ? 1 : -1,
+  ) as SubId;
   sub.value = next;
   (document.getElementById(`sub-${next}`) as HTMLElement | null)?.focus();
 }
@@ -207,7 +234,9 @@ function importLineCount(raw?: string) {
 function importSize(raw?: string) {
   const n = new Blob([String(raw ?? "")]).size;
   if (!n) return "0 KB";
-  return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+  return n >= 1024 * 1024
+    ? `${(n / 1024 / 1024).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(n / 1024))} KB`;
 }
 function importDate(ts?: number) {
   if (!ts) return t("apps.drawer.early_import");
@@ -215,11 +244,18 @@ function importDate(ts?: number) {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
-const activeImport = computed(() => importList().find((c) => c.id === profile.active_import) ?? null);
+const activeImport = computed(
+  () => importList().find((c) => c.id === profile.active_import) ?? null,
+);
 
 // 入库时先跑一次覆写（原件留档在服务端），库里存的直接是覆写件，
 // 以后切换、保存都不再重算，也不会因为覆写规则变化而内容漂移。
-async function addImport(name: string, raw: string, source: string, normalize = true) {
+async function addImport(
+  name: string,
+  raw: string,
+  source: string,
+  normalize = true,
+) {
   const text = String(raw ?? "");
   if (!text.trim()) return;
   try {
@@ -240,7 +276,10 @@ async function addImport(name: string, raw: string, source: string, normalize = 
       overwrite_count: r.overrides?.length ?? 0,
       warnings: r.warnings ?? [],
     });
-    if (!profile.active_import || !list.some((c) => c.id === profile.active_import)) {
+    if (
+      !profile.active_import ||
+      !list.some((c) => c.id === profile.active_import)
+    ) {
       profile.active_import = list[list.length - 1].id;
     }
     if (r.overrides?.length) {
@@ -251,7 +290,9 @@ async function addImport(name: string, raw: string, source: string, normalize = 
       window.$message?.success(t("apps.drawer.msg_imported"));
     }
   } catch (e: any) {
-    window.$message?.error(e?.response?.data ?? e?.message ?? t("apps.drawer.msg_import_failed"));
+    window.$message?.error(
+      e?.response?.data ?? e?.message ?? t("apps.drawer.msg_import_failed"),
+    );
   }
 }
 function setActiveImport(id: string) {
@@ -264,7 +305,8 @@ async function persistLibrary(okMsg: string, failMsg: string) {
     window.$message?.success(okMsg);
     emit("saved");
   } catch (e: any) {
-    const detail = typeof e?.response?.data === "string" ? e.response.data : e?.message;
+    const detail =
+      typeof e?.response?.data === "string" ? e.response.data : e?.message;
     window.$message?.error(detail ?? failMsg);
     load();
   }
@@ -294,7 +336,8 @@ async function commitRename() {
   editingId.value = "";
   const hit = importList().find((c) => c.id === id);
   if (!hit) return;
-  const name = String(hit.source_name ?? "").trim() || t("apps.drawer.unnamed_config");
+  const name =
+    String(hit.source_name ?? "").trim() || t("apps.drawer.unnamed_config");
   hit.source_name = name;
   await persistLibrary(
     t("apps.drawer.msg_renamed", { name }),
@@ -324,14 +367,18 @@ async function openOrigin(c: any) {
     const r = await get_import_origin(props.kind, c.id);
     originText.value = r?.exists ? r.content : t("apps.drawer.origin_empty");
   } catch (e: any) {
-    originText.value = t("apps.drawer.origin_read_failed", { msg: e?.message ?? "" });
+    originText.value = t("apps.drawer.origin_read_failed", {
+      msg: e?.message ?? "",
+    });
   } finally {
     originLoading.value = false;
   }
 }
 function downloadOrigin() {
   if (!originText.value.trim()) return;
-  const blob = new Blob([originText.value], { type: "text/plain;charset=utf-8" });
+  const blob = new Blob([originText.value], {
+    type: "text/plain;charset=utf-8",
+  });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -373,7 +420,9 @@ async function saveRunning() {
     saveOpen.value = false;
   } catch (e: any) {
     window.$message?.error(
-      e?.response?.data ?? e?.message ?? t("apps.drawer.msg_read_runtime_failed"),
+      e?.response?.data ??
+        e?.message ??
+        t("apps.drawer.msg_read_runtime_failed"),
     );
   } finally {
     busy.value = false;
@@ -407,9 +456,12 @@ function downloadImport(c: any) {
 }
 
 // 规则包：每个包的粘贴面板与未识别策略聚合
-const packUi = reactive<Record<number, { paste: boolean; text: string; unknown: Record<string, number> }>>(
-  {},
-);
+const packUi = reactive<
+  Record<
+    number,
+    { paste: boolean; text: string; unknown: Record<string, number> }
+  >
+>({});
 
 function packState(i: number) {
   if (!packUi[i]) packUi[i] = { paste: false, text: "", unknown: {} };
@@ -475,7 +527,8 @@ function parseRuleText(text: string) {
     }
     const rawTarget = parts[2] ?? "";
     const target = rawTarget ? mapTarget(rawTarget) : null;
-    if (rawTarget && !target) unknown[rawTarget] = (unknown[rawTarget] ?? 0) + 1;
+    if (rawTarget && !target)
+      unknown[rawTarget] = (unknown[rawTarget] ?? 0) + 1;
     rules.push({
       kind,
       value: parts[1],
@@ -515,7 +568,8 @@ async function load() {
       .then((st) => (status.value = st))
       .catch(() => (status.value = null));
     const p = prof.profile ?? {};
-    rs_cache.value = props.kind === "sing-box" ? (prof.rule_sets_cache ?? []) : [];
+    rs_cache.value =
+      props.kind === "sing-box" ? (prof.rule_sets_cache ?? []) : [];
     if (props.kind === "tailscale") {
       Object.assign(profile, {
         auth_key: "",
@@ -546,26 +600,40 @@ async function load() {
       }
       // 配置文件库：老版本只有单份 imported，读进来时补成一条，用户看到的还是同一份
       const legacy = p.imported?.raw?.trim()
-        ? [{ id: "cfg-legacy", source_name: p.imported.source_name || t("apps.drawer.legacy_config"), raw: p.imported.raw, imported_at: 0, source: "legacy" }]
+        ? [
+            {
+              id: "cfg-legacy",
+              source_name:
+                p.imported.source_name || t("apps.drawer.legacy_config"),
+              raw: p.imported.raw,
+              imported_at: 0,
+              source: "legacy",
+            },
+          ]
         : [];
-      profile.imports = (Array.isArray(p.imports) ? p.imports : []).map((c: any, i: number) => ({
-        id: c.id || `cfg-${i + 1}`,
-        source_name: c.source_name || t("apps.drawer.config_n", { n: i + 1 }),
-        raw: String(c.raw ?? ""),
-        imported_at: Number(c.imported_at ?? 0),
-        source: c.source || "",
-        // 这两项丢了会把覆写件当原件再覆写一次
-        schema: Number(c.schema ?? 0),
-        overwrite_count: Number(c.overwrite_count ?? 0),
-      }));
+      profile.imports = (Array.isArray(p.imports) ? p.imports : []).map(
+        (c: any, i: number) => ({
+          id: c.id || `cfg-${i + 1}`,
+          source_name: c.source_name || t("apps.drawer.config_n", { n: i + 1 }),
+          raw: String(c.raw ?? ""),
+          imported_at: Number(c.imported_at ?? 0),
+          source: c.source || "",
+          // 这两项丢了会把覆写件当原件再覆写一次
+          schema: Number(c.schema ?? 0),
+          overwrite_count: Number(c.overwrite_count ?? 0),
+        }),
+      );
       if (!profile.imports.length && legacy.length) profile.imports = legacy;
       profile.active_import =
-        p.active_import && profile.imports.some((c: any) => c.id === p.active_import)
+        p.active_import &&
+        profile.imports.some((c: any) => c.id === p.active_import)
           ? p.active_import
-          : profile.imports[0]?.id ?? "";
+          : (profile.imports[0]?.id ?? "");
     }
   } catch (e: any) {
-    window.$message?.error(e?.response?.data ?? e?.message ?? t("apps.drawer.msg_load_failed"));
+    window.$message?.error(
+      e?.response?.data ?? e?.message ?? t("apps.drawer.msg_load_failed"),
+    );
   } finally {
     loading.value = false;
   }
@@ -576,7 +644,8 @@ watch(
   ([v]) => {
     // 嵌在应用页里时不靠 show 驱动：挂载就得把配置读出来
     if (!v && !props.inline) return;
-    tab.value = props.only === "rules" || props.only === "config" ? "advanced" : "basic";
+    tab.value =
+      props.only === "rules" || props.only === "config" ? "advanced" : "basic";
     sub.value = props.only === "config" ? "config" : "rules";
     probes.value = [];
     steps.value = [];
@@ -614,7 +683,8 @@ function buildPayload() {
       .filter((c) => String(c.raw ?? "").trim())
       .map((c) => ({
         id: c.id,
-        source_name: String(c.source_name ?? "").trim() || t("apps.drawer.unnamed_config"),
+        source_name:
+          String(c.source_name ?? "").trim() || t("apps.drawer.unnamed_config"),
         raw: c.raw,
         imported_at: Number(c.imported_at ?? 0),
         source: c.source ?? "",
@@ -628,19 +698,21 @@ function buildPayload() {
       null;
     profile.imported = null;
     // 规则包落盘：包级出口是持久字段；规则出口留空表示跟随本包
-    profile.custom_rule_sets = (profile.custom_rule_sets ?? []).map((p: any) => ({
-      name: String(p.name ?? "").trim() || t("apps.drawer.unnamed_pack"),
-      enabled: p.enabled !== false,
-      target: p.target ?? null,
-      rules: (p.rules ?? [])
-        .filter((r: any) => String(r.value ?? "").trim())
-        .map((r: any) => ({
-          kind: r.kind,
-          value: String(r.value).trim(),
-          target: r.target ?? null,
-          no_resolve: !!r.no_resolve,
-        })),
-    }));
+    profile.custom_rule_sets = (profile.custom_rule_sets ?? []).map(
+      (p: any) => ({
+        name: String(p.name ?? "").trim() || t("apps.drawer.unnamed_pack"),
+        enabled: p.enabled !== false,
+        target: p.target ?? null,
+        rules: (p.rules ?? [])
+          .filter((r: any) => String(r.value ?? "").trim())
+          .map((r: any) => ({
+            kind: r.kind,
+            value: String(r.value).trim(),
+            target: r.target ?? null,
+            no_resolve: !!r.no_resolve,
+          })),
+      }),
+    );
     return {
       subscription: profile.subscription,
       scene: profile.scene,
@@ -675,7 +747,9 @@ async function runPreview() {
       result.value = r as CompileResult;
     }
   } catch (e: any) {
-    window.$message?.error(e?.response?.data ?? e?.message ?? t("apps.drawer.msg_preview_failed"));
+    window.$message?.error(
+      e?.response?.data ?? e?.message ?? t("apps.drawer.msg_preview_failed"),
+    );
   } finally {
     busy.value = false;
   }
@@ -740,7 +814,9 @@ async function runEnable(switchLabel?: string) {
     if (r.compile) applyCompile(r.compile);
     const bad = steps.value.filter((x) => !x.ok);
     if (bad.length)
-      window.$message?.warning(t("apps.drawer.msg_check_failed", { name: bad[0].name }));
+      window.$message?.warning(
+        t("apps.drawer.msg_check_failed", { name: bad[0].name }),
+      );
     else
       window.$message?.success(
         switchLabel
@@ -763,7 +839,9 @@ async function runProbe() {
   try {
     probes.value = await run_probes(props.kind);
   } catch (e: any) {
-    window.$message?.error(e?.response?.data ?? e?.message ?? t("apps.drawer.msg_probe_failed"));
+    window.$message?.error(
+      e?.response?.data ?? e?.message ?? t("apps.drawer.msg_probe_failed"),
+    );
   } finally {
     probing.value = false;
   }
@@ -775,7 +853,9 @@ async function doStop() {
     window.$message?.success(t("apps.drawer.msg_stopped"));
     await refreshStatus();
   } catch (e: any) {
-    window.$message?.error(e?.response?.data ?? e?.message ?? t("apps.drawer.msg_stop_failed"));
+    window.$message?.error(
+      e?.response?.data ?? e?.message ?? t("apps.drawer.msg_stop_failed"),
+    );
   }
 }
 
@@ -783,7 +863,8 @@ async function doLogs() {
   showLogs.value = !showLogs.value;
   if (!showLogs.value) return;
   try {
-    logsText.value = (await get_logs(props.kind, 120)) || t("apps.drawer.msg_no_logs");
+    logsText.value =
+      (await get_logs(props.kind, 120)) || t("apps.drawer.msg_no_logs");
   } catch {
     logsText.value = t("apps.drawer.msg_logs_failed");
   }
@@ -805,7 +886,9 @@ function ruleSetChecked(id: string) {
 }
 
 function ruleSetTarget(id: string) {
-  return (profile.rule_sets ?? []).find((x: any) => x.id === id)?.target ?? null;
+  return (
+    (profile.rule_sets ?? []).find((x: any) => x.id === id)?.target ?? null
+  );
 }
 
 /// 预设推荐的出口，来自后端 catalog 的 default_target
@@ -835,7 +918,8 @@ function ageLabel(ts: number): string {
   const s = Math.max(0, Math.floor(Date.now() / 1000) - ts);
   if (s < 60) return t("apps.drawer.rs_age_now");
   if (s < 3600) return t("apps.drawer.rs_age_min", { n: Math.floor(s / 60) });
-  if (s < 86400) return t("apps.drawer.rs_age_hour", { n: Math.floor(s / 3600) });
+  if (s < 86400)
+    return t("apps.drawer.rs_age_hour", { n: Math.floor(s / 3600) });
   return t("apps.drawer.rs_age_day", { n: Math.floor(s / 86400) });
 }
 
@@ -856,7 +940,8 @@ const rsCacheText = computed(() => {
   const missing = list.filter((x) => !x.exists).length;
   if (missing) return t("apps.drawer.rs_cache_missing", { n: missing });
   const stamps = list.map((x) => x.updated_at).filter((n) => n > 0);
-  if (!stamps.length) return t("apps.drawer.rs_cache_unknown", { n: list.length });
+  if (!stamps.length)
+    return t("apps.drawer.rs_cache_unknown", { n: list.length });
   return t("apps.drawer.rs_cache_age", {
     n: list.length,
     age: ageLabel(Math.min(...stamps)),
@@ -887,7 +972,9 @@ async function refreshRuleSets() {
       updated_at: x.updated_at || Math.floor(Date.now() / 1000),
     }));
     if (r.count > 0) {
-      window.$message?.success(t("apps.drawer.rs_refresh_done", { n: r.count }));
+      window.$message?.success(
+        t("apps.drawer.rs_refresh_done", { n: r.count }),
+      );
     } else {
       window.$message?.info(t("apps.drawer.rs_refresh_empty"));
     }
@@ -972,11 +1059,17 @@ function applyPaste(index: number) {
   st.paste = false;
   const names = Object.keys(parsed.unknown);
   if (parsed.unsupported) {
-    window.$message?.warning(t("apps.drawer.msg_unsupported", { n: parsed.unsupported }));
+    window.$message?.warning(
+      t("apps.drawer.msg_unsupported", { n: parsed.unsupported }),
+    );
   } else if (names.length) {
-    window.$message?.warning(t("apps.drawer.msg_unknown_policies", { n: names.length }));
+    window.$message?.warning(
+      t("apps.drawer.msg_unknown_policies", { n: names.length }),
+    );
   } else {
-    window.$message?.success(t("apps.drawer.msg_rules_added", { n: parsed.rules.length }));
+    window.$message?.success(
+      t("apps.drawer.msg_rules_added", { n: parsed.rules.length }),
+    );
   }
 }
 
@@ -993,7 +1086,11 @@ function resolveUnknown(index: number, name: string, v: string) {
 }
 
 function pendingCount() {
-  return packs().reduce((n: number, p: any) => n + (p.rules ?? []).filter((r: any) => !r.target).length, 0);
+  return packs().reduce(
+    (n: number, p: any) =>
+      n + (p.rules ?? []).filter((r: any) => !r.target).length,
+    0,
+  );
 }
 
 // —— 配置文件库 ——
@@ -1004,7 +1101,9 @@ function pickFile() {
 async function readFile(file: File) {
   const text = await file.text();
   if (!text.trim()) {
-    window.$message?.warning(t("apps.drawer.msg_empty_file", { name: file.name }));
+    window.$message?.warning(
+      t("apps.drawer.msg_empty_file", { name: file.name }),
+    );
     return;
   }
   addImport(file.name, text, "upload");
@@ -1050,7 +1149,11 @@ const ruleCount = computed(() => {
       <template v-if="!inline" #header>
         <n-flex align="center" :size="10">
           <strong>{{ catalog?.spec.name ?? kind }}</strong>
-          <span class="app-help">{{ result?.ready || plan?.ready ? t("apps.drawer.configured") : t("apps.drawer.unconfigured") }}</span>
+          <span class="app-help">{{
+            result?.ready || plan?.ready
+              ? t("apps.drawer.configured")
+              : t("apps.drawer.unconfigured")
+          }}</span>
         </n-flex>
       </template>
 
@@ -1062,26 +1165,51 @@ const ruleCount = computed(() => {
               <div class="runtime-state">
                 <strong>{{ stateText }}</strong>
                 <span class="runtime-meta">
-                  <span v-if="versionShort" :title="status?.version ?? undefined">{{ versionShort }}</span>
-                  <span v-if="status?.listen">{{ t("apps.drawer.listening", { addr: status.listen }) }}</span>
+                  <span
+                    v-if="versionShort"
+                    :title="status?.version ?? undefined"
+                    >{{ versionShort }}</span
+                  >
+                  <span v-if="status?.listen">{{
+                    t("apps.drawer.listening", { addr: status.listen })
+                  }}</span>
                 </span>
               </div>
               <n-flex :size="6">
-                <n-button size="small" :loading="probing" @click="runProbe">{{ t("apps.drawer.probe") }}</n-button>
-                <n-button size="small" @click="doLogs">{{ t("apps.drawer.logs") }}</n-button>
-                <n-button size="small" :disabled="!status?.active" @click="doStop">{{ t("apps.stop") }}</n-button>
+                <n-button size="small" :loading="probing" @click="runProbe">{{
+                  t("apps.drawer.probe")
+                }}</n-button>
+                <n-button size="small" @click="doLogs">{{
+                  t("apps.drawer.logs")
+                }}</n-button>
+                <n-button
+                  size="small"
+                  :disabled="!status?.active"
+                  @click="doStop"
+                  >{{ t("apps.stop") }}</n-button
+                >
               </n-flex>
             </div>
 
             <div v-if="steps.length" class="status-grid">
-              <div v-for="(s, i) in steps" :key="i" class="status-item" :class="s.ok ? 'ok' : 'bad'">
+              <div
+                v-for="(s, i) in steps"
+                :key="i"
+                class="status-item"
+                :class="s.ok ? 'ok' : 'bad'"
+              >
                 <strong>{{ s.name }}</strong>
                 <span>{{ s.detail }}</span>
               </div>
             </div>
 
             <div v-if="probes.length" class="status-grid">
-              <div v-for="p in probes" :key="p.key" class="status-item" :class="p.ok ? 'ok' : 'bad'">
+              <div
+                v-for="p in probes"
+                :key="p.key"
+                class="status-item"
+                :class="p.ok ? 'ok' : 'bad'"
+              >
                 <strong>{{ catProbe(p.key, p.label) }}</strong>
                 <span>{{ p.detail }}</span>
               </div>
@@ -1131,83 +1259,109 @@ const ruleCount = computed(() => {
             </button>
           </nav>
 
-          <section v-show="showPane('basic')" class="pane" role="tabpanel" aria-labelledby="seg-basic">
+          <section
+            v-show="showPane('basic')"
+            class="pane"
+            role="tabpanel"
+            aria-labelledby="seg-basic"
+          >
             <header class="pane-head">
-              <h2>{{ isProxy ? t("apps.drawer.basic_title_proxy") : t("apps.drawer.basic_title") }}</h2>
-              <span class="pane-meta">{{ isProxy ? t("apps.drawer.basic_meta_proxy") : t("apps.drawer.basic_meta") }}</span>
+              <h2>
+                {{
+                  isProxy
+                    ? t("apps.drawer.basic_title_proxy")
+                    : t("apps.drawer.basic_title")
+                }}
+              </h2>
+              <span class="pane-meta">{{
+                isProxy
+                  ? t("apps.drawer.basic_meta_proxy")
+                  : t("apps.drawer.basic_meta")
+              }}</span>
             </header>
             <p class="pane-desc">{{ catSummary(catalog.spec.summary) }}</p>
 
-              <template v-if="isProxy">
-                <div
-                  v-if="caps.clashSubscription"
-                  class="seg seg--inline app-mode"
-                  role="group"
-                  :aria-label="t('apps.drawer.aria_source')"
+            <template v-if="isProxy">
+              <div
+                v-if="caps.clashSubscription"
+                class="seg seg--inline app-mode"
+                role="group"
+                :aria-label="t('apps.drawer.aria_source')"
+              >
+                <button
+                  class="seg__item"
+                  :aria-pressed="profile.sub_mode !== 'nodes'"
+                  @click="profile.sub_mode = 'provider'"
                 >
-                  <button
-                    class="seg__item"
-                    :aria-pressed="profile.sub_mode !== 'nodes'"
-                    @click="profile.sub_mode = 'provider'"
-                  >
-                    {{ t("apps.drawer.src_subscription") }}
-                  </button>
-                  <button
-                    class="seg__item"
-                    :aria-pressed="profile.sub_mode === 'nodes'"
-                    @click="profile.sub_mode = 'nodes'"
-                  >
-                    {{ t("apps.drawer.src_nodes") }}
-                  </button>
+                  {{ t("apps.drawer.src_subscription") }}
+                </button>
+                <button
+                  class="seg__item"
+                  :aria-pressed="profile.sub_mode === 'nodes'"
+                  @click="profile.sub_mode = 'nodes'"
+                >
+                  {{ t("apps.drawer.src_nodes") }}
+                </button>
+              </div>
+              <n-input
+                v-if="profile.sub_mode !== 'nodes'"
+                v-model:value="profile.subscription.url"
+                placeholder="https://…/subscribe?token=…"
+                clearable
+              />
+              <n-input
+                v-else
+                v-model:value="profile.node_text"
+                type="textarea"
+                :autosize="{ minRows: 4, maxRows: 10 }"
+                :placeholder="t('apps.drawer.nodes_placeholder')"
+              />
+              <p class="app-help">
+                {{
+                  caps.tun
+                    ? t("apps.drawer.proxy_only_note")
+                    : t("apps.drawer.proxy_only_note_singbox")
+                }}
+              </p>
+              <n-flex
+                v-if="caps.tun"
+                align="center"
+                justify="space-between"
+                class="app-row"
+              >
+                <div>
+                  <div class="app-label">{{ t("apps.drawer.tun_label") }}</div>
+                  <div class="app-help">{{ t("apps.drawer.tun_note") }}</div>
                 </div>
-                <n-input
-                  v-if="profile.sub_mode !== 'nodes'"
-                  v-model:value="profile.subscription.url"
-                  placeholder="https://…/subscribe?token=…"
-                  clearable
-                />
-                <n-input
-                  v-else
-                  v-model:value="profile.node_text"
-                  type="textarea"
-                  :autosize="{ minRows: 4, maxRows: 10 }"
-                  :placeholder="t('apps.drawer.nodes_placeholder')"
-                />
-                <p class="app-help">
-                  {{ caps.tun ? t("apps.drawer.proxy_only_note") : t("apps.drawer.proxy_only_note_singbox") }}
-                </p>
-                <n-flex v-if="caps.tun" align="center" justify="space-between" class="app-row">
-                  <div>
-                    <div class="app-label">{{ t("apps.drawer.tun_label") }}</div>
-                    <div class="app-help">{{ t("apps.drawer.tun_note") }}</div>
-                  </div>
-                  <n-switch v-model:value="profile.tun_enabled" />
-                </n-flex>
-              </template>
+                <n-switch v-model:value="profile.tun_enabled" />
+              </n-flex>
+            </template>
 
-              <template v-else>
-                <n-flex vertical :size="12">
+            <template v-else>
+              <n-flex vertical :size="12">
+                <div>
+                  <div class="app-label">{{ t("apps.drawer.auth_key") }}</div>
+                  <n-input
+                    v-model:value="profile.auth_key"
+                    type="password"
+                    show-password-on="click"
+                    :placeholder="t('apps.drawer.auth_key_placeholder')"
+                    clearable
+                  />
+                </div>
+                <n-flex align="center" justify="space-between" class="app-row">
                   <div>
-                    <div class="app-label">{{ t("apps.drawer.auth_key") }}</div>
-                    <n-input
-                      v-model:value="profile.auth_key"
-                      type="password"
-                      show-password-on="click"
-                      :placeholder="t('apps.drawer.auth_key_placeholder')"
-                      clearable
-                    />
-                  </div>
-                  <n-flex align="center" justify="space-between" class="app-row">
-                    <div>
-                      <div class="app-label">{{ t("apps.drawer.accept_routes") }}</div>
-                      <div class="app-help">
-                        {{ t("apps.drawer.accept_routes_note") }}
-                      </div>
+                    <div class="app-label">
+                      {{ t("apps.drawer.accept_routes") }}
                     </div>
-                    <n-switch v-model:value="profile.accept_routes" />
-                  </n-flex>
+                    <div class="app-help">
+                      {{ t("apps.drawer.accept_routes_note") }}
+                    </div>
+                  </div>
+                  <n-switch v-model:value="profile.accept_routes" />
                 </n-flex>
-              </template>
+              </n-flex>
+            </template>
           </section>
 
           <section
@@ -1222,18 +1376,18 @@ const ruleCount = computed(() => {
               <span class="pane-meta">{{ t("apps.drawer.scene_meta") }}</span>
             </header>
             <p class="pane-desc">{{ t("apps.drawer.scene_desc") }}</p>
-              <n-grid cols="1 560:2" :x-gap="12" :y-gap="12">
-                <n-grid-item v-for="s in catalog?.spec.scenes ?? []" :key="s.id">
-                  <div
-                    class="scene-card"
-                    :class="{ active: profile.scene === s.id }"
-                    @click="profile.scene = s.id"
-                  >
-                    <strong>{{ catScene(s.id, "name", s.name) }}</strong>
-                    <span>{{ catScene(s.id, "desc", s.desc) }}</span>
-                  </div>
-                </n-grid-item>
-              </n-grid>
+            <n-grid cols="1 560:2" :x-gap="12" :y-gap="12">
+              <n-grid-item v-for="s in catalog?.spec.scenes ?? []" :key="s.id">
+                <div
+                  class="scene-card"
+                  :class="{ active: profile.scene === s.id }"
+                  @click="profile.scene = s.id"
+                >
+                  <strong>{{ catScene(s.id, "name", s.name) }}</strong>
+                  <span>{{ catScene(s.id, "desc", s.desc) }}</span>
+                </div>
+              </n-grid-item>
+            </n-grid>
           </section>
 
           <section
@@ -1242,384 +1396,571 @@ const ruleCount = computed(() => {
             role="tabpanel"
             aria-labelledby="seg-advanced"
           >
-              <div v-if="isProxy" class="stack">
-                <p class="pane-desc">{{ t("apps.drawer.advanced_note") }}</p>
-                <nav
-                  v-if="!inline"
-                  class="seg seg--sub"
-                  role="tablist"
-                  :aria-label="t('apps.drawer.aria_advanced')"
-                  @keydown="onSubKey"
+            <div v-if="isProxy" class="stack">
+              <p class="pane-desc">{{ t("apps.drawer.advanced_note") }}</p>
+              <nav
+                v-if="!inline"
+                class="seg seg--sub"
+                role="tablist"
+                :aria-label="t('apps.drawer.aria_advanced')"
+                @keydown="onSubKey"
+              >
+                <button
+                  v-for="s in subs"
+                  :id="`sub-${s.id}`"
+                  :key="s.id"
+                  role="tab"
+                  class="seg__item"
+                  :aria-selected="sub === s.id"
+                  :tabindex="sub === s.id ? 0 : -1"
+                  @click="sub = s.id"
                 >
-                  <button
-                    v-for="s in subs"
-                    :id="`sub-${s.id}`"
-                    :key="s.id"
-                    role="tab"
-                    class="seg__item"
-                    :aria-selected="sub === s.id"
-                    :tabindex="sub === s.id ? 0 : -1"
-                    @click="sub = s.id"
-                  >
-                    {{ s.label }}
-                  </button>
-                </nav>
+                  {{ s.label }}
+                </button>
+              </nav>
 
-                <section v-show="showSub('rules')" class="pane-block" role="tabpanel">
-                  <div class="block-line">
-                    <p class="pane-desc">{{ t("apps.drawer.rules_desc") }}</p>
-                    <span class="block-meta">
-                      <n-flex align="center" :size="8" :wrap="false">
-                        <span>{{ t("apps.drawer.rules_count", { on: (profile.rule_sets ?? []).length, total: (catalog?.rule_sets ?? []).length }) }}</span>
-                        <n-button
-                          v-if="kind === 'sing-box' && (profile.rule_sets ?? []).length"
-                          size="tiny"
-                          quaternary
-                          :loading="rs_refreshing"
-                          :title="t('apps.drawer.rs_refresh_hint')"
-                          @click="refreshRuleSets"
-                        >
-                          {{ t("apps.drawer.rs_refresh") }}
-                        </n-button>
-                      </n-flex>
-                    </span>
-                  </div>
-                  <p v-if="rsCacheText" class="rs-cache-line" :title="rsCacheDetail">
-                    {{ rsCacheText }}
-                  </p>
-                  <div class="section-body">
-                    <div class="option-grid">
-                      <div
-                        v-for="rs in catalog?.rule_sets ?? []"
-                        :key="rs.id"
-                        class="option-card"
-                        :class="{ 'is-on': ruleSetChecked(rs.id) }"
-                        @click="toggleRuleSet(rs.id, !ruleSetChecked(rs.id))"
+              <section
+                v-show="showSub('rules')"
+                class="pane-block"
+                role="tabpanel"
+              >
+                <div class="block-line">
+                  <p class="pane-desc">{{ t("apps.drawer.rules_desc") }}</p>
+                  <span class="block-meta">
+                    <n-flex align="center" :size="8" :wrap="false">
+                      <span>{{
+                        t("apps.drawer.rules_count", {
+                          on: (profile.rule_sets ?? []).length,
+                          total: (catalog?.rule_sets ?? []).length,
+                        })
+                      }}</span>
+                      <n-button
+                        v-if="
+                          kind === 'sing-box' &&
+                          (profile.rule_sets ?? []).length
+                        "
+                        size="tiny"
+                        quaternary
+                        :loading="rs_refreshing"
+                        :title="t('apps.drawer.rs_refresh_hint')"
+                        @click="refreshRuleSets"
                       >
-                        <div class="option-head">
-                          <strong>{{ catRuleSet(rs.id, "name", rs.name) }}</strong>
-                          <span v-if="ruleSetChecked(rs.id)" class="option-check">✓</span>
-                        </div>
-                        <span class="option-note">{{ catRuleSet(rs.id, "note", rs.note) }}</span>
-                        <div v-if="ruleSetChecked(rs.id)" class="option-foot" @click.stop>
-                          <n-tag v-if="ruleSetTarget(rs.id) === null" size="tiny" round>{{ t("apps.drawer.recommended") }}</n-tag>
-                          <n-select
-                            size="small"
-                            class="option-select"
-                            :value="ruleSetEffective(rs.id)"
-                            :options="targets"
-                            @update:value="(v: string) => setRuleSetTarget(rs.id, v)"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </section>
-
-                <section v-show="showSub('fixes')" class="pane-block" role="tabpanel">
-                  <div class="block-line">
-                    <p class="pane-desc">{{ t("apps.drawer.fixes_desc") }}</p>
-                    <span class="block-meta">{{ t("apps.drawer.fixes_count", { n: (profile.fixes ?? []).length }) }}</span>
-                  </div>
-                  <div class="section-body">
-                    <div class="option-grid">
-                      <div
-                        v-for="f in catalog?.fixes ?? []"
-                        :key="f.id"
-                        class="option-card"
-                        :class="{ 'is-on': fixChecked(f.id) }"
-                        @click="toggleFix(f.id, !fixChecked(f.id))"
-                      >
-                        <div class="option-head">
-                          <strong>{{ catFix(f.id, "name", f.name) }}</strong>
-                          <span v-if="fixChecked(f.id)" class="option-check">✓</span>
-                        </div>
-                        <span class="option-note">{{ catFix(f.id, "symptom", f.symptom) }}</span>
-                      </div>
-                    </div>
-                  </div>
-                </section>
-
-                <section v-show="showSub('packs')" class="pane-block" role="tabpanel">
-                  <div class="block-line">
-                    <p class="pane-desc">
-                      {{ t("apps.drawer.packs_desc") }}
-                    </p>
-                    <span class="block-meta">{{ t("apps.drawer.packs_count", { n: (profile.custom_rule_sets ?? []).length }) }}</span>
-                  </div>
-                  <div class="section-body">
-
-                    <div
-                      v-for="(pack, pi) in profile.custom_rule_sets ?? []"
-                      :key="pi"
-                      class="pack-card"
-                    >
-                      <div class="pack-head">
-                        <n-input
-                          v-model:value="pack.name"
-                          size="small"
-                          :placeholder="t('apps.drawer.pack_name_placeholder')"
-                          class="pack-name"
-                        />
-                        <n-switch v-model:value="pack.enabled" size="small" />
-                        <n-button size="tiny" quaternary @click="removePack(Number(pi))">{{ t("apps.drawer.delete") }}</n-button>
-                      </div>
-
-                      <div class="pack-target">
-                        <span class="row-hint">{{ t("apps.drawer.pack_default_target") }}</span>
-                        <n-select
-                          size="small"
-                          class="row-select"
-                          :value="packTarget(pack)"
-                          :options="targets"
-                          clearable
-                          :placeholder="t('apps.drawer.target_auto')"
-                          @update:value="(v: string | null) => setPackTarget(Number(pi), v)"
-                        />
-                        <span class="row-hint">
-                          {{ t("apps.drawer.pack_default_hint") }}<template v-if="overriddenCount(Number(pi))">{{ t("apps.drawer.pack_default_overridden", { n: overriddenCount(Number(pi)) }) }}</template>
-                        </span>
-                      </div>
-
-                      <div
-                        v-for="(count, name) in packState(Number(pi)).unknown"
-                        :key="name"
-                        class="unknown-row"
-                      >
-                        <div class="unknown-text">
-                          <span>{{ t("apps.drawer.unknown_strategy") }}</span>
-                          <code>{{ name }}</code>
-                          <span>{{ t("apps.drawer.unknown_count", { n: count }) }}</span>
-                        </div>
-                        <n-select
-                          size="small"
-                          class="row-select"
-                          :options="targets"
-                          :placeholder="t('apps.drawer.pick_target')"
-                          @update:value="(v: string) => resolveUnknown(Number(pi), String(name), v)"
-                        />
-                      </div>
-
-                      <div v-for="(r, ri) in pack.rules" :key="ri" class="rule-row">
-                        <n-select
-                          size="small"
-                          class="rule-kind"
-                          v-model:value="r.kind"
-                          :options="kindOptions"
-                        />
-                        <n-input v-model:value="r.value" size="small" placeholder="example.com" />
-                        <n-select
-                          size="small"
-                          class="rule-target"
-                          v-model:value="r.target"
-                          :options="targets"
-                          clearable
-                          :placeholder="t('apps.drawer.follow_pack')"
-                        />
-                        <n-button size="tiny" quaternary @click="removeRule(Number(pi), Number(ri))">{{ t("apps.drawer.remove_rule") }}</n-button>
-                      </div>
-
-                      <div class="pack-actions">
-                        <n-button size="small" dashed @click="addRuleToPack(Number(pi))">{{ t("apps.drawer.add_rule") }}</n-button>
-                        <n-button
-                          size="small"
-                          dashed
-                          @click="packState(Number(pi)).paste = !packState(Number(pi)).paste"
-                        >
-                          {{ t("apps.drawer.paste_many") }}
-                        </n-button>
-                      </div>
-
-                      <div v-if="packState(Number(pi)).paste" class="pack-paste">
-                        <n-input
-                          v-model:value="packState(Number(pi)).text"
-                          type="textarea"
-                          :autosize="{ minRows: 5, maxRows: 12 }"
-                          :placeholder="t('apps.drawer.paste_rules_placeholder')"
-                        />
-                        <n-flex justify="end" :size="8">
-                          <n-button size="small" text @click="packState(Number(pi)).paste = false">
-                            {{ t("apps.drawer.cancel") }}
-                          </n-button>
-                          <n-button size="small" type="primary" @click="applyPaste(Number(pi))">
-                            {{ t("apps.drawer.parse_add") }}
-                          </n-button>
-                        </n-flex>
-                      </div>
-                    </div>
-
-                    <n-button size="small" dashed block @click="addPack">{{ t("apps.drawer.new_pack") }}</n-button>
-                    <p v-if="pendingCount()" class="row-warn">
-                      {{ t("apps.drawer.pending_warn", { n: pendingCount() }) }}
-                    </p>
-                  </div>
-                </section>
-
-                <section v-show="showSub('config')" class="pane-block pane-block--config" role="tabpanel">
-                  <div class="block-line">
-                    <p class="pane-desc">
-                      {{ t("apps.drawer.config_desc") }}
-                    </p>
-                    <span class="block-meta">
-                      {{ t("apps.drawer.config_count", { n: importList().length }) }}<template v-if="activeImport">{{ t("apps.drawer.config_current", { name: activeImport.source_name }) }}</template>
-                    </span>
-                  </div>
-
-                  <div class="cfg-save">
-                    <template v-if="saveOpen">
-                      <n-input
-                        v-model:value="saveName"
-                        size="small"
-                        class="cfg-save-name"
-                        :placeholder="t('apps.drawer.config_name_placeholder')"
-                        @keyup.enter="saveRunning"
-                      />
-                      <n-button size="small" text @click="saveOpen = false">{{ t("apps.drawer.cancel") }}</n-button>
-                      <n-button size="small" type="primary" :loading="busy" @click="saveRunning">{{ t("apps.drawer.save") }}</n-button>
-                    </template>
-                    <template v-else>
-                      <n-button size="small" secondary :loading="busy" @click="openSave">
-                        {{ t("apps.drawer.save_running") }}
+                        {{ t("apps.drawer.rs_refresh") }}
                       </n-button>
-                      <span class="app-help">{{ t("apps.drawer.save_running_note") }}</span>
-                    </template>
-                  </div>
-
-                  <div v-if="importList().length" class="cfg-list">
+                    </n-flex>
+                  </span>
+                </div>
+                <p
+                  v-if="rsCacheText"
+                  class="rs-cache-line"
+                  :title="rsCacheDetail"
+                >
+                  {{ rsCacheText }}
+                </p>
+                <div class="section-body">
+                  <div class="option-grid">
                     <div
-                      v-for="c in importList()"
-                      :key="c.id"
-                      class="cfg-card"
-                      :class="{ 'is-active': c.id === profile.active_import }"
+                      v-for="rs in catalog?.rule_sets ?? []"
+                      :key="rs.id"
+                      class="option-card"
+                      :class="{ 'is-on': ruleSetChecked(rs.id) }"
+                      @click="toggleRuleSet(rs.id, !ruleSetChecked(rs.id))"
                     >
-                      <div class="cfg-main">
-                        <div class="cfg-head">
-                          <n-input
-                            v-if="editingId === c.id"
-                            v-model:value="c.source_name"
-                            size="tiny"
-                            class="cfg-name-input"
-                            @keyup.enter="commitRename"
-                            @blur="commitRename"
-                          />
-                          <strong v-else>{{ c.source_name || t("apps.drawer.unnamed_config") }}</strong>
-                          <span v-if="c.id === profile.active_import" class="cfg-badge">{{ t("apps.drawer.current") }}</span>
-                        </div>
-                        <span class="cfg-meta">
-                          {{ t("apps.drawer.lines", { n: importLineCount(c.raw) }) }} · {{ importSize(c.raw) }} · {{ importDate(c.imported_at) }}
-                          <template v-if="c.overwrite_count">{{ t("apps.drawer.overwritten", { n: c.overwrite_count }) }}</template>
-                          <template v-else-if="c.source === 'runtime'">{{ t("apps.drawer.runtime_export") }}</template>
-                        </span>
-                      </div>
-                      <div class="cfg-actions">
-                        <n-button
-                          size="tiny"
-                          text
-                          :disabled="c.id === profile.active_import || enabling"
-                          :loading="switching === c.id"
-                          @click.stop="switchTo(c)"
+                      <div class="option-head">
+                        <strong>{{
+                          catRuleSet(rs.id, "name", rs.name)
+                        }}</strong>
+                        <span v-if="ruleSetChecked(rs.id)" class="option-check"
+                          >✓</span
                         >
-                          {{ t("apps.drawer.switch_to") }}
-                        </n-button>
-                        <n-button size="tiny" text @click.stop="downloadImport(c)">{{ t("apps.drawer.download") }}</n-button>
-                        <n-button size="tiny" text @click.stop="openOrigin(c)">{{ t("apps.drawer.origin") }}</n-button>
-                        <n-button size="tiny" text @click.stop="editingId = c.id">{{ t("apps.drawer.rename") }}</n-button>
-                        <n-popconfirm @positive-click="removeImport(c.id)">
-                          <template #trigger>
-                            <n-button
-                              size="tiny"
-                              text
-                              :disabled="c.id === profile.active_import"
-                              @click.stop
-                            >
-                              {{ t("apps.drawer.delete") }}
-                            </n-button>
-                          </template>
-                          {{ t("apps.drawer.delete_confirm", { name: c.source_name || t("apps.drawer.unnamed_config") }) }}
-                        </n-popconfirm>
+                      </div>
+                      <span class="option-note">{{
+                        catRuleSet(rs.id, "note", rs.note)
+                      }}</span>
+                      <div
+                        v-if="ruleSetChecked(rs.id)"
+                        class="option-foot"
+                        @click.stop
+                      >
+                        <n-tag
+                          v-if="ruleSetTarget(rs.id) === null"
+                          size="tiny"
+                          round
+                          >{{ t("apps.drawer.recommended") }}</n-tag
+                        >
+                        <n-select
+                          size="small"
+                          class="option-select"
+                          :value="ruleSetEffective(rs.id)"
+                          :options="targets"
+                          @update:value="
+                            (v: string) => setRuleSetTarget(rs.id, v)
+                          "
+                        />
                       </div>
                     </div>
                   </div>
-                  <p v-else class="app-help">{{ t("apps.drawer.no_config") }}</p>
+                </div>
+              </section>
 
-                  <div class="cfg-import">
-                    <div class="cfg-subhead">{{ t("apps.drawer.import_section") }}</div>
+              <section
+                v-show="showSub('fixes')"
+                class="pane-block"
+                role="tabpanel"
+              >
+                <div class="block-line">
+                  <p class="pane-desc">{{ t("apps.drawer.fixes_desc") }}</p>
+                  <span class="block-meta">{{
+                    t("apps.drawer.fixes_count", {
+                      n: (profile.fixes ?? []).length,
+                    })
+                  }}</span>
+                </div>
+                <div class="section-body">
+                  <div class="option-grid">
                     <div
-                      class="drop-zone"
-                      :class="{ 'is-drag': dragging }"
-                      @dragover.prevent="dragging = true"
-                      @dragleave="dragging = false"
-                      @drop.prevent="onDrop"
-                      @click="pickFile"
+                      v-for="f in catalog?.fixes ?? []"
+                      :key="f.id"
+                      class="option-card"
+                      :class="{ 'is-on': fixChecked(f.id) }"
+                      @click="toggleFix(f.id, !fixChecked(f.id))"
                     >
-                      <strong>{{ t("apps.drawer.drop_title") }}</strong>
-                      <span class="app-help">{{ t("apps.drawer.drop_note") }}</span>
+                      <div class="option-head">
+                        <strong>{{ catFix(f.id, "name", f.name) }}</strong>
+                        <span v-if="fixChecked(f.id)" class="option-check"
+                          >✓</span
+                        >
+                      </div>
+                      <span class="option-note">{{
+                        catFix(f.id, "symptom", f.symptom)
+                      }}</span>
                     </div>
-                    <input
-                      ref="fileInput"
-                      type="file"
-                      multiple
-                      accept=".yaml,.yml,.conf,.txt,.json"
-                      class="hidden-input"
-                      @change="onFilePick"
-                    />
-                    <n-button size="small" text @click="pasteOpen = !pasteOpen">
-                      {{ pasteOpen ? t("apps.drawer.collapse_paste") : t("apps.drawer.paste_content") }}
-                    </n-button>
-                    <template v-if="pasteOpen">
+                  </div>
+                </div>
+              </section>
+
+              <section
+                v-show="showSub('packs')"
+                class="pane-block"
+                role="tabpanel"
+              >
+                <div class="block-line">
+                  <p class="pane-desc">
+                    {{ t("apps.drawer.packs_desc") }}
+                  </p>
+                  <span class="block-meta">{{
+                    t("apps.drawer.packs_count", {
+                      n: (profile.custom_rule_sets ?? []).length,
+                    })
+                  }}</span>
+                </div>
+                <div class="section-body">
+                  <div
+                    v-for="(pack, pi) in profile.custom_rule_sets ?? []"
+                    :key="pi"
+                    class="pack-card"
+                  >
+                    <div class="pack-head">
                       <n-input
-                        v-model:value="pasteText"
+                        v-model:value="pack.name"
+                        size="small"
+                        :placeholder="t('apps.drawer.pack_name_placeholder')"
+                        class="pack-name"
+                      />
+                      <n-switch v-model:value="pack.enabled" size="small" />
+                      <n-button
+                        size="tiny"
+                        quaternary
+                        @click="removePack(Number(pi))"
+                        >{{ t("apps.drawer.delete") }}</n-button
+                      >
+                    </div>
+
+                    <div class="pack-target">
+                      <span class="row-hint">{{
+                        t("apps.drawer.pack_default_target")
+                      }}</span>
+                      <n-select
+                        size="small"
+                        class="row-select"
+                        :value="packTarget(pack)"
+                        :options="targets"
+                        clearable
+                        :placeholder="t('apps.drawer.target_auto')"
+                        @update:value="
+                          (v: string | null) => setPackTarget(Number(pi), v)
+                        "
+                      />
+                      <span class="row-hint">
+                        {{ t("apps.drawer.pack_default_hint")
+                        }}<template v-if="overriddenCount(Number(pi))">{{
+                          t("apps.drawer.pack_default_overridden", {
+                            n: overriddenCount(Number(pi)),
+                          })
+                        }}</template>
+                      </span>
+                    </div>
+
+                    <div
+                      v-for="(count, name) in packState(Number(pi)).unknown"
+                      :key="name"
+                      class="unknown-row"
+                    >
+                      <div class="unknown-text">
+                        <span>{{ t("apps.drawer.unknown_strategy") }}</span>
+                        <code>{{ name }}</code>
+                        <span>{{
+                          t("apps.drawer.unknown_count", { n: count })
+                        }}</span>
+                      </div>
+                      <n-select
+                        size="small"
+                        class="row-select"
+                        :options="targets"
+                        :placeholder="t('apps.drawer.pick_target')"
+                        @update:value="
+                          (v: string) =>
+                            resolveUnknown(Number(pi), String(name), v)
+                        "
+                      />
+                    </div>
+
+                    <div
+                      v-for="(r, ri) in pack.rules"
+                      :key="ri"
+                      class="rule-row"
+                    >
+                      <n-select
+                        size="small"
+                        class="rule-kind"
+                        v-model:value="r.kind"
+                        :options="kindOptions"
+                      />
+                      <n-input
+                        v-model:value="r.value"
+                        size="small"
+                        placeholder="example.com"
+                      />
+                      <n-select
+                        size="small"
+                        class="rule-target"
+                        v-model:value="r.target"
+                        :options="targets"
+                        clearable
+                        :placeholder="t('apps.drawer.follow_pack')"
+                      />
+                      <n-button
+                        size="tiny"
+                        quaternary
+                        @click="removeRule(Number(pi), Number(ri))"
+                        >{{ t("apps.drawer.remove_rule") }}</n-button
+                      >
+                    </div>
+
+                    <div class="pack-actions">
+                      <n-button
+                        size="small"
+                        dashed
+                        @click="addRuleToPack(Number(pi))"
+                        >{{ t("apps.drawer.add_rule") }}</n-button
+                      >
+                      <n-button
+                        size="small"
+                        dashed
+                        @click="
+                          packState(Number(pi)).paste = !packState(Number(pi))
+                            .paste
+                        "
+                      >
+                        {{ t("apps.drawer.paste_many") }}
+                      </n-button>
+                    </div>
+
+                    <div v-if="packState(Number(pi)).paste" class="pack-paste">
+                      <n-input
+                        v-model:value="packState(Number(pi)).text"
                         type="textarea"
                         :autosize="{ minRows: 5, maxRows: 12 }"
-                        :placeholder="t('apps.drawer.paste_config_placeholder')"
+                        :placeholder="t('apps.drawer.paste_rules_placeholder')"
                       />
-                      <n-flex justify="end">
-                        <n-button size="small" :disabled="!pasteText.trim()" @click="addPasted">
-                          {{ t("apps.drawer.add_to_list") }}
+                      <n-flex justify="end" :size="8">
+                        <n-button
+                          size="small"
+                          text
+                          @click="packState(Number(pi)).paste = false"
+                        >
+                          {{ t("apps.drawer.cancel") }}
+                        </n-button>
+                        <n-button
+                          size="small"
+                          type="primary"
+                          @click="applyPaste(Number(pi))"
+                        >
+                          {{ t("apps.drawer.parse_add") }}
                         </n-button>
                       </n-flex>
-                    </template>
+                    </div>
                   </div>
-                </section>
-              </div>
 
-              <section v-else class="pane-block pane-block--flat">
-                <div class="app-label">{{ t("apps.drawer.subnet_label") }}</div>
-                <n-input
-                  v-model:value="profile.subnet_text"
-                  type="textarea"
-                  :autosize="{ minRows: 2, maxRows: 6 }"
-                  :placeholder="t('apps.drawer.subnet_placeholder')"
-                />
-                <div class="app-label" style="margin-top: 12px">{{ t("apps.drawer.exit_node") }}</div>
-                <n-input v-model:value="profile.exit_node" :placeholder="t('apps.drawer.exit_node_placeholder')" clearable />
-                <n-flex
-                  justify="space-between"
-                  align="center"
-                  class="app-row"
-                  style="margin-top: 12px"
-                >
-                  <div>
-                    <div class="app-label">{{ t("apps.drawer.accept_dns") }}</div>
-                    <div class="app-help">{{ t("apps.drawer.accept_dns_note") }}</div>
-                  </div>
-                  <n-switch v-model:value="profile.accept_dns" />
-                </n-flex>
-                <n-flex justify="space-between" align="center" class="app-row">
-                  <div class="app-label">{{ t("apps.drawer.ssh_login") }}</div>
-                  <n-switch v-model:value="profile.ssh" />
-                </n-flex>
+                  <n-button size="small" dashed block @click="addPack">{{
+                    t("apps.drawer.new_pack")
+                  }}</n-button>
+                  <p v-if="pendingCount()" class="row-warn">
+                    {{ t("apps.drawer.pending_warn", { n: pendingCount() }) }}
+                  </p>
+                </div>
               </section>
+
+              <section
+                v-show="showSub('config')"
+                class="pane-block pane-block--config"
+                role="tabpanel"
+              >
+                <div class="block-line">
+                  <p class="pane-desc">
+                    {{ t("apps.drawer.config_desc") }}
+                  </p>
+                  <span class="block-meta">
+                    {{
+                      t("apps.drawer.config_count", { n: importList().length })
+                    }}<template v-if="activeImport">{{
+                      t("apps.drawer.config_current", {
+                        name: activeImport.source_name,
+                      })
+                    }}</template>
+                  </span>
+                </div>
+
+                <div class="cfg-save">
+                  <template v-if="saveOpen">
+                    <n-input
+                      v-model:value="saveName"
+                      size="small"
+                      class="cfg-save-name"
+                      :placeholder="t('apps.drawer.config_name_placeholder')"
+                      @keyup.enter="saveRunning"
+                    />
+                    <n-button size="small" text @click="saveOpen = false">{{
+                      t("apps.drawer.cancel")
+                    }}</n-button>
+                    <n-button
+                      size="small"
+                      type="primary"
+                      :loading="busy"
+                      @click="saveRunning"
+                      >{{ t("apps.drawer.save") }}</n-button
+                    >
+                  </template>
+                  <template v-else>
+                    <n-button
+                      size="small"
+                      secondary
+                      :loading="busy"
+                      @click="openSave"
+                    >
+                      {{ t("apps.drawer.save_running") }}
+                    </n-button>
+                    <span class="app-help">{{
+                      t("apps.drawer.save_running_note")
+                    }}</span>
+                  </template>
+                </div>
+
+                <div v-if="importList().length" class="cfg-list">
+                  <div
+                    v-for="c in importList()"
+                    :key="c.id"
+                    class="cfg-card"
+                    :class="{ 'is-active': c.id === profile.active_import }"
+                  >
+                    <div class="cfg-main">
+                      <div class="cfg-head">
+                        <n-input
+                          v-if="editingId === c.id"
+                          v-model:value="c.source_name"
+                          size="tiny"
+                          class="cfg-name-input"
+                          @keyup.enter="commitRename"
+                          @blur="commitRename"
+                        />
+                        <strong v-else>{{
+                          c.source_name || t("apps.drawer.unnamed_config")
+                        }}</strong>
+                        <span
+                          v-if="c.id === profile.active_import"
+                          class="cfg-badge"
+                          >{{ t("apps.drawer.current") }}</span
+                        >
+                      </div>
+                      <span class="cfg-meta">
+                        {{
+                          t("apps.drawer.lines", { n: importLineCount(c.raw) })
+                        }}
+                        · {{ importSize(c.raw) }} ·
+                        {{ importDate(c.imported_at) }}
+                        <template v-if="c.overwrite_count">{{
+                          t("apps.drawer.overwritten", { n: c.overwrite_count })
+                        }}</template>
+                        <template v-else-if="c.source === 'runtime'">{{
+                          t("apps.drawer.runtime_export")
+                        }}</template>
+                      </span>
+                    </div>
+                    <div class="cfg-actions">
+                      <n-button
+                        size="tiny"
+                        text
+                        :disabled="c.id === profile.active_import || enabling"
+                        :loading="switching === c.id"
+                        @click.stop="switchTo(c)"
+                      >
+                        {{ t("apps.drawer.switch_to") }}
+                      </n-button>
+                      <n-button
+                        size="tiny"
+                        text
+                        @click.stop="downloadImport(c)"
+                        >{{ t("apps.drawer.download") }}</n-button
+                      >
+                      <n-button size="tiny" text @click.stop="openOrigin(c)">{{
+                        t("apps.drawer.origin")
+                      }}</n-button>
+                      <n-button
+                        size="tiny"
+                        text
+                        @click.stop="editingId = c.id"
+                        >{{ t("apps.drawer.rename") }}</n-button
+                      >
+                      <n-popconfirm @positive-click="removeImport(c.id)">
+                        <template #trigger>
+                          <n-button
+                            size="tiny"
+                            text
+                            :disabled="c.id === profile.active_import"
+                            @click.stop
+                          >
+                            {{ t("apps.drawer.delete") }}
+                          </n-button>
+                        </template>
+                        {{
+                          t("apps.drawer.delete_confirm", {
+                            name:
+                              c.source_name || t("apps.drawer.unnamed_config"),
+                          })
+                        }}
+                      </n-popconfirm>
+                    </div>
+                  </div>
+                </div>
+                <p v-else class="app-help">{{ t("apps.drawer.no_config") }}</p>
+
+                <div class="cfg-import">
+                  <div class="cfg-subhead">
+                    {{ t("apps.drawer.import_section") }}
+                  </div>
+                  <div
+                    class="drop-zone"
+                    :class="{ 'is-drag': dragging }"
+                    @dragover.prevent="dragging = true"
+                    @dragleave="dragging = false"
+                    @drop.prevent="onDrop"
+                    @click="pickFile"
+                  >
+                    <strong>{{ t("apps.drawer.drop_title") }}</strong>
+                    <span class="app-help">{{
+                      t("apps.drawer.drop_note")
+                    }}</span>
+                  </div>
+                  <input
+                    ref="fileInput"
+                    type="file"
+                    multiple
+                    accept=".yaml,.yml,.conf,.txt,.json"
+                    class="hidden-input"
+                    @change="onFilePick"
+                  />
+                  <n-button size="small" text @click="pasteOpen = !pasteOpen">
+                    {{
+                      pasteOpen
+                        ? t("apps.drawer.collapse_paste")
+                        : t("apps.drawer.paste_content")
+                    }}
+                  </n-button>
+                  <template v-if="pasteOpen">
+                    <n-input
+                      v-model:value="pasteText"
+                      type="textarea"
+                      :autosize="{ minRows: 5, maxRows: 12 }"
+                      :placeholder="t('apps.drawer.paste_config_placeholder')"
+                    />
+                    <n-flex justify="end">
+                      <n-button
+                        size="small"
+                        :disabled="!pasteText.trim()"
+                        @click="addPasted"
+                      >
+                        {{ t("apps.drawer.add_to_list") }}
+                      </n-button>
+                    </n-flex>
+                  </template>
+                </div>
+              </section>
+            </div>
+
+            <section v-else class="pane-block pane-block--flat">
+              <div class="app-label">{{ t("apps.drawer.subnet_label") }}</div>
+              <n-input
+                v-model:value="profile.subnet_text"
+                type="textarea"
+                :autosize="{ minRows: 2, maxRows: 6 }"
+                :placeholder="t('apps.drawer.subnet_placeholder')"
+              />
+              <div class="app-label" style="margin-top: 12px">
+                {{ t("apps.drawer.exit_node") }}
+              </div>
+              <n-input
+                v-model:value="profile.exit_node"
+                :placeholder="t('apps.drawer.exit_node_placeholder')"
+                clearable
+              />
+              <n-flex
+                justify="space-between"
+                align="center"
+                class="app-row"
+                style="margin-top: 12px"
+              >
+                <div>
+                  <div class="app-label">{{ t("apps.drawer.accept_dns") }}</div>
+                  <div class="app-help">
+                    {{ t("apps.drawer.accept_dns_note") }}
+                  </div>
+                </div>
+                <n-switch v-model:value="profile.accept_dns" />
+              </n-flex>
+              <n-flex justify="space-between" align="center" class="app-row">
+                <div class="app-label">{{ t("apps.drawer.ssh_login") }}</div>
+                <n-switch v-model:value="profile.ssh" />
+              </n-flex>
+            </section>
           </section>
 
           <div v-if="result" class="result-block">
             <n-flex align="center" :size="8" class="result-head">
               <strong>{{ t("apps.drawer.compiled") }}</strong>
-              <n-tag size="small">{{ t("apps.drawer.result_rules", { n: result.total_rules }) }}</n-tag>
-              <n-tag size="small" v-if="result.proxy_count">{{ t("apps.drawer.result_exits", { n: result.proxy_count }) }}</n-tag>
+              <n-tag size="small">{{
+                t("apps.drawer.result_rules", { n: result.total_rules })
+              }}</n-tag>
+              <n-tag size="small" v-if="result.proxy_count">{{
+                t("apps.drawer.result_exits", { n: result.proxy_count })
+              }}</n-tag>
             </n-flex>
             <n-flex :size="6" class="layer-list">
-              <n-tag v-for="l in result.layers" :key="l.name" size="small" round>
+              <n-tag
+                v-for="l in result.layers"
+                :key="l.name"
+                size="small"
+                round
+              >
                 {{ l.name }} · {{ l.count }}
               </n-tag>
             </n-flex>
@@ -1634,13 +1975,19 @@ const ruleCount = computed(() => {
             </n-alert>
             <div v-if="result.overrides?.length" class="override-list">
               <div class="app-label">{{ t("apps.drawer.overrides") }}</div>
-              <div v-for="(o, i) in result.overrides" :key="i" class="override-row">
+              <div
+                v-for="(o, i) in result.overrides"
+                :key="i"
+                class="override-row"
+              >
                 <code>{{ o.field }}</code>
                 <n-tag size="tiny">{{ o.action }}</n-tag>
                 <span>{{ o.reason }}</span>
               </div>
             </div>
-            <div v-if="result.config_path" class="app-help">{{ t("apps.drawer.written_to", { path: result.config_path }) }}</div>
+            <div v-if="result.config_path" class="app-help">
+              {{ t("apps.drawer.written_to", { path: result.config_path }) }}
+            </div>
           </div>
 
           <div v-if="plan" class="result-block">
@@ -1672,12 +2019,29 @@ const ruleCount = computed(() => {
         class="drawer-foot drawer-foot--inline"
       >
         <span class="foot-hint">
-          {{ sub === "config" ? t("apps.drawer.foot_config_saved") : impactSummary }}
+          {{
+            sub === "config"
+              ? t("apps.drawer.foot_config_saved")
+              : impactSummary
+          }}
         </span>
         <n-flex v-if="sub !== 'config'" :size="8">
-          <n-button size="small" quaternary :loading="busy" @click="runPreview">{{ t("apps.drawer.preview") }}</n-button>
-          <n-button size="small" :loading="busy" @click="runSave">{{ t("apps.drawer.save_only") }}</n-button>
-          <n-button size="small" type="primary" :loading="enabling" @click="runEnable">
+          <n-button
+            size="small"
+            quaternary
+            :loading="busy"
+            @click="runPreview"
+            >{{ t("apps.drawer.preview") }}</n-button
+          >
+          <n-button size="small" :loading="busy" @click="runSave">{{
+            t("apps.drawer.save_only")
+          }}</n-button>
+          <n-button
+            size="small"
+            type="primary"
+            :loading="enabling"
+            @click="runEnable"
+          >
             {{ t("apps.drawer.save_apply") }}
           </n-button>
         </n-flex>
@@ -1686,11 +2050,19 @@ const ruleCount = computed(() => {
       <template v-if="!inline" #footer>
         <n-flex justify="space-between" align="center" class="drawer-foot">
           <span class="foot-hint">
-            {{ sub === "config" ? t("apps.drawer.foot_config_saved") : impactSummary }}
+            {{
+              sub === "config"
+                ? t("apps.drawer.foot_config_saved")
+                : impactSummary
+            }}
           </span>
           <n-flex v-if="sub !== 'config'" :size="8">
-            <n-button quaternary :loading="busy" @click="runPreview">{{ t("apps.drawer.preview") }}</n-button>
-            <n-button :loading="busy" @click="runSave">{{ t("apps.drawer.save_only") }}</n-button>
+            <n-button quaternary :loading="busy" @click="runPreview">{{
+              t("apps.drawer.preview")
+            }}</n-button>
+            <n-button :loading="busy" @click="runSave">{{
+              t("apps.drawer.save_only")
+            }}</n-button>
             <n-button type="primary" :loading="enabling" @click="runEnable">
               {{ t("apps.drawer.save_apply") }}
             </n-button>
@@ -1722,8 +2094,14 @@ const ruleCount = computed(() => {
     </div>
     <template #footer>
       <n-flex justify="end" :size="8">
-        <n-button size="small" @click="originOpen = false">{{ t("apps.drawer.close") }}</n-button>
-        <n-button size="small" :disabled="!originText.trim()" @click="downloadOrigin">
+        <n-button size="small" @click="originOpen = false">{{
+          t("apps.drawer.close")
+        }}</n-button>
+        <n-button
+          size="small"
+          :disabled="!originText.trim()"
+          @click="downloadOrigin"
+        >
           {{ t("apps.drawer.download_origin") }}
         </n-button>
       </n-flex>
@@ -2041,7 +2419,9 @@ const ruleCount = computed(() => {
   border: 0.5px solid var(--hig-separator);
   background: var(--m3-card-bg);
   cursor: pointer;
-  transition: background-color 0.22s cubic-bezier(0.2, 0, 0, 1), border-color 0.22s cubic-bezier(0.2, 0, 0, 1);
+  transition:
+    background-color 0.22s cubic-bezier(0.2, 0, 0, 1),
+    border-color 0.22s cubic-bezier(0.2, 0, 0, 1);
   min-height: 84px;
 }
 .scene-card {
@@ -2130,7 +2510,8 @@ const ruleCount = computed(() => {
   gap: 4px;
   padding: 20px;
   border-radius: 12px;
-  border: 1px dashed color-mix(in srgb, var(--m3-outline-variant) 70%, transparent);
+  border: 1px dashed
+    color-mix(in srgb, var(--m3-outline-variant) 70%, transparent);
   background: var(--m3-card-bg);
   cursor: pointer;
   text-align: center;

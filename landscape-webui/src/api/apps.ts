@@ -146,7 +146,12 @@ export interface ImportResult {
 /// 新建一份导入配置：原件留档，同时跑一次覆写，回传覆写件。
 export async function create_import(
   kind: AppKind,
-  body: { name?: string; content: string; source?: string; normalize?: boolean },
+  body: {
+    name?: string;
+    content: string;
+    source?: string;
+    normalize?: boolean;
+  },
 ): Promise<ImportResult> {
   return appsAxios.post(`/${kind}/imports`, body);
 }
@@ -263,7 +268,10 @@ export async function get_tun_link(kind: AppKind): Promise<AppTunLink> {
   return appsAxios.get(`/${kind}/tun-link`);
 }
 
-export async function enable_app(kind: AppKind, profile: any): Promise<EnableReport> {
+export async function enable_app(
+  kind: AppKind,
+  profile: any,
+): Promise<EnableReport> {
   return appsAxios.post(`/${kind}/enable`, profile, { timeout: 600000 });
 }
 
@@ -338,7 +346,12 @@ export interface AppInsight {
   groups?: InsightGroup[];
   nodes?: InsightNode[];
   dns?: { mihomo_enabled: boolean; note: string };
-  totals?: { connections: number; upload: number; download: number; memory: number };
+  totals?: {
+    connections: number;
+    upload: number;
+    download: number;
+    memory: number;
+  };
   rules?: InsightRule[];
   connections?: InsightConnection[];
   errors?: string[];
@@ -351,9 +364,11 @@ export async function get_insight(kind: AppKind): Promise<AppInsight> {
 }
 
 /// 让内核把节点重测一遍；返回按延迟排好的结果。
-export async function run_speedtest(
-  kind: AppKind,
-): Promise<{ ok: boolean; reason?: string; results: { name: string; delay: number | null }[] }> {
+export async function run_speedtest(kind: AppKind): Promise<{
+  ok: boolean;
+  reason?: string;
+  results: { name: string; delay: number | null }[];
+}> {
   return appsAxios.post(`/${kind}/insight/speedtest`, null, { timeout: 60000 });
 }
 
@@ -366,7 +381,9 @@ export async function refresh_rule_sets(
   count: number;
   items: { tag: string; bytes: number; updated_at: number }[];
 }> {
-  return appsAxios.post(`/${kind}/rule-sets/refresh`, profile, { timeout: 60000 });
+  return appsAxios.post(`/${kind}/rule-sets/refresh`, profile, {
+    timeout: 60000,
+  });
 }
 
 // ---------------------------------------------------------------- 内核版本
@@ -479,7 +496,10 @@ export interface KernelInfo {
 }
 
 /** `refresh` 用于用户主动点「检查更新」：绕过后端 10 分钟缓存重查上游。 */
-export async function get_kernel(kind: AppKind, refresh = false): Promise<KernelInfo> {
+export async function get_kernel(
+  kind: AppKind,
+  refresh = false,
+): Promise<KernelInfo> {
   return appsAxios.get(`/${kind}/kernel`, {
     params: refresh ? { refresh: true } : undefined,
     timeout: 120000,

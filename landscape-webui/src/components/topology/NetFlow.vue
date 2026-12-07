@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { type Connection, VueFlow, useVueFlow, type Padding } from "@vue-flow/core";
+import {
+  type Connection,
+  VueFlow,
+  useVueFlow,
+  type Padding,
+} from "@vue-flow/core";
 import { MiniMap } from "@vue-flow/minimap";
 import { useElementSize } from "@vueuse/core";
 import { useDialog, useMessage, useThemeVars } from "naive-ui";
@@ -110,8 +115,7 @@ const flowEdges = computed(() => {
     let dimmed = false;
     if (highlighted) {
       if (edge.source === CORE_NODE_ID || edge.target === CORE_NODE_ID) {
-        const other =
-          edge.source === CORE_NODE_ID ? edge.target : edge.source;
+        const other = edge.source === CORE_NODE_ID ? edge.target : edge.source;
         dimmed = !highlighted.has(Number(other));
       } else {
         dimmed =
@@ -209,7 +213,8 @@ async function ensureContentWithinView(mode: "overview" | "readable") {
   // 内容原点在画布坐标系里的位置（当前 zoom 与位移已知）
   const origin_x = (left - shell_rect.left - viewport.x) / viewport.zoom;
   const origin_y = (top - shell_rect.top - viewport.y) / viewport.zoom;
-  const screen_left = shell_rect.left + margin + (avail_w - content_w * zoom) / 2;
+  const screen_left =
+    shell_rect.left + margin + (avail_w - content_w * zoom) / 2;
   const screen_top = shell_rect.top + margin + (avail_h - content_h * zoom) / 2;
 
   await setViewport(
@@ -230,7 +235,8 @@ async function fitTopology(mode: "overview" | "readable" = "readable") {
     return;
   }
 
-  const pad_pct = `${(((1 - 1 / (1 + props.fit_padding)) * 100) / 2).toFixed(1)}%` as `${number}%`;
+  const pad_pct =
+    `${(((1 - 1 / (1 + props.fit_padding)) * 100) / 2).toFixed(1)}%` as `${number}%`;
   const pad_px = `${468 + 32}px` as `${number}px`;
   const fit_params: {
     duration?: number;
@@ -263,7 +269,8 @@ async function fitTopology(mode: "overview" | "readable" = "readable") {
 
   // 图比画布矮很多时（例如只有两三层接口），贴顶对齐会把内容顶到一角，
   // 保留 fitView 的居中更自然（LS-27 面板打开后缩到 0.5 时尤其明显）
-  const lanes = containerRef.value?.querySelector<HTMLElement>(".vue-flow__nodes");
+  const lanes =
+    containerRef.value?.querySelector<HTMLElement>(".vue-flow__nodes");
   const content_height = lanes?.getBoundingClientRect().height ?? 0;
   if (content_height > 0 && content_height < height.value * 0.72) {
     return;
@@ -302,14 +309,18 @@ async function ensureSelectionVisible() {
   // 面板与画布是同级节点，不在 shell 子树内，必须从 document 取；否则
   // panel 恒为 null、right_limit 退化成画布右边界，选中的接口仍被面板盖住。
   const panel = document.querySelector<HTMLElement>(".topology-side-panel");
-  const node_el = shell.querySelector<HTMLElement>(`.vue-flow__node[data-id="${ifindex}"]`);
+  const node_el = shell.querySelector<HTMLElement>(
+    `.vue-flow__node[data-id="${ifindex}"]`,
+  );
   if (!node_el) {
     return;
   }
 
   const shell_rect = shell.getBoundingClientRect();
   const node_rect = node_el.getBoundingClientRect();
-  const right_limit = panel ? panel.getBoundingClientRect().left : shell_rect.right;
+  const right_limit = panel
+    ? panel.getBoundingClientRect().left
+    : shell_rect.right;
   const margin = 16;
 
   let dx = 0;
@@ -446,10 +457,17 @@ async function detachFromBridge(controller: NetDev, child: NetDev) {
   selectedEdgeId.value = null;
   await ifaceNodeStore.UPDATE_INFO();
   selectedIfaceId.value = child.index;
-  message.success(t("topology.panel.detach_success", { child: child.name, bridge: controller.name }));
+  message.success(
+    t("topology.panel.detach_success", {
+      child: child.name,
+      bridge: controller.name,
+    }),
+  );
 }
 
-function handleEdgeClick(payload: { edge?: { id: string; source: string; target: string } }) {
+function handleEdgeClick(payload: {
+  edge?: { id: string; source: string; target: string };
+}) {
   const edge = payload?.edge;
   if (!edge) return;
 
@@ -469,7 +487,10 @@ function handleEdgeClick(payload: { edge?: { id: string; source: string; target:
   selectedEdgeId.value = edge.id;
   dialog.warning({
     title: t("topology.panel.detach_title"),
-    content: t("topology.panel.detach_content", { child: child.name, bridge: controller.name }),
+    content: t("topology.panel.detach_content", {
+      child: child.name,
+      bridge: controller.name,
+    }),
     positiveText: t("topology.panel.detach_confirm"),
     negativeText: "取消",
     positiveButtonProps: { type: "error", tertiary: true },

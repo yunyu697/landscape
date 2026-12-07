@@ -44,10 +44,13 @@ const busy = ref(false);
 const summary = computed(() => catalog.apps.find((a) => a.kind === props.kind));
 
 /** 五态：跑没跑 → 装没装（没装再看有没有残留配置）→ 启用没 */
-const installed = computed(() => status.value?.installed ?? summary.value?.installed ?? false);
+const installed = computed(
+  () => status.value?.installed ?? summary.value?.installed ?? false,
+);
 const phase = computed(() => {
   if (status.value?.active) return "running";
-  if (!installed.value) return summary.value?.configured ? "residual" : "absent";
+  if (!installed.value)
+    return summary.value?.configured ? "residual" : "absent";
   if (summary.value?.enabled) return "enabled";
   return "stopped";
 });
@@ -55,7 +58,9 @@ const running = computed(() => phase.value === "running");
 
 const TABS = ["insight", "settings", "rules", "config", "log"] as const;
 type TabId = (typeof TABS)[number];
-const tabs = computed(() => TABS.map((id) => ({ id, label: t(`apps.sec_${id}`) })));
+const tabs = computed(() =>
+  TABS.map((id) => ({ id, label: t(`apps.sec_${id}`) })),
+);
 // 信息面只在跑起来之后才有内容，未运行时直接置灰，默认落到设置
 const tabOff = (id: TabId) => id === "insight" && !running.value;
 
@@ -64,7 +69,8 @@ const tab = ref<TabId>((route.query.tab as TabId) || "insight");
 watch(
   () => route.query.tab,
   (v) => {
-    if (typeof v === "string" && (TABS as readonly string[]).includes(v)) tab.value = v as TabId;
+    if (typeof v === "string" && (TABS as readonly string[]).includes(v))
+      tab.value = v as TabId;
   },
 );
 
@@ -107,13 +113,16 @@ async function toggle() {
       message.success(t("apps.stop_ok"));
     } else {
       const r: any = await start_app(props.kind);
-      if (r?.login && r.login.ok === false) message.warning(String(r.login.detail ?? ""));
+      if (r?.login && r.login.ok === false)
+        message.warning(String(r.login.detail ?? ""));
       else message.success(t("apps.start_ok"));
       // 停用时置灰的引用只有等这一刻才放回去：启动失败时后端会留下 pending。
       const restored = r?.impact_restore?.restored ?? 0;
-      if (restored > 0) message.info(t("apps.impact_restored", { n: restored }));
+      if (restored > 0)
+        message.info(t("apps.impact_restored", { n: restored }));
       const waiting = r?.impact_pending ?? 0;
-      if (waiting > 0) message.warning(t("apps.impact_pending", { n: waiting }));
+      if (waiting > 0)
+        message.warning(t("apps.impact_pending", { n: waiting }));
     }
   } catch (e: any) {
     const msg = e?.response?.data ?? e?.message ?? String(e);
@@ -137,12 +146,18 @@ let kernelTimer: ReturnType<typeof setInterval> | undefined;
 let kernelNotified = 0;
 
 const kernelRunning = computed(() => kernelJob.value?.running ?? false);
-const kernelProgress = computed(() => Math.max(0, Math.min(100, kernelJob.value?.progress ?? 0)));
+const kernelProgress = computed(() =>
+  Math.max(0, Math.min(100, kernelJob.value?.progress ?? 0)),
+);
 const kernelSupported = computed(() => kernelInfo.value?.supported !== false);
-const kernelBackups = computed<KernelBackup[]>(() => kernelInfo.value?.backups ?? []);
+const kernelBackups = computed<KernelBackup[]>(
+  () => kernelInfo.value?.backups ?? [],
+);
 /** 装的是预发布版：界面上要给一条「切回稳定版」的正路，不能只靠用户自己想。 */
 const kernelIsPreview = computed(() =>
-  /(alpha|beta|rc|dev|preview|nightly)/i.test(kernelInfo.value?.installed.version ?? ""),
+  /(alpha|beta|rc|dev|preview|nightly)/i.test(
+    kernelInfo.value?.installed.version ?? "",
+  ),
 );
 
 const channels = computed(() => [
@@ -207,9 +222,12 @@ function fmtAge(n?: number | null) {
   if (!n) return "";
   const diff = Math.max(0, Math.floor(Date.now() / 1000 - n));
   if (diff < 60) return t("apps.kernel.age_now");
-  const rtf = new Intl.RelativeTimeFormat(locale.value.startsWith("en") ? "en" : "zh-CN", {
-    numeric: "auto",
-  });
+  const rtf = new Intl.RelativeTimeFormat(
+    locale.value.startsWith("en") ? "en" : "zh-CN",
+    {
+      numeric: "auto",
+    },
+  );
   if (diff < 3600) return rtf.format(-Math.floor(diff / 60), "minute");
   if (diff < 86400) return rtf.format(-Math.floor(diff / 3600), "hour");
   return rtf.format(-Math.floor(diff / 86400), "day");
@@ -234,11 +252,19 @@ function errText(msg: string) {
 
 const egressBeforeText = computed(() => {
   const v = kernelJob.value?.egress_before;
-  return v == null ? "—" : v ? t("apps.kernel.egress_ok") : t("apps.kernel.egress_fail");
+  return v == null
+    ? "—"
+    : v
+      ? t("apps.kernel.egress_ok")
+      : t("apps.kernel.egress_fail");
 });
 const egressAfterText = computed(() => {
   const v = kernelJob.value?.egress_after;
-  return v == null ? "—" : v ? t("apps.kernel.egress_ok") : t("apps.kernel.egress_fail");
+  return v == null
+    ? "—"
+    : v
+      ? t("apps.kernel.egress_ok")
+      : t("apps.kernel.egress_fail");
 });
 
 function stopKernelPoll() {
@@ -254,11 +280,17 @@ function startKernelPoll() {
     try {
       const job = await get_kernel_upgrade(props.kind);
       kernelJob.value = job;
-      if (!job.running && job.finished_at && job.finished_at !== kernelNotified) {
+      if (
+        !job.running &&
+        job.finished_at &&
+        job.finished_at !== kernelNotified
+      ) {
         kernelNotified = job.finished_at;
         stopKernelPoll();
         if (job.ok) {
-          message.success(t("apps.kernel.toast_ok", { v: shortVersion(job.to) || "—" }));
+          message.success(
+            t("apps.kernel.toast_ok", { v: shortVersion(job.to) || "—" }),
+          );
           await refresh();
           // 装完必须重查：装的是哪一版会改变「有更新」的判定，缓存的旧值不能沿用
           void loadKernel(true);
@@ -286,7 +318,8 @@ async function loadKernel(refreshUpstream = false) {
     }
   } catch (e: any) {
     // 已经有数据时刷新失败不弹错：旧值还在，报错只会盖住它
-    if (!kernelInfo.value) message.error(String(e?.response?.data ?? e?.message ?? e));
+    if (!kernelInfo.value)
+      message.error(String(e?.response?.data ?? e?.message ?? e));
   } finally {
     kernelBusy.value = false;
     kernelChecking.value = false;
@@ -297,7 +330,9 @@ async function loadKernel(refreshUpstream = false) {
 function kernelNeedsRefresh(info: KernelInfo | null) {
   if (!info) return false;
   if (info.checking) return true;
-  return [info.stable, info.preview].some((r) => r && !r.error && (r.pending || r.stale));
+  return [info.stable, info.preview].some(
+    (r) => r && !r.error && (r.pending || r.stale),
+  );
 }
 
 async function openKernel() {
@@ -316,7 +351,11 @@ async function openKernel() {
 async function doUpgrade(force = false) {
   kernelBusy.value = true;
   try {
-    kernelJob.value = await start_kernel_upgrade(props.kind, kernelChannel.value, force);
+    kernelJob.value = await start_kernel_upgrade(
+      props.kind,
+      kernelChannel.value,
+      force,
+    );
     kernelNotified = 0;
     startKernelPoll();
   } catch (e: any) {
@@ -333,7 +372,8 @@ async function doReconcile() {
     kernelJob.value = await reconcile_kernel(props.kind);
     kernelNotified = 0;
     if (kernelJob.value.running) startKernelPoll();
-    if (kernelJob.value.ok === true) message.success(t("apps.kernel.reconcile_ok"));
+    if (kernelJob.value.ok === true)
+      message.success(t("apps.kernel.reconcile_ok"));
     else message.warning(t("apps.kernel.reconcile_fail"));
     await loadKernel(true);
   } catch (e: any) {
@@ -462,11 +502,21 @@ statusTimer = setInterval(pollStatus, 5000);
     <header class="app-head">
       <div class="app-head__id">
         <h2>{{ t(`routes.app-${kind === "sing-box" ? "singbox" : kind}`) }}</h2>
-        <span class="app-head__chip" :class="`is-${phase}`">{{ t(`apps.state_${phase}`) }}</span>
-        <span v-if="status?.version" class="app-head__meta" :title="status.version">
-          {{ (status.version.match(/\bv?\d+\.\d+\.\d+\b/) ?? [status.version])[0] }}
+        <span class="app-head__chip" :class="`is-${phase}`">{{
+          t(`apps.state_${phase}`)
+        }}</span>
+        <span
+          v-if="status?.version"
+          class="app-head__meta"
+          :title="status.version"
+        >
+          {{
+            (status.version.match(/\bv?\d+\.\d+\.\d+\b/) ?? [status.version])[0]
+          }}
         </span>
-        <span v-if="status?.listen" class="app-head__meta">{{ t("apps.drawer.listening", { addr: status.listen }) }}</span>
+        <span v-if="status?.listen" class="app-head__meta">{{
+          t("apps.drawer.listening", { addr: status.listen })
+        }}</span>
       </div>
       <div class="app-head__act">
         <n-button
@@ -511,26 +561,50 @@ statusTimer = setInterval(pollStatus, 5000);
     <div class="panels">
       <section v-if="tab === 'insight'" class="panel" role="tabpanel">
         <MihomoInsight v-if="caps.insight && running" :kind="kind" />
-        <p v-else-if="!caps.insight" class="panel-empty">{{ t("apps.sec_insight_na") }}</p>
+        <p v-else-if="!caps.insight" class="panel-empty">
+          {{ t("apps.sec_insight_na") }}
+        </p>
         <p v-else class="panel-empty">{{ t("apps.sec_insight_off") }}</p>
       </section>
 
       <section v-else-if="tab === 'settings'" class="panel" role="tabpanel">
-        <AppDrawer inline only="settings" :show="true" :kind="kind" @saved="refresh" />
+        <AppDrawer
+          inline
+          only="settings"
+          :show="true"
+          :kind="kind"
+          @saved="refresh"
+        />
       </section>
 
       <section v-else-if="tab === 'rules'" class="panel" role="tabpanel">
-        <AppDrawer inline only="rules" :show="true" :kind="kind" @saved="refresh" />
+        <AppDrawer
+          inline
+          only="rules"
+          :show="true"
+          :kind="kind"
+          @saved="refresh"
+        />
       </section>
 
       <section v-else-if="tab === 'config'" class="panel" role="tabpanel">
-        <AppDrawer inline only="config" :show="true" :kind="kind" @saved="refresh" />
+        <AppDrawer
+          inline
+          only="config"
+          :show="true"
+          :kind="kind"
+          @saved="refresh"
+        />
       </section>
 
       <section v-else class="panel" role="tabpanel">
         <div class="log-tools">
-          <n-checkbox v-model:checked="follow">{{ t("apps.log_follow") }}</n-checkbox>
-          <n-button size="tiny" quaternary @click="logText = ''">{{ t("apps.log_clear") }}</n-button>
+          <n-checkbox v-model:checked="follow">{{
+            t("apps.log_follow")
+          }}</n-checkbox>
+          <n-button size="tiny" quaternary @click="logText = ''">{{
+            t("apps.log_clear")
+          }}</n-button>
         </div>
         <pre v-if="logText.trim()" class="log-box">{{ logText }}</pre>
         <p v-else class="panel-empty">{{ t("apps.log_empty") }}</p>
@@ -546,7 +620,9 @@ statusTimer = setInterval(pollStatus, 5000);
       :bordered="false"
       :style="{ width: '560px', maxWidth: '94vw' }"
     >
-      <p v-if="kernelInfo && !kernelSupported" class="kh-empty">{{ kernelInfo.reason }}</p>
+      <p v-if="kernelInfo && !kernelSupported" class="kh-empty">
+        {{ kernelInfo.reason }}
+      </p>
 
       <template v-else>
         <p v-if="kernelChecking" class="kh-checking">
@@ -567,34 +643,61 @@ statusTimer = setInterval(pollStatus, 5000);
           <div v-for="c in channels" :key="c.id" class="kh-row">
             <span class="kh-k">{{ t(`apps.kernel.ch_${c.id}`) }}</span>
             <span class="kh-v">
-              <i v-if="!kernelInfo || !c.rel || c.rel.pending" class="kh-skel" />
+              <i
+                v-if="!kernelInfo || !c.rel || c.rel.pending"
+                class="kh-skel"
+              />
               <template v-else-if="!c.rel.error">
                 <span>{{ c.rel.version || "—" }}</span>
-                <em v-if="c.rel.newer" class="kh-badge">{{ t("apps.kernel.newer") }}</em>
+                <em v-if="c.rel.newer" class="kh-badge">{{
+                  t("apps.kernel.newer")
+                }}</em>
                 <span class="kh-dim">
                   {{ fmtDate(c.rel.published_at) }}
-                  <template v-if="c.rel.size"> · {{ fmtBytes(c.rel.size) }}</template>
+                  <template v-if="c.rel.size">
+                    · {{ fmtBytes(c.rel.size) }}</template
+                  >
                 </span>
                 <span v-if="c.rel.stale" class="kh-dim">
                   {{ t("apps.kernel.stale_hint") }}
-                  <template v-if="fmtAge(c.rel.fetched_at)"> · {{ fmtAge(c.rel.fetched_at) }}</template>
+                  <template v-if="fmtAge(c.rel.fetched_at)">
+                    · {{ fmtAge(c.rel.fetched_at) }}</template
+                  >
                 </span>
                 <!-- 刷新失败但旧值还在：说出原因，别让「重新检查」看起来毫无反应 -->
-                <span v-if="c.rel.refresh_error" class="kh-dim kh-warn" :title="c.rel.refresh_error">
-                  {{ t("apps.kernel.refresh_error", { msg: errText(c.rel.refresh_error) }) }}
+                <span
+                  v-if="c.rel.refresh_error"
+                  class="kh-dim kh-warn"
+                  :title="c.rel.refresh_error"
+                >
+                  {{
+                    t("apps.kernel.refresh_error", {
+                      msg: errText(c.rel.refresh_error),
+                    })
+                  }}
                 </span>
               </template>
-              <span v-else class="kh-dim">{{ t("apps.kernel.query_failed") }}</span>
+              <span v-else class="kh-dim">{{
+                t("apps.kernel.query_failed")
+              }}</span>
             </span>
           </div>
         </div>
 
         <div class="kh-pick">
-          <n-radio-group v-model:value="kernelChannel" size="small" :disabled="kernelRunning">
+          <n-radio-group
+            v-model:value="kernelChannel"
+            size="small"
+            :disabled="kernelRunning"
+          >
             <n-radio value="stable">{{ t("apps.kernel.ch_stable") }}</n-radio>
             <n-radio
               value="preview"
-              :disabled="!kernelInfo?.preview || !!kernelInfo.preview.error || !!kernelInfo.preview.pending"
+              :disabled="
+                !kernelInfo?.preview ||
+                !!kernelInfo.preview.error ||
+                !!kernelInfo.preview.pending
+              "
             >
               {{ t("apps.kernel.ch_preview") }}
             </n-radio>
@@ -602,11 +705,16 @@ statusTimer = setInterval(pollStatus, 5000);
           <span class="kh-dim">{{ t("apps.kernel.hint") }}</span>
           <!-- 预览版查不到时把原因说出来：只灰掉一个单选框，用户会以为是「不支持」 -->
           <span v-if="kernelInfo?.preview?.error" class="kh-dim">
-            {{ t("apps.kernel.preview_error", { msg: kernelInfo.preview.error }) }}
+            {{
+              t("apps.kernel.preview_error", { msg: kernelInfo.preview.error })
+            }}
           </span>
         </div>
 
-        <div v-if="kernelJob && (kernelJob.running || kernelJob.finished_at)" class="kh-job">
+        <div
+          v-if="kernelJob && (kernelJob.running || kernelJob.finished_at)"
+          class="kh-job"
+        >
           <n-progress
             type="line"
             :percentage="kernelProgress"
@@ -616,7 +724,9 @@ statusTimer = setInterval(pollStatus, 5000);
           />
           <div class="kh-job__line">
             <span>{{ stageText }}</span>
-            <span v-if="kernelRunning && kernelJob.mirror" class="kh-dim">{{ kernelJob.mirror }}</span>
+            <span v-if="kernelRunning && kernelJob.mirror" class="kh-dim">{{
+              kernelJob.mirror
+            }}</span>
             <span v-if="kernelRunning && kernelJob.bytes" class="kh-dim">
               {{ fmtBytes(kernelJob.bytes) }}
             </span>
@@ -628,10 +738,18 @@ statusTimer = setInterval(pollStatus, 5000);
           <p v-if="!kernelJob.running && kernelJob.ok === true" class="kh-ok">
             <!-- 回滚 / 重装 / 上传都不是「升级」，文案不能跟着走升级那套，不然就是说谎 -->
             <template v-if="kernelJob.skipped">
-              {{ t("apps.kernel.same_bytes", { v: shortVersion(kernelJob.to) || "—" }) }}
+              {{
+                t("apps.kernel.same_bytes", {
+                  v: shortVersion(kernelJob.to) || "—",
+                })
+              }}
             </template>
             <template v-else-if="!kernelJob.from">
-              {{ t("apps.kernel.done_install", { v: shortVersion(kernelJob.to) || "—" }) }}
+              {{
+                t("apps.kernel.done_install", {
+                  v: shortVersion(kernelJob.to) || "—",
+                })
+              }}
             </template>
             <template v-else-if="kernelJob.job_kind === 'rollback'">
               {{
@@ -649,7 +767,11 @@ statusTimer = setInterval(pollStatus, 5000);
                 })
               }}
             </template>
-            <template v-else-if="shortVersion(kernelJob.from) === shortVersion(kernelJob.to)">
+            <template
+              v-else-if="
+                shortVersion(kernelJob.from) === shortVersion(kernelJob.to)
+              "
+            >
               {{
                 t("apps.kernel.done_reinstall", {
                   v: shortVersion(kernelJob.to) || "—",
@@ -674,7 +796,8 @@ statusTimer = setInterval(pollStatus, 5000);
               !kernelJob.running &&
               kernelJob.ok === true &&
               !kernelJob.skipped &&
-              (kernelJob.egress_before != null || kernelJob.egress_after != null)
+              (kernelJob.egress_before != null ||
+                kernelJob.egress_after != null)
             "
             class="kh-dim"
           >
@@ -690,7 +813,10 @@ statusTimer = setInterval(pollStatus, 5000);
             {{ t("apps.kernel.reconcile_hint") }}
           </p>
 
-          <details v-if="kernelJob.mirrors && kernelJob.mirrors.length" class="kh-mirrors">
+          <details
+            v-if="kernelJob.mirrors && kernelJob.mirrors.length"
+            class="kh-mirrors"
+          >
             <summary>
               {{
                 t("apps.kernel.mirrors", {
@@ -701,7 +827,9 @@ statusTimer = setInterval(pollStatus, 5000);
             </summary>
             <ul>
               <li v-for="m in kernelJob.mirrors" :key="m.name">
-                <span class="kh-m" :class="{ 'is-bad': !m.ok }">{{ m.name }}</span>
+                <span class="kh-m" :class="{ 'is-bad': !m.ok }">{{
+                  m.name
+                }}</span>
                 <span class="kh-dim">
                   {{ m.ok ? fmtBps(m.bps) : t("apps.kernel.mirror_down") }}
                 </span>
@@ -730,8 +858,15 @@ statusTimer = setInterval(pollStatus, 5000);
             <ul>
               <li v-for="b in kernelBackups" :key="b.file">
                 <span class="kh-m">{{ vLabel(b.version) || b.file }}</span>
-                <span class="kh-dim">{{ fmtBytes(b.size) }} · {{ fmtSecs(b.time) }}</span>
-                <n-button size="tiny" tertiary :disabled="kernelRunning" @click="doRollback(b)">
+                <span class="kh-dim"
+                  >{{ fmtBytes(b.size) }} · {{ fmtSecs(b.time) }}</span
+                >
+                <n-button
+                  size="tiny"
+                  tertiary
+                  :disabled="kernelRunning"
+                  @click="doRollback(b)"
+                >
                   {{ t("apps.kernel.rollback_btn") }}
                 </n-button>
               </li>
@@ -750,13 +885,28 @@ statusTimer = setInterval(pollStatus, 5000);
           >
             {{ t("apps.kernel.reconcile_btn") }}
           </n-button>
-          <n-button size="small" quaternary :loading="kernelBusy || kernelChecking" :disabled="kernelRunning" @click="loadKernel(true)">
+          <n-button
+            size="small"
+            quaternary
+            :loading="kernelBusy || kernelChecking"
+            :disabled="kernelRunning"
+            @click="loadKernel(true)"
+          >
             {{ t("apps.kernel.recheck") }}
           </n-button>
-          <n-button v-if="kernelIsPreview" size="small" :disabled="kernelRunning" @click="doSwitchStable">
+          <n-button
+            v-if="kernelIsPreview"
+            size="small"
+            :disabled="kernelRunning"
+            @click="doSwitchStable"
+          >
             {{ t("apps.kernel.switch_stable") }}
           </n-button>
-          <n-button size="small" :disabled="kernelRunning || !kernelInfo?.installed.version" @click="doUpgrade(true)">
+          <n-button
+            size="small"
+            :disabled="kernelRunning || !kernelInfo?.installed.version"
+            @click="doUpgrade(true)"
+          >
             {{ t("apps.kernel.reinstall") }}
           </n-button>
           <n-button
@@ -766,7 +916,9 @@ statusTimer = setInterval(pollStatus, 5000);
             :disabled="!kernelSupported"
             @click="doUpgrade(false)"
           >
-            {{ kernelRunning ? t("apps.kernel.working") : t("apps.kernel.start") }}
+            {{
+              kernelRunning ? t("apps.kernel.working") : t("apps.kernel.start")
+            }}
           </n-button>
         </div>
       </template>
@@ -908,7 +1060,11 @@ statusTimer = setInterval(pollStatus, 5000);
   border-radius: 999px;
   font-size: 11px;
   font-style: normal;
-  background: color-mix(in srgb, var(--m3-primary) 14%, var(--m3-surface-lowest));
+  background: color-mix(
+    in srgb,
+    var(--m3-primary) 14%,
+    var(--m3-surface-lowest)
+  );
   color: var(--m3-primary);
 }
 .kh-pick {
@@ -1056,7 +1212,9 @@ statusTimer = setInterval(pollStatus, 5000);
   background: var(--hig-card);
   color: var(--hig-text);
   font-weight: 600;
-  box-shadow: 0 0 0 0.5px var(--hig-separator), 0 1px 1px rgba(0, 0, 0, 0.04);
+  box-shadow:
+    0 0 0 0.5px var(--hig-separator),
+    0 1px 1px rgba(0, 0, 0, 0.04);
 }
 .tabs__item.is-on::after {
   content: none;

@@ -7,8 +7,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use landscape_apps::runtime::{self as rt, RuntimeSpec};
 use landscape_apps::AppId;
+use landscape_apps::runtime::{self as rt, RuntimeSpec};
 use landscape_common::args::LAND_HOME_PATH;
 use serde_json::json;
 use tokio::process::Command;
@@ -115,15 +115,16 @@ pub(crate) async fn sh(script: &str) -> Result<(i32, String, String), String> {
 /// - `force` → 不管现有文件好坏都重下一次，用于用户怀疑内核被改坏。
 pub async fn ensure_binary(id: AppId, force: bool) -> Result<serde_json::Value, String> {
     let bin = bin_path(id);
-    if !force && bin.is_file() {
-        if let Some(v) = binary_version(id).await {
-            return Ok(json!({
-                "installed": true,
-                "skipped": true,
-                "binary": bin,
-                "version": v,
-            }));
-        }
+    if !force
+        && bin.is_file()
+        && let Some(v) = binary_version(id).await
+    {
+        return Ok(json!({
+            "installed": true,
+            "skipped": true,
+            "binary": bin,
+            "version": v,
+        }));
     }
     match id {
         AppId::Tailscale => install_tailscale(id).await,
@@ -147,8 +148,8 @@ async fn install_tailscale(id: AppId) -> Result<serde_json::Value, String> {
     let pkg_file = tmp.join(format!("tailscale_{ver}.tgz"));
 
     let dest = pkg_file.to_string_lossy().to_string();
-    let (code, _, err) = run_timeout("curl", &["-L", "--fail", "-s", "-S", "-o", &dest, &url], 300)
-        .await?;
+    let (code, _, err) =
+        run_timeout("curl", &["-L", "--fail", "-s", "-S", "-o", &dest, &url], 300).await?;
     if code != 0 {
         return Err(format!("下载失败（curl {code}）：{}", err.trim()));
     }
@@ -209,7 +210,8 @@ pub(crate) async fn binary_version(id: AppId) -> Option<String> {
 pub(crate) async fn tcp_ok(host: &str, port: u16) -> bool {
     let addr = format!("{host}:{port}");
     matches!(
-        tokio::time::timeout(Duration::from_millis(1200), tokio::net::TcpStream::connect(&addr)).await,
+        tokio::time::timeout(Duration::from_millis(1200), tokio::net::TcpStream::connect(&addr))
+            .await,
         Ok(Ok(_))
     )
 }
@@ -230,13 +232,17 @@ pub async fn status(id: AppId) -> serde_json::Value {
     let s = spec(id);
     let bin = bin_path(id);
     let installed = bin.is_file();
-    let (_, active_out, _) = run("systemctl", &["is-active", s.service])
-        .await
-        .unwrap_or((-1, String::new(), String::new()));
+    let (_, active_out, _) = run("systemctl", &["is-active", s.service]).await.unwrap_or((
+        -1,
+        String::new(),
+        String::new(),
+    ));
     let active = rt::parse_active(&active_out);
-    let (_, enabled_out, _) = run("systemctl", &["is-enabled", s.service])
-        .await
-        .unwrap_or((-1, String::new(), String::new()));
+    let (_, enabled_out, _) = run("systemctl", &["is-enabled", s.service]).await.unwrap_or((
+        -1,
+        String::new(),
+        String::new(),
+    ));
     let enabled = enabled_out.trim() == "enabled";
     let listening = match s.listen {
         Some((h, p)) => tcp_ok(h, p).await,
@@ -336,12 +342,9 @@ pub async fn disable(id: AppId) -> Result<serde_json::Value, String> {
 
 pub async fn logs(id: AppId, lines: usize) -> String {
     let n = format!("-n{lines}");
-    let (_, out, _) = run(
-        "journalctl",
-        &["-u", spec(id).service, &n, "--no-pager", "-o", "cat"],
-    )
-    .await
-    .unwrap_or((-1, String::new(), String::new()));
+    let (_, out, _) = run("journalctl", &["-u", spec(id).service, &n, "--no-pager", "-o", "cat"])
+        .await
+        .unwrap_or((-1, String::new(), String::new()));
     out
 }
 

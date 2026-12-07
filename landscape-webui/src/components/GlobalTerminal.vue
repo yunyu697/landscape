@@ -478,13 +478,13 @@ function onResizeMove(event: PointerEvent) {
           >
             <template #trigger>
               <n-button
-                  strong
-                  secondary
-                  type="default"
-                  size="tiny"
-                  circle
-                  :aria-label="t('common.settings')"
-                >
+                strong
+                secondary
+                type="default"
+                size="tiny"
+                circle
+                :aria-label="t('common.settings')"
+              >
                 <template #icon
                   ><n-icon :component="SettingsOutline"
                 /></template>
@@ -626,7 +626,8 @@ function onResizeMove(event: PointerEvent) {
   overflow: hidden;
   border: 0;
   background: var(--m3-surface-low);
-  box-shadow: 0 10px 24px color-mix(in srgb, var(--m3-on-surface) 14%, transparent);
+  box-shadow: 0 10px 24px
+    color-mix(in srgb, var(--m3-on-surface) 14%, transparent);
 }
 .terminal-dock.at-bottom {
   height: var(--dock-size);
@@ -646,7 +647,7 @@ function onResizeMove(event: PointerEvent) {
   min-height: 0;
   margin: 0 8px 8px;
   border-radius: 12px;
-  background-color: #1D1B20;
+  background-color: #1d1b20;
   overflow: hidden;
 }
 
@@ -662,7 +663,10 @@ function onResizeMove(event: PointerEvent) {
   border-bottom: 1px solid var(--m3-outline-divider) !important;
   color: var(--m3-on-surface);
   flex-shrink: 0;
-  transition: background-color .24s ease, color .24s ease, border-color .24s ease;
+  transition:
+    background-color 0.24s ease,
+    color 0.24s ease,
+    border-color 0.24s ease;
 }
 
 .at-bottom .resize-handle {

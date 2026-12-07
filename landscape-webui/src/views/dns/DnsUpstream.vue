@@ -38,7 +38,11 @@ const show_edit_modal = ref(false);
           y-gap="10"
           cols="1 600:2 1200:3 1600:3"
         >
-          <n-grid-item v-for="rule in redirect_rules" :key="rule.id" style="display: flex">
+          <n-grid-item
+            v-for="rule in redirect_rules"
+            :key="rule.id"
+            style="display: flex"
+          >
             <DnsUpstreamCard @refresh="refresh_rules()" :rule="rule">
             </DnsUpstreamCard>
           </n-grid-item>

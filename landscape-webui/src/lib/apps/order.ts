@@ -22,6 +22,9 @@ export function orderApps<T extends { name: string }>(list: readonly T[]): T[] {
     const groupA = startsWithCJK(a.name) ? 1 : 0;
     const groupB = startsWithCJK(b.name) ? 1 : 0;
     if (groupA !== groupB) return groupA - groupB;
-    return a.name.localeCompare(b.name, "zh-Hans-CN", { sensitivity: "base", numeric: true });
+    return a.name.localeCompare(b.name, "zh-Hans-CN", {
+      sensitivity: "base",
+      numeric: true,
+    });
   });
 }

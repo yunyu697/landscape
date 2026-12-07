@@ -127,7 +127,9 @@ watch(
       <div class="info-grid">
         <div class="m3-detail-cell">
           <div class="m3-detail-label">{{ t("cert.cert_name") }}</div>
-          <div class="m3-detail-value">{{ mask_display(cert.name || "-") }}</div>
+          <div class="m3-detail-value">
+            {{ mask_display(cert.name || "-") }}
+          </div>
         </div>
         <div class="m3-detail-cell">
           <div class="m3-detail-label">{{ t("cert.cert_type") }}</div>
@@ -139,11 +141,15 @@ watch(
         </div>
         <div class="m3-detail-cell">
           <div class="m3-detail-label">{{ t("cert.cert_issued_at") }}</div>
-          <div class="m3-detail-value">{{ mask_display(format_ts(cert.issued_at)) }}</div>
+          <div class="m3-detail-value">
+            {{ mask_display(format_ts(cert.issued_at)) }}
+          </div>
         </div>
         <div class="m3-detail-cell">
           <div class="m3-detail-label">{{ t("cert.cert_expires") }}</div>
-          <div class="m3-detail-value">{{ mask_display(format_ts(cert.expires_at)) }}</div>
+          <div class="m3-detail-value">
+            {{ mask_display(format_ts(cert.expires_at)) }}
+          </div>
         </div>
         <div class="m3-detail-cell">
           <div class="m3-detail-label">{{ t("cert.for_api") }}</div>
@@ -208,32 +214,48 @@ watch(
           <div v-if="parsed_info" class="info-grid">
             <div class="m3-detail-cell">
               <div class="m3-detail-label">{{ t("cert.cert_subject") }}</div>
-              <div class="m3-detail-value">{{ mask_display(parsed_info.subject || "-") }}</div>
+              <div class="m3-detail-value">
+                {{ mask_display(parsed_info.subject || "-") }}
+              </div>
             </div>
             <div class="m3-detail-cell">
               <div class="m3-detail-label">{{ t("cert.cert_issuer") }}</div>
-              <div class="m3-detail-value">{{ mask_display(parsed_info.issuer || "-") }}</div>
+              <div class="m3-detail-value">
+                {{ mask_display(parsed_info.issuer || "-") }}
+              </div>
             </div>
             <div class="m3-detail-cell">
-              <div class="m3-detail-label">{{ t("cert.cert_serial_number") }}</div>
+              <div class="m3-detail-label">
+                {{ t("cert.cert_serial_number") }}
+              </div>
               <div class="m3-detail-value m3-detail-mono">
                 {{ mask_display(parsed_info.serial_number || "-") }}
               </div>
             </div>
             <div class="m3-detail-cell">
-              <div class="m3-detail-label">{{ t("cert.cert_signature_algorithm") }}</div>
-              <div class="m3-detail-value">{{ mask_display(parsed_info.signature_algorithm || "-") }}</div>
+              <div class="m3-detail-label">
+                {{ t("cert.cert_signature_algorithm") }}
+              </div>
+              <div class="m3-detail-value">
+                {{ mask_display(parsed_info.signature_algorithm || "-") }}
+              </div>
             </div>
             <div class="m3-detail-cell">
               <div class="m3-detail-label">{{ t("cert.cert_not_before") }}</div>
-              <div class="m3-detail-value">{{ mask_display(format_ts(parsed_info.not_before)) }}</div>
+              <div class="m3-detail-value">
+                {{ mask_display(format_ts(parsed_info.not_before)) }}
+              </div>
             </div>
             <div class="m3-detail-cell">
               <div class="m3-detail-label">{{ t("cert.cert_not_after") }}</div>
-              <div class="m3-detail-value">{{ mask_display(format_ts(parsed_info.not_after)) }}</div>
+              <div class="m3-detail-value">
+                {{ mask_display(format_ts(parsed_info.not_after)) }}
+              </div>
             </div>
             <div class="m3-detail-cell wide">
-              <div class="m3-detail-label">{{ t("cert.cert_fingerprint_sha256") }}</div>
+              <div class="m3-detail-label">
+                {{ t("cert.cert_fingerprint_sha256") }}
+              </div>
               <div class="m3-detail-value m3-detail-mono fingerprint">
                 {{ mask_display(parsed_info.fingerprint_sha256 || "-") }}
               </div>

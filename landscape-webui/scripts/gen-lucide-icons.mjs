@@ -13,7 +13,10 @@ const src = JSON.parse(
 );
 
 const entries = Object.entries(src.icons)
-  .map(([role, body]) => `  ${/^[A-Za-z_$][\w$]*$/.test(role) ? role : JSON.stringify(role)}: \`${body}\`,`)
+  .map(
+    ([role, body]) =>
+      `  ${/^[A-Za-z_$][\w$]*$/.test(role) ? role : JSON.stringify(role)}: \`${body}\`,`,
+  )
   .join("\n");
 
 const out = `// 自动生成，勿手改。源：design/icons/icons.gen.json
@@ -28,4 +31,6 @@ export type IconRole = keyof typeof ICONS;
 `;
 
 writeFileSync(join(here, "..", "src", "icons", "lucide.gen.ts"), out, "utf8");
-console.log(`[ok] src/icons/lucide.gen.ts (${Object.keys(src.icons).length} roles)`);
+console.log(
+  `[ok] src/icons/lucide.gen.ts (${Object.keys(src.icons).length} roles)`,
+);

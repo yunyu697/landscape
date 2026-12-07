@@ -127,7 +127,11 @@ const role_tags = computed(() => {
 
   if (props.node.wifi_info) {
     const mode = props.node.wifi_info.wifi_type.t.toLowerCase();
-    tags.push(te(`topology.wifi_mode.${mode}`) ? t(`topology.wifi_mode.${mode}`) : props.node.wifi_info.wifi_type.t);
+    tags.push(
+      te(`topology.wifi_mode.${mode}`)
+        ? t(`topology.wifi_mode.${mode}`)
+        : props.node.wifi_info.wifi_type.t,
+    );
   } else if (props.node.dev_type) {
     tags.push(
       te(`topology.dev_type.${props.node.dev_type}`)

@@ -100,7 +100,10 @@ function change_mode(value: FlowEntryRule, index: number) {
     </template>
     <template #default="{ value, index }">
       <n-flex style="flex: 1" :wrap="false">
-        <n-button :aria-label="t('common.switch_type')" @click="change_mode(value, index)">
+        <n-button
+          :aria-label="t('common.switch_type')"
+          @click="change_mode(value, index)"
+        >
           <n-icon>
             <ChangeCatalog />
           </n-icon>

@@ -14,7 +14,7 @@
 use serde::Serialize;
 
 use crate::compile::{
-    proxy_names, remap_rule_target, split_top_level, Override, AI_GROUP, MEDIA_GROUP, PROXY_GROUP,
+    AI_GROUP, MEDIA_GROUP, Override, PROXY_GROUP, proxy_names, remap_rule_target, split_top_level,
 };
 
 /// 覆写规则版本。规则口径变化时 +1，老配置可以在界面上标「需重新覆写」。
@@ -93,9 +93,13 @@ pub fn normalize_mihomo(raw: &str) -> NormalizedImport {
                 "已覆写",
                 "管理接口只保留 unix socket，不对网络暴露。",
             )),
-            "interface-name" | "routing-mark" | "routing-mark-disable" => overrides.push(
-                override_row(&key, "已移除", "网卡绑定与路由标记由 Landscape 负责，重复设置会互相打断。"),
-            ),
+            "interface-name" | "routing-mark" | "routing-mark-disable" => {
+                overrides.push(override_row(
+                    &key,
+                    "已移除",
+                    "网卡绑定与路由标记由 Landscape 负责，重复设置会互相打断。",
+                ))
+            }
             "proxy-groups" => overrides.push(override_row(
                 "proxy-groups",
                 "已替换",
@@ -131,7 +135,9 @@ pub fn normalize_mihomo(raw: &str) -> NormalizedImport {
 
     let mut out = String::new();
     out.push_str(&format!("# Landscape 覆写件 · schema {IMPORT_SCHEMA}\n"));
-    out.push_str("# 原件另存为 origin.yaml；以下为导入时已完成的覆写，之后直接用这份，不再重算。\n");
+    out.push_str(
+        "# 原件另存为 origin.yaml；以下为导入时已完成的覆写，之后直接用这份，不再重算。\n",
+    );
     for o in &overrides {
         out.push_str(&format!("#   - {} {}：{}\n", o.field, o.action, o.reason));
     }
@@ -175,8 +181,8 @@ pub fn normalize_mihomo(raw: &str) -> NormalizedImport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{ImportedConfig, MihomoProfile};
     use crate::compile::compile_mihomo;
+    use crate::model::{ImportedConfig, MihomoProfile};
 
     const RAW: &str = r#"mixed-port: 7890
 allow-lan: true
@@ -202,18 +208,19 @@ rules:
 "#;
 
     fn profile_with(raw: &str) -> MihomoProfile {
-        let mut p = MihomoProfile::default();
-        p.imports = vec![ImportedConfig {
-            id: "c1".into(),
-            source_name: "t".into(),
-            raw: raw.to_string(),
-            imported_at: 0,
-            source: "file".into(),
-            schema: 1,
-            overwrite_count: 0,
-        }];
-        p.active_import = Some("c1".into());
-        p
+        MihomoProfile {
+            imports: vec![ImportedConfig {
+                id: "c1".into(),
+                source_name: "t".into(),
+                raw: raw.to_string(),
+                imported_at: 0,
+                source: "file".into(),
+                schema: 1,
+                overwrite_count: 0,
+            }],
+            active_import: Some("c1".into()),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -229,10 +236,7 @@ rules:
     fn normalize_is_idempotent() {
         // 头部的覆写记录只在第一次有，正文必须一模一样
         fn body(s: &str) -> String {
-            s.lines()
-                .filter(|l| !l.trim_start().starts_with('#'))
-                .collect::<Vec<_>>()
-                .join("\n")
+            s.lines().filter(|l| !l.trim_start().starts_with('#')).collect::<Vec<_>>().join("\n")
         }
         let once = normalize_mihomo(RAW).effective;
         let twice = normalize_mihomo(&once).effective;

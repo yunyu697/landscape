@@ -45,8 +45,10 @@ export default {
     stopped: "Docker service is not running",
     failed: "Docker service failed. Check the system log.",
     running: "Docker service is running",
-    container_error: "Failed to load containers. The Docker client is unavailable.",
-    client_only: "Docker is running, but the client is unavailable (missing CLI or socket permission)",
+    container_error:
+      "Failed to load containers. The Docker client is unavailable.",
+    client_only:
+      "Docker is running, but the client is unavailable (missing CLI or socket permission)",
   },
   docker_image: {
     history_tasks: "History Tasks",
