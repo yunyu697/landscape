@@ -32,6 +32,7 @@ export default {
   "self-monitor-memory": "Self-Monitor - Memory",
   "ipv6-pd": "Upstream PD Prefix",
   "lan-devices": "IP Allocation",
+  "egress-scopes": "Egress & Failover",
   routes: "Route Tables (Experimental)",
   "mac-binding": "Devices",
   domains: "Domains & Certificates",

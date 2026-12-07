@@ -1,0 +1,823 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
+
+import {
+  get_app_wirings,
+  get_failover_events,
+  get_scopes,
+  type AppWiring,
+  type EgressScope,
+  type FailoverEvent,
+} from "@/api/wiring";
+
+type TagType = "default" | "success" | "warning" | "error" | "info";
+type HealthState = "ok" | "partial" | "down" | "unknown";
+
+const { t, te } = useI18n();
+
+const loading = ref(true);
+const error = ref("");
+const wirings = ref<AppWiring[]>([]);
+const scopes = ref<EgressScope[]>([]);
+const events = ref<FailoverEvent[]>([]);
+const updatedAt = ref<number | null>(null);
+
+let timer: number | null = null;
+
+async function load(silent = false) {
+  if (!silent) loading.value = true;
+  error.value = "";
+  try {
+    const [nextWirings, nextScopes] = await Promise.all([
+      get_app_wirings(),
+      get_scopes(),
+    ]);
+    wirings.value = nextWirings;
+    scopes.value = nextScopes;
+    events.value = await get_failover_events(nextScopes[0]?.scope_id, 80);
+    updatedAt.value = Date.now();
+  } catch (e: any) {
+    error.value = e?.response?.data?.message ?? e?.message ?? String(e);
+  } finally {
+    if (!silent) loading.value = false;
+  }
+}
+
+onMounted(() => {
+  load();
+  // 只读页没有操作入口，靠轮询跟上面板里的切换；静默刷新，不闪 spinner。
+  timer = window.setInterval(() => load(true), 15000);
+});
+
+onBeforeUnmount(() => {
+  if (timer) window.clearInterval(timer);
+});
+
+const firstScope = computed<EgressScope | null>(() => scopes.value[0] ?? null);
+
+const wiringMap = computed<Record<string, AppWiring>>(() => {
+  const map: Record<string, AppWiring> = {};
+  for (const w of wirings.value) map[w.wiring_id] = w;
+  return map;
+});
+
+function egressLabel(id?: string | null): string {
+  if (!id) return t("wiring.none");
+  const w = wiringMap.value[id];
+  return w
+    ? `${w.app_id} · ${w.iface_name ?? w.wiring_id.slice(0, 8)}`
+    : id.slice(0, 8);
+}
+
+function scopeLabel(scope: EgressScope): string {
+  const key = `wiring.scope_kind_${scope.scope_kind}`;
+  return te(key) ? t(key) : scope.scope_kind;
+}
+
+function stateLabel(state?: string | null): string {
+  const key = `wiring.state_${state ?? "unknown"}`;
+  return te(key) ? t(key) : t("wiring.state_unknown");
+}
+
+function policyLabel(policy?: string | null): string {
+  const key = `wiring.policy_${policy ?? "manual"}`;
+  return te(key) ? t(key) : (policy ?? "-");
+}
+
+function ipv6Label(policy?: string | null): string {
+  const key = `wiring.ipv6_${policy ?? "direct"}`;
+  return te(key) ? t(key) : (policy ?? "-");
+}
+
+function fallbackLabel(action?: string | null): string {
+  const key = `wiring.fallback_${action ?? "direct"}`;
+  return te(key) ? t(key) : (action ?? "-");
+}
+
+function flowStateLabel(state?: string | null): string {
+  const key = `wiring.flow_${state ?? "disabled"}`;
+  return te(key) ? t(key) : (state ?? "-");
+}
+
+function flowTone(state?: string | null): TagType {
+  if (state === "active") return "success";
+  if (state === "failed") return "error";
+  if (state === "pending") return "warning";
+  return "default";
+}
+
+function stateTone(state?: string | null): TagType {
+  if (state === "normal") return "success";
+  if (state === "standby_active" || state === "flapping") return "warning";
+  if (state === "both_down") return "error";
+  if (state === "manual_hold") return "info";
+  return "default";
+}
+
+function healthOf(w: AppWiring): HealthState {
+  const h = w.health_json;
+  if (!h || h.checked_at == null) return "unknown";
+  const checks = [h.process_alive, h.mixed_port_ok, h.tun_present].filter(
+    (v): v is boolean => typeof v === "boolean",
+  );
+  if (checks.length === 0) return "unknown";
+  if (checks.every(Boolean)) return "ok";
+  if (checks.some(Boolean)) return "partial";
+  return "down";
+}
+
+function healthTone(w: AppWiring): TagType {
+  const state = healthOf(w);
+  if (state === "ok") return "success";
+  if (state === "partial") return "warning";
+  if (state === "down") return "error";
+  return "default";
+}
+
+function healthLabel(w: AppWiring): string {
+  return t(`wiring.health_${healthOf(w)}`);
+}
+
+function healthFacts(
+  w: AppWiring,
+): { key: string; label: string; ok: boolean }[] {
+  const h = w.health_json;
+  if (!h) return [];
+  const facts: { key: string; label: string; ok: boolean }[] = [];
+  if (typeof h.process_alive === "boolean") {
+    facts.push({
+      key: "process",
+      label: t("wiring.process"),
+      ok: h.process_alive,
+    });
+  }
+  if (typeof h.tun_present === "boolean") {
+    facts.push({ key: "tun", label: t("wiring.tun"), ok: h.tun_present });
+  }
+  if (typeof h.mixed_port_ok === "boolean") {
+    facts.push({ key: "mixed", label: t("wiring.mixed"), ok: h.mixed_port_ok });
+  }
+  return facts;
+}
+
+function eventLabel(type: string): string {
+  const key = `wiring.event_${type}`;
+  return te(key) ? t(key) : t("wiring.event_unknown");
+}
+
+function eventTone(type: string): TagType {
+  if (type === "both_down" || type === "failover_locked") return "error";
+  if (
+    type === "auto_failover" ||
+    type === "standby_attach" ||
+    type === "recovery"
+  ) {
+    return "warning";
+  }
+  if (
+    type === "auto_failback" ||
+    type === "failback" ||
+    type === "manual_switch" ||
+    type === "auto_recover"
+  ) {
+    return "info";
+  }
+  return "default";
+}
+
+function reasonLabel(reason?: string | null): string {
+  if (!reason) return "-";
+  const key = `wiring.reason_${reason}`;
+  return te(key) ? t(key) : reason;
+}
+
+function actorLabel(actor?: string | null): string {
+  const key = `wiring.actor_${actor ?? "system"}`;
+  return te(key) ? t(key) : (actor ?? "-");
+}
+
+function formatTime(ts?: number | null): string {
+  if (!ts) return "-";
+  return new Date(ts * 1000).toLocaleString();
+}
+
+const recentEvents = computed(() =>
+  events.value
+    .filter((e) => e.event_type !== "system_flow_publish")
+    .slice(0, 24),
+);
+
+const updatedText = computed(() =>
+  updatedAt.value ? new Date(updatedAt.value).toLocaleTimeString() : "",
+);
+</script>
+
+<template>
+  <n-flex vertical class="egress-page">
+    <div class="egress-hero">
+      <div class="egress-intro">
+        <n-flex align="center" :size="8">
+          <h2>{{ t("wiring.title") }}</h2>
+          <n-tag size="small" :bordered="false">{{
+            t("wiring.readonly")
+          }}</n-tag>
+        </n-flex>
+        <p>{{ t("wiring.subtitle") }}</p>
+      </div>
+      <div class="egress-meta">
+        <span v-if="updatedText">{{
+          t("wiring.updated", { time: updatedText })
+        }}</span>
+        <n-button size="small" :loading="loading" @click="load()">
+          {{ t("common.refresh") }}
+        </n-button>
+      </div>
+    </div>
+
+    <n-alert v-if="error" type="error" :title="t('wiring.error')">
+      <n-flex align="center" justify="space-between" :size="12">
+        <span class="egress-error-text">{{ error }}</span>
+        <n-button size="tiny" @click="load()">{{ t("wiring.retry") }}</n-button>
+      </n-flex>
+    </n-alert>
+
+    <n-spin :show="loading" :description="t('wiring.loading')">
+      <n-empty
+        v-if="!loading && scopes.length === 0 && wirings.length === 0"
+        :description="t('wiring.empty')"
+        class="egress-empty"
+      />
+
+      <n-flex v-else vertical :size="16">
+        <n-grid cols="2 760:4" x-gap="12" y-gap="12">
+          <n-grid-item>
+            <n-card size="small" class="metric-card">
+              <div class="metric-label">{{ t("wiring.state") }}</div>
+              <div class="metric-value">
+                <n-tag
+                  :type="stateTone(firstScope?.state)"
+                  :bordered="false"
+                  size="small"
+                >
+                  {{ stateLabel(firstScope?.state) }}
+                </n-tag>
+              </div>
+              <div class="metric-sub">
+                {{ reasonLabel(firstScope?.last_reason) }}
+              </div>
+            </n-card>
+          </n-grid-item>
+
+          <n-grid-item>
+            <n-card size="small" class="metric-card">
+              <div class="metric-label">{{ t("wiring.active") }}</div>
+              <div class="metric-value">
+                {{ egressLabel(firstScope?.active_egress) }}
+              </div>
+              <div class="metric-sub">
+                {{ t("wiring.revision") }}
+                {{ firstScope?.system_flow?.compiled_revision ?? "-" }}
+              </div>
+            </n-card>
+          </n-grid-item>
+
+          <n-grid-item>
+            <n-card size="small" class="metric-card">
+              <div class="metric-label">{{ t("wiring.standby") }}</div>
+              <div class="metric-value">
+                {{ egressLabel(firstScope?.standby_egress) }}
+              </div>
+              <div class="metric-sub">
+                {{ policyLabel(firstScope?.failover_policy) }}
+              </div>
+            </n-card>
+          </n-grid-item>
+
+          <n-grid-item>
+            <n-card size="small" class="metric-card">
+              <div class="metric-label">{{ t("wiring.switch_budget") }}</div>
+              <div class="metric-value">
+                {{
+                  t("wiring.budget_value", {
+                    n: firstScope?.switch_count_1h ?? 0,
+                  })
+                }}
+              </div>
+              <div class="metric-sub">
+                {{ t("wiring.last_switch") }}:
+                {{ formatTime(firstScope?.last_switch_at) }}
+              </div>
+            </n-card>
+          </n-grid-item>
+        </n-grid>
+
+        <n-grid cols="1 980:2" x-gap="16" y-gap="16">
+          <n-grid-item>
+            <n-card class="m3-detail-card egress-card">
+              <template #header>
+                <div class="section-title">
+                  <strong>{{ t("wiring.scopes") }}</strong>
+                  <span class="section-hint">{{ scopes.length }}</span>
+                </div>
+              </template>
+
+              <n-empty
+                v-if="scopes.length === 0"
+                :description="t('wiring.empty')"
+                class="section-empty"
+              />
+              <template v-else>
+                <div
+                  v-for="scope in scopes"
+                  :key="scope.scope_id"
+                  class="scope-row"
+                >
+                  <div class="scope-head">
+                    <div>
+                      <div class="scope-name">{{ scopeLabel(scope) }}</div>
+                      <div class="mono">{{ scope.scope_id }}</div>
+                    </div>
+                    <n-tag
+                      :type="stateTone(scope.state)"
+                      :bordered="false"
+                      size="small"
+                    >
+                      {{ stateLabel(scope.state) }}
+                    </n-tag>
+                  </div>
+
+                  <div class="scope-path">
+                    <div class="path-cell">
+                      <div class="path-k">{{ t("wiring.primary") }}</div>
+                      <div class="path-v">
+                        {{ egressLabel(scope.preferred_primary_egress) }}
+                      </div>
+                    </div>
+                    <div class="path-cell">
+                      <div class="path-k">{{ t("wiring.standby") }}</div>
+                      <div class="path-v">
+                        {{ egressLabel(scope.standby_egress) }}
+                      </div>
+                    </div>
+                    <div class="path-cell">
+                      <div class="path-k">{{ t("wiring.active") }}</div>
+                      <div class="path-v">
+                        {{ egressLabel(scope.active_egress) }}
+                      </div>
+                    </div>
+                  </div>
+
+                  <dl class="scope-facts">
+                    <div>
+                      <dt>{{ t("wiring.flow_state") }}</dt>
+                      <dd>
+                        <n-tag
+                          :type="flowTone(scope.system_flow?.state)"
+                          :bordered="false"
+                          size="tiny"
+                        >
+                          {{ flowStateLabel(scope.system_flow?.state) }}
+                        </n-tag>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{{ t("wiring.revision") }}</dt>
+                      <dd>{{ scope.system_flow?.compiled_revision ?? "-" }}</dd>
+                    </div>
+                    <div>
+                      <dt>{{ t("wiring.fallback") }}</dt>
+                      <dd>
+                        {{ fallbackLabel(scope.system_flow?.fallback_action) }}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{{ t("wiring.policy") }}</dt>
+                      <dd>{{ policyLabel(scope.failover_policy) }}</dd>
+                    </div>
+                    <div>
+                      <dt>{{ t("wiring.ipv6_policy") }}</dt>
+                      <dd>{{ ipv6Label(scope.ipv6_policy) }}</dd>
+                    </div>
+                    <div>
+                      <dt>{{ t("wiring.maintenance") }}</dt>
+                      <dd>
+                        {{
+                          scope.maintenance
+                            ? t("wiring.maintenance_on")
+                            : t("wiring.maintenance_off")
+                        }}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div v-if="scope.system_flow?.last_error" class="flow-error">
+                    {{ t("wiring.flow_error") }}:
+                    {{ scope.system_flow.last_error }}
+                  </div>
+                </div>
+              </template>
+            </n-card>
+          </n-grid-item>
+
+          <n-grid-item>
+            <n-card class="m3-detail-card egress-card">
+              <template #header>
+                <div class="section-title">
+                  <strong>{{ t("wiring.wirings") }}</strong>
+                  <span class="section-hint">{{ wirings.length }}</span>
+                </div>
+              </template>
+
+              <n-empty
+                v-if="wirings.length === 0"
+                :description="t('wiring.empty')"
+                class="section-empty"
+              />
+              <template v-else>
+                <div
+                  v-for="wiring in wirings"
+                  :key="wiring.wiring_id"
+                  class="wiring-row"
+                >
+                  <div class="wiring-head">
+                    <div>
+                      <div class="wiring-name">{{ wiring.app_id }}</div>
+                      <div class="mono">
+                        {{ wiring.iface_name ?? wiring.wiring_id }}
+                      </div>
+                    </div>
+                    <n-tag
+                      :type="healthTone(wiring)"
+                      :bordered="false"
+                      size="small"
+                    >
+                      {{ healthLabel(wiring) }}
+                    </n-tag>
+                  </div>
+
+                  <div class="wiring-facts">
+                    <span>{{ wiring.subnet ?? "-" }}</span>
+                    <span>
+                      {{ t("wiring.mixed") }} :{{ wiring.mixed_port ?? "-" }}
+                    </span>
+                    <span v-if="wiring.last_ifindex !== null">
+                      ifindex {{ wiring.last_ifindex }}
+                    </span>
+                  </div>
+
+                  <div class="health-facts">
+                    <n-tag
+                      v-for="fact in healthFacts(wiring)"
+                      :key="fact.key"
+                      size="tiny"
+                      :bordered="false"
+                      :type="fact.ok ? 'success' : 'error'"
+                    >
+                      {{ fact.label }}
+                    </n-tag>
+                  </div>
+                </div>
+              </template>
+            </n-card>
+          </n-grid-item>
+        </n-grid>
+
+        <n-card class="m3-detail-card egress-card">
+          <template #header>
+            <div class="section-title">
+              <strong>{{ t("wiring.events") }}</strong>
+              <span class="section-hint">
+                {{ t("wiring.events_note", { n: recentEvents.length }) }}
+              </span>
+            </div>
+          </template>
+
+          <n-empty
+            v-if="recentEvents.length === 0"
+            :description="t('wiring.event_empty')"
+            class="section-empty"
+          />
+          <div v-else class="event-list">
+            <div
+              v-for="event in recentEvents"
+              :key="event.event_id"
+              class="event-row"
+            >
+              <div class="event-time">{{ formatTime(event.occurred_at) }}</div>
+              <div class="event-body">
+                <div class="event-head">
+                  <n-tag
+                    :type="eventTone(event.event_type)"
+                    :bordered="false"
+                    size="small"
+                  >
+                    {{ eventLabel(event.event_type) }}
+                  </n-tag>
+                  <span class="event-reason">{{
+                    reasonLabel(event.reason)
+                  }}</span>
+                  <n-tag
+                    v-if="event.result !== 'success'"
+                    type="error"
+                    size="tiny"
+                  >
+                    {{ t("wiring.result_failure") }}
+                  </n-tag>
+                </div>
+                <div class="event-path">
+                  <span>{{ egressLabel(event.from_egress) }}</span>
+                  <span class="event-sep" aria-hidden="true"></span>
+                  <span>{{ egressLabel(event.to_egress) }}</span>
+                </div>
+              </div>
+              <div class="event-actor">{{ actorLabel(event.actor) }}</div>
+            </div>
+          </div>
+        </n-card>
+      </n-flex>
+    </n-spin>
+  </n-flex>
+</template>
+
+<style scoped>
+.egress-page {
+  gap: 16px;
+  padding-bottom: 24px;
+}
+
+.egress-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.egress-intro h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.egress-intro p {
+  margin: 6px 0 0;
+  max-width: 760px;
+  color: var(--n-text-color-3);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.egress-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--n-text-color-3);
+  font-size: 12px;
+}
+
+.egress-error-text {
+  overflow-wrap: anywhere;
+}
+
+.egress-empty {
+  padding: 56px 0;
+}
+
+.metric-card {
+  height: 100%;
+}
+
+.metric-label {
+  color: var(--n-text-color-3);
+  font-size: 12px;
+}
+
+.metric-value {
+  margin-top: 6px;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.metric-sub {
+  margin-top: 4px;
+  color: var(--n-text-color-3);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.egress-card {
+  height: 100%;
+}
+
+.section-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.section-title strong {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.section-hint {
+  color: var(--n-text-color-3);
+  font-size: 12px;
+  text-align: right;
+}
+
+.section-empty {
+  padding: 28px 0;
+}
+
+.scope-row + .scope-row,
+.wiring-row + .wiring-row {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--n-border-color);
+}
+
+.scope-head,
+.wiring-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.scope-name,
+.wiring-name {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.mono {
+  margin-top: 2px;
+  color: var(--n-text-color-3);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.scope-path {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.path-cell {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--n-color-embedded);
+  min-width: 0;
+}
+
+.path-k {
+  color: var(--n-text-color-3);
+  font-size: 11px;
+}
+
+.path-v {
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.scope-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 18px;
+  margin: 14px 0 0;
+}
+
+.scope-facts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--n-border-color);
+  font-size: 12px;
+  min-width: 0;
+}
+
+.scope-facts dt {
+  color: var(--n-text-color-3);
+  flex: none;
+}
+
+.scope-facts dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.flow-error {
+  margin-top: 10px;
+  color: var(--n-text-color-3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.wiring-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 10px;
+  color: var(--n-text-color-3);
+  font-size: 12px;
+}
+
+.health-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.event-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.event-row {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr) 68px;
+  gap: 14px;
+  padding: 10px 0;
+  border-top: 1px solid var(--n-border-color);
+  align-items: start;
+}
+
+.event-row:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.event-time {
+  color: var(--n-text-color-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.event-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.event-reason {
+  color: var(--n-text-color-3);
+  font-size: 12px;
+}
+
+.event-path {
+  display: flex;
+  align-items: center;
+  margin-top: 5px;
+  color: var(--n-text-color-3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.event-sep {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 1px;
+  margin: 0 7px;
+  background: var(--n-border-color);
+}
+
+.event-actor {
+  color: var(--n-text-color-3);
+  font-size: 12px;
+  text-align: right;
+}
+
+@media (max-width: 760px) {
+  .scope-path,
+  .scope-facts {
+    grid-template-columns: 1fr;
+  }
+
+  .event-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .event-actor {
+    text-align: left;
+  }
+}
+</style>

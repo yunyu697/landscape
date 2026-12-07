@@ -44,6 +44,7 @@ import sysinfoUi from "./sysinfo/index";
 import terminalUi from "./terminal/index";
 import topologyUi from "./topology/index";
 import wifiUi from "./wifi/index";
+import wiringUi from "./wiring/index";
 
 import authErr from "./error/auth";
 import configErr from "./error/config";
@@ -80,6 +81,7 @@ export default {
   terminal: terminalUi,
   topology: topologyUi,
   wifi: wifiUi,
+  wiring: wiringUi,
   // "metric" is a cross-cutting concern for metrics display pages.
   // DNS metrics here display query analytics, not DNS feature configuration.
   metric: {

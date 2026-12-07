@@ -50,6 +50,7 @@ export const navigation: NavigationItem[] = [
     iconRole: "network",
     children: [
       { name: "routes.lan-devices" },
+      { name: "routes.egress-scopes" },
       { name: "routes.routes" },
       { name: "routes.ipv6-pd" },
     ],

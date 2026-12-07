@@ -449,6 +449,14 @@ scope_ownership 1 ── N failover_event
 - 备用应用：备用 · 待命
 - 未分配应用：未接入范围
 
+### 8.1 Phase 4 只读页（已落地）
+
+- 路由：`/network/egress`，导航“网络状态 → 出口与双活”。
+- 数据源：`GET /api/v1/app-wirings`、`GET /api/v1/scopes`、`GET /api/v1/failover-events?scope_id=&limit=`。
+- 默认面：四个 KPI（状态、当前出口、备用出口、1 小时切换预算）、Scope 主备与 Flow 事实、应用接线健康、最近 24 条非 `system_flow_publish` 事件。
+- 约束：无任何写按钮；15 秒静默轮询；读取失败显示错误与重试，不隐藏旧快照。
+- 事件默认过滤例行 `system_flow_publish`，避免每条健康刷新淹没真实切换。
+
 ## 9. 验收
 
 - 未知应用返回 422。

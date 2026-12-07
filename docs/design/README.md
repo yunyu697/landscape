@@ -1,13 +1,13 @@
 # Landscape 应用接线与故障接管设计
 
-- 状态：v1.7（Phase 1/2 已实现；Phase 3 自动切备与 `both_down`、Phase 5 sing-box TUN 与 Reality 节点已落地；Phase 3.5 部分；Phase 4/6 未开始）
-- 最后更新：2026-12-07
+- 状态：v1.8（Phase 1/2 已实现；Phase 3 自动切备与 `both_down`、Phase 5 sing-box TUN 与 Reality 节点、Phase 4 只读页已落地；Phase 3.5 部分；Phase 6 未开始）
+- 最后更新：2026-12-08
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
-- 适用分支：`main`（已含 PR #6 合并提交 `d0880d1d`）
+- 适用分支：`main`（已含 PR #7 合并提交 `e66c6f1f`）
 
 ## 当前状态（唯一状态入口）
 
-最后核对：2026-12-07 23:45（Reality 真实节点验收后）；`main` 已含 `d0880d1d`；220 运行二进制 `2cf03e34`。
+最后核对：2026-12-08 00:32（Phase 4 只读页与重启保持备位验收后）；`main` 已含 `e66c6f1f`；220 运行二进制 `961e20c0`。
 
 | 阶段 | 状态 | 已落地 | 缺口 / 边界 | 证据 |
 |---|---|---|---|---|
@@ -15,11 +15,11 @@
 | Phase 2 SystemFlow 与应用 TUN 默认 LAN | 已实现（核心） | preview/publish、`lan_default_redirect`、手动 switch/failback/takeover、重启保持 | `app_stop` / `app_uninstall` 未接 quiesce；非面板 stop 依赖健康循环兜底 | [phase-2-system-flow.md](phase-2-system-flow.md)；220 `3cb84d4b` |
 | Phase 3 Scope 状态机与自动故障转移 | 部分（自动切备、`both_down` 与备挂自动回主已落地） | 手动 switch / failback / takeover / reset-flapping；`normal`、`standby_active`、`manual_hold`、`flapping`、`both_down`；10 秒硬健康轮询，连续 2 次失败自动切备；`standby_active` 下备挂且主健康时自动回主；`both_down` 撤 LAN 默认 map 并直连，主优先自动恢复；恢复绕过冷却与 1 小时上限并重置预算；1 小时 3 次上限持久化 `flapping` | 主动探测、每轮 active 的 `proxy_ready` 判定、`fallback_action=drop` 的真实丢包目标未实现 | [scope-failover.md](scope-failover.md)；220 双停后 map 0、起主后 14 秒恢复；备挂后自动回主 |
 | Phase 3.5 更新维护作业 | 部分（主体已落地） | `update_jobs` 三入口、阶段迁移、`reconcile`、220 作业矩阵 | `update_scope_actions` 无写入路径；scope 级 `switch_to_standby` / `fallback_direct` / `fallback_drop` 未接 | [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) Step 1–8；`update_scope_actions=0` |
-| Phase 4 UI 只读展示 | 未开始 | sing-box 能力位 `tun=true`，应用抽屉可显示 TUN 开关 | 应用 TUN、接线、Scope、事件时间线均未进前端 | 前端没有 `app-wirings` / `scopes` 消费 |
+| Phase 4 UI 只读展示 | 部分（只读页已落地） | `/network/egress`「出口与双活」：当前状态/当前出口/备用/1 小时预算 KPI，Scope 主备与 Flow 事实，应用接线健康，最近 24 条切换事件；15 秒静默轮询；无写入口 | 事件“显示全部”开关、应用 TUN 独立详情页、拓扑图未做 | `landscape-webui/src/views/status/EgressScopes.vue`；220 `961e20c0` 1440/390 明暗四图无横向溢出 |
 | Phase 5 sing-box TUN 双活 | 已实现（核心） | `landscape-tun2` / `198.19.0.1/30` TUN 入站；sing-box wiring 回填与 chain-0；`POST /scopes/{id}/standby` 挂备；健康循环自动切备；`both_down` 直连兜底与主优先恢复；面板 stop/disable/uninstall 撤销 sing-box 数据面；VLESS/Trojan Reality 节点链接与 TCP 传输编译；220 用真实 Reality 节点跑通 LAN → TUN → 代理出网与切备 | `fallback_action=drop` 的丢包语义未收口 | `main`（含 PR #6）；220 `2cf03e34` |
 | Phase 6 全应用能力清单 | 未开始 | — | manifest 引擎与新应用接入检查 | 后端能力仍为硬编码 |
 
-一句话：当前可用的是 **mihomo / sing-box 双出口 + Phase 2 LAN 默认 + Phase 3 自动切备 + `both_down` 直连兜底与主优先恢复**；主出口硬故障会切到已挂载的 sing-box，主备双挂时撤 LAN 默认回到直连，任一出口恢复后按主优先自动重发；主动探测、`drop` 兜底和 UI 观测未做。
+一句话：当前可用的是 **mihomo / sing-box 双出口 + Phase 2 LAN 默认 + Phase 3 自动切备 + `both_down` 直连兜底与主优先恢复 + Phase 4 只读观测页**；主出口硬故障会切到已挂载的 sing-box，主备双挂时撤 LAN 默认回到直连，任一出口恢复后按主优先自动重发；主动探测、`drop` 兜底和拓扑图未做。
 
 文档约定：
 
@@ -139,7 +139,7 @@ Landscape 的目标是“应用之外零配置”：
 | Phase 2 | SystemFlow 发布、应用 TUN 默认 LAN、switch/failback/takeover | 已实现（核心） | 已满足 LAN 切 TUN、重启不丢默认、非 mihomo chain-0 拒绝；`stop` / `uninstall` 的 quiesce 仍缺 |
 | Phase 3 | Scope 状态机、故障判定、自动 failover 与事件 | 部分（自动切备与 `both_down` 已落地） | 硬健康自动切备、`both_down` 直连/恢复、flapping 锁定已满足；主动探测、`drop` 兜底未实现 |
 | Phase 3.5 | 更新维护接管、作业落库、地址边界与 IPv6 策略 | 部分（主体） | 三入口与 `reconcile` 已满足；`update_scope_actions` 与 scope 级 quiesce 未接 |
-| Phase 4 | UI 只读展示、状态标签、事件时间线 | 未开始 | 应用 TUN 尚不可见、不可跳转 |
+| Phase 4 | UI 只读展示、状态标签、事件时间线 | 部分（只读页） | 已满足 KPI、Scope、接线与事件时间线只读展示；应用 TUN 独立详情、拓扑图与事件全量开关未做 |
 | Phase 5 | sing-box TUN 接入 | 已实现（核心） | TUN、主备、自动切备、failback、`both_down`、面板 stop 数据面清理与 Reality 真实节点已在 220 验收；`drop` 语义未收口 |
 | Phase 6 | 全应用能力清单 | 未开始 | 尚无 manifest 引擎，非代理应用接入检查未落地 |
 
@@ -216,3 +216,6 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-07 | PR #6 五项检查全 pass（rust-check 5m40s、config-cli-e2e 4m26s、c-format 5m20s、frontend-format 35s、rust-format 15s），合并进 `main@d0880d1d` |
 | 2026-12-07 | 补 VLESS/Trojan Reality 节点链接：保留 `pbk`/`sid`/`fp`，sing-box 生成 `tls.reality` + `tls.utls`；TCP 不再写非法 `transport.type=tcp` |
 | 2026-12-07 | 220 用真实 VLESS Reality 节点验收：面板保存 profile 后 mixed 7892 出口 IP 为节点；LAN 命名空间经 map → TUN2 出网；停 mihomo 自动切 sing-box 后仍真实出网，主恢复后 failback |
+| 2026-12-07 | PR #7 五项检查全 pass，Reality 节点链接合并进 `main@e66c6f1f` |
+| 2026-12-08 | Phase 4 只读页落地：`/network/egress` 聚合 KPI、Scope、应用接线与切换时间线；只读、15 秒轮询；220 1440/390 明暗四图无横向溢出 |
+| 2026-12-08 | 修复接线 reconcile 重置 scope：面板重启不再把 `standby_active` 改回 primary，也不覆盖 `last_reason`；220 切备后重启仍为 sing-box active，220 二进制 `961e20c0` |
