@@ -3,7 +3,7 @@
 > **唯一进度入口。** 阶段状态、做完的条目、剩余项、最近流水都只写这里；各设计文档只留契约与结论，不再追加实施过程。
 > 契约与验收标准仍在 [README.md](README.md) 的“当前状态”表与各专题文档。
 
-最后更新：2026-12-08 19:40（`main@d1585789`）
+最后更新：2026-12-08 21:25（`main` 见提交记录；220 现役产物 `38c81450`）
 
 ## 1. 阶段状态
 
@@ -17,7 +17,7 @@
 | Phase 5 sing-box TUN 双活 | ✅ 已实现（核心） | `landscape-tun2`、wiring 回填、挂备、自动切备、stop 撤数据面、Reality 节点链路 | 无 |
 | Phase 6 全应用能力清单 | ⬜ 未开始 | — | manifest 引擎、新应用接入检查 |
 
-工程门禁：✅ `fmt` + workspace 级 `clippy --all-targets -D warnings` 已进 CI（PR #18）；✅ 220 跑官方 CLI 产物（当前 `34ca20c0`，63,010,976 B）。
+工程门禁：✅ `fmt` + workspace 级 `clippy --all-targets -D warnings` 已进 CI（PR #18）；✅ 220 跑官方 CLI 产物（当前 `38c81450`，63,012,512 B）。
 
 ## 2. 已完成（按轮次，只记结论）
 
@@ -26,30 +26,31 @@
 | 2026-12-08 | Phase 3.5 维护接管八块收口：`fallback_drop` 真实断网、路由器自身地址 v4/v6 白名单、切备成功自动回切、窗口内重启不再改写 scope、`AutoFailback` 失败分支 + `last_reason`、出口页提示 | 台账 GW-40～47 |
 | 2026-12-08 | v6 豁免端到端：数据面 S0–S4 A/B + 真实 `upload` 窗口控制面（`allow_v6` 写 `fd00:0:0:1::1`、ALLOW/DROP 双向命中） | 台账 GW-47 / DP-99 / DP-100 / DT-476 |
 | 2026-12-08 | CI 升为 workspace 级 `clippy --all-targets`，修 3 处测试 lint，PR #18 → `main@55cc76d3` | 台账 DT-483 / WT-98 |
-| 2026-12-08 | 多 scope 核查：判为**实施项**（三条断点：无建入口 / 全 LAN CIDR / `flow_id=0` 单槽），默认 scope 未受扰动 | 台账 DP-101；本页 §3 |
+| 2026-12-08 | 多 scope 核查：判为**实施项**（三条断点：无建入口 / 全 LAN CIDR / `flow_id=0` 单槽），默认 scope 未受扰动 | 台账 DP-101 |
+| 2026-12-08 | 发布失败回滚修复：真因是 `Model → ActiveModel` 转换后只有显式赋值的列进 SET，回滚只写了 `updated_at` 却报成功；改逐列快照写回，事件 `restored` 记实际结果，220 实测切备 409 后行回到 `mihomo/normal/v1` | 台账 DT-484 / DT-486 |
+| 2026-12-08 | 补 DB 级单测基座（`sqlite::memory` + 逐列 DDL）：webserver 单测 75 passed，覆盖“整行回滚生效”与“零行必须报 false” | 本页 §5；台账 DT-486 |
 
 ## 3. 剩余项（按优先级）
 
 | # | 项 | 性质 | 下一步动作 |
 |---|---|---|---|
-| 1 | 发布失败未回滚 scope 行（事件写 `restored:true`，行仍 `standby_active`/v2） | 缺陷（待定位） | 补单测「publish 返回 Err 时 scope 行回到 `old`」+ 核对 `affected_rows`；台账 DT-484 |
-| 2 | 多 scope 能力 | 实施项 | ①建 scope 入口（含 `422 E_SCOPE_OVERLAP`）②按 scope 收窄 CIDR ③`flow_id` 按 scope 分配；之后才跑矩阵；台账 DP-101 |
-| 3 | `app_stop` / `app_uninstall` 接 quiesce | 缺口 | 与 Phase 3 主动探测一并排 |
-| 4 | 主动探测 / 每轮 `proxy_ready` | 缺口 | Phase 3 收尾项 |
-| 5 | Phase 4 事件“显示全部”/TUN 详情/拓扑 | 缺口 | UI 轮次 |
-| 6 | Phase 6 manifest 引擎 | 未开始 | — |
-| 7 | 220 历史备份与旧脚本清理 | 卫生 | 矩阵类验收不再依赖后再删（当前留 `bak-v6arr-*` 两份作退路） |
+| 1 | 多 scope 能力 | 实施项 | ①建 scope 入口（含 `422 E_SCOPE_OVERLAP`）②按 scope 收窄 CIDR ③`flow_id` 按 scope 分配；之后才跑矩阵；台账 DP-101 |
+| 2 | `app_stop` / `app_uninstall` 接 quiesce | 缺口 | 与 Phase 3 主动探测一并排 |
+| 3 | 主动探测 / 每轮 `proxy_ready` | 缺口 | Phase 3 收尾项 |
+| 4 | Phase 4 事件“显示全部”/TUN 详情/拓扑 | 缺口 | UI 轮次 |
+| 5 | Phase 6 manifest 引擎 | 未开始 | — |
+| 6 | 220 历史备份与旧脚本清理 | 卫生 | 矩阵类验收不再依赖后再删（当前留 `bak-v6arr-*` 作退路） |
 
-## 4. 220 运行态（最近核对 2026-12-08 19:35）
+## 4. 220 运行态（最近核对 2026-12-08 21:20）
 
-- 三个单元 `landscape.service` / `landscape-app-mihomo` / `landscape-app-singbox` 全部 active。
+- 三个单元 `landscape.service` / `landscape-app-mihomo` / `landscape-app-singbox` 全部 active；现役二进制 `38c81450`（63,012,512 B，官方 CLI 打包）。
 - 一条 scope `default_lan`：`normal` / active=mihomo / v217 / `last_reason=maintenance_end`；一条 `system_flow`：`flow_id=0` / `compiled_revision=103` / `active`。
-- `GET /api/v1/scopes` 仍 `readonly:true`；本轮探针插入的 `group` scope 已删除，DB 回到 1 scope + 1 flow。
+- `GET /api/v1/scopes` 仍 `readonly:true`；探针插入的 `group` scope 已删除，DB 回到 1 scope + 1 flow。
 
 ## 5. 最近流水（只留最近 5 条，更早的看 §2 与台账）
 
-- 2026-12-08 19:35 多 scope 探针收尾：删两行、删 DB 快照与 `/tmp/p48_*.py`，220 回到 1 scope。
-- 2026-12-08 19:24 台账新增 DP-101 / DT-484，`sync_toc` 四份 OK，`.backup` 压回 18。
-- 2026-12-08 19:13 文档升版：`scope-failover` v1.5、`phase-3.5` v1.13、`README` v1.21，推送 `d1585789`。
-- 2026-12-08 18:56 PR #18 合并 `55cc76d3`；README v1.20 推送 `9c9ecbda`。
-- 2026-12-08 18:40 `clippy --all-targets` 本地转绿（3 处测试 lint 修完）。
+- 2026-12-08 21:18 220 换装 `38c81450`（active，sha 回读一致）；重跑切备失败探针：409 后 scope 行回到 `mihomo/normal/v1`，事件 `restored:true` 与事实一致，默认 scope 未扰动。
+- 2026-12-08 21:00 新增 `scope_active_snapshot` 并接入维护接管失败回滚；webserver 单测 75 passed、`fmt`/`clippy --all-targets` 绿。
+- 2026-12-08 20:40 DB 单测复现 DT-484：`update()` 只写 `updated_at`、`UpdateMany` 零行也报 Ok；根因记 DT-486。
+- 2026-12-08 20:30 台账新增 DT-485（文档混流水）/ WT-99（停表断 ssh、部署需回读状态）。
+- 2026-12-08 19:40 文档收敛：新建本页，`scope-failover` §1.2 与 `phase-3.5` Step 3.5.7 压成结论。

@@ -1,6 +1,6 @@
 # Landscape 应用接线与故障接管设计
 
-- 状态：v1.22（Phase 1/2/5 已实现；Phase 3 与 3.5 为“部分”，Phase 4 只读页已落地；Phase 6 未开始）
+- 状态：v1.23（Phase 1/2/5 已实现；Phase 3 与 3.5 为“部分”，Phase 4 只读页已落地；Phase 6 未开始）
 - 总进度：**[PROGRESS.md](PROGRESS.md)**（阶段状态、已完成条目、剩余项、最近流水只写那一页）
 - 最后更新：2026-12-08
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
@@ -247,4 +247,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-08 | **v6 豁免的控制面端到端补齐**：先用 `PUT /api/v1/services/lan_ipv6`（服务路由在 `/services` 前缀下，`/api/v1/lan_ipv6` 是 404）给 `br-lan` 配静态 `fd00::/56`（group `ra`+`na` 且 `pool_index=1`、`ra_flag.managed_address_config=false`），`br-lan` 得到 `fd00:0:0:1::1/64`；停 sing-box 去掉健康备位、`fallback_action=drop` 后用 `upload` 作业开真实维护窗口：`restarting`/`gating` 阶段 scope `manual_hold`/`maintenance_drop`，pinned `lan_default_drop` 1 条、`allow_v4` 为 `192.168.5.1`、`allow_v6` slot0 = `fd00:0:0:1::1`；netns 客户端 ping `fd00:0:0:1::1` 0% loss + `ALLOW lan default v6`，ping `fd00:99::1` 100% loss + `DROP lan default v6`，释放后两表清空、`fallback_drop`/`restore_active=1`；对照组 `active+standby` 同一作业走 `switch_to_standby`、drop 表全程 0 条——布防只在切备不可用时发生 |
 | 2026-12-08 | 测完 `DELETE /api/v1/services/lan_ipv6/br-lan`，`br-lan` 回到仅 link-local、`allow_v6` 恢复单条全零表；220 收尾态 `normal` / mihomo active / sing-box standby / 两张 drop map 0 元素 / 内核为官方 `5b6644c4…` |
 | 2026-12-08 | 文档 v1.20：CI clippy 升 `--all-targets` 并入 `main@55cc76d3`；细节见 PROGRESS §2 |
-| 2026-12-08 | 文档 v1.21→v1.22：多 scope 判为实施项（断点与实测见 PROGRESS §3 与台账 DP-101 / DT-484） |
+| 2026-12-08 | 文档 v1.23：发布失败回滚修复（`Model → ActiveModel` 只写显式列的陷阱，改逐列快照），新增 DB 级单测 3 条，220 换装 `38c81450` 并实测回滚到位；细节见 PROGRESS §2/§5、台账 DT-484 / DT-486 / WT-99 |

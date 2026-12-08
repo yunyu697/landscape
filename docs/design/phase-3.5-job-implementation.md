@@ -1,6 +1,6 @@
 # Phase 3.5 作业模型实施计划
 
-- 状态：实施记录 v1.13（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`、`fallback_drop` 真实断网；`drop` 期间路由器自身 LAN 地址 v4 与 v6 都已留白名单（Step 3.5.4 / 3.5.4b），v6 豁免表已在 220 跑完 S0–S4 数据面 A/B，link-local 经实测确认天然豁免、不进表；**同日 17:30 用真实 `upload` 维护窗口补上控制面端到端**：`allow_v6` slot0 由控制面写入 `fd00:0:0:1::1`，ALLOW/DROP 双向命中；`action_kind` 已补 `switch_to_primary`；释放规则已改成切备成功自动回切（Step 3.5.5）；`active + standby` / `active + direct` / `active + drop` 三格矩阵已全部实机通过，并修掉窗口内应用重启被误判成 `migration` 的缺陷（Step 3.5.6）；`AutoFailback` 失败分支已在 220 造出真实窗口（拆 TUN 让 `ready_egress` 失败），并补上 `last_reason` 改写（Step 3.5.5）；多 scope 矩阵经 2026-12-08 19:20 核查判定为**实施项**而非验收项（建 scope 无入口、发布用全 LAN CIDR、`flow_id=0` 单槽，Step 3.5.7；`group`/`device` 缺口记在 scope-failover.md §1.2），另发现"发布失败未回滚 scope 行、事件却写 `restored:true`"待定位）
+- 状态：实施记录 v1.14（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`、`fallback_drop` 真实断网；`drop` 期间路由器自身 LAN 地址 v4 与 v6 都已留白名单（Step 3.5.4 / 3.5.4b），v6 豁免表已在 220 跑完 S0–S4 数据面 A/B，link-local 经实测确认天然豁免、不进表；**同日 17:30 用真实 `upload` 维护窗口补上控制面端到端**：`allow_v6` slot0 由控制面写入 `fd00:0:0:1::1`，ALLOW/DROP 双向命中；`action_kind` 已补 `switch_to_primary`；释放规则已改成切备成功自动回切（Step 3.5.5）；`active + standby` / `active + direct` / `active + drop` 三格矩阵已全部实机通过，并修掉窗口内应用重启被误判成 `migration` 的缺陷（Step 3.5.6）；`AutoFailback` 失败分支已在 220 造出真实窗口（拆 TUN 让 `ready_egress` 失败），并补上 `last_reason` 改写（Step 3.5.5）；多 scope 矩阵经 2026-12-08 19:20 核查判定为**实施项**而非验收项（建 scope 无入口、发布用全 LAN CIDR、`flow_id=0` 单槽，Step 3.5.7；`group`/`device` 缺口记在 scope-failover.md §1.2），另发现"发布失败未回滚 scope 行、事件却写 `restored:true`"已在同日修复（根因与修法见 Step 3.5.7 末段））
 - 设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
 
 当前 Step 1–8 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通；`upgrade`/`rollback`/`upload` 三条入口现在都会把作业阶段镜像到 `update_jobs`。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）已于 2026-12-06 落地；2026-12-08 补上 scope 级维护接管，`update_scope_actions` 已有唯一写入路径（见 §3 Step 3.5）：`quiescing` 前按 scope 决定 `switch_to_primary` / `switch_to_standby` / `fallback_direct` / `noop`，作业成功或失败时按维护恢复规则释放。`fallback_drop` 的真实 eBPF 丢包目标已于 2026-12-08 实现并在 220 验证（含路由器自身地址白名单，见 Step 3.5.3 / 3.5.4）；释放规则同日改为切备成功自动回切原 active（Step 3.5.5）。仍缺 active + direct / active + drop 两种 scope 的 220 影响面矩阵。
@@ -300,7 +300,7 @@ Step 3.5.1 的释放规则是"切流成功就保持接管方向"，实际语义�
 
 220 实测：直插一条 `group` scope 后 `GET /scopes` 可见两条，`switch` 到备位回 409 `E_SYSTEM_FLOW_PUBLISH_FAILED`（撞 `flow_id` 唯一约束）；默认 scope 未被扰动；删行后回到 1 scope + 1 flow。
 
-另发现一处待定位缺陷：发布失败分支写的事件 detail 是 `restored:true`，但 `scope_ownership` 仍停在 `standby_active`（两次复现，日志无 restore 报错），已记台账 DT-484，先补单测再判是 `UpdateMany` 写法还是别处覆盖。
+同一实测暴露的“发布失败未回滚 scope 行、事件却写 `restored:true`”已定位并修复（2026-12-08 21:00）：根因是 SeaORM 的 `Model → ActiveModel` 转换不会把列标记为待写入，回滚只实际写了 `updated_at`，其余列被静默跳过且 `UpdateMany` 照样返回 `Ok`。现在回滚走 `scope_active_snapshot` 逐列快照 + 按主键 `update()`，事件 `restored` 记实际结果；220 复测 409 后行回到 `mihomo/normal/v1`。细节见台账 DT-484 / DT-486。
 
 
 ### Step 4：统一三条入口

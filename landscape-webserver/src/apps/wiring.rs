@@ -1552,6 +1552,49 @@ async fn update_scope_row(
     Ok(())
 }
 
+/// 逐列把 `old` 复制成一个"要整行写回"的 ActiveModel。
+///
+/// 不能写成 `old.clone().into()`：`Model -> ActiveModel` 的转换不会把列标记为待写入，
+/// 之后只有显式赋值过的列才会进 SET 子句，其余列被静默跳过（回滚就成了假成功）。
+fn scope_active_snapshot(old: &ScopeModel, scope_id: &str) -> ScopeActive {
+    ScopeActive {
+        scope_id: sea_orm::Set(scope_id.to_string()),
+        scope_kind: sea_orm::Set(old.scope_kind.clone()),
+        scope_ref: sea_orm::Set(old.scope_ref.clone()),
+        preferred_primary_egress: sea_orm::Set(old.preferred_primary_egress.clone()),
+        standby_egress: sea_orm::Set(old.standby_egress.clone()),
+        active_egress: sea_orm::Set(old.active_egress.clone()),
+        failover_policy: sea_orm::Set(old.failover_policy.clone()),
+        ipv6_policy: sea_orm::Set(old.ipv6_policy.clone()),
+        state: sea_orm::Set(old.state.clone()),
+        maintenance: sea_orm::Set(old.maintenance),
+        last_switch_at: sea_orm::Set(old.last_switch_at),
+        switch_count_1h: sea_orm::Set(old.switch_count_1h),
+        health_epoch: sea_orm::Set(old.health_epoch),
+        last_reason: sea_orm::Set(old.last_reason.clone()),
+        version: sea_orm::Set(old.version),
+        created_at: sea_orm::Set(old.created_at),
+        updated_at: sea_orm::Set(old.updated_at),
+    }
+}
+
+/// Rewrite the scope row back to `old` after a failed `system_flow` publish.
+///
+/// The row is restored column by column (see `scope_active_snapshot`) and written
+/// by primary key, so a failure is either an error or a real rewrite — never a
+/// silent no-op. The returned value goes into the event detail as `restored`.
+async fn restore_scope_row(db: &DatabaseConnection, scope_id: &str, old: &ScopeModel) -> bool {
+    let mut restore = scope_active_snapshot(old, scope_id);
+    restore.updated_at = sea_orm::Set(now_secs());
+    match restore.update(db).await {
+        Ok(_) => true,
+        Err(error) => {
+            tracing::error!(error = %error, scope_id, "failed to restore scope after publish error");
+            false
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn write_switch_event(
     db: &DatabaseConnection,
@@ -1754,16 +1797,7 @@ async fn apply_scope_switch(
             // The scope row already points at the new egress. Restore it before
             // returning so the observable owner and the compiled SystemFlow do
             // not diverge after a failed publish.
-            let mut restore: ScopeActive = old.clone().into();
-            restore.updated_at = sea_orm::Set(now_secs());
-            if let Err(restore_err) = ScopeEntity::update_many()
-                .set(restore)
-                .filter(ScopeColumn::ScopeId.eq(scope_id.to_string()))
-                .exec(&db)
-                .await
-            {
-                tracing::error!(error = %restore_err, "failed to restore scope after publish error");
-            }
+            let restored = restore_scope_row(&db, scope_id, &old).await;
             write_switch_event(
                 &db,
                 scope_id,
@@ -1771,7 +1805,7 @@ async fn apply_scope_switch(
                 reason,
                 old.active_egress.clone(),
                 Some(target.clone()),
-                json!({ "error": e, "restored": true }),
+                json!({ "error": e, "restored": restored }),
                 actor,
             )
             .await;
@@ -2769,9 +2803,9 @@ async fn maintenance_switch(
             Ok(published)
         }
         Err(e) => {
-            // 发布失败：先把 DB 指回旧目标，再尝试把数据面也拉回去。
+            // 发布失败：先把 DB 整行指回旧目标，再尝试把数据面也拉回去。
             let bumped = old.version.saturating_add(1);
-            let mut back: ScopeActive = old.clone().into();
+            let mut back = scope_active_snapshot(&old, scope_id);
             back.version = sea_orm::Set(bumped.saturating_add(1));
             back.updated_at = sea_orm::Set(now_secs());
             let _ = update_scope_cas(&db, scope_id, bumped, back).await;
@@ -3809,5 +3843,111 @@ mod tests {
             { "target": { "t": "interface", "name": "landscape-tun0" } }
         ]);
         assert!(!value_mentions(&value, MIHOMO_TUN_IFACE, &MIHOMO_TUN_LINK_ID.to_string()));
+    }
+
+    /// 与 `scope_ownership` 实体逐列一致的最小表结构，用于 DB 级回滚测试。
+    async fn scope_test_db() -> DatabaseConnection {
+        use sea_orm::{ConnectionTrait, Database};
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        db.execute_unprepared(
+            r#"
+            CREATE TABLE scope_ownership (
+                scope_id TEXT PRIMARY KEY NOT NULL,
+                scope_kind TEXT NOT NULL,
+                scope_ref TEXT,
+                preferred_primary_egress TEXT,
+                standby_egress TEXT,
+                active_egress TEXT,
+                failover_policy TEXT NOT NULL,
+                ipv6_policy TEXT NOT NULL,
+                state TEXT NOT NULL,
+                maintenance INTEGER NOT NULL DEFAULT 0,
+                last_switch_at INTEGER,
+                switch_count_1h INTEGER NOT NULL DEFAULT 0,
+                health_epoch INTEGER NOT NULL DEFAULT 0,
+                last_reason TEXT,
+                version INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            "#,
+        )
+        .await
+        .unwrap();
+        db
+    }
+
+    fn scope_snapshot(
+        active: Option<&str>,
+        state: &str,
+        version: i32,
+        reason: Option<&str>,
+    ) -> ScopeModel {
+        ScopeModel {
+            scope_id: "scope-1".to_string(),
+            scope_kind: "group".to_string(),
+            scope_ref: Some("p48".to_string()),
+            preferred_primary_egress: Some("mihomo".to_string()),
+            standby_egress: Some("sing-box".to_string()),
+            active_egress: active.map(str::to_string),
+            failover_policy: "drop".to_string(),
+            ipv6_policy: "follow".to_string(),
+            state: state.to_string(),
+            maintenance: 0,
+            last_switch_at: Some(100),
+            switch_count_1h: 1,
+            health_epoch: 0,
+            last_reason: reason.map(str::to_string),
+            version,
+            created_at: 100,
+            updated_at: 100,
+        }
+    }
+
+    #[tokio::test]
+    async fn restore_after_publish_error_rewrites_the_scope_row() {
+        let db = scope_test_db().await;
+        let before = scope_snapshot(Some("mihomo"), "normal", 1, Some("maintenance_end"));
+        let switched = scope_snapshot(Some("sing-box"), "standby_active", 2, Some("manual_switch"));
+        let switched_active: ScopeActive = switched.into();
+        switched_active.insert(&db).await.unwrap();
+
+        assert!(restore_scope_row(&db, "scope-1", &before).await);
+
+        let row = ScopeEntity::find_by_id("scope-1".to_string()).one(&db).await.unwrap().unwrap();
+        assert_eq!(row.active_egress.as_deref(), Some("mihomo"));
+        assert_eq!(row.state, "normal");
+        assert_eq!(row.version, 1);
+        assert_eq!(row.last_reason.as_deref(), Some("maintenance_end"));
+        assert_eq!(row.active_egress, before.active_egress);
+        assert_eq!(row.state, before.state);
+    }
+
+    #[tokio::test]
+    async fn restore_after_publish_error_reports_zero_rows_instead_of_claiming_success() {
+        let db = scope_test_db().await;
+        let before = scope_snapshot(Some("mihomo"), "normal", 1, None);
+        // 过滤条件匹配不到行时 `UpdateMany` 仍返回 Ok，回滚必须以 rows_affected 判定。
+        assert!(!restore_scope_row(&db, "missing-scope", &before).await);
+    }
+
+    #[tokio::test]
+    async fn cas_restore_writes_every_column_back() {
+        // 维护接管失败走的是 update_scope_cas + 整行快照，同样必须逐列写回。
+        let db = scope_test_db().await;
+        let before = scope_snapshot(Some("mihomo"), "normal", 1, Some("maintenance_end"));
+        let switched = scope_snapshot(Some("sing-box"), "manual_hold", 2, Some("takeover"));
+        let switched_active: ScopeActive = switched.into();
+        switched_active.insert(&db).await.unwrap();
+
+        let mut back = scope_active_snapshot(&before, "scope-1");
+        back.version = sea_orm::Set(3);
+        update_scope_cas(&db, "scope-1", 2, back).await.unwrap();
+
+        let row = ScopeEntity::find_by_id("scope-1".to_string()).one(&db).await.unwrap().unwrap();
+        assert_eq!(row.active_egress.as_deref(), Some("mihomo"));
+        assert_eq!(row.state, "normal");
+        assert_eq!(row.last_reason.as_deref(), Some("maintenance_end"));
+        assert_eq!(row.version, 3);
     }
 }
