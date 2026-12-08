@@ -123,6 +123,14 @@ fn both_down_needed(
     !active_healthy && !(standby_healthy && standby_proxy_ready)
 }
 
+/// Only the default scope owns the LAN-wide fallback: `lan_only_default` on
+/// the 16 LAN slots and the global `lan_default_drop` switch. A `group` /
+/// `device` scope falls back by dropping its own LPM members, so that slice
+/// returns to the default scope instead of taking the whole LAN down.
+fn both_down_touches_global_lan(scope_kind: &str) -> bool {
+    scope_kind == "default_lan"
+}
+
 /// Which egress should take over when the current active fails. In
 /// `standby_active` the stored `standby_egress` is already the active one, so
 /// the real fallback is the preferred primary.
@@ -223,11 +231,11 @@ async fn health_tick(
     streaks: &mut HashMap<String, HealthStreak>,
 ) -> Result<(), String> {
     let Some(db) = db() else { return Ok(()) };
-    let scopes = ScopeEntity::find()
-        .filter(ScopeColumn::ScopeKind.eq("default_lan"))
-        .all(&db)
-        .await
-        .map_err(|e| e.to_string())?;
+    // 所有 scope 都参与健康巡检：默认 scope 管全 LAN，`group`/`device`
+    // 只在自己的 CIDR 片段上生效，两侧都挂时该片段回落默认 scope。
+    // `auto_failover_allowed` 仍按各自的 `failover_policy` 拦（默认建的
+    // scope 是 `manual`，不会自己动）。
+    let scopes = ScopeEntity::find().all(&db).await.map_err(|e| e.to_string())?;
 
     for scope in scopes {
         // `both_down` has no active egress. Recovery is the only job here:
@@ -245,9 +253,7 @@ async fn health_tick(
             streaks.remove(&scope.scope_id);
             continue;
         }
-        let (Some(active), Some(standby)) =
-            (scope.active_egress.clone(), scope.standby_egress.clone())
-        else {
+        let Some(active) = scope.active_egress.clone() else {
             streaks.remove(&scope.scope_id);
             continue;
         };
@@ -261,12 +267,27 @@ async fn health_tick(
         // took over, so it equals `active`; the real fallback is the preferred
         // primary. Without this split, a failed standby would wrongly go
         // straight to `both_down` even when the primary is healthy.
-        let (alt_kind, alternative) = failover_alternative(
-            &scope.state,
-            &active,
-            scope.preferred_primary_egress.as_deref(),
-            &standby,
-        );
+        //
+        // A slice scope may be configured with a single egress. Then there is
+        // no alternative at all: once it fails twice, the slice must fall back
+        // (drop its LPM members) instead of blackholing its clients.
+        let alternative: Option<(&'static str, String)> = match scope.standby_egress.clone() {
+            Some(standby) => {
+                let (kind, id) = failover_alternative(
+                    &scope.state,
+                    &active,
+                    scope.preferred_primary_egress.as_deref(),
+                    &standby,
+                );
+                (id != active).then(|| (kind, id.to_string()))
+            }
+            None if scope.state == "standby_active" => scope
+                .preferred_primary_egress
+                .clone()
+                .filter(|primary| primary != &active)
+                .map(|primary| ("primary", primary)),
+            None => None,
+        };
 
         let failures = {
             let entry = streaks.entry(scope.scope_id.clone()).or_default();
@@ -277,13 +298,35 @@ async fn health_tick(
             continue;
         }
 
+        let Some((alt_kind, alternative)) = alternative else {
+            // No second egress to try: this is the fallback path itself.
+            match enter_both_down(state, &scope.scope_id, &active, None).await {
+                Ok(true) => {
+                    streaks.remove(&scope.scope_id);
+                    tracing::warn!(
+                        scope_id = %scope.scope_id,
+                        active = %active,
+                        "single-egress scope unhealthy twice; dropped to fallback"
+                    );
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    tracing::warn!(
+                        scope_id = %scope.scope_id,
+                        "failed to enter fallback without an alternative: {e}"
+                    );
+                }
+            }
+            continue;
+        };
+
         // Only switch to an alternative that is both hard-healthy and can
         // actually carry a CONNECT through its mixed port. A live process with
         // a dead node would just move the blackhole from one TUN to the other.
-        let alt_healthy = egress_hard_healthy(state, alternative).await;
-        let alt_proxy_ready = alt_healthy && egress_proxy_ready(alternative).await;
+        let alt_healthy = egress_hard_healthy(state, &alternative).await;
+        let alt_proxy_ready = alt_healthy && egress_proxy_ready(&alternative).await;
         if both_down_needed(false, alt_healthy, alt_proxy_ready) {
-            match enter_both_down(state, &scope.scope_id, &active, alternative).await {
+            match enter_both_down(state, &scope.scope_id, &active, Some(&alternative)).await {
                 Ok(true) => {
                     streaks.remove(&scope.scope_id);
                     tracing::warn!(
@@ -351,7 +394,7 @@ async fn enter_both_down(
     state: &LandscapeApp,
     scope_id: &str,
     expected_active: &str,
-    expected_alternative: &str,
+    expected_alternative: Option<&str>,
 ) -> Result<bool, String> {
     let db = db().ok_or_else(|| "wiring store unavailable".to_string())?;
     let _guard = SCOPE_PUBLISH_LOCK.lock().await;
@@ -367,17 +410,21 @@ async fn enter_both_down(
     if !auto_failover_allowed(&scope.state, &scope.failover_policy, scope.maintenance) {
         return Ok(false);
     }
-    if scope.active_egress.as_deref() != Some(expected_active)
-        || (scope.standby_egress.as_deref() != Some(expected_alternative)
-            && scope.preferred_primary_egress.as_deref() != Some(expected_alternative))
+    if scope.active_egress.as_deref() != Some(expected_active) {
+        return Ok(false);
+    }
+    if let Some(alternative) = expected_alternative
+        && (scope.standby_egress.as_deref() != Some(alternative)
+            && scope.preferred_primary_egress.as_deref() != Some(alternative))
     {
         return Ok(false);
     }
     if egress_hard_healthy(state, expected_active).await {
         return Ok(false);
     }
-    if egress_hard_healthy(state, expected_alternative).await
-        && egress_proxy_ready(expected_alternative).await
+    if let Some(alternative) = expected_alternative
+        && egress_hard_healthy(state, alternative).await
+        && egress_proxy_ready(alternative).await
     {
         return Ok(false);
     }
@@ -391,12 +438,18 @@ async fn enter_both_down(
     let direct = flow.fallback_action == "direct";
     let drop = flow.fallback_action == "drop";
     let old_flow_id = flow.flow_config_id.clone();
+    let touches_global_lan = both_down_touches_global_lan(&scope.scope_kind);
 
     // Clear the LAN-only default before touching the DB. If the DB write
     // fails, the worst case is a direct path that the next publish can
     // replace; the alternative order leaves a dead ifindex live and drops
     // every LAN packet.
-    if direct {
+    //
+    // Only the default scope owns `lan_only_default` and the global drop
+    // switch. A `group`/`device` scope must leave them alone: its fallback is
+    // "stop matching members in the LPM table", so that slice falls back to
+    // the default scope instead of taking the whole LAN down.
+    if touches_global_lan && direct {
         // 直连之前先撤断网开关，否则清了 map 也照样丢包。
         state.route_service.set_lan_default_drop(false).await;
         let routes = state.route_service.get_all_ipv4_wan_routes().await;
@@ -413,7 +466,7 @@ async fn enter_both_down(
         // flag goes away. Call it once more so a route that vanished without
         // a refresh (crash/race) cannot leave a stale ifindex behind.
         state.route_service.refresh_default_router().await;
-    } else if drop {
+    } else if touches_global_lan && drop {
         // `fallback_action=drop`：两个出口都不可用时真断网。开关在 LAN ingress
         // 的 flow-0 判断最前面，写入 DB 之前武装，避免"库里已 both_down、
         // 实际还在走物理 WAN"的漏包窗口。map 保持不动，恢复时按原状态重发。
@@ -421,6 +474,18 @@ async fn enter_both_down(
     }
 
     let now = now_secs();
+    // One label for both the scope and the flow so the UI shows the same
+    // reason: a slice scope falls back to the default scope instead of
+    // taking the LAN direct/drop.
+    let fallback_reason = if !touches_global_lan {
+        "both_down_slice_fallback"
+    } else if direct {
+        "both_down_direct"
+    } else if drop {
+        "both_down_drop"
+    } else {
+        "both_down_drop_pending"
+    };
     let next_revision = flow.compiled_revision.saturating_add(1);
     let txn = db.begin().await.map_err(|e| e.to_string())?;
 
@@ -428,7 +493,7 @@ async fn enter_both_down(
         scope_id: sea_orm::Set(scope.scope_id.clone()),
         active_egress: sea_orm::Set(None),
         state: sea_orm::Set("both_down".to_string()),
-        last_reason: sea_orm::Set(Some("both_down".to_string())),
+        last_reason: sea_orm::Set(Some(fallback_reason.to_string())),
         version: sea_orm::Set(scope.version.saturating_add(1)),
         updated_at: sea_orm::Set(now),
         ..Default::default()
@@ -446,13 +511,7 @@ async fn enter_both_down(
         target_egress: sea_orm::Set(None),
         state: sea_orm::Set("disabled".to_string()),
         compiled_revision: sea_orm::Set(next_revision),
-        last_error: sea_orm::Set(Some(if direct {
-            "both_down_direct".to_string()
-        } else if drop {
-            "both_down_drop".to_string()
-        } else {
-            "both_down_drop_pending".to_string()
-        })),
+        last_error: sea_orm::Set(Some(fallback_reason.to_string())),
         updated_at: sea_orm::Set(now),
         ..Default::default()
     }
@@ -497,6 +556,13 @@ async fn enter_both_down(
         && let Err(e) = landscape_ebpf::maps::flow::reconcile_flow_match_map(&state.ebpf_paths, &[])
     {
         tracing::warn!(error = %e, "failed to clear flow_match_map after both_down");
+    }
+    if !touches_global_lan && let Err(e) = rebuild_lan_scope_map(state).await {
+        // `active_egress` is now NULL, so the rebuild drops this scope's
+        // members and the slice falls back to the default scope. If the
+        // rebuild fails the members keep pointing at a dead TUN, so surface
+        // it instead of silently leaving blackholed clients.
+        tracing::warn!(error = %e, scope_id = %scope_id, "failed to drop scope members after both_down");
     }
 
     Ok(true)
@@ -4709,6 +4775,15 @@ mod tests {
         // 正常态与首次迁移（fresh DB，state=normal、active 为空）仍要补。
         assert!(!wiring_reconcile_should_skip("normal", 0));
         assert!(!wiring_reconcile_should_skip("standby_active", 0));
+    }
+
+    #[test]
+    fn both_down_only_touches_global_lan_for_the_default_scope() {
+        // 默认 scope 的 both_down 才可清 16 槽 / 布防全局断网；
+        // 切片 scope 只允许撤回自己的 LPM 成员，不能连累整片 LAN。
+        assert!(both_down_touches_global_lan("default_lan"));
+        assert!(!both_down_touches_global_lan("group"));
+        assert!(!both_down_touches_global_lan("device"));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Scope 主备与故障接管设计
 
-- 状态：目标契约 v1.10（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复已实现；`group` / `device` 两档的建入口、成员配置（§1.3）、数据面 `rt4_lan_scope_map`（§1.2）、非默认 scope 发布收窄（§1.4）与按源地址的分流矩阵（§1.6）均已落地并实测；应用 TUN 命名契约见 §1.5；主动探测仍未实现）
+- 状态：目标契约 v1.11（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复已实现；`group` / `device` 两档的建入口、成员配置（§1.3）、数据面 `rt4_lan_scope_map`（§1.2）、非默认 scope 发布收窄（§1.4）、按源地址的分流矩阵（§1.6）与切片 scope 的健康巡检/回落（§1.7）均已落地并实测；应用 TUN 命名契约见 §1.5；主动探测仍未实现）
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[phase-2-system-flow.md](phase-2-system-flow.md)、[lifecycle-safety.md](lifecycle-safety.md)、[addressing-and-ipv6.md](addressing-and-ipv6.md)
 
 > 本文的三选项、自动接管、flapping、`both_down` 是目标设计；当前代码已实现手动切换、硬健康自动切备、`both_down` 直连兜底/主优先恢复、flapping 锁定与 `fallback_action=drop` 的真实打丢（eBPF 开关 map），主动探测仍未实现。实现边界以 [README.md](README.md) 的“当前状态”为准。
@@ -166,6 +166,35 @@ match 收窄：`scope_publish_cidrs(state, db, scope)` 取 `ipv4_cidrs`——默
 
 两次发布都回 `published.mode=lan_scope_redirect`、`flow_id=null`，`system_flow.state=active`，`flow_configs` 0 行；两次删除都回 200 且 map 归 0；全程 LAN 默认 16 槽与 `flow_match_map` 0 条未变；清理后 `br-lan` 挂载设备回到 1 个、无 netns/veth 残留。
 
+### 1.7 非默认 scope 的健康巡检与回落（v1.11）
+
+默认 scope 的 `both_down` 是“全 LAN 断网/直连”，切片 scope 不能这么做——它只覆盖一段 CIDR，把全 LAN 打直连或打丢都是越权。因此两者共用状态机，但数据面后果不同：
+
+| 项目 | 默认 scope（`default_lan`） | 切片 scope（`group` / `device`） |
+|---|---|---|
+| 巡检范围 | `health_tick` 遍历**全部** scope（原先只扫 `default_lan`） | 同左 |
+| 自动性 | 按自身 `failover_policy`（默认 scope 为 `on_unexpected_failure`） | 按自身 `failover_policy`；`POST /scopes` 不传时是 `manual`，不巡检 |
+| 单出口（无 standby） | active 连续失败 2 次即进 `both_down`（不再要求“主备都有才巡检”） | 同左 |
+| 进 `both_down` 的数据面 | 清 16 槽 `lan_only_default` → 物理 WAN；`fallback_action=drop` 时布防 `lan_default_drop` | **只** `rebuild_lan_scope_map` 把自身成员从 LPM 撤出（`active_egress=NULL` 后成员自动消失），该段流量回落默认 scope；**不动** 16 槽、**不动** 断网开关 |
+| `last_reason` / `system_flow.last_error` | `both_down_direct` / `both_down_drop` | `both_down_slice_fallback`（scope 与 flow 同一个标签） |
+| 恢复 | 主优先、备其次；`apply_scope_switch(force)` 并重新发布 | 同左；恢复即重写 `system_flow` 指针并重灌 LPM |
+
+实现要点：
+
+- `enter_both_down(..., expected_alternative: Option<&str>)`：只有备位存在时才校验“备位配置匹配 + 备位硬健康”，单出口 scope 直接进回落。
+- `both_down_touches_global_lan(scope_kind)`：仅 `default_lan` 为真，是“谁能动全局 LAN”的唯一判定点；切片 scope 走 `rebuild_lan_scope_map` + 指针禁用。
+- 回落不是终态：切片 scope 的成员在 `both_down` 期间仍由 `scope_cidr` 持有，出口恢复后下一次健康 tick 自动 `auto_recover` 并重新发布，客户端无需改配置。
+
+实测（2026-12-09，220；`group` `192.168.5.208/28` → sing-box，无备位，`failover_policy=on_unexpected_failure`）：
+
+| 阶段 | scope 状态 | `last_reason` | `rt4_lan_scope_map` | 16 槽 | `.209` 流量去向 |
+|---|---|---|---|---|---|
+| 发布后 | `normal` / active=sing-box | `null` | 1 | 16 | sing-box Δ5140 |
+| `systemctl stop landscape-app-sing-box` +35s | `both_down` / active=NULL | `both_down_slice_fallback` | 0 | 16 | mihomo Δ5140（回落默认） |
+| `systemctl start` +45s | `normal` / active=sing-box | `both_down_recovered` | 1 | 16 | sing-box Δ5140（自动重发布） |
+
+对照项：默认 scope 全程 `normal` / active=mihomo、`flow_match_map` 0 条、`lan_default_drop` 未布防；测试后删除 scope（200、`map_entries=0`），netns/veth 清理，`br-lan` 挂载设备回到 1 个。
+
 注意判据要分开取证：`rt4_lan_scope_map` 在**建/改/删 scope 后就会重灌**，所以「流量已经走 scope」不能证明发布成功——发布要看响应体与 `system_flow` 行（见台账 DT-507）。
 
 
@@ -200,6 +229,7 @@ match 收窄：`scope_publish_cidrs(state, db, scope)` 取 `ipv4_cidrs`——默
 |---|---|---|---|---|
 | `normal` | 主异常 | 备健康、策略自动、冷却通过 | `standby_active` | 备 |
 | `normal` | 主异常 | 无备或备不健康 | `both_down` | 空 |
+| `normal` | 主异常（切片 scope，无备） | 连续失败 2 次 | `both_down`，成员撤出 LPM、回落默认 scope | 空 |
 | `normal` | 主异常 | 有备但策略手动 | `manual_hold` | 空 |
 | `normal` | 备异常 | — | `normal` | 主不变 |
 | `normal` | 用户停止主 | — | `manual_hold` | 空 |
@@ -227,6 +257,7 @@ match 收窄：`scope_publish_cidrs(state, db, scope)` 取 `ipv4_cidrs`——默
 - 主恢复只降为备，不自动切回。
 - `manual_hold` 下健康事件不改变 active。
 - `both_down` 允许按主优先、备其次自动恢复。
+- `both_down` 对切片 scope 的语义是“本段成员回落默认 scope”，不是整 LAN 断网；全局 16 槽与 `lan_default_drop` 只由 `default_lan` 触碰。
 - `flapping` 期间冻结自动切换，直到用户 reset 或冷却结束。
 
 ## 4. 三选项冲突
@@ -317,9 +348,16 @@ B 启动后选择默认 LAN，而 A 已接管，显示三个选项：
 1. 拿 `SCOPE_PUBLISH_LOCK`，重读 scope 并复核 active / standby 仍不可用，避免与手动切换竞争。
 2. `fallback_action=direct`：遍历 `MIHOMO_TUN_LINK_ID`、`SINGBOX_TUN_LINK_ID`，清掉仍带 `lan_only_default` 的 route 后 `insert_ipv4_link_route`；最后一张清掉时 `refresh_default_router` 调 `del_lan_default_slots_v4()`，`rt4_lan_default_map` 归零，LAN 回落到物理 WAN。
 3. 若有旧 `flow_config_id`，按 UUID `delete_flow_cascade`，再 `reconcile_flow_match_map(..., &[])` 清 LAN-only 匹配。
-4. 更新 scope：`active_egress=NULL`、`state=both_down`、`last_reason=both_down`、`version+1`；保留 `standby_egress` 供恢复。不更新 `last_switch_at` / `switch_count_1h`。
-5. 更新 `system_flow`：`flow_id=NULL`、`flow_config_id=NULL`、`target_egress=NULL`、`state=disabled`、`compiled_revision+1`、`last_error=both_down_direct`（直连）或 `both_down_drop`（布防断网开关）。
+4. 更新 scope：`active_egress=NULL`、`state=both_down`、`last_reason` 与 `system_flow.last_error` 同源（`both_down_direct` / `both_down_drop` / `both_down_slice_fallback`）、`version+1`；保留 `standby_egress` 供恢复。不更新 `last_switch_at` / `switch_count_1h`。
+5. 更新 `system_flow`：`flow_id=NULL`、`flow_config_id=NULL`、`target_egress=NULL`、`state=disabled`、`compiled_revision+1`、`last_error` 同上。
 6. 写 `failover_event`：`event_type=both_down`、`reason=both_down`、`actor=system`，detail 带 `fallback_action`、`standby_egress`、`compiled_revision`。
+
+非默认 scope 的 `both_down`（切片回落，v1.11）：
+
+- 步骤 2、3 的全局动作全部跳过（`both_down_touches_global_lan` 只为 `default_lan` 返回真）：不清 16 槽、不撤/不布 `lan_default_drop`、不删全局 flow。
+- 改为调用 `rebuild_lan_scope_map`：`active_egress=NULL` 的 scope 不再贡献成员，这一段源地址在 LPM 表里落空，自然走默认 scope。
+- `system_flow` 仍置 `disabled`，`last_error=both_down_slice_fallback`，界面据此区分“整 LAN 回落”与“切片回落”。
+- 恢复同上：候选硬健康 + 可 CONNECT 后 `apply_scope_switch(force=true)` 重新发布，`system_flow` 回 `active`、LPM 成员回填，`last_reason=both_down_recovered`。
 
 恢复：
 
