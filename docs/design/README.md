@@ -1,6 +1,7 @@
 # Landscape 应用接线与故障接管设计
 
-- 状态：v1.21（Phase 1/2 已实现；Phase 3 自动切备与 `both_down`、Phase 5 sing-box TUN 与 Reality 节点、Phase 4 只读页已落地；Phase 3.5 的 `fallback_drop` 真实断网、路由器自身地址白名单（v4 + v6，v6 已在 220 跑完 S0–S4 数据面 A/B，并用真实维护窗口补上控制面端到端：`allow_v6` 写入 `fd00:0:0:1::1`、ALLOW/DROP 双向命中）、切备成功自动回切、窗口内重启不再改写 scope、`AutoFailback` 失败分支实机验证 + `last_reason` 改写、出口页“维护结束但仍在备位”提示 八块已收口；CI 门禁升为 workspace 级 `clippy --all-targets`，测试代码同样受 `-D warnings` 约束；多 scope 经 2026-12-08 核查为**实施项**——`group`/`device` 仅 schema 预留，发布固定用全 LAN CIDR 且 `flow_id=0` 单槽，矩阵待实现后再跑；Phase 6 未开始）
+- 状态：v1.22（Phase 1/2/5 已实现；Phase 3 与 3.5 为“部分”，Phase 4 只读页已落地；Phase 6 未开始）
+- 总进度：**[PROGRESS.md](PROGRESS.md)**（阶段状态、已完成条目、剩余项、最近流水只写那一页）
 - 最后更新：2026-12-08
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
 - 适用分支：`main`（已含 PR #7 `e66c6f1f`、PR #8 `0b7b2ab3`、PR #9 `61c3290e`、PR #10 `7888f7a6`、PR #11 `00fefbc3`、PR #12 `148852b7`、PR #13 `378fd1ca`、PR #14 `50d63307` 与文档 `ffa12d22`、`7d5d373b`、`0d159722`、PR #15 `5b1df51e`、PR #16 `a419b8ac`、PR #18 `55cc76d3`）
@@ -14,7 +15,7 @@
 | Phase 1 数据模型与只读观测 | 已实现 | 四表迁移、mihomo 回填、只读 API、旧 Flow 诊断 | 只读影子，不发布真实 SystemFlow；`update_scope_actions` 不写入 | [phase-1-migration.md](phase-1-migration.md)；220 四表 |
 | Phase 2 SystemFlow 与应用 TUN 默认 LAN | 已实现（核心） | preview/publish、`lan_default_redirect`、手动 switch/failback/takeover、重启保持 | `app_stop` / `app_uninstall` 未接 quiesce；非面板 stop 依赖健康循环兜底 | [phase-2-system-flow.md](phase-2-system-flow.md)；220 `3cb84d4b` |
 | Phase 3 Scope 状态机与自动故障转移 | 部分（自动切备、`both_down`、备挂自动回主与 `fallback_action=drop` 真打丢已落地） | 手动 switch / failback / takeover / reset-flapping；`normal`、`standby_active`、`manual_hold`、`flapping`、`both_down`；10 秒硬健康轮询，连续 2 次失败自动切备；`standby_active` 下备挂且主健康时自动回主；`both_down` 按 `fallback_action` 直连或布防 `lan_default_drop`；主优先自动恢复；恢复绕过冷却与 1 小时上限并重置预算；1 小时 3 次上限持久化 `flapping` | 主动探测、每轮 active 的 `proxy_ready` 判定未实现；`drop` 覆盖 flow 0 的 LAN 入口，路由器自身 LAN 地址（面板/DNS/SSH）v4 与 v6 都放行，v6-only / SLAAC-only 客户端也能撤销 `drop` | [scope-failover.md](scope-failover.md)；220 双停 drop 后 `lan_default_drop` 1 元素 + `lan_default_drop_allow_v4` 写入 `192.168.5.1`、trace 同时出现 DROP 与 ALLOW、起主后两张 map 清空；v6 表见 [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) Step 3.5.4b |
-| Phase 3.5 更新维护作业 | 部分（主体已落地） | `update_jobs` 三入口、阶段迁移、`reconcile`、220 作业矩阵；`update_scope_actions` 写路径已接（`switch_to_primary` / `switch_to_standby` / `fallback_direct` / `fallback_drop` 真断网 + 路由器自身地址白名单 v4/v6 / `noop`）；释放规则按动作分档：`switch_to_standby` 成功自动回切原 active、`switch_to_primary` 保持、`fallback_*` 按 `restore_active`；重启按 DB 补布防；窗口内重启由 `wiring_reconcile_should_skip` 挡住，不再被误判成 `migration`；`AutoFailback` 失败时保持备位并同步 `last_reason=maintenance_auto_failback_failed`；出口页在同状态下于 scope 行给出提示块（目标 / 承载出口 / 失败原因 / 手动切回路径） | 多 scope 矩阵未做；`standby_egress == active_egress` 的展示口径未定；v6 豁免实机 A/B 待收口 | [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) Step 1–8、Step 3.5.1–3.5.6；220 场景 A–E + drop + 白名单 + 自动回切 + 三格矩阵（standby / direct / drop）+ 回切失败注入（拆 TUN）；出口页 1440/390 亮暗渲染 + 常态对照 |
+| Phase 3.5 更新维护作业 | 部分（主体已落地） | `update_jobs` 三入口、阶段迁移、`reconcile`；`update_scope_actions` 四档动作（含 `fallback_drop` 真断网 + 路由器自身地址 v4/v6 白名单）；释放规则按动作分档（切备自动回切、`switch_to_primary` 保持、`fallback_*` 按 `restore_active`）；窗口内重启由 `wiring_reconcile_should_skip` 挡住；`AutoFailback` 失败保持备位并改 `last_reason`；出口页提示块 | 多 scope 为**实施项**（无建入口 / 全 LAN CIDR / `flow_id=0` 单槽，见 [PROGRESS.md](PROGRESS.md) §3）；`standby_egress == active_egress` 展示口径未定 | [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) Step 1–8、3.5.1–3.5.7；220 矩阵与实测见 PROGRESS.md §2 |
 | Phase 4 UI 只读展示 | 部分（只读页已落地） | `/network/egress`「出口与双活」：当前状态/当前出口/备用/1 小时预算 KPI，Scope 主备与 Flow 事实，应用接线健康，最近 24 条切换事件；15 秒静默轮询；无写入口 | 事件“显示全部”开关、应用 TUN 独立详情页、拓扑图未做 | `landscape-webui/src/views/status/EgressScopes.vue`；220 `961e20c0` 1440/390 明暗四图无横向溢出 |
 | Phase 5 sing-box TUN 双活 | 已实现（核心） | `landscape-tun2` / `198.19.0.1/30` TUN 入站；sing-box wiring 回填与 chain-0；`POST /scopes/{id}/standby` 挂备；健康循环自动切备；`both_down` 直连/drop 兜底与主优先恢复；面板 stop/disable/uninstall 撤销 sing-box 数据面；VLESS/Trojan Reality 节点链接与 TCP 传输编译；220 用真实 Reality 节点跑通 LAN → TUN → 代理出网与切备 | — | `main`（含 PR #6）；220 `2cf03e34` |
 | Phase 6 全应用能力清单 | 未开始 | — | manifest 引擎与新应用接入检查 | 后端能力仍为硬编码 |
@@ -176,6 +177,8 @@ Landscape 的目标是“应用之外零配置”：
 
 ## 10. 变更记录
 
+> **自 v1.22 起，实施流水改记在 [PROGRESS.md](PROGRESS.md) §5；本表只记文档版本变更**（一行一句话），不再逐条抄实测过程。历史长行保留原样，便于回溯。
+
 | 日期 | 变更 |
 |---|---|
 | 2026-12-06 | 建立设计文档集，整理接线契约、Scope 状态机、生命周期安全、Phase 1 迁移和应用能力清单 |
@@ -243,5 +246,5 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-08 | 回退 `/proc/net/if_inet6` 兜底后重打官方 CLI 产物 `34ca20c0`（63,010,976 B）部署 220：服务 active、br-lan ingress `tc_lan_ingress_route` id 3545（tag 仍 `694d22ef4225c485`），同一份 S0–S4 复跑仍 S1/S3 3×DROP、S2 3×ALLOW 且 ping 0% loss、S4 无日志；core 单测 163 passed，clippy 全绿 |
 | 2026-12-08 | **v6 豁免的控制面端到端补齐**：先用 `PUT /api/v1/services/lan_ipv6`（服务路由在 `/services` 前缀下，`/api/v1/lan_ipv6` 是 404）给 `br-lan` 配静态 `fd00::/56`（group `ra`+`na` 且 `pool_index=1`、`ra_flag.managed_address_config=false`），`br-lan` 得到 `fd00:0:0:1::1/64`；停 sing-box 去掉健康备位、`fallback_action=drop` 后用 `upload` 作业开真实维护窗口：`restarting`/`gating` 阶段 scope `manual_hold`/`maintenance_drop`，pinned `lan_default_drop` 1 条、`allow_v4` 为 `192.168.5.1`、`allow_v6` slot0 = `fd00:0:0:1::1`；netns 客户端 ping `fd00:0:0:1::1` 0% loss + `ALLOW lan default v6`，ping `fd00:99::1` 100% loss + `DROP lan default v6`，释放后两表清空、`fallback_drop`/`restore_active=1`；对照组 `active+standby` 同一作业走 `switch_to_standby`、drop 表全程 0 条——布防只在切备不可用时发生 |
 | 2026-12-08 | 测完 `DELETE /api/v1/services/lan_ipv6/br-lan`，`br-lan` 回到仅 link-local、`allow_v6` 恢复单条全零表；220 收尾态 `normal` / mihomo active / sing-box standby / 两张 drop map 0 元素 / 内核为官方 `5b6644c4…` |
-| 2026-12-08 | PR #18 合并进 `main@55cc76d3`：`check.yml` 的 clippy 步骤改为 `--workspace --all-targets`，测试代码也进 `-D warnings` 门禁；顺带修掉三处测试 lint（`tests.rs` 的 `DropArm` 别名消 `type_complexity`、两处 `assert_eq!(x, true)` 改 `assert!(x)`）。本地 WSL 副本 `fmt --check` 干净、`clippy --all-targets` 绿、`cargo test -p landscape-core --lib` 163 passed；CI rust-check 4m50s 全 pass |
-| 2026-12-08 | **多 scope 矩阵核查：判为实施项，不是验收项**。220 直插一条 `group` scope（+`pending` system_flow）后 `GET /scopes` 能列出两条，但 `POST /scopes/{id}/switch {"to":"standby"}` 回 409 `E_SYSTEM_FLOW_PUBLISH_FAILED`（`UNIQUE constraint failed: system_flow.flow_id`，因 app TUN 发布固定占 `flow_id=0`）；默认 scope 全程 `normal`/mihomo/v217 未被打扰，收尾删行后回到 1 scope + 1 flow。断点三条：无建 scope 入口（`list_scopes` 恒 `readonly`）、`publish_active_scope_locked` 固定取 `get_ipv4_lan_cidrs()` 全 LAN、`flow_id=0` 单槽。另发现发布失败后 scope 行仍停在 `standby_active`（事件 detail 却写 `restored:true`），两次复现、日志无 restore 报错，待定位（Step 3.5.7、scope-failover §1.2） |
+| 2026-12-08 | 文档 v1.20：CI clippy 升 `--all-targets` 并入 `main@55cc76d3`；细节见 PROGRESS §2 |
+| 2026-12-08 | 文档 v1.21→v1.22：多 scope 判为实施项（断点与实测见 PROGRESS §3 与台账 DP-101 / DT-484） |

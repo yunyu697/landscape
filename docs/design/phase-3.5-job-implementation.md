@@ -294,23 +294,14 @@ Step 3.5.1 的释放规则是"切流成功就保持接管方向"，实际语义�
 
 `drop` 格窗口内（`installing`/`restarting` 期间）实测 `lan_default_drop=1`、`lan_default_drop_allow_v4=1`（LAN 白名单一条，对应 `192.168.5.1`），释放后两张表都归 0。三格共用一条 1.19.34 内核，测完用 `upgrade stable force` 把磁盘还原成官方字节 `5b6644c4…`（`61948030 B`）。
 
-#### Step 3.5.7：多 scope 矩阵的可实施性核查（2026-12-08）
+#### Step 3.5.7：多 scope 矩阵的可行性（2026-12-08 核查，结论：实施项）
 
-原待办"再建一条 scope 跑矩阵"在 220 上先验了一遍**能不能建**，结论是不能，而且不是操作姿势问题。三处断点与代码位置记在 [scope-failover.md](scope-failover.md) §1.2；这里的实测过程：
+原待办“再建一条 scope 跑矩阵”没有起点：建 scope 无入口、发布固定用全 LAN CIDR、`flow_id=0` 单槽，三条断点与代码位置记在 [scope-failover.md](scope-failover.md) §1.2。
 
-1. 直插 `scope_ownership`（`scope_kind='group'`、`scope_ref='p48-test'`、`preferred/active=mihomo`、`standby=sing-box`）+ 一条 `pending` 的 `system_flow`，`GET /api/v1/scopes` 立刻列出两条，读侧不排斥。
-2. `POST /api/v1/scopes/{新id}/switch {"to":"standby"}` → **409 `E_SYSTEM_FLOW_PUBLISH_FAILED`**，message `system_flow update failed: … (code: 2067) UNIQUE constraint failed: system_flow.flow_id`。原因是 app TUN 出口的发布路径固定写 `flow_id = 0`，而默认 scope 已占着 0 槽。
-3. 同一 scope 紧接着切回主用被 `E_FAILOVER_COOLDOWN` 挡下（冷却计数按 scope 记，单 scope 行为一致）。
-4. 全程默认 scope 未被扰动：`active=mihomo`、`state=normal`、`version=217`，`system_flow` 仍是 `flow_id=0` / `compiled_revision=103` / `state=active`。
-5. 收尾删掉插入的两行，回到 1 条 scope + 1 条 flow，与操作前逐字段一致。
+220 实测：直插一条 `group` scope 后 `GET /scopes` 可见两条，`switch` 到备位回 409 `E_SYSTEM_FLOW_PUBLISH_FAILED`（撞 `flow_id` 唯一约束）；默认 scope 未被扰动；删行后回到 1 scope + 1 flow。
 
-**顺带发现一处与实现注释不符的落库行为**（同一脚本两次复现，不同 scope_id）：
+另发现一处待定位缺陷：发布失败分支写的事件 detail 是 `restored:true`，但 `scope_ownership` 仍停在 `standby_active`（两次复现，日志无 restore 报错），已记台账 DT-484，先补单测再判是 `UpdateMany` 写法还是别处覆盖。
 
-- `apply_scope_switch` 的发布失败分支会执行"把 scope 行写回旧出口"，并写一条 `failover_event`，detail 是 `{"error": "...UNIQUE constraint failed: system_flow.flow_id", "restored": true}`；
-- 但紧接着读 `scope_ownership`：`active_egress=sing-box`、`state=standby_active`、`last_reason=manual_switch`、`version=2`——**仍停在切过去的那一侧**，`restored` 标记与实际行不一致；
-- 面板日志里没有 `failed to restore scope after publish error`（即那条 `update_many` 既没报错、也没落效），暂未定位，先记为待查缺陷：下次动这块时补一条"发布失败必须回滚 scope 行"的单测，再决定是 `UpdateMany` 的写法问题还是别处覆盖。
-
-结论：多 scope 矩阵从"验收项"降级为"实施项"——需要先补建 scope 入口、按 scope 收窄的 CIDR、以及 `flow_id` 的按 scope 分配（含把 TUN 默认流从 0 槽解耦），才谈得上跑矩阵。
 
 ### Step 4：统一三条入口
 

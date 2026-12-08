@@ -58,25 +58,20 @@ POST /api/v1/scopes/re-resolve
 
 返回每个受影响 scope 的旧/新 active、是否 fallback、是否清理了 conntrack。
 
-### 1.2 多 scope 的实施现状（2026-12-08 在 220 实测，缺口未补）
+### 1.2 多 scope 的现状（2026-12-08 核查：实施项，不是验收项）
 
-`group` / `device` 两档目前只是 schema 与契约里的预留，**代码侧一条都还没接**。三条各自独立的断点：
+`group` / `device` 两档只是 schema 与契约里的预留，代码侧一条都没接。三条互相独立的断点，缺一条都跑不起来：
 
-1. **建不出来**：`scope_ownership` 只由 `ensure_default_scope` 插入 `scope_kind='default_lan'` 一行；`GET /api/v1/scopes` 的响应体固定带 `"readonly": true`，没有任何创建/删除 scope 的入口。所以多 scope 矩阵在现有 API 上没有起点。
-2. **发布路径不认识 scope 边界**：`publish_active_scope_locked` 一律取 `get_ipv4_lan_cidrs()`（全 LAN 网段）去编译 match，`match_summary()` 只把 `scope_kind` 抄进摘要，CIDR 集合与 scope 无关。也就是说即便插进第二条 scope，它编译出的 match 与 `default_lan` 完全重叠——"按网段/设备分流"在数据面上不成立。
-3. **flow 0 是单槽**：app TUN 出口走 `is_tun_default` 分支一律写 `flow_id = 0`，而 `system_flow.flow_id` 有唯一约束。等于说一条 LAN 上只能有一条 scope 能发布 TUN 默认流。
+| # | 断点 | 代码位置 |
+|---|---|---|
+| 1 | 建不出来：只由 `ensure_default_scope` 插 `default_lan`，`GET /scopes` 恒 `readonly:true`，无创建入口 | `wiring.rs` 907 / 2203 |
+| 2 | match 不认 scope 边界：一律取 `get_ipv4_lan_cidrs()`（全 LAN），`match_summary()` 只抄 `scope_kind` | `wiring.rs` 1160 / 1041 |
+| 3 | `flow_id = 0` 单槽：app TUN 发布固定写 0，而 `system_flow.flow_id` 有唯一约束 | `wiring.rs` 1273 起 |
 
-实测（220，直接向 `scope_ownership` / `system_flow` 插一条 `scope_kind='group'`、`scope_ref='p48-test'` 的 scope，其余字段照 `default_lan` 现状填）：
+220 实测（直插一条 `group` scope + `pending` flow）：`GET /scopes` 能列出两条；`POST /scopes/{id}/switch {"to":"standby"}` 回 **409 `E_SYSTEM_FLOW_PUBLISH_FAILED`**（`UNIQUE constraint failed: system_flow.flow_id`，撞第 3 条）；默认 scope 全程 `normal` / mihomo / v217 未扰动；删行后回到 1 scope + 1 flow。过程与台账见 [PROGRESS.md](PROGRESS.md) §3、DP-101、DT-484。
 
-- `GET /api/v1/scopes` 能列出两条（`default_lan` + `group`），说明读侧不排斥；
-- `POST /api/v1/scopes/{新id}/switch {"to":"standby"}` 返回 **409 `E_SYSTEM_FLOW_PUBLISH_FAILED`**，`message` 是 `system_flow update failed: … (code: 2067) UNIQUE constraint failed: system_flow.flow_id`——撞的正是第 3 条的单槽；
-- 同一条 scope 再切回主用被 `E_FAILOVER_COOLDOWN` 拦下（冷却按 scope 计，行为与单 scope 一致）；
-- 默认 scope 全程 `active=mihomo` / `state=normal` / `version=217` 未被改动，事件与 flow（`flow_id=0`、`compiled_revision=103`）都没被碰；
-- 收尾删除两条插入行后回到"1 条 scope / 1 条 system_flow"，DB 与操作前一致。
+因此多 scope 需要先补：建 scope 入口（含 `422 E_SCOPE_OVERLAP`）→ 按 scope 收窄 CIDR → `flow_id` 按 scope 分配（把 TUN 默认流从 0 槽解耦），之后才谈得上跑矩阵。
 
-结论：多 scope 是一条**实施项**，不是验收项。要真正跑多 scope 矩阵，得先按顺序补三件事——建 scope 的入口（含 `group` 成员与 `device` 归属）、按 scope 收窄的 CIDR 集合、以及 `flow_id` 的按 scope 分配（0 槽之外的槽位或把 TUN 默认流从 `flow_id=0` 解耦）。
-
-另有一处与本次实测不符的实现细节，尚未定位，单列在 [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) 的 Step 3.5.9：`apply_scope_switch` 的发布失败分支会写一条 `"restored": true` 的 `failover_event`，但实测 scope 行仍停在 `standby_active` / `manual_switch` / `version=2`。
 
 ## 2. 角色模型
 
