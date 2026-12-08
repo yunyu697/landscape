@@ -112,6 +112,18 @@ fn auto_failover_allowed(state: &str, policy: &str, maintenance: i32) -> bool {
         && policy == "on_unexpected_failure"
 }
 
+/// New scopes default to automatic failover: a slice scope that cannot
+/// recover on its own leaves its members pointed at a dead TUN, and the
+/// fallback (drop own LPM members, return to the default scope) is safe for
+/// the rest of the LAN. `manual` stays available as an explicit opt-out.
+fn normalize_scope_failover_policy(raw: Option<&str>) -> Result<&'static str, ()> {
+    match raw {
+        None | Some("on_unexpected_failure") => Ok("on_unexpected_failure"),
+        Some("manual") => Ok("manual"),
+        Some(_) => Err(()),
+    }
+}
+
 /// Both egresses are unusable: active is already down, and standby cannot
 /// carry a CONNECT. Keeping the LAN default pointed at the dead TUN would
 /// blackhole every client, so this is the point where `both_down` must fire.
@@ -4271,6 +4283,18 @@ async fn create_scope(
         ));
     }
     let parsed = validate_scope_cidrs(&state, &db, &body.cidrs, None).await?;
+    // `scope_ownership.failover_policy` has a DB CHECK (`manual` /
+    // `on_unexpected_failure`); reject anything else here so a bad body gets
+    // a 422 instead of a 500 from the insert.
+    let failover_policy = normalize_scope_failover_policy(body.failover_policy.as_deref())
+        .map_err(|_| {
+            api_error(
+                "E_SCOPE_POLICY_INVALID",
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "failover_policy must be `manual` or `on_unexpected_failure`",
+                json!({"failover_policy": body.failover_policy}),
+            )
+        })?;
     let active_egress = match body.active_egress.as_deref() {
         Some(w) => {
             ensure_scope_egress(&state, &db, w).await?;
@@ -4293,7 +4317,7 @@ async fn create_scope(
         preferred_primary_egress: sea_orm::Set(active_egress.clone()),
         standby_egress: sea_orm::Set(body.standby_egress.clone()),
         active_egress: sea_orm::Set(active_egress.clone()),
-        failover_policy: sea_orm::Set(body.failover_policy.unwrap_or_else(|| "manual".to_string())),
+        failover_policy: sea_orm::Set(failover_policy.to_string()),
         ipv6_policy: sea_orm::Set(body.ipv6_policy.unwrap_or_else(|| "direct".to_string())),
         state: sea_orm::Set("normal".to_string()),
         maintenance: sea_orm::Set(0),
@@ -4741,6 +4765,21 @@ mod tests {
         assert!(!auto_failover_allowed("flapping", "on_unexpected_failure", 0));
         assert!(!auto_failover_allowed("normal", "manual", 0));
         assert!(!auto_failover_allowed("normal", "on_unexpected_failure", 1));
+    }
+
+    #[test]
+    fn new_scopes_default_to_automatic_failover() {
+        // A slice scope left on `manual` keeps its members on a dead TUN;
+        // omission now means automatic, and anything outside the enum is
+        // rejected before the DB CHECK turns it into a 500.
+        assert_eq!(normalize_scope_failover_policy(None), Ok("on_unexpected_failure"));
+        assert_eq!(
+            normalize_scope_failover_policy(Some("on_unexpected_failure")),
+            Ok("on_unexpected_failure")
+        );
+        assert_eq!(normalize_scope_failover_policy(Some("manual")), Ok("manual"));
+        assert_eq!(normalize_scope_failover_policy(Some("drop")), Err(()));
+        assert_eq!(normalize_scope_failover_policy(Some("")), Err(()));
     }
 
     #[test]

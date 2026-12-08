@@ -1,6 +1,6 @@
 # Scope 主备与故障接管设计
 
-- 状态：目标契约 v1.11（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复已实现；`group` / `device` 两档的建入口、成员配置（§1.3）、数据面 `rt4_lan_scope_map`（§1.2）、非默认 scope 发布收窄（§1.4）、按源地址的分流矩阵（§1.6）与切片 scope 的健康巡检/回落（§1.7）均已落地并实测；应用 TUN 命名契约见 §1.5；主动探测仍未实现）
+- 状态：目标契约 v1.12（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复已实现；`group` / `device` 两档的建入口、成员配置（§1.3）、数据面 `rt4_lan_scope_map`（§1.2）、非默认 scope 发布收窄（§1.4）、按源地址的分流矩阵（§1.6）与切片 scope 的健康巡检/回落（§1.7）均已落地并实测，新建 scope 缺省即自动（`failover_policy` 省略 = `on_unexpected_failure`）；应用 TUN 命名契约见 §1.5；主动探测仍未实现）
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[phase-2-system-flow.md](phase-2-system-flow.md)、[lifecycle-safety.md](lifecycle-safety.md)、[addressing-and-ipv6.md](addressing-and-ipv6.md)
 
 > 本文的三选项、自动接管、flapping、`both_down` 是目标设计；当前代码已实现手动切换、硬健康自动切备、`both_down` 直连兜底/主优先恢复、flapping 锁定与 `fallback_action=drop` 的真实打丢（eBPF 开关 map），主动探测仍未实现。实现边界以 [README.md](README.md) 的“当前状态”为准。
@@ -106,7 +106,7 @@ CREATE TABLE scope_cidr (
 
 | 方法 | 路径 | 语义 |
 |---|---|---|
-| `POST` | `/scopes` | 建 `group` / `device` scope，body 含 `scope_kind`、`scope_ref`、`cidrs[]`、可选 `active_egress` / `standby_egress` |
+| `POST` | `/scopes` | 建 `group` / `device` scope，body 含 `scope_kind`、`scope_ref`、`cidrs[]`、可选 `active_egress` / `standby_egress` / `failover_policy`（缺省 `on_unexpected_failure`，`manual` 需显式传） |
 | `PUT` | `/scopes/{id}/cidrs` | 整组替换成员（先删后插，再整表重灌） |
 | `DELETE` | `/scopes/{id}` | 删 scope（连成员；只有仍持有**真实 flow** 的 scope 拒绝，`lan_scope_redirect` 直接删并回灌 map） |
 | `GET` | `/scopes`、`/scopes/{id}` | 响应新增 `ipv4_cidrs` |
@@ -117,6 +117,7 @@ CREATE TABLE scope_cidr (
 - `E_SCOPE_CIDR_OUTSIDE_LAN`：成员必须整段落在路由器拥有的 LAN 前缀内（否则写进 LPM 表永不命中，只是掩盖配错）。
 - `E_SCOPE_OVERLAP`：同请求内互相相交，或与**其它** scope 已占前缀相交；默认 scope 不占具体前缀（它就是 LAN 的剩余部分），不参与比较。`/0` 一律拒绝。
 - `E_SCOPE_EGRESS_UNSUPPORTED`：出口必须是 `active` 的 mihomo / sing-box 接线（普通链路要走 slot 路径，两条路径不能混）。
+- `E_SCOPE_POLICY_INVALID`：`failover_policy` 只接受 `manual` / `on_unexpected_failure`（后者也是缺省值）；其它值在写库前拒绝，避免撞 DB `CHECK` 变成 500。
 - `E_SCOPE_READONLY`（409）：`default_lan` 不能删、不能改成员。
 
 数据面同步：`rebuild_lan_scope_map` 按库整表重灌 `rt4_lan_scope_map`（成员 × scope 当前 `active_egress` 的路由目标），在**启动、建 scope、改成员、删 scope、switch/failback 成功之后**各跑一次。该 map 是 rebuild 型，重启即空——不回填等于重启后切片客户端静默回落默认 scope。
@@ -173,7 +174,7 @@ match 收窄：`scope_publish_cidrs(state, db, scope)` 取 `ipv4_cidrs`——默
 | 项目 | 默认 scope（`default_lan`） | 切片 scope（`group` / `device`） |
 |---|---|---|
 | 巡检范围 | `health_tick` 遍历**全部** scope（原先只扫 `default_lan`） | 同左 |
-| 自动性 | 按自身 `failover_policy`（默认 scope 为 `on_unexpected_failure`） | 按自身 `failover_policy`；`POST /scopes` 不传时是 `manual`，不巡检 |
+| 自动性 | 按自身 `failover_policy`（默认 scope 为 `on_unexpected_failure`） | 按自身 `failover_policy`；`POST /scopes` 不传时同样是 `on_unexpected_failure`（`manual` 需显式传；其它值 `422 E_SCOPE_POLICY_INVALID`） |
 | 单出口（无 standby） | active 连续失败 2 次即进 `both_down`（不再要求“主备都有才巡检”） | 同左 |
 | 进 `both_down` 的数据面 | 清 16 槽 `lan_only_default` → 物理 WAN；`fallback_action=drop` 时布防 `lan_default_drop` | **只** `rebuild_lan_scope_map` 把自身成员从 LPM 撤出（`active_egress=NULL` 后成员自动消失），该段流量回落默认 scope；**不动** 16 槽、**不动** 断网开关 |
 | `last_reason` / `system_flow.last_error` | `both_down_direct` / `both_down_drop` | `both_down_slice_fallback`（scope 与 flow 同一个标签） |
