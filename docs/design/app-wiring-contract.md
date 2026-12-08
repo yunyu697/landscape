@@ -403,6 +403,14 @@ scope_ownership 1 ── N failover_event
 
 `proxy_ready` 和 `api_ready` 必须分开：控制器能连不等于有节点可用，有节点也不等于控制器能读。
 
+### 7.1 快照刷新与判定口径（Phase 3）
+
+- 刷新：独立 15s 探针循环写库，与 10s 切备 `health_tick` 解耦；探针不参与切备决策，切备仍用实时 `CONNECT` 判定。
+- `controller_ok`：进程 `running` 且控制器端口 TCP 可连；`api_ready`：`controller_ok` 且 `GET /proxies` 成功（每次现读生效配置的 `secret`）；`proxy_ready`：进程活着、mixed 端口可连且真发一次 `CONNECT www.gstatic.com:443` 成功。
+- 快照只更新 `health_json` / `last_ifindex` / `last_health_at`，不改 `state`、不碰 scope；`health()` 的只读约束对探针同样成立。
+- `dns_port_ok` 反映“声明端口是否真在监听”：当前 sing-box 未生成 DNS inbound，`dns_port` 为声明值而恒 `false`，该项不参与健康总判定。
+- 前端总判定 = `process_alive` + `mixed_port_ok` + `tun_present` + `proxy_ready` + `api_ready`（缺省字段跳过），任一项 `false` 即 `partial`。
+
 规则：
 
 - `health()` 不能修改状态。

@@ -3,7 +3,7 @@
 > **唯一进度入口。** 阶段状态、做完的条目、剩余项、最近流水都只写这里；各设计文档只留契约与结论，不再追加实施过程。
 > 契约与验收标准仍在 [README.md](README.md) 的“当前状态”表与各专题文档。
 
-最后更新：2026-12-09 04:46（`main@d60c5b67`；220 现役二进制 `707bceca`，静态页 `index-CnJZ0yRG.js`）
+最后更新：2026-12-09 05:40（`main@941e4794`；220 现役二进制 `c400d7c0`，静态页 `index-BhxntXQS.js`）
 
 ## 1. 阶段状态
 
@@ -11,7 +11,7 @@
 |---|---|---|---|
 | Phase 1 数据模型与只读观测 | ✅ 已实现 | 四表迁移、mihomo 回填、只读 API、旧 Flow 诊断 | 无（只读影子，本就不发布真实 Flow） |
 | Phase 2 SystemFlow 与应用 TUN 默认 LAN | ✅ 已实现 | preview/publish、`lan_default_redirect`、手动 switch/failback/takeover、重启保持、三条生命周期入口（stop/disable/uninstall）统一 quiesce、启动成功回挂 scope | 无（非面板 stop 仍由健康循环兜底，属设计边界） |
-| Phase 3 Scope 状态机与自动故障转移 | 🟡 部分 | 手动四动作、10s 硬健康自动切备、`both_down` 直连/布防、flapping 锁定、v6 豁免（数据面 + 控制面） | 主动探测、每轮 `proxy_ready` |
+| Phase 3 Scope 状态机与自动故障转移 | ✅ 已实现 | 手动四动作、10s 硬健康自动切备、`both_down` 直连/布防、flapping 锁定、v6 豁免（数据面 + 控制面）、15s 主动探测（`proxy_ready`/`api_ready`/`controller_ok` 每轮落库） | 无（v6 对称切片见 Phase 3.5） |
 | Phase 3.5 更新维护作业 | 🟡 部分（八块收口 + 多 scope 三步 + 矩阵 + 切片回落） | 三入口 `update_jobs`、阶段迁移、`reconcile`、矩阵 standby/direct/drop、自动回切、`last_reason`、窗口内重启守卫、出口页提示、v6 控制面端到端；多 scope 数据面 + 成员控制面 + 发布收窄 + 按源地址的分流矩阵（group/device）+ 切片 scope 健康巡检/自动回落（默认策略即自动）已验收；出口页只读标签与成员展示已按 API 口径对齐 | v6 对称切片（受 220 IPv6 前置条件阻塞，见 §3） |
 | Phase 4 只读展示页 | ✅ 已实现 | `/network/egress` 只读页：KPI、分流拓扑、Scope 事实、接线健康、24 条事件、15s 轮询；标题标签消费 `GET /scopes` 信封，只读标签下放到 `default_lan`；切换记录「显示全部」弹层（含例行 Flow 发布，内容区独立滚动）；接线行「详情」抽屉（TUN 子网/ifindex/端口/MTU/接线与链路 ID/健康项）；分流拓扑卡（来源 → 作用域判定 → 当前出口 + 出口池 + 兜底与 v6 口径） | 无（事件接口分页/保留见 §3） |
 | Phase 5 sing-box TUN 双活 | ✅ 已实现（核心） | `singbox-tun`（与 mihomo 的 `mihomo-tun` 同规则命名）、wiring 回填、挂备、自动切备、stop 撤数据面、Reality 节点链路 | 无 |
@@ -42,16 +42,17 @@
 | 2026-12-09 | 生命周期收口：`app_stop` / `app_uninstall` 补 `impact::quiesce`（先撤引用再停进程），`app_start` 监听成功后先 `impact::restore` 再 `reattach_after_start`。回挂只认 `preferred_primary_egress`=本接线 + `active_egress` 空 + `state=manual_hold`，写 `normal`/`app_start_reattach` 后重发布，失败逐 scope 回滚。220 造真引用（FLOW 201 指向 `mihomo-tun`，成员 `192.168.5.226/32`）：preview `total=1` → stop `impact disabled=1`、flow `enable=false` → start `restore=1`、`reattach=1`、scope `normal`、flow 回 `true`；LAN 默认槽 stop 0 / start 16；探针 FLOW 已删除、220 回到 0 条 | 220 `707bceca`；`scope-failover.md` §5；台账 DT-518 / WT-106 |
 | 2026-12-09 | 出口页补齐只读入口：切换记录加「显示全部」（弹层展示该 scope 全部事件，含例行 Flow 发布；默认面仍 24 条且不含发布），接线行加「详情」抽屉（TUN 子网、ifindex、代理/控制/DNS 端口、MTU、最近检查、接线与链路 ID、健康项）。技术参数只在显式触发后出现；`get_failover_events` 的 `limit` 改为可选（不传取全量）；补 `scope_reattach`/`scope_membership` 事件、`app_start` 等原因与 `api` 发起方标签。220 静态页换 `index-8fTAYEA4.js`（3,692,181 B、资产 200、五条新文案各命中 1）；实测 `failover-events` 234 条、两接线 `active`（ifindex 186/182） | `main@80d74784`；台账 DT-523 / WT-107 / WT-108 / WT-109 |
 | 2026-12-09 | Phase 4 收尾·分流拓扑：新增拓扑卡（LAN 来源/scope 成员 → 作用域判定 → 当前出口）+ 出口池（健康点、网卡、健康文案）+ 兜底与 v6 直连口径；连接线用 CSS 绘制，移动端单列堆叠；e2e 增拓扑断言。`vue-tsc`/vitest 86 passed/`vite build` 绿，220 静态页换 `index-CnJZ0yRG.js`（3,695,313 B、资产 200、`分流拓扑`/`出口池` 各命中 1） | `main@d60c5b67`；`scope-failover.md` §12；台账 WT-110 |
+| 2026-12-09 | Phase 3 主动探测落库：新增独立 15s 探针循环（`WIRING_PROBE_SECS`），每轮真连控制器（`controller_ok`）、真读 `/proxies`（`api_ready`，复用现读 secret 的 `ctrl_get`）、真发一次 CONNECT（`proxy_ready`）、并探测 mixed/DNS 端口与 ifindex，只写 `health_json`/`ifindex`/`last_health_at`，不动 `state`。220 实测两接线 `checked_at` 严格 15s 递增（…077→…092），mihomo 全 true；sing-box `dns_port_ok=false`（其 config 无 DNS inbound，见 §3 #5）。前端健康总判定纳入 `proxy_ready`/`api_ready`，接线行与详情抽屉新增「代理出口」「控制接口」两项 | `main@941e4794`；`app-wiring-contract.md` §7；台账 DT-524 |
 
 ## 3. 剩余项（按优先级）
 
 | # | 项 | 性质 | 下一步动作 |
 |---|---|---|---|
 | 1 | v6 对称切片 | **阻塞（硬件前置）** | 220 上 `mihomo-tun` 只有 link-local `fe80::/64`、`singbox-tun` 无 v6、无 `ip -6 default`，TUN 也没有 v6 业务地址；先补 TUN 全局 v6 地址与 v6 出网链路（Phase 5 扩展），再复用 `scope_cidr` 的 `family` 列 + `rt6_lan_scope_map`，否则写完无法验收 |
-| 2 | 主动探测 / 每轮 `proxy_ready` | 缺口 | Phase 3 收尾项 |
-| 3 | `failover-events` 分页与保留 | 风险 | 220 实测 234 条，后端仍忽略 `limit`、无 `offset`/`total`，面板 15s 轮询整份拉取，长期线性增长。下一步：后端补 `limit/offset/total` + 保留策略（上限或按天归档），前端「显示全部」改分页 |
-| 4 | Phase 6 manifest 引擎 | 未开始 | — |
-| 5 | 220 历史备份与旧脚本清理 | 卫生 | 矩阵类验收不再依赖后再删（当前留 `bak-v6arr-*` 作退路，本轮又加 `landscape-webserver.bak-p51-scope-20261209-0348` 与 `index.html.bak-20261209-*`、旧 `index-*.js` 五份） |
+| 2 | `failover-events` 分页与保留 | 风险 | 220 实测 234 条，后端仍忽略 `limit`、无 `offset`/`total`，面板 15s 轮询整份拉取，长期线性增长。下一步：后端补 `limit/offset/total` + 保留策略（上限或按天归档），前端「显示全部」改分页 |
+| 3 | Phase 6 manifest 引擎 | 未开始 | — |
+| 4 | 220 历史备份与旧脚本清理 | 卫生 | 矩阵类验收不再依赖后再删（当前留 `bak-v6arr-*` 作退路，本轮又加 `landscape-webserver.bak-p64-probe-20261209-0523` 与 `index.html.bak-20261209-*`、旧 `index-*.js` 六份） |
+| 5 | sing-box DNS 端口声明与实体不符 | 待定口径 | `app_wiring.dns_port=1054` 是模板声明值，但 sing-box `config.json` 无 `dns` 段也无 DNS inbound，1054 从未监听（mihomo 1053 正常）。当前只影响 `dns_port_ok` 探针字段、不进健康总判定；需决定是补 sing-box DNS inbound 还是把该字段改为可空 |
 
 ## 4. 220 运行态（最近核对 2026-12-09 04:45）
 
@@ -70,9 +71,12 @@
 - 出口页 v2（本轮实测）：bundle `index-8fTAYEA4.js` 命中「显示全部」「接线详情」「TUN 子网」「网卡序号」「全部切换记录」各 1 次，资产 200、3,692,181 B；`GET /failover-events` 回 234 条（事件行含 `scope_reattach`/`app_start`、`system_flow_publish`，前端已补对应标签）；两接线 `subnet`/`mixed_port`/`last_ifindex` 齐全。
 - 出口页拓扑（本轮实测）：bundle `index-CnJZ0yRG.js` 命中「分流拓扑」「出口池」各 1 次，资产 200、3,695,313 B；两接线 `active`（`mihomo-tun` ifindex 186、`singbox-tun` 182），默认 scope `normal`/`app_start_reattach`/`ver=226`，`landscape.service` active。
 - 出口页拓扑自检（本地）：1440 明/暗与 390 明三档横向溢出均为 0；`topo-lane` 三节点同泳道、390 下单列堆叠、连接线隐藏。
+- 主动探测（本轮实测）：现役二进制 `c400d7c0`（63,300,448 B，官方 CLI `build_env/build_server` 产物，远端回读 sha 一致）；`GET /app-wirings` 两行 `health_json` 均含 9 字段，`checked_at` 在 20s 窗口内只前进 15s（06077→06092），`proxy_ready`/`api_ready`/`controller_ok` 由 null 变真值；scope 仍 `normal`/`app_start_reattach`/`ver=226` 未被探针改写。static `index-BhxntXQS.js`（3,695,605 B、资产 200，「代理出口」「控制接口」「Proxy egress」「Controller API」各命中 1）。
+- 主动探测口径：`controller_ok = running && TCP 可达控制器端口`，`api_ready = controller_ok && GET /proxies 成功`，`proxy_ready = running && mixed 端口可达 && CONNECT www.gstatic.com:443 成功`；三者分开落库，避免「端口通」被当成「代理可用」。探针只做只读更新，不参与切备决策（切备仍走 `egress_proxy_ready` 实时判定）。
 
 ## 5. 最近流水（只留最近 5 条，更早的看 §2 与台账）
 
+- 2026-12-09 05:40 Phase 3 主动探测落库：独立 15s 探针把 `controller_ok`/`api_ready`/`proxy_ready`/端口/ifindex 写成 `health_json`，只读更新不动 scope；前端总判定纳入代理/接口两项并加两个标签。门禁 `cargo fmt --check`、webserver 84 passed / 1 ignored、`clippy --all-targets -D warnings`、`vue-tsc`/vitest 86 passed/`vite build`/`egress-scopes.e2e` 全绿；220 换装 `c400d7c0`（63,300,448 B）并回读探针 15s 递增、静态页 `index-BhxntXQS.js`（台账 DT-524）。
 - 2026-12-09 04:46 Phase 4 收尾·分流拓扑：拓扑卡（来源/scope 成员 → 作用域 → 当前出口）+ 出口池 + 兜底与 v6 口径，CSS 连接线、390 单列；e2e 拓扑断言通过，220 静态页换 `index-CnJZ0yRG.js` 并回读（3,695,313 B、两条新文案命中、资产 200）（台账 WT-110）。
 - 2026-12-09 04:45 Phase 4 两个只读入口收口：切换记录「显示全部」弹层（88vh、内容区独立滚动、含例行 Flow 发布）+ 接线「详情」抽屉（TUN 子网/ifindex/端口/MTU/ID/健康项）；`vue-tsc`、vitest 86 passed、`vite build`、新增 `egress-scopes.e2e.ts` 全绿；220 静态页换 `index-8fTAYEA4.js` 并回读（五条文案命中、资产 200/3,692,181 B）（台账 DT-523 / WT-107 / WT-108 / WT-109）。
 - 2026-12-09 04:05 生命周期收口并换装 `707bceca`：`app_stop`/`app_uninstall` 补 quiesce、`app_start` 补 scope 回挂；门禁 `clippy --all-targets -D warnings` 绿、webserver 82 passed / 1 ignored、migration 35 passed。220 stop→start 两个来回（scope 指针、LAN 16 槽、`mihomo-tun` 重建）与探针 FLOW 的 quiesce/restore 全部通过，探针已删除（台账 DT-518 / WT-106）。

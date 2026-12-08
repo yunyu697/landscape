@@ -1,6 +1,6 @@
 # Landscape 应用接线与故障接管设计
 
-- 状态：v1.34（Phase 1/2/4/5 已实现；Phase 3 与 3.5 为“部分”；Phase 6 未开始。多 scope 三步全部落地：源 CIDR 目标表、`scope_cidr` + `/scopes` 成员控制面、非默认 scope 发布收窄 match；按源地址的分流矩阵（group / device 各一组）已在 220 实测通过；切片 scope 的健康巡检与自动回落（回落默认 scope，不动全局 16 槽/断网开关）已实测，且新建 scope 缺省即自动（`on_unexpected_failure`，`manual` 显式选择）；应用 TUN 改名 `mihomo-tun` / `singbox-tun`；出口页标签与成员展示已按 `GET /scopes` 信封对齐，事件「显示全部」弹层、接线 TUN 详情抽屉与分流拓扑卡已落地；三条生命周期入口统一 quiesce、启动成功回挂 scope 已实测；v6 对称切片因 220 无全局 IPv6 出口判为阻塞）
+- 状态：v1.35（Phase 1/2/3/4/5 已实现；Phase 3.5 为“部分”；Phase 6 未开始。Phase 3 补齐主动探测：独立 15s 探针把 `controller_ok`/`api_ready`/`proxy_ready`/端口与 ifindex 每轮写回 `health_json`，探针只读、不参与切备；前端健康总判定纳入代理出口与控制接口两项，接线行/详情抽屉新增对应标签。多 scope 三步全部落地：源 CIDR 目标表、`scope_cidr` + `/scopes` 成员控制面、非默认 scope 发布收窄 match；按源地址的分流矩阵（group / device 各一组）已在 220 实测通过；切片 scope 的健康巡检与自动回落已实测，且新建 scope 缺省即自动；应用 TUN 改名 `mihomo-tun` / `singbox-tun`；出口页标签与成员展示已按 `GET /scopes` 信封对齐，事件「显示全部」弹层、接线 TUN 详情抽屉与分流拓扑卡已落地；三条生命周期入口统一 quiesce、启动成功回挂 scope 已实测；v6 对称切片因 220 无全局 IPv6 出口判为阻塞）
 - 总进度：**[PROGRESS.md](PROGRESS.md)**（阶段状态、已完成条目、剩余项、最近流水只写那一页）
 - 最后更新：2026-12-09
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
@@ -14,13 +14,13 @@
 |---|---|---|---|---|
 | Phase 1 数据模型与只读观测 | 已实现 | 四表迁移、mihomo 回填、只读 API、旧 Flow 诊断 | 只读影子，不发布真实 SystemFlow；`update_scope_actions` 不写入 | [phase-1-migration.md](phase-1-migration.md)；220 四表 |
 | Phase 2 SystemFlow 与应用 TUN 默认 LAN | 已实现 | preview/publish、`lan_default_redirect`、手动 switch/failback/takeover、重启保持；`stop`/`disable`/`uninstall` 统一先 `impact::quiesce` 再停进程，启动成功 `restore` 后按 `preferred_primary` + `manual_hold` 回挂 scope | 非面板 stop 依赖健康循环兜底（设计边界）；v6 出网未做 | [phase-2-system-flow.md](phase-2-system-flow.md)；220 `3cb84d4b`；生命周期实测见 PROGRESS.md §2/§4 |
-| Phase 3 Scope 状态机与自动故障转移 | 部分（自动切备、`both_down`、备挂自动回主与 `fallback_action=drop` 真打丢已落地） | 手动 switch / failback / takeover / reset-flapping；`normal`、`standby_active`、`manual_hold`、`flapping`、`both_down`；10 秒硬健康轮询，连续 2 次失败自动切备；`standby_active` 下备挂且主健康时自动回主；`both_down` 按 `fallback_action` 直连或布防 `lan_default_drop`；主优先自动恢复；恢复绕过冷却与 1 小时上限并重置预算；1 小时 3 次上限持久化 `flapping` | 主动探测、每轮 active 的 `proxy_ready` 判定未实现；`drop` 覆盖 flow 0 的 LAN 入口，路由器自身 LAN 地址（面板/DNS/SSH）v4 与 v6 都放行，v6-only / SLAAC-only 客户端也能撤销 `drop` | [scope-failover.md](scope-failover.md)；220 双停 drop 后 `lan_default_drop` 1 元素 + `lan_default_drop_allow_v4` 写入 `192.168.5.1`、trace 同时出现 DROP 与 ALLOW、起主后两张 map 清空；v6 表见 [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) Step 3.5.4b |
+| Phase 3 Scope 状态机与自动故障转移 | 已实现（自动切备、`both_down`、备挂自动回主与 `fallback_action=drop` 真打丢已落地，主动探测落库） | 手动 switch / failback / takeover / reset-flapping；`normal`、`standby_active`、`manual_hold`、`flapping`、`both_down`；10 秒硬健康轮询，连续 2 次失败自动切备；`standby_active` 下备挂且主健康时自动回主；`both_down` 按 `fallback_action` 直连或布防 `lan_default_drop`；主优先自动恢复；恢复绕过冷却与 1 小时上限并重置预算；1 小时 3 次上限持久化 `flapping`；独立 15 秒探针把 `controller_ok`/`api_ready`/`proxy_ready` 与端口/ifindex 写回 `health_json`（只读，不改 state、不参与切备） | `drop` 覆盖 flow 0 的 LAN 入口，路由器自身 LAN 地址（面板/DNS/SSH）v4 与 v6 都放行，v6-only / SLAAC-only 客户端也能撤销 `drop`；`dns_port_ok` 只反映声明端口，sing-box 无 DNS inbound 时恒 false 且不进总判定 | [scope-failover.md](scope-failover.md)；220 双停 drop 后 `lan_default_drop` 1 元素 + `lan_default_drop_allow_v4` 写入 `192.168.5.1`、trace 同时出现 DROP 与 ALLOW、起主后两张 map 清空；探针实测 `checked_at` 15s 递增；v6 表见 [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) Step 3.5.4b |
 | Phase 3.5 更新维护作业 | 部分（主体已落地） | `update_jobs` 三入口、阶段迁移、`reconcile`；`update_scope_actions` 四档动作（含 `fallback_drop` 真断网 + 路由器自身地址 v4/v6 白名单）；释放规则按动作分档（切备自动回切、`switch_to_primary` 保持、`fallback_*` 按 `restore_active`）；窗口内重启由 `wiring_reconcile_should_skip` 挡住；`AutoFailback` 失败保持备位并改 `last_reason`；出口页提示块；多 scope 三步（CIDR 目标表 / 成员控制面 / 发布收窄）全部落地，按源地址的分流矩阵（group + device）实测通过；切片 scope 健康巡检与回落（`health_tick` 遍历全部 scope、单出口直接回落、回落只撤自身 LPM 成员）实测通过；出口页只读标签与成员展示已按 `GET /scopes` 信封对齐 | v6 对称切片（220 无全局 IPv6 出口，判阻塞） | [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) Step 1–8、3.5.1–3.5.7；[scope-failover.md](scope-failover.md) §1.2–1.7；220 矩阵与实测见 PROGRESS.md §2 |
 | Phase 4 UI 只读展示 | 已实现 | `/network/egress`「出口与双活」：当前状态/当前出口/备用/1 小时预算 KPI，分流拓扑（来源 → 作用域判定 → 当前出口 + 出口池 + 兜底/v6 口径），Scope 主备与 Flow 事实，应用接线健康，最近 24 条切换事件；切换记录「显示全部」弹层（含例行 Flow 发布、内容区独立滚动）；接线「详情」抽屉（TUN 子网/ifindex/端口/MTU/ID/健康项）；15 秒静默轮询；无写入口 | 无（事件接口分页/保留见 PROGRESS §3） | `landscape-webui/src/views/status/EgressScopes.vue`；220 `index-CnJZ0yRG.js`；1440/390 明暗溢出 0 |
 | Phase 5 sing-box TUN 双活 | 已实现（核心） | `singbox-tun` / `198.19.0.1/30` TUN 入站（名字与应用强关联，见 `scope-failover.md` §1.5）；sing-box wiring 回填与 chain-0；`POST /scopes/{id}/standby` 挂备；健康循环自动切备；`both_down` 直连/drop 兜底与主优先恢复；面板 stop/disable/uninstall 撤销 sing-box 数据面；VLESS/Trojan Reality 节点链接与 TCP 传输编译；220 用真实 Reality 节点跑通 LAN → TUN → 代理出网与切备 | — | `main`（含 PR #6）；220 `2cf03e34` |
 | Phase 6 全应用能力清单 | 未开始 | — | manifest 引擎与新应用接入检查 | 后端能力仍为硬编码 |
 
-一句话：当前可用的是 **mihomo / sing-box 双出口 + Phase 2 LAN 默认 + Phase 3 自动切备 + `both_down` 直连或断网兜底与主优先恢复 + Phase 4 只读观测页（含分流拓扑）**；主出口硬故障会切到已挂载的 sing-box，主备双挂时按 `fallback_action` 直连或由 eBPF 开关真丢包（到路由器自身 LAN 地址的流量放行，仍能从 LAN 撤销），任一出口恢复后按主优先自动重发；主动探测未做。
+一句话：当前可用的是 **mihomo / sing-box 双出口 + Phase 2 LAN 默认 + Phase 3 自动切备 + `both_down` 直连或断网兜底与主优先恢复 + 15s 主动探测落库 + Phase 4 只读观测页（含分流拓扑）**；主出口硬故障会切到已挂载的 sing-box，主备双挂时按 `fallback_action` 直连或由 eBPF 开关真丢包（到路由器自身 LAN 地址的流量放行，仍能从 LAN 撤销），任一出口恢复后按主优先自动重发；接线健康每 15 秒由独立探针刷新，端口、控制器、代理出口分开判定。
 
 文档约定：
 
@@ -66,7 +66,7 @@ Landscape 的目标是“应用之外零配置”：
 | 文档 | 内容 | 文档性质 |
 |---|---|---|
 | [app-wiring-contract.md](app-wiring-contract.md) | 闭集应用模型、四张核心表、枚举、API、适配器契约、UI 只读规则 | 目标契约；Phase 1/2 部分已实现 |
-| [scope-failover.md](scope-failover.md) | Scope 解析、主备状态机、故障判定、SystemFlow 编译器、conntrack | 目标契约；手动切换、自动切备与 `both_down` 直连/恢复已实现，主动探测未实现 |
+| [scope-failover.md](scope-failover.md) | Scope 解析、主备状态机、故障判定、SystemFlow 编译器、conntrack | 目标契约；手动切换、自动切备、`both_down` 直连/恢复与主动探测落库已实现 |
 | [lifecycle-safety.md](lifecycle-safety.md) | quiesce、stop、disable、reenable、uninstall、跨 scope 原子性、失败补偿、影响面预览 | 目标契约；`disable` 已接 quiesce，`stop` / `uninstall` 未接 |
 | [update-and-maintenance.md](update-and-maintenance.md) | 应用内核升级、镜像校验、维护接管、升级后恢复、作业落库、阶段迁移、重启核对、现有 `kernel.rs` 映射 | 目标契约；Phase 3.5 主体已实现 |
 | [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) | 冻结模型后的编码顺序、代码触点、旧 JSON 迁移、API 兼容、验收矩阵与实施回退 | 实施记录；Step 1–8 主体已落地，scope 动作未接 |
@@ -117,7 +117,7 @@ Landscape 的目标是“应用之外零配置”：
 - 设备/组成员变化触发 scope 重解析，记 `scope_reassign`，不算 failover。
 - 计划升级走 `maintenance`，有健康备位时可切备，不触发 flapping。
 - `both_down` 恢复时主优先、备其次。
-- 主动探测只在存在 standby 的 scope 开启，默认 60 秒一次。
+- 主动探测由独立 15 秒探针执行，只读写 `health_json`；切备判定仍用实时 `CONNECT`，探针不参与决策。
 - DNS 出口跟随 scope active；切换时按 scope 清 DNS 缓存，再清 conntrack。
 
 ## 7. 已定默认与仍需确认
@@ -126,7 +126,7 @@ Landscape 的目标是“应用之外零配置”：
 |---|---|
 | `fallback_action` 默认值 | 已定：v1 默认 `direct`，避免代理挂掉后全家断网；防泄漏 scope 必须显式改 `drop` |
 | `ipv6_policy` 默认值 | 已定：v1 默认 `direct`；防泄漏 scope 可选 `drop`；`proxy` v1 返回 422 |
-| 节点级故障是否探测 | 已定：先依赖 `proxy_ready` 和控制器；有 standby 的 scope 再加轻量主动探测 |
+| 节点级故障是否探测 | 已定：`proxy_ready` 每 15 秒独立探针落库（真发 CONNECT），`api_ready` 单独判定控制器可读；两者都进前端健康总判定，切备仍用实时判定 |
 | Phase 3.5 作业模型 | 已定：`job_kind=upgrade/rollback/upload`；`channel` 只给 upgrade；`done` 按作业类型；`reconciling` 必带 `interrupted_stage` |
 | 手动停止是否允许“切备后停” | 待确认：不隐式做；UI 可以先调用 switch，再调用 stop |
 | group/device 嵌套优先级 | 待确认：`default < group < device`；组之间成员不重叠，device 覆盖必须显式 |
@@ -138,9 +138,9 @@ Landscape 的目标是“应用之外零配置”：
 |---|---|---|---|
 | Phase 1 | 建表、mihomo 回填、只读 API | 已实现 | 已满足：能看清，但不能改；旧流量不变 |
 | Phase 2 | SystemFlow 发布、应用 TUN 默认 LAN、switch/failback/takeover | 已实现（核心） | 已满足 LAN 切 TUN、重启不丢默认、非 mihomo chain-0 拒绝；`stop` / `uninstall` 的 quiesce 仍缺 |
-| Phase 3 | Scope 状态机、故障判定、自动 failover 与事件 | 部分（自动切备与 `both_down` 已落地） | 硬健康自动切备、`both_down` 直连/恢复、flapping 锁定已满足；主动探测、`drop` 兜底未实现 |
+| Phase 3 | Scope 状态机、故障判定、自动 failover 与事件 | 已实现（含 15s 主动探测落库） | 硬健康自动切备、`both_down` 直连/恢复、flapping 锁定、主动探测、`drop` 兜底已满足 |
 | Phase 3.5 | 更新维护接管、作业落库、地址边界与 IPv6 策略 | 部分（主体） | 三入口、`reconcile` 与 scope 级 `quiescing` 接管已满足（`update_scope_actions` 写路径已接，动作类型含 `switch_to_primary` / `switch_to_standby` / `fallback_direct` / `noop`，220 实测主用→备位、备位→主用、`fallback_direct` 三条方向）；`fallback_drop` 数据面与多 scope 矩阵未做 |
-| Phase 4 | UI 只读展示、状态标签、事件时间线 | 部分（只读页 + 事件全量 + TUN 详情） | 已满足 KPI、Scope、接线与事件时间线只读展示；事件全量弹层与应用 TUN 详情抽屉已做；拓扑图未做 |
+| Phase 4 | UI 只读展示、状态标签、事件时间线 | 已实现（只读页 + 事件全量 + TUN 详情 + 分流拓扑） | 已满足 KPI、Scope、接线、事件时间线与分流拓扑的只读展示；事件全量弹层、应用 TUN 详情抽屉与出口池已做 |
 | Phase 5 | sing-box TUN 接入 | 已实现（核心） | TUN、主备、自动切备、failback、`both_down`、面板 stop 数据面清理与 Reality 真实节点已在 220 验收；`drop` 语义未收口 |
 | Phase 6 | 全应用能力清单 | 未开始 | 尚无 manifest 引擎，非代理应用接入检查未落地 |
 
@@ -162,8 +162,8 @@ Landscape 的目标是“应用之外零配置”：
 - [ ] 设备/组成员变化是否触发 `scope_reassign`。
 - [ ] 已有 owner 时启动第二个应用是否返回三选项，而不是静默接管。
 - [ ] TUN 失联是否标 `degraded` 并触发 failover，而不是只清 `registered`。
-- [ ] `proxy_ready` 与 `api_ready` 是否分开。
-- [ ] 主动探测是否只在有 standby 时启用，且不经过被测 TUN。
+- [x] `proxy_ready` 与 `api_ready` 是否分开。
+- [x] 主动探测是否只在有 standby 时启用，且不经过被测 TUN。（已定：改为独立 15s 探针，仅只读落库，不参与切备）
 - [ ] `maintenance_restart` 是否被 `enable` 和升级共用。
 - [ ] 用户 Flow 是否完全不能引用应用 egress。
 - [ ] 应用 TUN 是否在接口、拓扑、Flow 页可见且不可编辑。
@@ -258,3 +258,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-09 | 文档 v1.32：生命周期收口——`app_stop` / `app_uninstall` 补 `impact::quiesce`（先撤引用再停进程），`app_start` 监听成功后 `impact::restore` + `reattach_after_start`（只回挂 `preferred_primary` 等于本接线、active 为空、`manual_hold` 的 scope，失败逐 scope 回滚）；220 探针 FLOW 201 验证 quiesce/restore 与 stop→start 回挂，LAN 槽 0/16 往返；`scope-failover.md` §5 补契约；见 PROGRESS §2/§3/§4/§5、台账 DT-518 / WT-106 |
 | 2026-12-09 | 文档 v1.33：出口页补两个只读入口——切换记录「显示全部」弹层展示该 scope 全部事件（含例行 Flow 发布，默认面仍 24 条且不含发布，弹层 88vh、内容区独立滚动），接线行「详情」抽屉展示 TUN 子网/ifindex/代理/控制/DNS 端口/MTU/最近检查/接线与链路 ID/健康项；`get_failover_events` 的 `limit` 改为可选（不传取全量）；补 `scope_reattach`/`scope_membership`、`app_start` 等原因与 `api` 发起方标签；220 静态页换 `index-8fTAYEA4.js` 并回读（五条文案命中、资产 200），实测事件 234 条；见 PROGRESS §2/§3/§4/§5、台账 DT-523 / WT-107 / WT-108 / WT-109 |
 | 2026-12-09 | 文档 v1.34：Phase 4 收尾——出口页新增分流拓扑卡（LAN 来源/scope 成员 → 作用域判定（类型·状态·原因）→ 当前出口（应用·网卡 + 子网 + 代理端口）），下方出口池列出全部 app 接线（健康点 + 网卡 + 健康文案），页脚交代兜底动作与 IPv6 直连口径；连接线用 CSS 绘制、390 单列堆叠；e2e 增拓扑断言；220 静态页换 `index-CnJZ0yRG.js`（3,695,313 B、资产 200、`分流拓扑`/`出口池` 各命中 1）；`scope-failover.md` 新增 §12；见 PROGRESS §2/§3/§4/§5、台账 WT-110 |
+| 2026-12-09 | 文档 v1.35：Phase 3 主动探测落库——独立 15s 探针（`WIRING_PROBE_SECS`）每轮真连控制器、真读 `/proxies`、真发 `CONNECT`，把 `controller_ok`/`api_ready`/`proxy_ready`/`dns_port_ok`/ifindex 写回 `health_json`，只读不动 state；前端健康总判定纳入代理出口与控制接口，接线行/详情抽屉新增两项标签；220 换装 `c400d7c0`（63,300,448 B），实测 `checked_at` 15s 递增、两接线探针字段由 null 变真值；sing-box 无 DNS inbound 致 `dns_port_ok` 恒 false（记 PROGRESS §3 #5）；`app-wiring-contract.md` 新增 §7.1；见 PROGRESS §2/§3/§4/§5、台账 DT-524 |

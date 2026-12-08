@@ -1,9 +1,9 @@
 # Scope 主备与故障接管设计
 
-- 状态：目标契约 v1.12（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复已实现；`group` / `device` 两档的建入口、成员配置（§1.3）、数据面 `rt4_lan_scope_map`（§1.2）、非默认 scope 发布收窄（§1.4）、按源地址的分流矩阵（§1.6）与切片 scope 的健康巡检/回落（§1.7）均已落地并实测，新建 scope 缺省即自动（`failover_policy` 省略 = `on_unexpected_failure`）；应用 TUN 命名契约见 §1.5；主动探测仍未实现）
+- 状态：目标契约 v1.13（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复、主动探测落库均已实现；`group` / `device` 两档的建入口、成员配置（§1.3）、数据面 `rt4_lan_scope_map`（§1.2）、非默认 scope 发布收窄（§1.4）、按源地址的分流矩阵（§1.6）与切片 scope 的健康巡检/回落（§1.7）均已落地并实测，新建 scope 缺省即自动（`failover_policy` 省略 = `on_unexpected_failure`）；应用 TUN 命名契约见 §1.5；主动探测实现口径见 §5.1 末尾）
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[phase-2-system-flow.md](phase-2-system-flow.md)、[lifecycle-safety.md](lifecycle-safety.md)、[addressing-and-ipv6.md](addressing-and-ipv6.md)
 
-> 本文的三选项、自动接管、flapping、`both_down` 是目标设计；当前代码已实现手动切换、硬健康自动切备、`both_down` 直连兜底/主优先恢复、flapping 锁定与 `fallback_action=drop` 的真实打丢（eBPF 开关 map），主动探测仍未实现。实现边界以 [README.md](README.md) 的“当前状态”为准。
+> 本文的三选项、自动接管、flapping、`both_down` 是目标设计；当前代码已实现手动切换、硬健康自动切备、`both_down` 直连兜底/主优先恢复、flapping 锁定、`fallback_action=drop` 的真实打丢（eBPF 开关 map）与主动探测落库。实现边界以 [README.md](README.md) 的“当前状态”为准。
 
 ## 1. Scope 解析
 
@@ -332,6 +332,13 @@ B 启动后选择默认 LAN，而 A 已接管，显示三个选项：
 - 探测失败不写 `failover`，只有真正切换才写。
 - 探测结果带 `health_epoch`，过期结果丢弃。
 - 探测不经过被测应用 TUN，避免自己证明自己。
+
+实现现状（2026-12）：
+
+- 落库探针是**接线级**独立循环（15 秒），不是 §5.1 的节点延迟探测；它只产 `HealthSnapshot` 布尔事实，写 `health_json`，**不驱动切换**。
+- 切换判定仍是实时 `egress_proxy_ready`（mixed 端口真发 `CONNECT www.gstatic.com:443`，4 秒超时），与 10 秒 `health_tick` 同节拍，避免探针超时叠进切换决策。
+- `api_ready` 用现读生效配置 `secret` 的 `ctrl_get("/proxies")` 判定，配置重生成换密钥不会误报 401。
+- 前端健康总判定对 `proxy_ready`/`api_ready` 同时生效：端口通但代理不通、或控制器不可读，都会显示「部分异常」。
 
 计划维护：
 
