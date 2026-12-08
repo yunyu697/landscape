@@ -106,18 +106,33 @@ export async function get_scope_snapshot(): Promise<ScopeSnapshot> {
   };
 }
 
+/** 一页切换事件。后端按 `occurred_at` + `event_id` 倒序稳定排序。 */
+export interface FailoverEventPage {
+  items: FailoverEvent[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 /**
- * 切换事件。后端目前按 scope 过滤后整份返回（忽略 limit），这里的 limit 只是
- * 前端截断：不传 = 拿全量（页面「显示全部」用），传数字 = 只取前 N 条。
+ * 切换事件分页拉取。服务端默认 50 条/页、硬上限 200 条，并按 scope 只保留
+ * 最新 2000 条；这里传 `limit/offset` 而不是整份下载。
  */
 export async function get_failover_events(
   scopeId?: string,
-  limit?: number,
-): Promise<FailoverEvent[]> {
-  const data: ListResponse<FailoverEvent> = await wiringAxios.get(
-    "/failover-events",
-    { params: scopeId ? { scope_id: scopeId } : undefined },
-  );
-  const items = data.items ?? [];
-  return typeof limit === "number" ? items.slice(0, limit) : items;
+  page: { limit?: number; offset?: number } = {},
+): Promise<FailoverEventPage> {
+  const params: Record<string, string | number> = {};
+  if (scopeId) params.scope_id = scopeId;
+  if (page.limit !== undefined) params.limit = page.limit;
+  if (page.offset !== undefined) params.offset = page.offset;
+  const data: FailoverEventPage = await wiringAxios.get("/failover-events", {
+    params,
+  });
+  return {
+    items: data.items ?? [],
+    total: data.total ?? data.items?.length ?? 0,
+    limit: data.limit ?? page.limit ?? 50,
+    offset: data.offset ?? page.offset ?? 0,
+  };
 }

@@ -128,7 +128,7 @@ const switches = [
   },
 ];
 
-const publishes = Array.from({ length: 30 }, (_, i) => ({
+const publishes = Array.from({ length: 60 }, (_, i) => ({
   event_id: `evt-publish-${i}`,
   scope_id: "scope-default",
   event_type: "system_flow_publish",
@@ -143,6 +143,8 @@ const publishes = Array.from({ length: 30 }, (_, i) => ({
   detail_json: null,
 }));
 
+const allEvents = [...switches, ...publishes];
+
 test("shows TUN details on demand and the full event list only when asked", async ({
   page,
 }) => {
@@ -154,11 +156,21 @@ test("shows TUN details on demand and the full event list only when asked", asyn
       json: { items: [scope], readonly: true, membership: "source_cidr" },
     }),
   );
-  await page.route("**/api/v1/failover-events**", (route) =>
+  // 分页契约：服务端切片 + 回 total，前端据此算页数。
+  await page.route("**/api/v1/failover-events**", (route) => {
+    const url = new URL(route.request().url());
+    const limit = Number(url.searchParams.get("limit") ?? 50);
+    const offset = Number(url.searchParams.get("offset") ?? 0);
     route.fulfill({
-      json: { items: [...switches, ...publishes], readonly: true },
-    }),
-  );
+      json: {
+        items: allEvents.slice(offset, offset + limit),
+        total: allEvents.length,
+        limit,
+        offset,
+        readonly: true,
+      },
+    });
+  });
 
   await page.goto("/network/egress");
 
@@ -202,7 +214,15 @@ test("shows TUN details on demand and the full event list only when asked", asyn
   const modal = page.locator(".n-modal");
   await expect(modal).toBeVisible();
   await expect(modal).toContainText("All switch events");
-  await expect(modal).toContainText("33 total");
+  await expect(modal).toContainText("63 total");
+  await expect(
+    modal.getByText("System Flow publish", { exact: true }).first(),
+  ).toBeVisible();
+
+  // 超过一页必须能在弹层里翻，不需要整表下载。
+  await expect(modal).toContainText("Page 1 / 2");
+  await modal.getByRole("button", { name: "Next" }).click();
+  await expect(modal).toContainText("Page 2 / 2");
   await expect(
     modal.getByText("System Flow publish", { exact: true }).first(),
   ).toBeVisible();

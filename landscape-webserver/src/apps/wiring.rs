@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Json;
@@ -44,8 +45,8 @@ use landscape_database::update_job::update_scope_actions::entity::{
     Model as ScopeActionModel,
 };
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder,
-    TransactionTrait,
+    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
+    QueryOrder, QuerySelect, TransactionTrait,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -98,6 +99,19 @@ const HEALTH_FAIL_THRESHOLD: u32 = 2;
 /// `proxy_ready`/`api_ready` 这类要真连一次才知道的结果落进健康快照，
 /// 免得把 4s 的 CONNECT 超时叠进切备节拍。
 const WIRING_PROBE_SECS: u64 = 15;
+/// `failover-events` 默认页大小与硬上限：面板每 15s 拉一次列表，不分页就会把
+/// 整张事件表（含例行 Flow 发布）反复搬上总线。默认 50 条足够首屏 24 条 + 余量。
+const EVENT_PAGE_DEFAULT: u64 = 50;
+const EVENT_PAGE_MAX: u64 = 200;
+/// 单 scope 事件保留上限。例行 `system_flow_publish` 每分钟级增长，无上限的
+/// 表会让分页查询和备份一起变慢；清理只从最旧的一端裁，不动其余 scope。
+const EVENT_RETAIN_PER_SCOPE: u64 = 2000;
+/// 单轮清理的删除上限，避免一次性 DELETE 上万行把面板卡住。
+const EVENT_PRUNE_BATCH: u64 = 5000;
+/// 清理周期：事件插入点分散在十多处，统一在健康循环里按时间闸门触发，
+/// 避免给每个写入路径都挂一次删除。
+const EVENT_PRUNE_SECS: i64 = 6 * 60 * 60;
+static LAST_EVENT_PRUNE_AT: AtomicI64 = AtomicI64::new(0);
 /// 启动回填 scope map 的重试上限（tick 数）：60 × 10s ≈ 10 分钟，
 /// 足够等 app TUN 起链路；再等不到就交给成员变更触发，避免无限刷日志。
 const SCOPE_MAP_MAX_ATTEMPTS: u32 = 60;
@@ -222,6 +236,15 @@ pub fn start_health_monitor(state: LandscapeApp) {
             tokio::time::sleep(std::time::Duration::from_secs(HEALTH_TICK_SECS)).await;
             if let Err(e) = health_tick(&state, &mut streaks).await {
                 tracing::warn!("scope health tick failed: {e}");
+            }
+            if event_prune_due()
+                && let Some(db) = db()
+            {
+                match prune_failover_events(&db, EVENT_RETAIN_PER_SCOPE).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(n, "pruned old failover events"),
+                    Err(e) => tracing::warn!("failover event prune failed: {e}"),
+                }
             }
         }
     });
@@ -2664,6 +2687,9 @@ struct ScopeListQuery {
 #[derive(Debug, Deserialize, Default)]
 struct EventListQuery {
     scope_id: Option<String>,
+    /// 缺省走 `EVENT_PAGE_DEFAULT`，超过 `EVENT_PAGE_MAX` 按上限截断。
+    limit: Option<u64>,
+    offset: Option<u64>,
 }
 
 #[utoipa::path(
@@ -2915,12 +2941,69 @@ async fn get_system_flow(
     Ok(Json(json!(flow)))
 }
 
+/// 事件清理的时间闸门：插入点散落在十来处，统一在健康循环里按周期触发。
+fn event_prune_due() -> bool {
+    let now = now_secs();
+    let last = LAST_EVENT_PRUNE_AT.load(Ordering::Relaxed);
+    if now.saturating_sub(last) < EVENT_PRUNE_SECS {
+        return false;
+    }
+    LAST_EVENT_PRUNE_AT.store(now, Ordering::Relaxed);
+    true
+}
+
+/// 每个 scope 只保留最新 `retain` 条事件，返回删除条数。
+///
+/// 按 `event_id` 删而不是按 `occurred_at` 截断：同一秒里可能连着写多条
+/// `system_flow_publish`，按时间裁会连边界上的新记录一起删。
+async fn prune_failover_events(db: &DatabaseConnection, retain: u64) -> Result<usize, String> {
+    let scopes: Vec<(String,)> = EventEntity::find()
+        .select_only()
+        .column(EventColumn::ScopeId)
+        .distinct()
+        .into_tuple::<(String,)>()
+        .all(db)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut deleted = 0usize;
+    for (scope_id,) in scopes {
+        let stale: Vec<(String,)> = EventEntity::find()
+            .filter(EventColumn::ScopeId.eq(scope_id.clone()))
+            .select_only()
+            .column(EventColumn::EventId)
+            .order_by_desc(EventColumn::OccurredAt)
+            .order_by_desc(EventColumn::EventId)
+            .offset(retain)
+            // SQLite 不接受裸 OFFSET，必须带 LIMIT；单轮最多清这么多，
+            // 异常堆积时下一轮接着清。
+            .limit(EVENT_PRUNE_BATCH)
+            .into_tuple::<(String,)>()
+            .all(db)
+            .await
+            .map_err(|e| e.to_string())?;
+        for chunk in stale.chunks(500) {
+            let ids: Vec<String> = chunk.iter().map(|(id,)| id.clone()).collect();
+            let res = EventEntity::delete_many()
+                .filter(EventColumn::EventId.is_in(ids))
+                .exec(db)
+                .await
+                .map_err(|e| e.to_string())?;
+            deleted += res.rows_affected as usize;
+        }
+    }
+    Ok(deleted)
+}
+
 #[utoipa::path(
     get,
     path = "/failover-events",
     tag = "AppWiring",
     operation_id = "list_failover_events",
-    params(("scope_id" = Option<String>, Query, description = "scope ID")),
+    params(
+        ("scope_id" = Option<String>, Query, description = "scope ID"),
+        ("limit" = Option<u64>, Query, description = "每页条数，默认 50，上限 200"),
+        ("offset" = Option<u64>, Query, description = "跳过条数，默认 0")
+    ),
     responses((status = 200, description = "Success"))
 )]
 async fn list_failover_events(
@@ -2932,13 +3015,25 @@ async fn list_failover_events(
     if let Some(scope_id) = q.scope_id {
         query = query.filter(EventColumn::ScopeId.eq(scope_id));
     }
-    let rows = query.order_by_desc(EventColumn::OccurredAt).all(&db).await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"code":"E_DB","message":e.to_string(),"detail":{}})),
-        )
-    })?;
-    Ok(Json(json!({ "items": rows, "readonly": true })))
+    let limit = q.limit.unwrap_or(EVENT_PAGE_DEFAULT).min(EVENT_PAGE_MAX);
+    let offset = q.offset.unwrap_or(0);
+    let total = query.clone().count(&db).await.map_err(db_error)?;
+    // `occurred_at` 同秒并发时会重复，补 `event_id` 倒序保证翻页不跳不重。
+    let rows = query
+        .order_by_desc(EventColumn::OccurredAt)
+        .order_by_desc(EventColumn::EventId)
+        .offset(offset)
+        .limit(limit)
+        .all(&db)
+        .await
+        .map_err(db_error)?;
+    Ok(Json(json!({
+        "items": rows,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "readonly": true
+    })))
 }
 
 #[utoipa::path(
@@ -4825,6 +4920,7 @@ pub fn get_wiring_paths() -> OpenApiRouter<LandscapeApp> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sea_orm::Set;
 
     #[test]
     fn router_builds_without_overlapping_methods() {
@@ -5347,5 +5443,89 @@ mod tests {
         assert_eq!(v["ifindex"], Value::Null);
         assert_eq!(v["tun_present"], json!(false));
         assert_eq!(v["checked_at"], json!(1_795_000_000));
+    }
+
+    /// `failover_event` 只建测试需要的列，实体列名保持一致。
+    async fn event_test_db() -> DatabaseConnection {
+        use sea_orm::{ConnectionTrait, Database};
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        db.execute_unprepared(
+            r#"
+            CREATE TABLE failover_event (
+                event_id TEXT PRIMARY KEY NOT NULL,
+                scope_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                from_egress TEXT,
+                to_egress TEXT,
+                reason TEXT NOT NULL,
+                actor TEXT NOT NULL,
+                result TEXT NOT NULL,
+                occurred_at INTEGER NOT NULL,
+                completed_at INTEGER,
+                duration_ms INTEGER,
+                detail_json JSON NOT NULL
+            );
+            "#,
+        )
+        .await
+        .unwrap();
+        db
+    }
+
+    fn event_row(scope: &str, id: &str, occurred_at: i64) -> EventActive {
+        EventActive {
+            event_id: Set(id.to_string()),
+            scope_id: Set(scope.to_string()),
+            event_type: Set("auto_failover".to_string()),
+            from_egress: Set(Some("mihomo".to_string())),
+            to_egress: Set(Some("sing-box".to_string())),
+            reason: Set("test".to_string()),
+            actor: Set("system".to_string()),
+            result: Set("success".to_string()),
+            occurred_at: Set(occurred_at),
+            completed_at: Set(Some(occurred_at + 10)),
+            duration_ms: Set(Some(10)),
+            detail_json: Set(json!({})),
+        }
+    }
+
+    #[tokio::test]
+    async fn prune_keeps_newest_rows_per_scope_only() {
+        let db = event_test_db().await;
+        for i in 0..5 {
+            event_row("scope-a", &format!("a{i}"), 100 + i).insert(&db).await.unwrap();
+        }
+        // 边缘 scope 只有两条，不该被其它 scope 的清理连坐。
+        for i in 0..2 {
+            event_row("scope-b", &format!("b{i}"), 200 + i).insert(&db).await.unwrap();
+        }
+
+        let deleted = prune_failover_events(&db, 2).await.unwrap();
+        assert_eq!(deleted, 3);
+
+        let left: Vec<String> = EventEntity::find()
+            .filter(EventColumn::ScopeId.eq("scope-a"))
+            .order_by_desc(EventColumn::OccurredAt)
+            .all(&db)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| r.event_id)
+            .collect();
+        // 5 条留最新 2 条，且必须是按时间来的 a4、a3。
+        assert_eq!(left, vec!["a4".to_string(), "a3".to_string()]);
+        let scope_b = EventEntity::find()
+            .filter(EventColumn::ScopeId.eq("scope-b"))
+            .count(&db)
+            .await
+            .unwrap();
+        assert_eq!(scope_b, 2);
+    }
+
+    #[tokio::test]
+    async fn prune_is_noop_below_retention() {
+        let db = event_test_db().await;
+        event_row("scope-a", "a0", 100).insert(&db).await.unwrap();
+        assert_eq!(prune_failover_events(&db, 2).await.unwrap(), 0);
     }
 }

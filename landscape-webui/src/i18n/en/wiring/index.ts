@@ -71,8 +71,11 @@ export default {
   events_all: "Show all",
   events_all_title: "All switch events",
   events_all_note:
-    "Every event of this scope, routine Flow publishes included. Read-only, newest first.",
+    "Events of this scope, routine Flow publishes included. Read-only, newest first, loaded page by page.",
   events_count: "{n} total",
+  events_page: "Page {page} / {pages}",
+  events_prev: "Previous",
+  events_next: "Next",
   detail: "Details",
   detail_title: "{app} wiring details",
   detail_note:

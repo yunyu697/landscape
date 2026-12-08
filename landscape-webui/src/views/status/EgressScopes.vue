@@ -24,6 +24,14 @@ const events = ref<FailoverEvent[]>([]);
 const membership = ref("source_cidr");
 const updatedAt = ref<number | null>(null);
 
+/** 与后端 `EVENT_PAGE_DEFAULT` 对齐：首屏 24 条只需要第一页。 */
+const EVENTS_PAGE_SIZE = 50;
+const eventsTotal = ref(0);
+const modalEvents = ref<FailoverEvent[]>([]);
+const modalTotal = ref(0);
+const modalPage = ref(0);
+const modalLoading = ref(false);
+
 let timer: number | null = null;
 
 async function load(silent = false) {
@@ -37,7 +45,13 @@ async function load(silent = false) {
     wirings.value = nextWirings;
     scopes.value = nextScopes.items;
     membership.value = nextScopes.membership;
-    events.value = await get_failover_events(nextScopes.items[0]?.scope_id);
+    const scopeId = nextScopes.items[0]?.scope_id;
+    const page = await get_failover_events(scopeId, {
+      limit: EVENTS_PAGE_SIZE,
+      offset: 0,
+    });
+    events.value = page.items;
+    eventsTotal.value = page.total;
     updatedAt.value = Date.now();
   } catch (e: any) {
     error.value = e?.response?.data?.message ?? e?.message ?? String(e);
@@ -287,17 +301,40 @@ const recentEvents = computed(() =>
     .slice(0, 24),
 );
 
-// 默认面只放最近 24 条（技术层不外露）；「显示全部」是显式触发，打开后展示
-// 该作用域的全部事件（含例行 Flow 发布）。数据本来就整份拿到，不再请求。
-const allEvents = computed(() =>
-  [...events.value].sort((a, b) => b.occurred_at - a.occurred_at),
+// 默认面只放最近 24 条（技术层不外露）；「显示全部」是显式触发，按页向后端
+// 拉，不再整份下载：例行 Flow 发布增长快，整表轮询会把总线拖慢。
+const modalPages = computed(() =>
+  Math.max(1, Math.ceil(modalTotal.value / EVENTS_PAGE_SIZE)),
 );
 
 const showAllEvents = ref(false);
 const detailWiring = ref<AppWiring | null>(null);
 
+async function loadEventPage(page: number) {
+  modalLoading.value = true;
+  try {
+    const data = await get_failover_events(firstScope.value?.scope_id, {
+      limit: EVENTS_PAGE_SIZE,
+      offset: page * EVENTS_PAGE_SIZE,
+    });
+    modalEvents.value = data.items;
+    modalTotal.value = data.total;
+    modalPage.value = page;
+  } catch (e: any) {
+    error.value = e?.response?.data?.message ?? e?.message ?? String(e);
+  } finally {
+    modalLoading.value = false;
+  }
+}
+
 function openEventList() {
   showAllEvents.value = true;
+  loadEventPage(0);
+}
+
+function gotoEventPage(page: number) {
+  if (page < 0 || page >= modalPages.value || modalLoading.value) return;
+  loadEventPage(page);
 }
 
 function openWiringDetail(wiring: AppWiring) {
@@ -793,34 +830,67 @@ const updatedText = computed(() =>
     >
       <div class="event-modal-meta">{{ t("wiring.events_all_note") }}</div>
       <div class="event-modal-count">
-        {{ t("wiring.events_count", { n: allEvents.length }) }}
+        {{ t("wiring.events_count", { n: modalTotal }) }}
       </div>
-      <n-empty
-        v-if="allEvents.length === 0"
-        :description="t('wiring.event_empty')"
-        class="section-empty"
-      />
-      <div v-else class="event-list event-list-scroll">
-        <div v-for="event in allEvents" :key="event.event_id" class="event-row">
-          <div class="event-time">{{ formatTime(event.occurred_at) }}</div>
-          <div class="event-body">
-            <div class="event-head">
-              <n-tag :type="eventTone(event)" :bordered="false" size="small">
-                {{ eventLabel(event.event_type) }}
-              </n-tag>
-              <span class="event-reason">{{ reasonLabel(event.reason) }}</span>
-              <n-tag v-if="event.result !== 'success'" type="error" size="tiny">
-                {{ t("wiring.result_failure") }}
-              </n-tag>
+      <n-spin :show="modalLoading">
+        <n-empty
+          v-if="modalEvents.length === 0 && !modalLoading"
+          :description="t('wiring.event_empty')"
+          class="section-empty"
+        />
+        <div v-else class="event-list event-list-scroll">
+          <div
+            v-for="event in modalEvents"
+            :key="event.event_id"
+            class="event-row"
+          >
+            <div class="event-time">{{ formatTime(event.occurred_at) }}</div>
+            <div class="event-body">
+              <div class="event-head">
+                <n-tag :type="eventTone(event)" :bordered="false" size="small">
+                  {{ eventLabel(event.event_type) }}
+                </n-tag>
+                <span class="event-reason">{{
+                  reasonLabel(event.reason)
+                }}</span>
+                <n-tag
+                  v-if="event.result !== 'success'"
+                  type="error"
+                  size="tiny"
+                >
+                  {{ t("wiring.result_failure") }}
+                </n-tag>
+              </div>
+              <div class="event-path">
+                <span>{{ egressLabel(event.from_egress) }}</span>
+                <span class="event-sep" aria-hidden="true"></span>
+                <span>{{ egressLabel(event.to_egress) }}</span>
+              </div>
             </div>
-            <div class="event-path">
-              <span>{{ egressLabel(event.from_egress) }}</span>
-              <span class="event-sep" aria-hidden="true"></span>
-              <span>{{ egressLabel(event.to_egress) }}</span>
-            </div>
+            <div class="event-actor">{{ actorLabel(event.actor) }}</div>
           </div>
-          <div class="event-actor">{{ actorLabel(event.actor) }}</div>
         </div>
+      </n-spin>
+      <div v-if="modalPages > 1" class="event-modal-pager">
+        <n-button
+          size="tiny"
+          :disabled="modalPage === 0 || modalLoading"
+          @click="gotoEventPage(modalPage - 1)"
+        >
+          {{ t("wiring.events_prev") }}
+        </n-button>
+        <span class="event-modal-page">
+          {{
+            t("wiring.events_page", { page: modalPage + 1, pages: modalPages })
+          }}
+        </span>
+        <n-button
+          size="tiny"
+          :disabled="modalPage + 1 >= modalPages || modalLoading"
+          @click="gotoEventPage(modalPage + 1)"
+        >
+          {{ t("wiring.events_next") }}
+        </n-button>
       </div>
     </n-modal>
 
@@ -1039,6 +1109,8 @@ const updatedText = computed(() =>
 
 .event-list-scroll {
   padding-right: 4px;
+  max-height: 60vh;
+  overflow-y: auto;
 }
 
 .event-modal-meta {
@@ -1049,6 +1121,20 @@ const updatedText = computed(() =>
 
 .event-modal-count {
   margin-top: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.event-modal-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.event-modal-page {
+  color: var(--n-text-color-3);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }

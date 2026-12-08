@@ -69,8 +69,11 @@ export default {
   events_all: "显示全部",
   events_all_title: "全部切换记录",
   events_all_note:
-    "该作用域的全部事件，含例行 Flow 发布；列表只读，按时间从新到旧。",
+    "该作用域的事件，含例行 Flow 发布；列表只读，按时间从新到旧，按页加载。",
   events_count: "共 {n} 条",
+  events_page: "第 {page} / {pages} 页",
+  events_prev: "上一页",
+  events_next: "下一页",
   detail: "详情",
   detail_title: "{app} 接线详情",
   detail_note: "接线由面板托管，这里只读技术参数，不提供改写入入口。",
