@@ -1,7 +1,7 @@
 //! Per-flow WAN target-slot maps (`rt4/6_target_slot_map`): weighted-slot
 //! replacement/clear keyed by flow_id.
 
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use landscape_common::config::FlowId;
 use landscape_common::sys_service::route_service::WanRouteTarget;
@@ -12,6 +12,9 @@ use crate::maps::{
     LandscapeMapPath, Route4SlotKey, Route4TargetInfo, Route6SlotKey, Route6TargetInfo,
 };
 const FLOW_TARGET_SLOT_COUNT: usize = 16;
+/// Slot count of the pinned `lan_default_drop_allow_v6` array (see
+/// `maps/route/init.rs` and `bpf/route/lan_default_drop.h`).
+const LAN_DEFAULT_DROP_ALLOW_V6_SLOTS: usize = 16;
 pub fn replace_wan_route_slots_v4(
     paths: &LandscapeMapPath,
     flow_id: FlowId,
@@ -57,18 +60,27 @@ pub fn del_lan_default_slots_v4(paths: &LandscapeMapPath) {
 /// scope with `fallback_action=drop` cannot leak to the physical WAN even
 /// through a remembered LAN cache entry.
 ///
-/// `allow_v4` are the router's own LAN addresses (network byte order once
-/// written): those packets never touch a WAN and stay reachable, otherwise a
-/// dark scope would also cut the panel/DNS used to undo it.
-pub fn set_lan_default_drop(paths: &LandscapeMapPath, on: bool, allow_v4: &[Ipv4Addr]) {
+/// `allow_v4` / `allow_v6` are the router's own LAN addresses (network byte
+/// order once written): those packets never touch a WAN and stay reachable,
+/// otherwise a dark scope would also cut the panel/DNS used to undo it.
+pub fn set_lan_default_drop(
+    paths: &LandscapeMapPath,
+    on: bool,
+    allow_v4: &[Ipv4Addr],
+    allow_v6: &[Ipv6Addr],
+) {
     let map = libbpf_rs::MapHandle::from_pinned_path(&paths.lan_default_drop).unwrap();
     let allow_map =
         libbpf_rs::MapHandle::from_pinned_path(&paths.lan_default_drop_allow_v4).unwrap();
+    let allow6_map =
+        libbpf_rs::MapHandle::from_pinned_path(&paths.lan_default_drop_allow_v6).unwrap();
     // Disarming always empties the exemption set: a later arm rebuilds it from
     // the then-current LAN addresses, so nothing stale can survive a hotspot
     // address change.
     let allow: &[Ipv4Addr] = if on { allow_v4 } else { &[] };
+    let allow6: &[Ipv6Addr] = if on { allow_v6 } else { &[] };
     sync_lan_default_drop_allow_v4(&allow_map, allow);
+    sync_lan_default_drop_allow_v6(&allow6_map, allow6);
     set_lan_default_drop_with_map(&map, on);
 }
 
@@ -85,6 +97,22 @@ pub(crate) fn sync_lan_default_drop_allow_v4(map: &libbpf_rs::MapHandle, allow_v
         map.update(key.as_slice(), value.as_bytes(), MapFlags::ANY)
             .expect("fill lan_default_drop_allow_v4");
     }
+}
+
+/// Same wholesale-replace contract as v4, but into a single array element (key
+/// 0) that holds a fixed table of 16 addresses. One lookup per packet on the
+/// ingress path, then a constant-bound compare over the table: a slot-per-key
+/// layout needed a lookup per slot and the verifier rejected that loop.
+/// Unused entries are written back as the all-zero address (never a real
+/// destination).
+pub(crate) fn sync_lan_default_drop_allow_v6(map: &libbpf_rs::MapHandle, allow_v6: &[Ipv6Addr]) {
+    let mut table = [0u8; LAN_DEFAULT_DROP_ALLOW_V6_SLOTS * 16];
+    for (idx, ip) in allow_v6.iter().take(LAN_DEFAULT_DROP_ALLOW_V6_SLOTS).enumerate() {
+        table[idx * 16..idx * 16 + 16].copy_from_slice(&ip.octets());
+    }
+    let key: u32 = 0;
+    map.update(key.to_le_bytes().as_slice(), &table, MapFlags::ANY)
+        .expect("fill lan_default_drop_allow_v6");
 }
 
 pub(crate) fn set_lan_default_drop_with_map(map: &libbpf_rs::MapHandle, on: bool) {

@@ -39,6 +39,8 @@ pub(crate) const RT4_LAN_DEFAULT_MAP_PIN: &str = "rt4_lan_default_map";
 pub(crate) const LAN_DEFAULT_DROP_PIN: &str = "lan_default_drop";
 /// 断网期间仍放行的目的地址（路由器自己的 LAN IPv4 地址）。
 pub(crate) const LAN_DEFAULT_DROP_ALLOW_V4_PIN: &str = "lan_default_drop_allow_v4";
+/// 断网期间仍放行的目的地址（路由器自己的 LAN IPv6 地址）。
+pub(crate) const LAN_DEFAULT_DROP_ALLOW_V6_PIN: &str = "lan_default_drop_allow_v6";
 pub(crate) const RT6_SLOT_MAP_PIN: &str = "rt6_slot_map";
 pub(crate) const RT4_CACHE_MAP_PIN: &str = "rt4_cache_map";
 pub(crate) const RT6_CACHE_MAP_PIN: &str = "rt6_cache_map";
@@ -117,6 +119,23 @@ pub(crate) const LAN_DEFAULT_DROP_ALLOW_V4_SPEC: MapCreateSpec = MapCreateSpec {
     value_size: 1,
     max_entries: 16,
     map_flags: libbpf_sys::BPF_F_NO_PREALLOC,
+    inner: None,
+};
+
+/// `lan_default_drop_allow_v6`: the IPv6 half of the exemption set,
+/// `BPF_MAP_TYPE_ARRAY` with a single element (key 0) holding a 16-entry table
+/// of `struct in6_addr` (256 bytes). One lookup per packet, then a
+/// constant-bound compare loop, so the program stays verifier-loadable;
+/// per-address array slots needed one lookup per slot and the resulting loop
+/// was rejected. Unused entries stay all-zero and the all-zero address is
+/// never a real destination. Rebuilt on every arm like the v4 map.
+pub(crate) const LAN_DEFAULT_DROP_ALLOW_V6_SPEC: MapCreateSpec = MapCreateSpec {
+    map_type: MapType::Array,
+    name: LAN_DEFAULT_DROP_ALLOW_V6_PIN,
+    key_size: 4,
+    value_size: 256,
+    max_entries: 1,
+    map_flags: 0,
     inner: None,
 };
 
@@ -210,6 +229,11 @@ pub fn init_lan_default_drop(path: &Path) -> LdEbpfResult<MapHandle> {
 /// Recreate the pinned `lan_default_drop_allow_v4` exemption map at `path`.
 pub fn init_lan_default_drop_allow_v4(path: &Path) -> LdEbpfResult<MapHandle> {
     recreate_pinned_map(&LAN_DEFAULT_DROP_ALLOW_V4_SPEC, path)
+}
+
+/// Recreate the pinned `lan_default_drop_allow_v6` exemption map at `path`.
+pub fn init_lan_default_drop_allow_v6(path: &Path) -> LdEbpfResult<MapHandle> {
+    recreate_pinned_map(&LAN_DEFAULT_DROP_ALLOW_V6_SPEC, path)
 }
 
 /// Recreate the pinned `rt6_slot_map` at `path` (slots are re-synced
