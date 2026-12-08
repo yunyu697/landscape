@@ -3,11 +3,11 @@
 - 状态：v1.13（Phase 1/2 已实现；Phase 3 自动切备与 `both_down`、Phase 5 sing-box TUN 与 Reality 节点、Phase 4 只读页已落地；Phase 3.5 的 `fallback_drop` 真实断网、路由器自身地址白名单、切备成功自动回切、窗口内重启不再改写 scope 四块已收口；Phase 6 未开始）
 - 最后更新：2026-12-08
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
-- 适用分支：`main`（已含 PR #7 `e66c6f1f`、PR #8 `0b7b2ab3`、PR #9 `61c3290e`、PR #10 `7888f7a6`、PR #11 `00fefbc3`、PR #12 `148852b7`、PR #13 `378fd1ca` 与文档 `ffa12d22`、`7d5d373b`、`0d159722`）
+- 适用分支：`main`（已含 PR #7 `e66c6f1f`、PR #8 `0b7b2ab3`、PR #9 `61c3290e`、PR #10 `7888f7a6`、PR #11 `00fefbc3`、PR #12 `148852b7`、PR #13 `378fd1ca`、PR #14 `50d63307` 与文档 `ffa12d22`、`7d5d373b`、`0d159722`）
 
 ## 当前状态（唯一状态入口）
 
-最后核对：2026-12-08 11:20（维护矩阵三格跑完后）；`main` 为 `1e7eca3f`（PR #14 待合）；220 运行二进制 `c68752d7`（含 reconcile 守卫，待 PR #14 合并后同步记录）。
+最后核对：2026-12-08 11:32（PR #14 合并后）；`main` 为 `50d63307`；220 运行二进制 `c68752d7`（与合并内容只差 rustfmt 与提交包装）。
 
 | 阶段 | 状态 | 已落地 | 缺口 / 边界 | 证据 |
 |---|---|---|---|---|
@@ -234,3 +234,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-08 | 切备成功改为自动回切：`maintenance_release` 的判定抽成 `plan_maintenance_release`（`AutoFailback` / `Restore` / `Revert` / `Keep`），`switch_to_standby` 成功回切 `before_active`，`switch_to_primary` 保持，回切失败保持备位并记 `auto_failback=false` 而不记 `failed`；220 两次上传窗口（`downtime_ms` 2522 / 2605）都自动收敛回 `normal`/mihomo、version 70→74→78，动作行 `switched_to=mihomo`（Step 3.5.5） |
 | 2026-12-08 | PR #13 五项检查全 pass（rust-check 4m57s、config-cli-e2e 5m9s、c-format 16s、frontend-format 29s、rust-format 21s），切备自动回切合并进 `main@378fd1ca`；220 已运行 `5d495ae8`（与合并内容只差 rustfmt 与提交包装），收尾态 `normal`/mihomo/version 78 |
 | 2026-12-08 | 补 `active + direct` / `active + drop` 两格时暴露真实缺陷：窗口内 mihomo 重启触发 `ensure_default_scope`，把有意置空的 `active_egress=NULL` 当“未迁移”补回主出口，窗口提前结束、`last_reason=migration`、释放退化到 `Keep`。新增 `wiring_reconcile_should_skip(state, maintenance)` 早退守卫与单测，72 passed；220 重跑三格（二进制 `c68752d7`）：`standby` 自动回切 `downtime_ms=2584`、`direct` `Restore` 2571、`drop` 撤防并还原 2689，三格窗口内重启全程保持接管态（Step 3.5.6） |
+| 2026-12-08 | PR #14 五项检查全 pass（rust-check 5m10s、config-cli-e2e 5m2s、c-format 22s、frontend-format 42s、rust-format 15s），reconcile 守卫合并进 `main@50d63307`；220 已运行 `c68752d7`（与合并内容只差 rustfmt 与提交包装），收尾态 `normal` / mihomo active / sing-box standby / `fallback_action=drop` / 磁盘内核官方 `5b6644c4…` / 两张 drop map 空 |
