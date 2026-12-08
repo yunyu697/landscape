@@ -3,11 +3,11 @@
 - 状态：v1.12（Phase 1/2 已实现；Phase 3 自动切备与 `both_down`、Phase 5 sing-box TUN 与 Reality 节点、Phase 4 只读页已落地；Phase 3.5 的 `fallback_drop` 真实断网、路由器自身地址白名单、切备成功自动回切三块已收口；Phase 6 未开始）
 - 最后更新：2026-12-08
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
-- 适用分支：`main`（已含 PR #7 `e66c6f1f`、PR #8 `0b7b2ab3`、PR #9 `61c3290e`、PR #10 `7888f7a6`、PR #11 `00fefbc3`、PR #12 `148852b7` 与文档 `ffa12d22`、`7d5d373b`、`0d159722`）
+- 适用分支：`main`（已含 PR #7 `e66c6f1f`、PR #8 `0b7b2ab3`、PR #9 `61c3290e`、PR #10 `7888f7a6`、PR #11 `00fefbc3`、PR #12 `148852b7`、PR #13 `378fd1ca` 与文档 `ffa12d22`、`7d5d373b`、`0d159722`）
 
 ## 当前状态（唯一状态入口）
 
-最后核对：2026-12-08 10:05（PR #12 合并后）；`main` 为 `148852b7`；220 运行二进制 `3876128d`（PR #12 合并前编出的同一份源码）。
+最后核对：2026-12-08 11:05（PR #13 合并后）；`main` 为 `378fd1ca`；220 运行二进制 `5d495ae8`（自动回切实测那份，与合并内容只差 rustfmt 与提交包装）。
 
 | 阶段 | 状态 | 已落地 | 缺口 / 边界 | 证据 |
 |---|---|---|---|---|
@@ -232,3 +232,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-08 | PR #12 五项检查全 pass（rust-check 6m23s、config-cli-e2e 5m3s、c-format 20s、frontend-format 48s、rust-format 15s），`drop` 白名单合并进 `main@148852b7`；220 已运行同一份源码编出的 `3876128d`（合并内容与实测二进制只差 rustfmt 与提交包装） |
 | 2026-12-08 | 220 用产品自带升级把 mihomo 从带 `P35DFIX` 尾标的测试包还原为官方 `Mihomo Meta v1.19.34`（`channel=stable`、镜像 `ghfast.top`、包 22.7 MB、`downtime_ms=2604`、`egress_before/after=true`）；窗口内 scope 切到 `standby_active`/sing-box（`switch_to_standby`、`last_reason=kernel_upgrade`），作业 `done` 后按当时规则停在备位，手动 `failback` 回 `normal`/mihomo（version 70）；三个服务 active、`rt4_lan_default_map` 16 条、两张 drop map 均空、7891/7892 实际出网均为节点 `45.32.139.184`（Step 7 `active + standby` 矩阵第一批） |
 | 2026-12-08 | 切备成功改为自动回切：`maintenance_release` 的判定抽成 `plan_maintenance_release`（`AutoFailback` / `Restore` / `Revert` / `Keep`），`switch_to_standby` 成功回切 `before_active`，`switch_to_primary` 保持，回切失败保持备位并记 `auto_failback=false` 而不记 `failed`；220 两次上传窗口（`downtime_ms` 2522 / 2605）都自动收敛回 `normal`/mihomo、version 70→74→78，动作行 `switched_to=mihomo`（Step 3.5.5） |
+| 2026-12-08 | PR #13 五项检查全 pass（rust-check 4m57s、config-cli-e2e 5m9s、c-format 16s、frontend-format 29s、rust-format 21s），切备自动回切合并进 `main@378fd1ca`；220 已运行 `5d495ae8`（与合并内容只差 rustfmt 与提交包装），收尾态 `normal`/mihomo/version 78 |
