@@ -1,6 +1,6 @@
 # Phase 3.5 作业模型实施计划
 
-- 状态：实施记录 v1.11（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`、`fallback_drop` 真实断网；`drop` 期间路由器自身 LAN 地址 v4 与 v6 都已留白名单（Step 3.5.4 / 3.5.4b），v6 豁免表已在 220 跑完 S0–S4 数据面 A/B，link-local 经实测确认天然豁免、不进表；`action_kind` 已补 `switch_to_primary`；释放规则已改成切备成功自动回切（Step 3.5.5）；`active + standby` / `active + direct` / `active + drop` 三格矩阵已全部实机通过，并修掉窗口内应用重启被误判成 `migration` 的缺陷（Step 3.5.6）；`AutoFailback` 失败分支已在 220 造出真实窗口（拆 TUN 让 `ready_egress` 失败），并补上 `last_reason` 改写（Step 3.5.5）；v6 豁免的**控制面端到端**在 220 造不出布防场景（停 app 只落 `manual_hold`、app 单元 `Restart=always`），仅有单测覆盖；多 scope 矩阵仍待补，截至 2026-12-08 16:40）
+- 状态：实施记录 v1.12（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`、`fallback_drop` 真实断网；`drop` 期间路由器自身 LAN 地址 v4 与 v6 都已留白名单（Step 3.5.4 / 3.5.4b），v6 豁免表已在 220 跑完 S0–S4 数据面 A/B，link-local 经实测确认天然豁免、不进表；**同日 17:30 用真实 `upload` 维护窗口补上控制面端到端**：`allow_v6` slot0 由控制面写入 `fd00:0:0:1::1`，ALLOW/DROP 双向命中；`action_kind` 已补 `switch_to_primary`；释放规则已改成切备成功自动回切（Step 3.5.5）；`active + standby` / `active + direct` / `active + drop` 三格矩阵已全部实机通过，并修掉窗口内应用重启被误判成 `migration` 的缺陷（Step 3.5.6）；`AutoFailback` 失败分支已在 220 造出真实窗口（拆 TUN 让 `ready_egress` 失败），并补上 `last_reason` 改写（Step 3.5.5）；多 scope 矩阵仍待补，截至 2026-12-08 17:40）
 - 设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
 
 当前 Step 1–8 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通；`upgrade`/`rollback`/`upload` 三条入口现在都会把作业阶段镜像到 `update_jobs`。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）已于 2026-12-06 落地；2026-12-08 补上 scope 级维护接管，`update_scope_actions` 已有唯一写入路径（见 §3 Step 3.5）：`quiescing` 前按 scope 决定 `switch_to_primary` / `switch_to_standby` / `fallback_direct` / `noop`，作业成功或失败时按维护恢复规则释放。`fallback_drop` 的真实 eBPF 丢包目标已于 2026-12-08 实现并在 220 验证（含路由器自身地址白名单，见 Step 3.5.3 / 3.5.4）；释放规则同日改为切备成功自动回切原 active（Step 3.5.5）。仍缺 active + direct / active + drop 两种 scope 的 220 影响面矩阵。
@@ -211,7 +211,23 @@ v4 白名单只覆盖 v4 客户端；SLAAC-only / v6-only 客户端在 `drop` �
 | S3 | 布防 | 全零（回退） | 100% loss | `drop_v6=3` |
 | S4 | 撤防 | 全零 | 100% loss | 无 |
 
-**控制面端到端在 220 复现不出来**（截至 2026-12-08 16:30）：停两个 app 走 `mark_inactive` → `manual_hold`/`app_stop`、不布防；直接 `systemctl stop` 两个 app 单元后等 120 s，scope 仍是 `normal`/`manual_switch`——两个 app 单元都是 `Restart=always`，且本机没启用自动故障转移循环，造不出 `both_down`。维护窗口的 `maintenance_fallback_drop` 需要真实更新作业才触发，本轮没跑。因此"布防时 `allow_v6` 表内容由控制面写入"只有单测覆盖（`set_lan_default_drop` 的 v4/v6 列表拼接 + 数据面一次 `update`），没有 220 端到端证据。
+**控制面端到端：早前复现失败的真因不是 `Restart=always`，而是"有健康备位就不布防"**（2026-12-08 17:30 补齐）。
+
+先用 `PUT /api/v1/services/lan_ipv6` 给 `br-lan` 配静态前缀（注意服务路由挂在 `/services` 前缀下，`/api/v1/lan_ipv6` 是 404）：`base_prefix=fd00::`、`parent_prefix_len=56`、group 同时带 `ra`/`na`（`pool_index=1`，0 号槽被 WAN 保留）、`ra_flag.managed_address_config=false`。配置生效后 `br-lan` 得到 `fd00:0:0:1::1/64`，`ipv6_lan_ifaces` 才有条目可收。
+
+然后造一次真实窗口：停 sing-box 让 scope 没有健康备位、`fallback_action=drop`，用 `POST /apps/mihomo/kernel/upload?...&force=true` 起 `upload` 作业。采样结果：
+
+| 阶段 | scope | `lan_default_drop` | `allow_v4` | `allow_v6` slot0 |
+|---|---|---|---|---|
+| `verifying` | `normal` | 0 | — | 全零 |
+| `restarting`/`gating` | `manual_hold` / `maintenance_drop` | 1 | `c0 a8 05 01`（192.168.5.1） | `fd 00 00 00 00 00 00 01 … 01`（`fd00:0:0:1::1`） |
+| `done` 后 | `normal` | 0 | — | 全零（撤防清空） |
+
+netns 客户端（`fd00:0:0:1::50`，默认路由指 `fd00:0:0:1::1`）同一窗口内：ping 路由器全局地址 **0% loss** + `ALLOW lan default v6 to router by drop switch: fd00:…::1`；ping `fd00:99::1` **100% loss** + `DROP lan default v6 by drop switch`。v4 侧同样 `ALLOW`（`.1`）+ `DROP`（`1.1.1.1`）。释放后 `update_scope_actions` 记 `fallback_drop` / `restore_active=1`，两张表 0 条。
+
+对照组：`active + standby` 健康时同一个 `upload` 作业走的是 `switch_to_standby`，`lan_default_drop` 全程 0 条、`allow_v4` 为空——`maintenance_fallback_drop` 只在"切备不可用"时才布防。早前直接 `systemctl stop` 两个 app 单元观察不到布防，是因为单元 `Restart=always` 一直在拉活，scope 根本没离开 `normal`；换成真实作业 + 无备位就立刻复现。
+
+测完 `DELETE /api/v1/services/lan_ipv6/br-lan`，`br-lan` 回到只有 link-local，`allow_v6` 恢复单条全零表。
 
 #### Step 3.5.5：切备成功自动回切（2026-12-08）
 
