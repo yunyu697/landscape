@@ -3,7 +3,7 @@
 > **唯一进度入口。** 阶段状态、做完的条目、剩余项、最近流水都只写这里；各设计文档只留契约与结论，不再追加实施过程。
 > 契约与验收标准仍在 [README.md](README.md) 的“当前状态”表与各专题文档。
 
-最后更新：2026-12-09 06:36（`main@e3213405`；220 现役二进制 `daaee447`，静态页 `index-0oVbfohr.js`）
+最后更新：2026-12-09 07:12（`main@4ccc635c`；220 现役二进制 `13854388`，静态页 `index-0oVbfohr.js`）
 
 ## 1. 阶段状态
 
@@ -45,6 +45,7 @@
 | 2026-12-09 | Phase 3 主动探测落库：新增独立 15s 探针循环（`WIRING_PROBE_SECS`），每轮真连控制器（`controller_ok`）、真读 `/proxies`（`api_ready`，复用现读 secret 的 `ctrl_get`）、真发一次 CONNECT（`proxy_ready`）、并探测 mixed/DNS 端口与 ifindex，只写 `health_json`/`ifindex`/`last_health_at`，不动 `state`。220 实测两接线 `checked_at` 严格 15s 递增（…077→…092），mihomo 全 true；sing-box `dns_port_ok=false`（其 config 无 DNS inbound，见 §3 #4）。前端健康总判定纳入 `proxy_ready`/`api_ready`，接线行与详情抽屉新增「代理出口」「控制接口」两项 | `main@941e4794`；`app-wiring-contract.md` §7；台账 DT-524 |
 | 2026-12-09 | 事件列表分页与保留：`GET /failover-events` 补 `limit`（默认 50、上限 200）/`offset` 并回 `total`，排序补 `event_id DESC` 保证同秒翻页稳定；`health_tick` 加 6h 闸门清理，每 scope 只留最新 2000 条、单轮最多删 5000 条，按 `event_id` 删避免同秒边界误删（两条 DB 单测）。前端「显示全部」改按页拉取（50/页、上一页/下一页/页码），列表独立滚动、分页控件常显。220 实测 `total=234`、`limit=5` 两页 id 不重叠、缺省页 `limit=50`；探针 `checked_at` 仍 11s 内、scope `ver=226` 未动 | `main@5e79a0f1`；`app-wiring-contract.md` §7.2；台账 DT-525 |
 | 2026-12-09 | sing-box DNS 入口补齐：sing-box 1.12 起没有 `dns` 入站类型，改用两个 `direct` 入站（`land-dns` udp / `land-dns-tcp` tcp）共用回环 1054、`override_address/override_port` 改写到 `127.0.0.1:53`（Landscape DNS），route 规则固定插在 `rules[0]` 走 `direct`。`network` 必须显式写：留空时两个协议都不监听（`check` 仍通过、`run` 后端口为空，DT-527）。单测断言两入站字段与规则位置。220 换装 `daaee447` 后 `GET/PUT profile` 重编译出两条入站，`ss` 见 1054 UDP+TCP、UDP/TCP 查询各 `rcode=0 ancount=3`，探针 `dns_port_ok` 由 false 变 true，默认 scope 仍 `normal`/`app_start_reattach`/`ver=226` | `main@e3213405`；`app-wiring-contract.md` §7.3；台账 DT-527 |
+| 2026-12-09 | 修 `proxy_ready` 假阳性：原判据就 `CONNECT www.gstatic.com:443` 看 200，该域名命中 `geosite-cn` 被 `route.rules` 判 `direct`，实测链 `chains=['direct']`——sing-box 订阅清空（`nodes=0`、选中 `block`）时健康快照仍报 `proxy_ready=true`，与 insight 的 `false` 互否。改探境外 IP `1.1.1.1:80` 且必须在隧道里读到响应首行（`tunnel_carried_bytes`），再叠「`/proxies` 真节点数 > 0」（`Block` 计入内建排除），`refresh_wiring_health` 与 `egress_proxy_ready` 共用（DT-530）。220 换装 `13854388`：sing-box `proxy_ready` 变 false 并与 insight 一致、状态转 `degraded`（TUN 未启用）；mihomo 仍 true（节点 3、隧道实测 301）；默认 scope 仍 `normal`/`ver=226` | `main@4ccc635c`；`app-wiring-contract.md` §7.4；台账 DT-530 |
 
 ## 3. 剩余项（按优先级）
 
@@ -52,9 +53,10 @@
 |---|---|---|---|
 | 1 | v6 对称切片 | **阻塞（硬件前置）** | 220 上 `mihomo-tun` 只有 link-local `fe80::/64`、`singbox-tun` 无 v6、无 `ip -6 default`，TUN 也没有 v6 业务地址；先补 TUN 全局 v6 地址与 v6 出网链路（Phase 5 扩展），再复用 `scope_cidr` 的 `family` 列 + `rt6_lan_scope_map`，否则写完无法验收 |
 | 2 | Phase 6 manifest 引擎 | 未开始 | — |
-| 3 | 220 历史备份与旧脚本清理 | 卫生 | 矩阵类验收不再依赖后再删（当前留 `bak-v6arr-*` 作退路，本轮又加 `landscape-webserver.bak-p65-events-*`、`bak-p67-dns-*` 与 `index.html.bak-*`，`static/assets` 旧 `index-*.js` 已到七份） |
+| 3 | 220 历史备份与旧脚本清理 | 卫生 | 矩阵类验收不再依赖后再删（当前留 `bak-v6arr-*` 作退路，本轮又加 `landscape-webserver.bak-p65-events-*`、`bak-p67-dns-*`、`bak-p68-proxy-*` 与 `index.html.bak-*`，`static/assets` 旧 `index-*.js` 已到七份） |
+| 4 | 220 备出口（sing-box）当前不可用 | **待用户口径** | 订阅被清空（`profile.subscription.kind=none`、`nodes=0`、`LAND-AUTO` 只剩 `block`），且 `tun_enabled=false`、`singbox-tun` 不存在；新探针已如实报 `proxy_ready=false` / `state=degraded`。备位不恢复就没有可切的目标：要么在面板重新导入订阅并打开 TUN（产品内可做），要么确认「备位仅作演练占位」并把该接线标为非候选。`imports-backup-1206.json` 已不在 `/root/.landscape-router/apps/sing-box/`，恢复靠用户手里的订阅链接 |
 
-## 4. 220 运行态（最近核对 2026-12-09 06:36）
+## 4. 220 运行态（最近核对 2026-12-09 07:12）
 
 
 - 三个单元全部 active；现役二进制 `707bceca`（63,279,872 B，官方 CLI 打包，远端回读 sha 一致）；上一版 `f329056e` 已备份为 `landscape-webserver.bak-p51-scope-20261209-0348`；静态页 `index-CnJZ0yRG.js`（3,695,313 B，资产 200）。
@@ -75,13 +77,14 @@
 - 主动探测口径：`controller_ok = running && TCP 可达控制器端口`，`api_ready = controller_ok && GET /proxies 成功`，`proxy_ready = running && mixed 端口可达 && CONNECT www.gstatic.com:443 成功`；三者分开落库，避免「端口通」被当成「代理可用」。探针只做只读更新，不参与切备决策（切备仍走 `egress_proxy_ready` 实时判定）。
 - 事件分页（本轮实测）：现役 `4148cb07`（63,320,992 B，官方 CLI 产物）；`failover-events?scope_id=<default>&limit=5` → `total=234/limit=5/offset=0/items=5`，第一页首条 `scope_reattach`@1796759480，第二页 `offset=5` 首条 id 与第一页末条不同（同秒不重叠）；不传 `limit` → `limit=50/items=50`。保留策略（每 scope 2000）由单测覆盖，现网 234 条未触发清理。static `index-0oVbfohr.js`（3,696,845 B、资产 200，「第 {page} / {pages} 页」「上一页」「下一页」「Page {page} / {pages}」各命中 1）；两条接线探针 `age=11s`、`proxy/api` 全 true，scope 仍 `normal`/`app_start_reattach`/`ver=226`。
 - sing-box DNS 入口（本轮实测）：现役 `daaee447`（63,322,848 B，官方 CLI 产物，远端回读 sha 一致；上一版 `4148cb07` 备份为 `landscape-webserver.bak-p67-dns-20261209-0630`）。`PUT /apps/sing-box/profile` 重编译后 `config.json` 含 `land-dns`（udp 1054）/`land-dns-tcp`（tcp 1054），`override_address=127.0.0.1`、`override_port=53`，`route.rules[0]` 为两入站 → `direct`；`ss` 显示 `127.0.0.1:1054` UDP+TCP 均由 sing-box 持有；UDP 与 TCP 查询各回 `rcode=0 ancount=3 bytes=90`；探针 sing-box `dns_port_ok` 由 false 变 true（`age=13s`、`mixed/proxy/api` 全 true），mihomo 1053 未受影响；默认 scope 仍 `normal`/`app_start_reattach`/`ver=226`，`landscape` 与两个 app 单元 active。
+- `proxy_ready` 收紧（本轮实测）：现役 `13854388`（63,327,744 B，官方 CLI 产物，远端回读 sha 一致；上一版 `daaee447` 备份为 `landscape-webserver.bak-p68-proxy-20261209-0705`）。`GET /app-wirings`：mihomo `proxy=true`（节点 3、`tun=true`、`age=9s`），sing-box `proxy=false`（`nodes=0`、`selected=block`、`tun=false`）且 `state` 落 `degraded`；`/apps/sing-box/insight` 的 `proxy_ready=false` 与探针终于同源。mihomo 隧道复测：`CONNECT 1.1.1.1:80` → `HTTP/1.1 200`，`GET /` → `HTTP/1.1 301`；同一动作打 sing-box 7892 → `ConnectionResetError`（`block` 黑洞）。默认 scope 仍 `normal`/`app_start_reattach`/`ver=226`。
 
 ## 5. 最近流水（只留最近 5 条，更早的看 §2 与台账）
 
+- 2026-12-09 07:12 修 `proxy_ready` 假阳性：探针改探 `1.1.1.1:80` 并要求隧道里读到响应首行，再叠 `/proxies` 真节点数 > 0；`refresh_wiring_health` 与 `egress_proxy_ready` 共用。门禁 `fmt` 绿、webserver **89 passed / 1 ignored**、`clippy --all-targets -D warnings` 绿；220 换装 `13854388`（63,327,744 B），sing-box `proxy_ready` 由 true 变 false 并与 insight 同源、`state=degraded`，mihomo 仍 true（隧道 301），scope 未动（台账 DT-530）。
 - 2026-12-09 06:36 sing-box DNS 入口补齐：sing-box 1.12 起无 `dns` 入站类型，改用 `direct` 入站（`land-dns` udp / `land-dns-tcp` tcp）共用回环 1054、改写到 `127.0.0.1:53`，route 规则固定插 `rules[0]` 走 `direct`；`network` 必须显式写（留空时两协议都不监听）。门禁 `fmt` 绿、`landscape-apps` 63 passed、webserver 86 passed / 1 ignored、`clippy --all-targets -D warnings` 绿；220 换装 `daaee447`（63,322,848 B）并 `PUT profile` 重编译，`ss` 见 1054 UDP+TCP、UDP/TCP 查询各 `rcode=0 ancount=3`，探针 `dns_port_ok=true`，scope 仍 `normal`/`ver=226`（台账 DT-527）。
 - 2026-12-09 06:05 事件分页与保留：`GET /failover-events` 补 `limit`（默认 50、上限 200）/`offset`/`total`，排序补 `event_id DESC`；`health_tick` 6h 闸门清理每 scope 超 2000 条、单轮 ≤5000，按 `event_id` 删。前端弹层 50/页翻页、列表独立滚动。门禁 `fmt` 绿、webserver 86 passed / 1 ignored、`clippy --all-targets -D warnings`、`vue-tsc`/vitest 86 passed/`vite build`/`egress-scopes.e2e` 全绿；220 换装 `4148cb07`（63,320,992 B）并回读 `total=234` 分页、探针 11s 新鲜、scope 未动，静态页 `index-0oVbfohr.js`（台账 DT-525 / DT-526）。
 - 2026-12-09 05:40 Phase 3 主动探测落库：独立 15s 探针把 `controller_ok`/`api_ready`/`proxy_ready`/端口/ifindex 写成 `health_json`，只读更新不动 scope；前端总判定纳入代理/接口两项并加两个标签。门禁 `cargo fmt --check`、webserver 84 passed / 1 ignored、`clippy --all-targets -D warnings`、`vue-tsc`/vitest 86 passed/`vite build`/`egress-scopes.e2e` 全绿；220 换装 `c400d7c0`（63,300,448 B）并回读探针 15s 递增、静态页 `index-BhxntXQS.js`（台账 DT-524）。
-- 2026-12-09 04:46 Phase 4 收尾·分流拓扑：拓扑卡（来源/scope 成员 → 作用域 → 当前出口）+ 出口池 + 兜底与 v6 口径，CSS 连接线、390 单列；e2e 拓扑断言通过，220 静态页换 `index-CnJZ0yRG.js` 并回读（3,695,313 B、两条新文案命中、资产 200）（台账 WT-110）。
 - 2026-12-09 04:45 Phase 4 两个只读入口收口：切换记录「显示全部」弹层（88vh、内容区独立滚动、含例行 Flow 发布）+ 接线「详情」抽屉（TUN 子网/ifindex/端口/MTU/ID/健康项）；`vue-tsc`、vitest 86 passed、`vite build`、新增 `egress-scopes.e2e.ts` 全绿；220 静态页换 `index-8fTAYEA4.js` 并回读（五条文案命中、资产 200/3,692,181 B）（台账 DT-523 / WT-107 / WT-108 / WT-109）。
 
 

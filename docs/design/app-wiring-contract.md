@@ -394,7 +394,7 @@ scope_ownership 1 ── N failover_event
 | `tun_present` | bool | TUN 存在 |
 | `ifindex` | int/null | 当前 ifindex |
 | `dns_port_ok` | bool | 应用 DNS 端口可用 |
-| `proxy_ready` | bool | 至少有一个可用出口节点 |
+| `proxy_ready` | bool | 进程活着、mixed 可连、隧道里真收到响应且控制器有 ≥1 个真出口节点 |
 | `api_ready` | bool | 控制器 API 可用 |
 | `active_connections` | int | 当前连接数，可为空 |
 | `latency_ms` | int/null | 最近一次探测延迟 |
@@ -406,9 +406,9 @@ scope_ownership 1 ── N failover_event
 ### 7.1 快照刷新与判定口径（Phase 3）
 
 - 刷新：独立 15s 探针循环写库，与 10s 切备 `health_tick` 解耦；探针不参与切备决策，切备仍用实时 `CONNECT` 判定。
-- `controller_ok`：进程 `running` 且控制器端口 TCP 可连；`api_ready`：`controller_ok` 且 `GET /proxies` 成功（每次现读生效配置的 `secret`）；`proxy_ready`：进程活着、mixed 端口可连且真发一次 `CONNECT www.gstatic.com:443` 成功。
+- `controller_ok`：进程 `running` 且控制器端口 TCP 可连；`api_ready`：`controller_ok` 且 `GET /proxies` 成功（每次现读生效配置的 `secret`）；`proxy_ready`：进程活着、mixed 端口可连、隧道里 `CONNECT` 后真收到响应首行（探 `1.1.1.1:80`，不用会被 CN 规则集判直连的域名），且 `/proxies` 里至少有 1 个真出口节点（`direct`/`block`/`reject`/策略组不算）。缺一条落 `false`（§7.4）。
 - 快照只更新 `health_json` / `last_ifindex` / `last_health_at`，不改 `state`、不碰 scope；`health()` 的只读约束对探针同样成立。
-- `dns_port_ok` 反映“声明端口是否真在监听”：当前 sing-box 未生成 DNS inbound，`dns_port` 为声明值而恒 `false`，该项不参与健康总判定。
+- `dns_port_ok` 反映“声明端口是否真在监听”：mihomo 1053、sing-box 1054（两个 `direct` 入站，见 §7.3）都已真实监听，该项不参与健康总判定。
 - 前端总判定 = `process_alive` + `mixed_port_ok` + `tun_present` + `proxy_ready` + `api_ready`（缺省字段跳过），任一项 `false` 即 `partial`。
 
 规则：
@@ -438,6 +438,14 @@ scope_ownership 1 ── N failover_event
 - `network` 必须显式写：留空时两个协议都不监听（`sing-box check` 仍通过，`run` 起来端口是空的）。
 - route 规则固定插在 `rules[0]`：`{"inbound":["land-dns","land-dns-tcp"],"outbound":"direct"}`，保证 DNS 报文不被用户规则或 `route.final` 带进代理。
 - 1054 只监回环：LAN 侧 DNS 仍由 Landscape 自己的 DNS 服务回答，该端口供本机与接线探针使用；`dns_port_ok` 由 `port_open(1054)` 判定。
+
+### 7.4 `proxy_ready` 的口径（2026-12-09 收紧）
+
+- 判定链：`process_alive && mixed_port_ok && 隧道里有字节回来 && 控制器真出口节点数 > 0`，缺一条落 `false`。
+- 隧道探测：`CONNECT 1.1.1.1:80` → 必须 `HTTP/1.1 200`，再发 `GET /` → 必须读到响应首行 `HTTP/…`。**不能用 `www.gstatic.com` 这类域名**：它命中 `geosite-cn` 被判 `direct`，节点全挂时 CONNECT 照样 200。
+- 只读 CONNECT 的 200 也不够：sing-box 在真正拨号前就回 `200 Connection established`，黑洞同样是 200。
+- 节点计数取控制器 `/proxies`，排除 `Direct`/`Reject`/`RejectDrop`/`Block`/`Selector`/`URLTest`/`Fallback`/`LoadBalance`/`Relay`/`Dns`；`refresh_wiring_health` 与切备用的 `egress_proxy_ready` 共用同一条判据。
+- 同一应用只允许一套 ready 结论：探针 `proxy_ready` 必须与 `/apps/{kind}/insight` 的 `proxy_ready` 同源，两处互否即视为缺陷（DT-530）。
 
 ## 8. UI 只读规则
 
