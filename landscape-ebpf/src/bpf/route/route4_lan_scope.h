@@ -17,7 +17,7 @@
 // this client", and the caller falls back to `rt4_lan_default_map`.
 struct route4_lan_scope_key {
     __u32 prefixlen;
-    __u32 addr;  // network byte order, same wire layout as `rt4_lan_map`, same wire layout as `rt4_lan_map`
+    __u32 addr;  // network byte order, same wire layout as `rt4_lan_map`
 };
 
 struct {
