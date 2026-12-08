@@ -7,7 +7,7 @@
 
 ## 当前状态（唯一状态入口）
 
-最后核对：2026-12-08 09:20（`switch_to_primary` 迁移与 220 场景 B 复跑后）；`main` 为 `ffa12d22`；220 运行二进制 `34da6e6b`（含新迁移，分支待合并）。
+最后核对：2026-12-08 09:20（`switch_to_primary` 迁移与 220 场景 B 复跑后）；`main` 为 `7888f7a6`（PR #10）；220 运行二进制 `34da6e6b`。
 
 | 阶段 | 状态 | 已落地 | 缺口 / 边界 | 证据 |
 |---|---|---|---|---|
@@ -224,3 +224,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-08 | PR #9 五项检查全 pass（rust-check 6m7s、config-cli-e2e 3m42s、c-format 14s、frontend-format 42s、rust-format 13s），合并进 `main@61c3290e`；220 运行二进制 `04be108b`，最终态 `normal` / mihomo active / sing-box standby / `maintenance=false` |
 | 2026-12-08 | 220 验 `fallback_action=drop` 拒绝保护：作业 `failed` 于“drop 数据面尚未实现”，scope、`maintenance` 与 LAN 默认 16 条均未变；测完 `fallback_action` 改回 `direct`，220 清理测试包与旧备份后磁盘 89% → 72% |
 | 2026-12-08 | 补 `update_scope_actions` 第五个动作类型：迁移 `m20261208_010000_scope_action_switch_to_primary` 用重建表方式扩 CHECK，`down` 把新值折回 `switch_to_standby`；220 复跑“升级备位”场景得到 `switch_to_primary` 行、窗口 `normal`/mihomo/`maintenance=true` → 作业后 `normal`/mihomo/`maintenance=false`；同时修掉 main 上长期红的 rollback 边界单测并把 database 单测纳入 `check.yml` |
+| 2026-12-08 | PR #10 五项检查全 pass（rust-check 6m11s、config-cli-e2e 3m58s、c-format 15s、frontend-format 48s、rust-format 15s），`switch_to_primary` 合并进 `main@7888f7a6`；合并后重编 fast 二进制 sha 仍为 `34da6e6b`（本轮后续只改格式化与测试代码，产物字节不变，220 无需重部署） |

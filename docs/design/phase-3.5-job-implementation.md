@@ -121,6 +121,9 @@ C 首跑暴露一个 bug：`maintenance_release` 用进入释放时的旧 `scope
 
 迁移在 220 重启后自动应用：`seaql_migrations` 末行即 `m20261208_010000_scope_action_switch_to_primary`，`update_scope_actions` 的 CHECK 已含 `switch_to_primary`，原有 5 行数据原样保留。WSL 侧 `cargo test`：`landscape-database` 110 passed、`landscape-webserver` 67 passed + 1 ignored，`clippy -D warnings` 与 fast 构建通过。前端目前没有任何界面读 `update_scope_actions`，所以新增枚举值暂时不会以原始英文 key 暴露。
 
+PR #10 五项检查全 pass（rust-check 6m11s、config-cli-e2e 3m58s、c-format 15s、frontend-format 48s、rust-format 15s），合并进 `main@7888f7a6`。合并后按 `main` 重编 fast 二进制，sha 仍为 `34da6e6b`——本轮最后两个提交只改 rustfmt 与测试里的查询写法，产物字节不变，220 不需要再部署一次。第一次 CI 红了两个真实问题：`db.query_all_unprepared` 在 CI 的 clippy 特性矩阵下不解析（改成 `query_all(Statement::from_string(DbBackend::Sqlite, …))`），以及 WSL 里 `cargo fmt` 只覆盖了拷进副本的文件——`wiring.rs` 没同步进 WSL，所以本地 fmt 绿、CI 仍红。
+
+
 
 ### Step 4：统一三条入口
 
