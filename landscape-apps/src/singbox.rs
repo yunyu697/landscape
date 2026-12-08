@@ -45,6 +45,8 @@ pub const SB_DNS_TAG: &str = "land-dns";
 pub const SB_DNS_TCP_TAG: &str = "land-dns-tcp";
 pub const SB_DNS_UPSTREAM: &str = "127.0.0.1";
 pub const SB_DNS_UPSTREAM_PORT: u16 = 53;
+/// 改写目标（`host:port`）。能力清单只暴露这一个字符串，避免文档再抄一遍。
+pub const SB_DNS_UPSTREAM_ADDR: &str = "127.0.0.1:53";
 
 /// 这些 tag 是编译产物自己占用的出口名。用户节点或导入配置如果同名，
 /// 直接拼进 `outbounds` 会让 sing-box 在 decode 阶段报 duplicate tag。

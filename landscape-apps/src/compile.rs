@@ -28,6 +28,16 @@ pub const MIXED_PORT: u16 = 7891;
 /// landscape-webserver 的单测跨 crate 核对。
 pub const MIHOMO_TUN_DEVICE: &str = "mihomo-tun";
 
+/// mihomo TUN 的地址段。与 sing-box 的 `198.19.0.1/30` 分开，两张 TUN
+/// 同时存在时不会互相覆盖。能力清单（`manifest`）直接引用这组常量。
+pub const MIHOMO_TUN_ADDR: &str = "198.18.0.1/30";
+/// 控制器端口。只监听回环；与 sing-box 的 9096 分开（见 `singbox::SB_CTRL_PORT`）。
+pub const MIHOMO_CONTROLLER_PORT: u16 = 9095;
+/// TUN 内的 DNS 入口，只监听回环；LAN 侧 DNS 仍由 Landscape 的 53 回答。
+pub const MIHOMO_DNS_PORT: u16 = 1053;
+/// DNS 上游：Landscape 自己的解析器。
+pub const MIHOMO_DNS_UPSTREAM: &str = "127.0.0.1:53";
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Layer {
     pub name: String,
@@ -421,7 +431,7 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
     yaml.push_str("profile:\n  store-selected: true\n  store-fake-ip: false\n");
     // 只监听回环：热重载与状态回读都走这里，不对外暴露。
     // 早先写成 unix:// 前缀的 socket 路径被 mihomo 判为非法地址，见 1.19.x 日志。
-    yaml.push_str("external-controller: 127.0.0.1:9095\n");
+    yaml.push_str(&format!("external-controller: 127.0.0.1:{MIHOMO_CONTROLLER_PORT}\n"));
     // 回环不等于安全：本机任何进程都能连 9095 改出口。profile 里存了密钥就一并写进配置，
     // 面板拿同一份去带 Authorization；老 profile 没有密钥时保持原样，避免升级后一重启就 401。
     if !profile.controller_secret.trim().is_empty() {
@@ -445,9 +455,9 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
         //
         // 不用 fake-ip：假地址会让客户端和面板看到 198.19.x.x，DNS 记录在面板
         // 上就没了；normal 模式下客户端拿到的是真实地址，语义与不开 TUN 时一致。
-        yaml.push_str(
-            "dns:\n  enable: true\n  listen: 127.0.0.1:1053\n  ipv6: false\n  enhanced-mode: normal\n  nameserver:\n    - 127.0.0.1:53\n",
-        );
+        yaml.push_str(&format!(
+            "dns:\n  enable: true\n  listen: 127.0.0.1:{MIHOMO_DNS_PORT}\n  ipv6: false\n  enhanced-mode: normal\n  nameserver:\n    - {MIHOMO_DNS_UPSTREAM}\n",
+        ));
     } else {
         yaml.push_str("tun:\n  enable: false\n");
         yaml.push_str("dns:\n  enable: false\n");

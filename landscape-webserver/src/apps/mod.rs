@@ -35,6 +35,11 @@ type ApiResult = Result<Json<serde_json::Value>, (StatusCode, String)>;
 const KERNEL_UPLOAD_LIMIT: usize = 64 * 1024 * 1024;
 
 pub fn get_apps_paths() -> OpenApiRouter<LandscapeApp> {
+    // 能力清单自检：端口/网卡/子网撞车本应在编译期拦住，漏到运行期也必须在
+    // 日志里喊一声，而不是等 220 上出现「面板说 9095、内核听 9096」再回头查。
+    for issue in landscape_apps::manifest::validate() {
+        tracing::error!(code = issue.code, app = issue.app_id, "能力清单不自洽：{}", issue.detail);
+    }
     // 传内核包是 20MB 级的原始 body，单独放宽这一个路由的限制，别动全局。
     let kernel_upload = OpenApiRouter::new()
         .routes(routes!(app_kernel_upload))
@@ -42,6 +47,7 @@ pub fn get_apps_paths() -> OpenApiRouter<LandscapeApp> {
 
     OpenApiRouter::new()
         .routes(routes!(list_apps))
+        .routes(routes!(list_app_manifests))
         .routes(routes!(get_app_catalog))
         .routes(routes!(get_app_profile))
         .routes(routes!(save_app_profile))
@@ -262,6 +268,31 @@ async fn list_apps() -> ApiResult {
         }));
     }
     Ok(Json(serde_json::json!({ "apps": items })))
+}
+
+/// 能力清单（Phase 6）：每个闭集应用承诺的资源与自检结果。
+///
+/// `ok=false` 表示清单本身撞车（端口/网卡/子网重复），属于编译期该拦住、
+/// 运行期必须能看见的缺陷。这里只读，不做修饰——宁可面板上红，也不让
+/// “端口被抄错”变成 220 上一个只有日志才看得见的现象。
+#[utoipa::path(
+    get,
+    path = "/manifests",
+    tag = "Apps",
+    operation_id = "list_app_manifests",
+    responses((status = 200, description = "Success"))
+)]
+async fn list_app_manifests() -> ApiResult {
+    let items: Vec<serde_json::Value> = landscape_apps::manifest::all()
+        .iter()
+        .filter_map(|m| serde_json::to_value(m).ok())
+        .collect();
+    let issues = landscape_apps::manifest::validate();
+    Ok(Json(serde_json::json!({
+        "ok": issues.is_empty(),
+        "issues": issues,
+        "items": items,
+    })))
 }
 
 /// 单个应用的规格与可选内容：场景、规则集、修复项都在这里下发。

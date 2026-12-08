@@ -26,30 +26,18 @@ use crate::LandscapeApp;
 
 /// 应用对外露出的「入口」。谁引用这些，谁就依赖这台应用活着。
 struct Endpoints {
-    /// 本机端口（mixed-port / 控制器 / 守护端口）
-    ports: &'static [u16],
+    /// 本机端口（mixed-port / 控制器 / DNS / 守护端口），来自能力清单。
+    ports: Vec<u16>,
     /// 应用会创建或接管的网卡
     ifaces: &'static [&'static str],
 }
 
 fn endpoints(id: AppId) -> Endpoints {
-    match id {
-        // mixed-port 与 external-controller 都只听回环。tun 默认关闭；一旦用户在
-        // profile 里打开，mihomo 会建出 `mihomo-tun`（应用 TUN 按 `<应用>-tun`
-        // 命名），此时若某条流量规则把它当出口，这条规则就变成对 mihomo 的硬依赖
-        // ——停用应用必须一起收回来。
-        // 这里按「永远可能建」登记网卡名，宁可多算一条引用，也不漏掉硬依赖。
-        AppId::Mihomo => Endpoints {
-            ports: &[7891, 9095],
-            ifaces: &[landscape_common::wan_link::MIHOMO_TUN_IFACE],
-        },
-        AppId::SingBox => Endpoints {
-            ports: &[7892, 9096],
-            ifaces: &[landscape_common::wan_link::SINGBOX_TUN_IFACE],
-        },
-        // tailscaled 会起一张 tailscale0；Landscape 若把它当出口就是硬依赖。
-        AppId::Tailscale => Endpoints { ports: &[41641], ifaces: &["tailscale0"] },
-    }
+    // 端口与网卡名只从能力清单取：同一个 9095 再抄一遍就会在换端口时漏改。
+    // 这里按「永远可能建」登记网卡名（mihomo 的 TUN 默认关闭、打开后才建），
+    // 宁可多算一条引用，也不漏掉硬依赖。
+    let m = landscape_apps::manifest::manifest(id);
+    Endpoints { ports: m.listen_ports(), ifaces: m.impact_ifaces }
 }
 
 fn snapshot_path(kind: &str) -> PathBuf {
@@ -451,6 +439,19 @@ mod tests {
         // 代理应用只要用户打开 TUN 就可能建出 `<应用>-tun`，按「永远可能建」登记
         assert_eq!(endpoints(AppId::Mihomo).ifaces, &["mihomo-tun"]);
         assert_eq!(endpoints(AppId::SingBox).ifaces, &["singbox-tun"]);
+    }
+
+    #[test]
+    fn endpoints_follow_capability_manifest() {
+        // 影响面登记的是「这个应用真实监听的端口 + 会建的网卡」，现在只有
+        // 能力清单一处来源；这条测试防止有人退回手抄端口。
+        for id in [AppId::Mihomo, AppId::SingBox, AppId::Tailscale] {
+            let m = landscape_apps::manifest::manifest(id);
+            let ep = endpoints(id);
+            assert_eq!(ep.ports, m.listen_ports(), "{} 的端口清单与 manifest 不一致", id.key());
+            assert_eq!(ep.ifaces, m.impact_ifaces, "{} 的网卡清单与 manifest 不一致", id.key());
+            assert!(!ep.ports.is_empty(), "{} 至少要登记一个入口端口", id.key());
+        }
     }
 
     #[test]

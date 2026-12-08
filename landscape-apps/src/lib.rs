@@ -13,6 +13,7 @@
 pub mod compile;
 pub mod import;
 pub mod link;
+pub mod manifest;
 pub mod model;
 pub mod presets;
 pub mod rule;
