@@ -503,3 +503,11 @@ UI 必须明确提示：
 - SystemFlow 与 active 始终一致。
 - 切换后旧连接不残留。
 - 所有切换有事件可查。
+
+## 11. 出口页只读展示契约（v1.33）
+
+- 默认面只给结论：切换记录取该 scope 最近 24 条且剔除 `system_flow_publish`，时序按 `occurred_at` 倒序；接线行只显示子网、代理端口、`ifindex` 与健康标签。
+- 技术层要显式触发：`显示全部` 弹层才展示该 scope 全部事件（含例行 Flow 发布），`详情` 抽屉才展示接线 ID/链路 ID/控制端口/DNS 端口/MTU/最近检查时间。
+- 数据来源只读：`GET /app-wirings`、`GET /scopes`、`GET /failover-events`；页面无写入口，15s 静默轮询。
+- 已知边界：`GET /failover-events` 当前按 scope 过滤后整份返回，忽略 `limit`，也无 `offset`/`total`；事件长期线性增长时的分页与保留策略列在 PROGRESS §3。
+- 弹层与抽屉都不得改变 scope/active/system_flow，只消费快照。
