@@ -1,6 +1,6 @@
 # Phase 3.5 作业模型实施计划
 
-- 状态：实施记录 v1.12（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`、`fallback_drop` 真实断网；`drop` 期间路由器自身 LAN 地址 v4 与 v6 都已留白名单（Step 3.5.4 / 3.5.4b），v6 豁免表已在 220 跑完 S0–S4 数据面 A/B，link-local 经实测确认天然豁免、不进表；**同日 17:30 用真实 `upload` 维护窗口补上控制面端到端**：`allow_v6` slot0 由控制面写入 `fd00:0:0:1::1`，ALLOW/DROP 双向命中；`action_kind` 已补 `switch_to_primary`；释放规则已改成切备成功自动回切（Step 3.5.5）；`active + standby` / `active + direct` / `active + drop` 三格矩阵已全部实机通过，并修掉窗口内应用重启被误判成 `migration` 的缺陷（Step 3.5.6）；`AutoFailback` 失败分支已在 220 造出真实窗口（拆 TUN 让 `ready_egress` 失败），并补上 `last_reason` 改写（Step 3.5.5）；多 scope 矩阵仍待补，截至 2026-12-08 17:40）
+- 状态：实施记录 v1.13（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`、`fallback_drop` 真实断网；`drop` 期间路由器自身 LAN 地址 v4 与 v6 都已留白名单（Step 3.5.4 / 3.5.4b），v6 豁免表已在 220 跑完 S0–S4 数据面 A/B，link-local 经实测确认天然豁免、不进表；**同日 17:30 用真实 `upload` 维护窗口补上控制面端到端**：`allow_v6` slot0 由控制面写入 `fd00:0:0:1::1`，ALLOW/DROP 双向命中；`action_kind` 已补 `switch_to_primary`；释放规则已改成切备成功自动回切（Step 3.5.5）；`active + standby` / `active + direct` / `active + drop` 三格矩阵已全部实机通过，并修掉窗口内应用重启被误判成 `migration` 的缺陷（Step 3.5.6）；`AutoFailback` 失败分支已在 220 造出真实窗口（拆 TUN 让 `ready_egress` 失败），并补上 `last_reason` 改写（Step 3.5.5）；多 scope 矩阵经 2026-12-08 19:20 核查判定为**实施项**而非验收项（建 scope 无入口、发布用全 LAN CIDR、`flow_id=0` 单槽，Step 3.5.7；`group`/`device` 缺口记在 scope-failover.md §1.2），另发现"发布失败未回滚 scope 行、事件却写 `restored:true`"待定位）
 - 设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
 
 当前 Step 1–8 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通；`upgrade`/`rollback`/`upload` 三条入口现在都会把作业阶段镜像到 `update_jobs`。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）已于 2026-12-06 落地；2026-12-08 补上 scope 级维护接管，`update_scope_actions` 已有唯一写入路径（见 §3 Step 3.5）：`quiescing` 前按 scope 决定 `switch_to_primary` / `switch_to_standby` / `fallback_direct` / `noop`，作业成功或失败时按维护恢复规则释放。`fallback_drop` 的真实 eBPF 丢包目标已于 2026-12-08 实现并在 220 验证（含路由器自身地址白名单，见 Step 3.5.3 / 3.5.4）；释放规则同日改为切备成功自动回切原 active（Step 3.5.5）。仍缺 active + direct / active + drop 两种 scope 的 220 影响面矩阵。
@@ -293,6 +293,24 @@ Step 3.5.1 的释放规则是"切流成功就保持接管方向"，实际语义�
 | `active + drop` | `manual_hold` / active 空 / `maintenance_drop` / `maintenance=1`，v 103→105 | 5.58s `restarting`、6.62s `gating` 仍是 `manual_hold` / `maintenance_drop` | `done`、`downtime_ms=2689`、`egress_after=true` | 撤防后两张 map 都由 1 元素回到 0 元素；`normal` / mihomo / `maintenance=false`，v 107 | `fallback_drop` / `fallback_action=drop` / `restore_active=1` / `success` |
 
 `drop` 格窗口内（`installing`/`restarting` 期间）实测 `lan_default_drop=1`、`lan_default_drop_allow_v4=1`（LAN 白名单一条，对应 `192.168.5.1`），释放后两张表都归 0。三格共用一条 1.19.34 内核，测完用 `upgrade stable force` 把磁盘还原成官方字节 `5b6644c4…`（`61948030 B`）。
+
+#### Step 3.5.7：多 scope 矩阵的可实施性核查（2026-12-08）
+
+原待办"再建一条 scope 跑矩阵"在 220 上先验了一遍**能不能建**，结论是不能，而且不是操作姿势问题。三处断点与代码位置记在 [scope-failover.md](scope-failover.md) §1.2；这里的实测过程：
+
+1. 直插 `scope_ownership`（`scope_kind='group'`、`scope_ref='p48-test'`、`preferred/active=mihomo`、`standby=sing-box`）+ 一条 `pending` 的 `system_flow`，`GET /api/v1/scopes` 立刻列出两条，读侧不排斥。
+2. `POST /api/v1/scopes/{新id}/switch {"to":"standby"}` → **409 `E_SYSTEM_FLOW_PUBLISH_FAILED`**，message `system_flow update failed: … (code: 2067) UNIQUE constraint failed: system_flow.flow_id`。原因是 app TUN 出口的发布路径固定写 `flow_id = 0`，而默认 scope 已占着 0 槽。
+3. 同一 scope 紧接着切回主用被 `E_FAILOVER_COOLDOWN` 挡下（冷却计数按 scope 记，单 scope 行为一致）。
+4. 全程默认 scope 未被扰动：`active=mihomo`、`state=normal`、`version=217`，`system_flow` 仍是 `flow_id=0` / `compiled_revision=103` / `state=active`。
+5. 收尾删掉插入的两行，回到 1 条 scope + 1 条 flow，与操作前逐字段一致。
+
+**顺带发现一处与实现注释不符的落库行为**（同一脚本两次复现，不同 scope_id）：
+
+- `apply_scope_switch` 的发布失败分支会执行"把 scope 行写回旧出口"，并写一条 `failover_event`，detail 是 `{"error": "...UNIQUE constraint failed: system_flow.flow_id", "restored": true}`；
+- 但紧接着读 `scope_ownership`：`active_egress=sing-box`、`state=standby_active`、`last_reason=manual_switch`、`version=2`——**仍停在切过去的那一侧**，`restored` 标记与实际行不一致；
+- 面板日志里没有 `failed to restore scope after publish error`（即那条 `update_many` 既没报错、也没落效），暂未定位，先记为待查缺陷：下次动这块时补一条"发布失败必须回滚 scope 行"的单测，再决定是 `UpdateMany` 的写法问题还是别处覆盖。
+
+结论：多 scope 矩阵从"验收项"降级为"实施项"——需要先补建 scope 入口、按 scope 收窄的 CIDR、以及 `flow_id` 的按 scope 分配（含把 TUN 默认流从 0 槽解耦），才谈得上跑矩阵。
 
 ### Step 4：统一三条入口
 
