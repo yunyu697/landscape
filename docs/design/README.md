@@ -3,11 +3,11 @@
 - 状态：v1.11（Phase 1/2 已实现；Phase 3 自动切备与 `both_down`、Phase 5 sing-box TUN 与 Reality 节点、Phase 4 只读页已落地；Phase 3.5 部分（`fallback_drop` 真实断网 + 路由器自身地址白名单已收口）；Phase 6 未开始）
 - 最后更新：2026-12-08
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
-- 适用分支：`main`（已含 PR #7 `e66c6f1f`、PR #8 `0b7b2ab3`、PR #9 `61c3290e`、PR #10 `7888f7a6`、PR #11 `00fefbc3` 与文档 `ffa12d22`、`7d5d373b`）
+- 适用分支：`main`（已含 PR #7 `e66c6f1f`、PR #8 `0b7b2ab3`、PR #9 `61c3290e`、PR #10 `7888f7a6`、PR #11 `00fefbc3`、PR #12 `148852b7` 与文档 `ffa12d22`、`7d5d373b`）
 
 ## 当前状态（唯一状态入口）
 
-最后核对：2026-12-08 09:55（drop 白名单落地后）；`main` 为 `00fefbc3` + 文档三提交（`07c91d6e`、`6fdd9c19`）；220 运行二进制 `3876128d`。
+最后核对：2026-12-08 10:05（PR #12 合并后）；`main` 为 `148852b7`；220 运行二进制 `3876128d`（PR #12 合并前编出的同一份源码）。
 
 | 阶段 | 状态 | 已落地 | 缺口 / 边界 | 证据 |
 |---|---|---|---|---|
@@ -229,3 +229,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-08 | 220 收尾：测试用的 `DROPTEST` 尾标内核用产品自带升级流程（`POST /apps/sing-box/kernel/upgrade` `force=true`，镜像 gh-proxy.com）重装为官方 `v1.14.8`（sha `f2cee371…`，`binary_ok=true`，三服务 active），`veth ta` / netns `probe` / pinned 探针 / `/tmp` 测试脚本全部清场；mihomo 仍是带 `P35DFIX` 尾标的测试包（活跃出口，未在无维护窗口时替换） |
 | 2026-12-08 | PR #11 五项检查全 pass（rust-check 6m15s、config-cli-e2e 4m18s、c-format 16s、frontend-format 44s、rust-format 14s），`fallback_drop` 数据面合并进 `main@00fefbc3`；220 已运行同一份源码编出的 `ddc61ffc`（合并内容与实测二进制只差 rustfmt） |
 | 2026-12-08 | `drop` 期间给路由器自己的 LAN 地址留白名单：新增 `lan_default_drop_allow_v4`（key `__be32` / value `u8` / 16 条），v4 ingress 布防时先查豁免表、命中打 `ALLOW` 并走原路径，未命中才 `TC_ACT_SHOT`；控制面由 `lan_host_ipv4_addrs()` 从 `ipv4_lan_ifaces`（跳过 `WanReachable`）收集地址，`set_lan_default_drop` 改 `async` 并每次布防整表重写、撤防清空；220 数据面四态 A/B 与 `both_down` 端到端（应用自动写入 `192.168.5.1`）通过，两张 map 恢复后均空（Step 3.5.4） |
+| 2026-12-08 | PR #12 五项检查全 pass（rust-check 6m23s、config-cli-e2e 5m3s、c-format 20s、frontend-format 48s、rust-format 15s），`drop` 白名单合并进 `main@148852b7`；220 已运行同一份源码编出的 `3876128d`（合并内容与实测二进制只差 rustfmt 与提交包装） |
