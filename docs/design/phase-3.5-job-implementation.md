@@ -1,6 +1,6 @@
 # Phase 3.5 作业模型实施计划
 
-- 状态：实施记录 v1.8（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`、`fallback_drop` 真实断网；`drop` 期间路由器自身 LAN 地址已留白名单；`action_kind` 已补 `switch_to_primary`；释放规则已改成切备成功自动回切（Step 3.5.5）；`active + standby` / `active + direct` / `active + drop` 三格矩阵已全部实机通过，并修掉窗口内应用重启被误判成 `migration` 的缺陷（Step 3.5.6）；多 scope 矩阵仍待补，截至 2026-12-08）
+- 状态：实施记录 v1.9（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`、`fallback_drop` 真实断网；`drop` 期间路由器自身 LAN 地址已留白名单；`action_kind` 已补 `switch_to_primary`；释放规则已改成切备成功自动回切（Step 3.5.5）；`active + standby` / `active + direct` / `active + drop` 三格矩阵已全部实机通过，并修掉窗口内应用重启被误判成 `migration` 的缺陷（Step 3.5.6）；`AutoFailback` 失败分支已在 220 造出真实窗口（拆 TUN 让 `ready_egress` 失败），并补上 `last_reason` 改写（Step 3.5.5）；多 scope 矩阵仍待补，截至 2026-12-08 11:45）
 - 设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
 
 当前 Step 1–8 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通；`upgrade`/`rollback`/`upload` 三条入口现在都会把作业阶段镜像到 `update_jobs`。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）已于 2026-12-06 落地；2026-12-08 补上 scope 级维护接管，`update_scope_actions` 已有唯一写入路径（见 §3 Step 3.5）：`quiescing` 前按 scope 决定 `switch_to_primary` / `switch_to_standby` / `fallback_direct` / `noop`，作业成功或失败时按维护恢复规则释放。`fallback_drop` 的真实 eBPF 丢包目标已于 2026-12-08 实现并在 220 验证（含路由器自身地址白名单，见 Step 3.5.3 / 3.5.4）；释放规则同日改为切备成功自动回切原 active（Step 3.5.5）。仍缺 active + direct / active + drop 两种 scope 的 220 影响面矩阵。
@@ -194,7 +194,7 @@ Step 3.5.1 的释放规则是"切流成功就保持接管方向"，实际语义�
   | `fallback_direct` / `fallback_drop` 成功且 `restore_active=1` | `Restore`：按 `restore_active_on_success` 切回 |
   | 作业失败，或当前 active 已经指着 `before_active` | `Revert` / `Keep` |
 
-- `AutoFailback` 失败（回切目标 `ready_egress` 不过）时**不把动作行记 `failed`**：保持备位、清 `maintenance`、写 `maintenance_end`（`reason=maintenance_auto_failback_failed`，detail 带 `target` 与 `error`、`auto_failback:false`），动作行仍是 `success`。`Keep` 分支也补写 `maintenance_end`（detail 带 `kept`、`auto_failback:false`），前端才有"维护结束但仍在备位"的可判据。
+- `AutoFailback` 失败（回切目标 `ready_egress` 不过）时**不把动作行记 `failed`**：保持备位、清 `maintenance`、写 `maintenance_end`（`reason=maintenance_auto_failback_failed`，detail 带 `target` 与 `error`、`auto_failback:false`），动作行仍是 `success`；同时把 scope 的 `last_reason` 改写成 `maintenance_auto_failback_failed`（`set_scope_reason` 重读版本再 CAS，因为清维护标记本身会 +1 版本）。早先只写事件不写 `last_reason`，界面读到的是 `kernel_upgrade`，会误判"维护还在进行"。`Keep` 分支同理补写 `last_reason=maintenance_end`，并写 `maintenance_end`（detail 带 `kept`、`auto_failback:false`），前端才有"维护结束但仍在备位"的可判据。
 - 新增单测：`release_plan_reverts_after_failure_and_restores_fallbacks`、`release_plan_failbacks_after_standby_window_but_not_after_promotion`、`restore_state_for_collapses_to_normal_only_on_the_primary`。
 
 220 验证（二进制 sha `5d495ae8…`，`cargo test -p landscape-webserver --bins` 71 passed + 1 ignored，clippy 仅剩既有 `bool_assert_comparison`）：
@@ -209,7 +209,20 @@ Step 3.5.1 的释放规则是"切流成功就保持接管方向"，实际语义�
 | 动作行 | 两行 `switch_to_standby` / `before_active=mihomo` / `switched_to=mihomo` / `success` |
 | 收尾 | 磁盘 sha `5b6644c4…`（官方）、`mihomo -v` 无尾标；三服务 active、LAN map 16 条、两张 drop map 0 元素、7891 出网节点 IP |
 
-未覆盖：`AutoFailback` 失败分支只有单测，没在 220 造过"原 active 起不来"的真实窗口（要造就得让升级后的应用健康检查通过但 `ready_egress` 不过，代价是先把 220 出口打断）。
+`AutoFailback` 失败分支的实机补测（2026-12-08，二进制 `2e7cdd66…`）：
+
+造法不写库、也不打断自己出口：`ready_egress` 只认 `wiring.state == "active"` + WAN 路由（`wiring.rs:1494`），而 `state` 由 `running && tun_present` 派生。所以让应用在 `restarting` 之后进程活着、把它的 TUN 拆掉（`ip link del landscape-tun`），产品自己就观测到"数据面没接上"。
+
+| 项 | 实测（job `e0d2851c-a6e8-4c5e-9ae5-cc9718243891`） |
+|---|---|
+| 窗口内 | t=5.22s `normal`/mihomo → `standby_active`/sing-box、`maintenance=1`、`kernel_upgrade`、v 122 |
+| 注入 | t=6.18s `restarting` 拆 TUN，`gating` 时 TUN 已不存在、wiring 仍 `active`（同步未跑） |
+| 作业 | t=8.02s `done`、`downtime_ms=2521`、`egress_after=true` |
+| 释放 | `ready_egress` 失败 → wiring `degraded`、scope 停在 `standby_active`（active=sing-box）、`maintenance=false`、`last_reason=maintenance_auto_failback_failed`、v 124 |
+| 事件 | `maintenance_end` / `maintenance_auto_failback_failed` / `result=success`，detail `{"auto_failback":false,"error":"maintenance target mihomo 当前状态为 degraded，不是 active","target":"ad0149ea…","kept":"695a0f2d…"}` |
+| 动作行 | `switch_to_standby` / `before_active=mihomo` / `switched_to=sing-box` / `success`（未被误记 `failed`） |
+
+同一次补测还验了两点：① 修复前 `last_reason` 停在 `kernel_upgrade`（v 只 +1，来自清维护标记），修复后 v 122 → 124 且 `last_reason` 换成失败原因；② 失败后 220 的还原路径是"`upgrade stable force` 重装官方内核（顺带重启 mihomo 重建 TUN）+ 显式 `failback`"，还原后磁盘 `5b6644c4…`、三服务 active、两张 drop map 0 元素、出口节点 IP 不变。
 
 #### Step 3.5.6：窗口内应用重启被误判成"未迁移"（2026-12-08）
 

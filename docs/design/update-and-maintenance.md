@@ -1,6 +1,6 @@
 # 应用更新与维护接管设计
 
-- 状态：目标契约 v1.3（Phase 3.5 Step 1–8 主体已实现，`update_scope_actions` 已接；释放规则 2026-12-08 起切备成功自动回切原 active；窗口内应用重启不再改写 scope）
+- 状态：目标契约 v1.4（Phase 3.5 Step 1–8 主体已实现，`update_scope_actions` 已接；释放规则 2026-12-08 起切备成功自动回切原 active；窗口内应用重启不再改写 scope）
 - 关联文档：[lifecycle-safety.md](lifecycle-safety.md)、[scope-failover.md](scope-failover.md)
 
 > 本文是目标契约。实现进度见 [README.md](README.md) 的“当前状态”与 [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md)。
@@ -63,7 +63,7 @@
 升级成功且健康检查通过后：
 
 - `maintenance=false`。
-- 如果维护期间切到了 standby：作业成功后**自动回切**到被升级的原 active（`switch_to_standby` 的释放目标就是 `before_active`，回切本身也过 `ready_egress`）；回切失败保持备位、事件 `maintenance_end` 记 `auto_failback=false` 与原因，不把这一行记 `failed`。
+- 如果维护期间切到了 standby：作业成功后**自动回切**到被升级的原 active（`switch_to_standby` 的释放目标就是 `before_active`，回切本身也过 `ready_egress`）；回切失败保持备位、事件 `maintenance_end` 记 `auto_failback=false` 与原因，不把这一行记 `failed`；同一分支把 scope 的 `last_reason` 写成 `maintenance_auto_failback_failed`（只写事件不写 `last_reason` 会让界面继续读到 `kernel_upgrade`，误判维护还没结束）。`Keep` 分支同理把 `last_reason` 写成 `maintenance_end`。
 - 如果窗口里是 `switch_to_primary`（原 active 是备位、被提主后升级备位）：成功后保持在主位，不自动回切——那是用户在窗口里的选择。
 - 如果维护期间没有 standby、只是 fallback：按 `restore_active_on_success` 决定是否恢复 active。
 - `restore_active_on_success` 是升级作业字段，默认 true；只在“没有 standby 接管”时生效。
@@ -567,7 +567,7 @@ WHERE job_id = ? AND stage = ?;
 - 上传同字节：`job_kind=upload`、`done`、`skipped=1`，不替换、不停服。
 - 升级中 stop/uninstall：返回 409。
 - 面板重启：`quiescing` 后中断的作业进入 `reconciling`，不自动续跑；核对通过才 `done`。
-- 升级完成后：切备成功的自动回切原 active 并收敛 `normal`；切主成功保持、`maintenance_end` 记 `kept`；回切失败保持备位且事件记 `auto_failback=false`。
+- 升级完成后：切备成功的自动回切原 active 并收敛 `normal`；切主成功保持、`maintenance_end` 记 `kept`；回切失败保持备位、事件记 `auto_failback=false`，scope `last_reason` 同步写 `maintenance_auto_failback_failed`。
 
 ## 11. 完成标准
 
