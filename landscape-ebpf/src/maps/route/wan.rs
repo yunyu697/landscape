@@ -52,6 +52,29 @@ pub fn del_lan_default_slots_v4(paths: &LandscapeMapPath) {
     clear_wan_route_slots_v4(&rt_target_map, 0);
 }
 
+/// Arm or disarm the deliberate LAN break switch. While armed, every
+/// LAN-originated flow-0 packet is dropped on the LAN ingress paths, so a
+/// scope with `fallback_action=drop` cannot leak to the physical WAN even
+/// through a remembered LAN cache entry.
+pub fn set_lan_default_drop(paths: &LandscapeMapPath, on: bool) {
+    let map = libbpf_rs::MapHandle::from_pinned_path(&paths.lan_default_drop).unwrap();
+    set_lan_default_drop_with_map(&map, on);
+}
+
+pub(crate) fn set_lan_default_drop_with_map(map: &libbpf_rs::MapHandle, on: bool) {
+    let key: u32 = 0;
+    if on {
+        let value: u32 = 1;
+        map.update(key.as_bytes(), value.as_bytes(), MapFlags::ANY).expect("arm lan_default_drop");
+    } else {
+        // Deleting an absent key is an error in libbpf, so only delete when
+        // the switch is actually armed.
+        if map.lookup(key.as_bytes(), MapFlags::ANY).ok().flatten().is_some() {
+            map.delete(key.as_bytes()).expect("disarm lan_default_drop");
+        }
+    }
+}
+
 fn build_slot_indices(weights: &[u32]) -> Vec<usize> {
     let total_weight: u32 = weights.iter().sum();
     if total_weight == 0 {

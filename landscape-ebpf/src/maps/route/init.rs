@@ -35,6 +35,8 @@ pub(crate) const RT4_LAN_MAP_PIN: &str = "rt4_lan_map";
 pub(crate) const RT6_LAN_MAP_PIN: &str = "rt6_lan_map";
 pub(crate) const RT4_SLOT_MAP_PIN: &str = "rt4_slot_map";
 pub(crate) const RT4_LAN_DEFAULT_MAP_PIN: &str = "rt4_lan_default_map";
+/// 维护窗口内的 LAN 断网开关：key 0 存在即丢包（见 `lan_default_drop.h`）。
+pub(crate) const LAN_DEFAULT_DROP_PIN: &str = "lan_default_drop";
 pub(crate) const RT6_SLOT_MAP_PIN: &str = "rt6_slot_map";
 pub(crate) const RT4_CACHE_MAP_PIN: &str = "rt4_cache_map";
 pub(crate) const RT6_CACHE_MAP_PIN: &str = "rt6_cache_map";
@@ -85,6 +87,19 @@ pub(crate) const RT4_LAN_DEFAULT_MAP_SPEC: MapCreateSpec = MapCreateSpec {
     key_size: size_of::<Route4SlotKey>() as u32,
     value_size: size_of::<Route4TargetInfo>() as u32,
     max_entries: 16,
+    map_flags: libbpf_sys::BPF_F_NO_PREALLOC,
+    inner: None,
+};
+
+/// `lan_default_drop`: deliberate LAN break switch, `BPF_MAP_TYPE_HASH`,
+/// key `u32` (only 0 is used), value `u32` (non-zero = drop). An absent key
+/// means "keep going", so an unarmed switch costs one failed lookup.
+pub(crate) const LAN_DEFAULT_DROP_SPEC: MapCreateSpec = MapCreateSpec {
+    map_type: MapType::Hash,
+    name: LAN_DEFAULT_DROP_PIN,
+    key_size: 4,
+    value_size: 4,
+    max_entries: 2,
     map_flags: libbpf_sys::BPF_F_NO_PREALLOC,
     inner: None,
 };
@@ -167,6 +182,13 @@ pub fn init_rt4_slot_map(path: &Path) -> LdEbpfResult<MapHandle> {
 /// Recreate the pinned `rt4_lan_default_map` at `path`.
 pub fn init_rt4_lan_default_map(path: &Path) -> LdEbpfResult<MapHandle> {
     recreate_pinned_map(&RT4_LAN_DEFAULT_MAP_SPEC, path)
+}
+
+/// Recreate the pinned `lan_default_drop` switch at `path`. Recreating (not
+/// reusing) guarantees a panel restart never inherits a stale "drop" arm left
+/// behind by a crash mid-maintenance.
+pub fn init_lan_default_drop(path: &Path) -> LdEbpfResult<MapHandle> {
+    recreate_pinned_map(&LAN_DEFAULT_DROP_SPEC, path)
 }
 
 /// Recreate the pinned `rt6_slot_map` at `path` (slots are re-synced

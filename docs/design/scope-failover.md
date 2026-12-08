@@ -3,7 +3,7 @@
 - 状态：目标契约 v1.4（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复已实现；主动探测未实现）
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[phase-2-system-flow.md](phase-2-system-flow.md)、[lifecycle-safety.md](lifecycle-safety.md)、[addressing-and-ipv6.md](addressing-and-ipv6.md)
 
-> 本文的三选项、自动接管、flapping、`both_down` 是目标设计；当前代码已实现手动切换、硬健康自动切备、`both_down` 直连兜底/主优先恢复与 flapping 锁定，主动探测仍未实现。`fallback_action=drop` 目前只落状态、不清 map，靠死 TUN ifindex 事实丢包，不能视为完整 drop 语义。实现边界以 [README.md](README.md) 的“当前状态”为准。
+> 本文的三选项、自动接管、flapping、`both_down` 是目标设计；当前代码已实现手动切换、硬健康自动切备、`both_down` 直连兜底/主优先恢复、flapping 锁定与 `fallback_action=drop` 的真实打丢（eBPF 开关 map），主动探测仍未实现。实现边界以 [README.md](README.md) 的“当前状态”为准。
 
 ## 1. Scope 解析
 
@@ -207,7 +207,7 @@ B 启动后选择默认 LAN，而 A 已接管，显示三个选项：
 2. `fallback_action=direct`：遍历 `MIHOMO_TUN_LINK_ID`、`SINGBOX_TUN_LINK_ID`，清掉仍带 `lan_only_default` 的 route 后 `insert_ipv4_link_route`；最后一张清掉时 `refresh_default_router` 调 `del_lan_default_slots_v4()`，`rt4_lan_default_map` 归零，LAN 回落到物理 WAN。
 3. 若有旧 `flow_config_id`，按 UUID `delete_flow_cascade`，再 `reconcile_flow_match_map(..., &[])` 清 LAN-only 匹配。
 4. 更新 scope：`active_egress=NULL`、`state=both_down`、`last_reason=both_down`、`version+1`；保留 `standby_egress` 供恢复。不更新 `last_switch_at` / `switch_count_1h`。
-5. 更新 `system_flow`：`flow_id=NULL`、`flow_config_id=NULL`、`target_egress=NULL`、`state=disabled`、`compiled_revision+1`、`last_error=both_down_direct` 或 `both_down_drop_pending`。
+5. 更新 `system_flow`：`flow_id=NULL`、`flow_config_id=NULL`、`target_egress=NULL`、`state=disabled`、`compiled_revision+1`、`last_error=both_down_direct`（直连）或 `both_down_drop`（布防断网开关）。
 6. 写 `failover_event`：`event_type=both_down`、`reason=both_down`、`actor=system`，detail 带 `fallback_action`、`standby_egress`、`compiled_revision`。
 
 恢复：
@@ -223,11 +223,16 @@ B 启动后选择默认 LAN，而 A 已接管，显示三个选项：
 - 主健康且 CONNECT 成功时切回主，事件 `auto_failback / active_unhealthy / system`，状态回 `normal`。
 - 主也不可用时才进入 `both_down`，避免“备用接管后备用再挂”被误判为双挂并直连。
 
-`fallback_action=drop` 的边界：
+`fallback_action=drop` 的真实打丢（已实现）：
 
-- 当前 `FlowTarget` 只有 `Interface` / `Netns`，没有 `Drop`，本轮不新增 eBPF 丢包目标。
-- `drop` scope 进入 `both_down` 时仍落 `state=disabled`，但**不清 map**，让仍指向已消失 TUN 的 ifindex 形成事实丢包；`last_error=both_down_drop_pending`。
-- 这是未完成的 drop 语义：不能对外宣称 `drop` 已支持；正式实现需要新增 eBPF 丢包目标或复用防火墙 drop。
+- 数据面用一个独立的开关 map `lan_default_drop`（`BPF_MAP_TYPE_HASH`，key 恒为 0、value 非 0 即布防），不改动 `rt4_lan_default_map` / `route4_target_info` 的布局，避免 pinned map value size 变更导致复用失败。
+- `tc_lan_ingress_route.bpf.c` 的 v4/v6 ingress 在广播判断之后、LAN cache 查询之前插一段判断：`flow_id == 0` 且开关布防即 `TC_ACT_SHOT`。位置必须在 cache 之前，否则记着旧 WAN slot 的缓存能绕过开关。
+- 布防时机：`both_down` 且 `fallback_action=drop`（`last_error=both_down_drop`）、以及维护窗口没有健康候选且 `fallback_action=drop`（`fallback_drop` 动作行）。两处都**先布防再写 DB**，失败时立刻收枪，不给“库里已断网、数据面还在走物理 WAN”的窗口。
+- 撤防时机：任何一次成功发布（`publish_active_scope_locked` 两条成功返回）都撤枪，幂等；`fallback_drop` 的释放是“先回切成功、再撤枪”，回切失败则保持断网。
+- 面板重启：开关 map 每次启动重建（`recreate_pinned_map`），启动时按 DB 补一次布防（`maintenance=1 + last_reason=maintenance_drop`，或 `system_flow.last_error=both_down_drop`），避免重启等于偷偷放行。
+- 语义边界：丢的是 **flow 0 的 LAN 入口流量**，包括 LAN 客户端到路由器自身的 DNS/管理请求；不是 `FlowTarget::Drop` 那套按规则丢包。`ipv6_policy=drop` 仍走 IPv6 候选规则，不复用这个开关。
+
+历史记录（本轮实现前）：`drop` scope 曾只落 `both_down_drop_pending`、不清 map，靠死 TUN ifindex 事实丢包，属未完成语义。
 
 面板 stop 的数据面撤销：
 
@@ -321,7 +326,8 @@ UI 必须明确提示：
 - VLESS Reality 节点链接经面板保存后，mixed 7892 的真实出口 IP 等于节点服务器。
 - LAN 命名空间经 `rt4_lan_default_map` → `landscape-tun2` → Reality 节点出网，trace 的 `ip` 为节点地址。
 - 停 mihomo 后自动切到 sing-box，LAN 命名空间仍能经真实节点出网；主恢复后 failback 回 mihomo。
-- `fallback_action=drop` 只落 `both_down_drop_pending`，不清 map（未完成语义，不宣称支持）。
+- `fallback_action=drop` 双停后：`lan_default_drop` 有 1 个元素（key 0）、LAN ingress 实丢（`bpf_trace_printk` 出现 `DROP lan default v4 by drop switch`），恢复后开关清空。
+- `fallback_action=drop` 维护窗口无健康候选：`update_scope_actions` 落 `fallback_drop/success/drop/restore_active=1`，scope `manual_hold` + `last_reason=maintenance_drop`，流程 `disabled` + `last_error=maintenance_drop`，窗口内开关布防；作业成功释放后回切 `before_active` 并撤枪。
 - 1 小时超过 3 次切换进入 `flapping`。
 - 维护期间不触发 failover。
 - 发布失败保留旧 revision。

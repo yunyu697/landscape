@@ -258,6 +258,12 @@ impl IpRouteService {
         self.wan_route_events.subscribe()
     }
 
+    /// Arm/disarm the deliberate LAN break switch (`fallback_action=drop`).
+    /// Idempotent: safe to call on every successful publish.
+    pub fn set_lan_default_drop(&self, on: bool) {
+        self.dataplane.set_lan_default_drop(on);
+    }
+
     pub async fn refresh_default_router(&self) {
         let (lan_only_default, ipv4_default) = {
             let routes = self.ipv4_wan_ifaces.read().await;

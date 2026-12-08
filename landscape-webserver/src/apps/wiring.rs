@@ -136,6 +136,9 @@ fn failover_alternative<'a>(
 
 pub fn start_health_monitor(state: LandscapeApp) {
     tokio::spawn(async move {
+        // 开关 map 每次启动都会重建（见 `init_lan_default_drop`），所以重启之后
+        // 库里记着"已断网"的 scope 必须重新武装，否则面板重启就等于偷偷放行。
+        rearm_lan_default_drop(&state).await;
         let mut streaks: HashMap<String, HealthStreak> = HashMap::new();
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(HEALTH_TICK_SECS)).await;
@@ -144,6 +147,31 @@ pub fn start_health_monitor(state: LandscapeApp) {
             }
         }
     });
+}
+
+/// 启动时按 DB 里的记录补一次断网开关：维护窗口内 `maintenance_drop`、
+/// 或 `both_down` + `fallback_action=drop` 的 scope 都要求 LAN 是暗的。
+async fn rearm_lan_default_drop(state: &LandscapeApp) {
+    let Some(db) = db() else { return };
+    let maintenance_drop = ScopeEntity::find()
+        .filter(ScopeColumn::Maintenance.eq(1))
+        .filter(ScopeColumn::LastReason.eq(MAINTENANCE_DROP_REASON))
+        .one(&db)
+        .await
+        .ok()
+        .flatten()
+        .is_some();
+    let both_down_drop = SystemFlowEntity::find()
+        .filter(SystemFlowColumn::LastError.eq("both_down_drop"))
+        .one(&db)
+        .await
+        .ok()
+        .flatten()
+        .is_some();
+    if maintenance_drop || both_down_drop {
+        state.route_service.set_lan_default_drop(true);
+        tracing::warn!(maintenance_drop, both_down_drop, "re-armed LAN default drop after restart");
+    }
 }
 
 async fn health_tick(
@@ -317,6 +345,7 @@ async fn enter_both_down(
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("system_flow for scope {scope_id} not found"))?;
     let direct = flow.fallback_action == "direct";
+    let drop = flow.fallback_action == "drop";
     let old_flow_id = flow.flow_config_id.clone();
 
     // Clear the LAN-only default before touching the DB. If the DB write
@@ -324,6 +353,8 @@ async fn enter_both_down(
     // replace; the alternative order leaves a dead ifindex live and drops
     // every LAN packet.
     if direct {
+        // 直连之前先撤断网开关，否则清了 map 也照样丢包。
+        state.route_service.set_lan_default_drop(false);
         let routes = state.route_service.get_all_ipv4_wan_routes().await;
         for tun_link in [MIHOMO_TUN_LINK_ID, SINGBOX_TUN_LINK_ID] {
             if let Some(tun) = routes.get(&RouteOwner::Link(tun_link)).cloned()
@@ -338,6 +369,11 @@ async fn enter_both_down(
         // flag goes away. Call it once more so a route that vanished without
         // a refresh (crash/race) cannot leave a stale ifindex behind.
         state.route_service.refresh_default_router().await;
+    } else if drop {
+        // `fallback_action=drop`：两个出口都不可用时真断网。开关在 LAN ingress
+        // 的 flow-0 判断最前面，写入 DB 之前武装，避免"库里已 both_down、
+        // 实际还在走物理 WAN"的漏包窗口。map 保持不动，恢复时按原状态重发。
+        state.route_service.set_lan_default_drop(true);
     }
 
     let now = now_secs();
@@ -368,6 +404,8 @@ async fn enter_both_down(
         compiled_revision: sea_orm::Set(next_revision),
         last_error: sea_orm::Set(Some(if direct {
             "both_down_direct".to_string()
+        } else if drop {
+            "both_down_drop".to_string()
         } else {
             "both_down_drop_pending".to_string()
         })),
@@ -1279,6 +1317,9 @@ async fn publish_active_scope_locked(
         .await
         .map_err(|e| tracing::warn!("failed to write system_flow_publish event: {e}"));
 
+        // 发布成功 = flow 0 已有真实出口，撤掉断网开关（幂等，未布防时只查一次 map）。
+        state.route_service.set_lan_default_drop(false);
+
         return Ok(json!({
             "scope_id": scope_id,
             "flow_id": 0,
@@ -1407,6 +1448,9 @@ async fn publish_active_scope_locked(
     .insert(&db)
     .await
     .map_err(|e| tracing::warn!("failed to write system_flow_publish event: {e}"));
+
+    // 发布成功 = flow 0 已有真实出口，撤掉断网开关（幂等，未布防时只查一次 map）。
+    state.route_service.set_lan_default_drop(false);
 
     Ok(json!({
         "scope_id": scope_id,
@@ -2484,6 +2528,7 @@ async fn attach_scope_standby(
 
 const MAINTENANCE_REASON: &str = "kernel_upgrade";
 const MAINTENANCE_DIRECT_REASON: &str = "maintenance_direct";
+const MAINTENANCE_DROP_REASON: &str = "maintenance_drop";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum MaintenanceChoice {
@@ -2494,6 +2539,9 @@ enum MaintenanceChoice {
         primary: bool,
     },
     FallbackDirect,
+    /// 没有健康候选且 scope 是 `fallback_action=drop`：武装 LAN 断网开关，
+    /// 升级窗口内一个包都不许漏到物理 WAN。
+    FallbackDrop,
     Noop,
 }
 
@@ -2518,10 +2566,9 @@ fn maintenance_choice(
     }
     match fallback_action {
         "direct" => Ok(MaintenanceChoice::FallbackDirect),
-        "drop" => {
-            Err("维护接管需要 fallback_action=drop，但 drop 数据面尚未实现；拒绝在升级窗口内丢包"
-                .to_string())
-        }
+        // 断网保护：armed 之后 LAN 流 0 在 `tc_lan_ingress` 里直接 SHOT，
+        // 不依赖死 TUN 的 ifindex 是否被复用。
+        "drop" => Ok(MaintenanceChoice::FallbackDrop),
         other => Err(format!("未知 fallback_action：{other}")),
     }
 }
@@ -2821,6 +2868,100 @@ async fn maintenance_fallback_direct(
     Ok(())
 }
 
+/// 维护窗口内没有备位且 scope 是 `fallback_action=drop`：武装 LAN 断网开关。
+/// 与 `both_down` 的差别同 direct：状态记 `manual_hold`，这是主动决策。
+/// 数据面先武装再写 DB：DB 写失败最多让下一次发布重来，反过来会留一段
+/// "库里说已断网、实际还在走物理 WAN" 的漏包窗口。
+async fn maintenance_fallback_drop(
+    state: &LandscapeApp,
+    scope_id: &str,
+    job_id: &str,
+) -> Result<(), String> {
+    let db = db().ok_or_else(|| "wiring store unavailable".to_string())?;
+    let _guard = SCOPE_PUBLISH_LOCK.lock().await;
+    let scope = ScopeEntity::find_by_id(scope_id.to_string())
+        .one(&db)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("scope {scope_id} not found"))?;
+    let flow = SystemFlowEntity::find()
+        .filter(SystemFlowColumn::ScopeId.eq(scope_id.to_string()))
+        .one(&db)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("system_flow for scope {scope_id} not found"))?;
+    let old_flow_id = flow.flow_config_id.clone();
+
+    state.route_service.set_lan_default_drop(true);
+
+    let now = now_secs();
+    let next_revision = flow.compiled_revision.saturating_add(1);
+    let txn = db.begin().await.map_err(|e| e.to_string())?;
+
+    ScopeActive {
+        scope_id: sea_orm::Set(scope.scope_id.clone()),
+        active_egress: sea_orm::Set(None),
+        state: sea_orm::Set("manual_hold".to_string()),
+        last_reason: sea_orm::Set(Some(MAINTENANCE_DROP_REASON.to_string())),
+        version: sea_orm::Set(scope.version.saturating_add(1)),
+        updated_at: sea_orm::Set(now),
+        ..Default::default()
+    }
+    .update(&txn)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    SystemFlowActive {
+        system_flow_id: sea_orm::Set(flow.system_flow_id.clone()),
+        flow_id: sea_orm::Set(None),
+        flow_config_id: sea_orm::Set(None),
+        target_egress: sea_orm::Set(None),
+        state: sea_orm::Set("disabled".to_string()),
+        compiled_revision: sea_orm::Set(next_revision),
+        last_error: sea_orm::Set(Some(MAINTENANCE_DROP_REASON.to_string())),
+        updated_at: sea_orm::Set(now),
+        ..Default::default()
+    }
+    .update(&txn)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    EventActive {
+        event_id: sea_orm::Set(uuid::Uuid::new_v4().to_string()),
+        scope_id: sea_orm::Set(scope_id.to_string()),
+        event_type: sea_orm::Set("maintenance_fallback".to_string()),
+        from_egress: sea_orm::Set(scope.active_egress.clone()),
+        to_egress: sea_orm::Set(None),
+        reason: sea_orm::Set(MAINTENANCE_REASON.to_string()),
+        actor: sea_orm::Set("system".to_string()),
+        result: sea_orm::Set("success".to_string()),
+        occurred_at: sea_orm::Set(now),
+        completed_at: sea_orm::Set(Some(now)),
+        detail_json: sea_orm::Set(json!({
+            "job_id": job_id,
+            "fallback_action": "drop",
+            "compiled_revision": next_revision,
+        })),
+        ..Default::default()
+    }
+    .insert(&txn)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    txn.commit().await.map_err(|e| e.to_string())?;
+
+    if let Some(id) = old_flow_id
+        && let Ok(uuid) = uuid::Uuid::parse_str(&id)
+        && let Err(e) = state.managed.flow_rule_service.delete_flow_cascade(uuid).await
+    {
+        tracing::warn!(error = %e, "failed to delete old flow after maintenance drop");
+    }
+    if let Err(e) = landscape_ebpf::maps::flow::reconcile_flow_match_map(&state.ebpf_paths, &[]) {
+        tracing::warn!(error = %e, "failed to clear flow_match_map after maintenance drop");
+    }
+    Ok(())
+}
+
 /// 升级/回滚/上传进入 `quiescing` 前调用：给参与 scope 置 maintenance 并接管流量。
 pub(crate) async fn maintenance_take_over(
     state: &LandscapeApp,
@@ -3014,10 +3155,76 @@ pub(crate) async fn maintenance_take_over(
                         }
                     }
                 }
+                MaintenanceChoice::FallbackDrop => {
+                    set_scope_maintenance(&db, &scope.scope_id, true).await?;
+                    upsert_scope_action(
+                        &db,
+                        job_id,
+                        &scope.scope_id,
+                        "fallback_drop",
+                        scope.active_egress.as_deref(),
+                        None,
+                        Some("drop"),
+                        1,
+                        "pending",
+                        None,
+                    )
+                    .await?;
+                    match maintenance_fallback_drop(state, &scope.scope_id, job_id).await {
+                        Ok(_) => {
+                            upsert_scope_action(
+                                &db,
+                                job_id,
+                                &scope.scope_id,
+                                "fallback_drop",
+                                scope.active_egress.as_deref(),
+                                None,
+                                Some("drop"),
+                                1,
+                                "success",
+                                None,
+                            )
+                            .await?;
+                            taken.push(json!({
+                                "scope_id": scope.scope_id,
+                                "action": "fallback_drop",
+                            }));
+                        }
+                        Err(e) => {
+                            // 武装失败：立刻收枪，不能让 scope 停在"库里断网、
+                            // 数据面还在走"的半截状态。
+                            state.route_service.set_lan_default_drop(false);
+                            let _ = set_scope_maintenance(&db, &scope.scope_id, false).await;
+                            let _ = upsert_scope_action(
+                                &db,
+                                job_id,
+                                &scope.scope_id,
+                                "fallback_drop",
+                                scope.active_egress.as_deref(),
+                                None,
+                                Some("drop"),
+                                1,
+                                "failed",
+                                Some(&e),
+                            )
+                            .await;
+                            return Err(e);
+                        }
+                    }
+                }
             }
         }
     }
     Ok(json!({ "scopes": taken }))
+}
+
+/// 动作类型对应的 `fallback_action` 列值：只有两条 fallback 路径需要落值。
+fn fallback_action_of(action_kind: &str) -> Option<&'static str> {
+    match action_kind {
+        "fallback_direct" => Some("direct"),
+        "fallback_drop" => Some("drop"),
+        _ => None,
+    }
 }
 
 fn restore_state_for(db_state: &str, before: &str, primary: Option<&str>) -> &'static str {
@@ -3102,7 +3309,9 @@ pub(crate) async fn maintenance_release(
                 .push(json!({ "scope_id": scope_id, "action": action_kind, "result": "success" }));
             continue;
         }
-        let target = match (success && action_kind == "fallback_direct" && restore_active == 1)
+        let target = match (success
+            && matches!(action_kind.as_str(), "fallback_direct" | "fallback_drop")
+            && restore_active == 1)
             .then(|| before_active.clone())
             .flatten()
         {
@@ -3111,6 +3320,11 @@ pub(crate) async fn maintenance_release(
             None => None,
         };
         let Some((target_egress, event)) = target else {
+            // 没有可回切的出口：drop scope 必须收枪，否则 LAN 会永久断网；
+            // 已回切成功的 drop scope 同样要收枪，流量才能跟着新 Flow 出去。
+            if action_kind == "fallback_drop" {
+                state.route_service.set_lan_default_drop(false);
+            }
             if let Err(e) = set_scope_maintenance(&db, &scope.scope_id, false).await {
                 tracing::warn!(error = %e, scope_id = %scope_id, "failed to clear maintenance");
             }
@@ -3127,6 +3341,11 @@ pub(crate) async fn maintenance_release(
             .await
         {
             Ok(_) => {
+                // 回切成功后才收枪：先发布新 Flow，再撤断网开关，避免中间
+                // 出现"开关已撤、Flow 还指着死 TUN"的漏包/掉包窗口。
+                if action_kind == "fallback_drop" {
+                    state.route_service.set_lan_default_drop(false);
+                }
                 if let Err(e) = set_scope_maintenance(&db, &scope.scope_id, false).await {
                     tracing::warn!(error = %e, scope_id = %scope_id, "failed to clear maintenance");
                 }
@@ -3146,7 +3365,7 @@ pub(crate) async fn maintenance_release(
                     } else {
                         None
                     },
-                    if action_kind == "fallback_direct" { Some("direct") } else { None },
+                    fallback_action_of(&action_kind),
                     restore_active,
                     next_result.as_str(),
                     None,
@@ -3160,6 +3379,8 @@ pub(crate) async fn maintenance_release(
                 }));
             }
             Err(e) => {
+                // 回切失败：drop scope 保持断网（宁可断，也不在代理不可用时漏包），
+                // 等下一次发布或用户手动处理。
                 if let Err(err) = set_scope_maintenance(&db, &scope.scope_id, false).await {
                     tracing::warn!(error = %err, scope_id = %scope_id, "failed to clear maintenance");
                 }
@@ -3170,7 +3391,7 @@ pub(crate) async fn maintenance_release(
                     &action_kind,
                     before_active.as_deref(),
                     None,
-                    if action_kind == "fallback_direct" { Some("direct") } else { None },
+                    fallback_action_of(&action_kind),
                     restore_active,
                     "failed",
                     Some(&e),
@@ -3342,8 +3563,25 @@ mod tests {
             maintenance_choice(None, &[cand("sing-box", false, true)], "direct").unwrap(),
             MaintenanceChoice::Noop
         );
-        // drop 数据面未实现：必须在动流量之前拒绝，而不是静默丢包。
-        assert!(maintenance_choice(Some("mihomo"), &[], "drop").is_err());
+        // drop scope 没有健康候选：走断网保护，不再是拒绝作业。
+        assert_eq!(
+            maintenance_choice(Some("mihomo"), &[], "drop").unwrap(),
+            MaintenanceChoice::FallbackDrop
+        );
+        assert_eq!(
+            maintenance_choice(Some("mihomo"), &[cand("sing-box", false, false)], "drop").unwrap(),
+            MaintenanceChoice::FallbackDrop
+        );
+        // 未知取值仍在动流量之前拒绝。
+        assert!(maintenance_choice(Some("mihomo"), &[], "bogus").is_err());
+    }
+
+    #[test]
+    fn fallback_action_column_matches_action_kind() {
+        assert_eq!(fallback_action_of("fallback_direct"), Some("direct"));
+        assert_eq!(fallback_action_of("fallback_drop"), Some("drop"));
+        assert_eq!(fallback_action_of("switch_to_primary"), None);
+        assert_eq!(fallback_action_of("noop"), None);
     }
 
     #[test]

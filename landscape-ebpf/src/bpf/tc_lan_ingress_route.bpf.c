@@ -8,6 +8,7 @@
 #include "base/landscape.h"
 #include "route/route4_path.h"
 #include "route/route4_lan_default.h"
+#include "route/lan_default_drop.h"
 #include "route/route6_path.h"
 #include "route/route4_context.h"
 #include "route/route6_context.h"
@@ -137,6 +138,15 @@ int tc_route4_lan_ingress(struct __sk_buff *skb) {
         return TC_ACT_UNSPEC;
     }
 
+    // Deliberate drop: the scope's `fallback_action=drop` is armed, so LAN
+    // traffic must not fall back to the physical WAN. Checked before the LAN
+    // cache so a remembered WAN slot cannot leak packets around the switch.
+    if (get_flow_id(flow_mark) == 0 && lan_default_drop_enabled()) {
+        ld_from_lan_log("DROP lan default v4 by drop switch: %pI4 -> %pI4", &context.saddr,
+                        &context.daddr);
+        return TC_ACT_SHOT;
+    }
+
     // A LAN-only default (mihomo TUN) must win over the per-destination LAN
     // cache.  The cache remembers the physical WAN slot from before the
     // switch and would otherwise redirect the packet straight to `ens18`
@@ -200,6 +210,12 @@ int tc_route6_lan_ingress(struct __sk_buff *skb) {
 
     if (unlikely(is_broadcast_ip6(context.daddr.in6_u.u6_addr8))) {
         return TC_ACT_UNSPEC;
+    }
+
+    if (get_flow_id(flow_mark) == 0 && lan_default_drop_enabled()) {
+        ld_from_lan_log("DROP lan default v6 by drop switch: %pI6 -> %pI6", &context.saddr,
+                        &context.daddr);
+        return TC_ACT_SHOT;
     }
 
     ret = route6_search_cache_in_lan(skb, current_l3_offset, &context, &flow_mark);

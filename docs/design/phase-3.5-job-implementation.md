@@ -1,6 +1,6 @@
 # Phase 3.5 作业模型实施计划
 
-- 状态：实施记录 v1.4（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`；`action_kind` 已补 `switch_to_primary`；`fallback_drop` 数据面与多 scope 矩阵待补，截至 2026-12-08）
+- 状态：实施记录 v1.5（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`、`fallback_drop` 真实断网；`action_kind` 已补 `switch_to_primary`；多 scope 矩阵待补，截至 2026-12-08）
 - 设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
 
 当前 Step 1–8 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通；`upgrade`/`rollback`/`upload` 三条入口现在都会把作业阶段镜像到 `update_jobs`。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）已于 2026-12-06 落地；2026-12-08 补上 scope 级维护接管，`update_scope_actions` 已有唯一写入路径（见 §3 Step 3.5）：`quiescing` 前按 scope 决定 `switch_to_primary` / `switch_to_standby` / `fallback_direct` / `noop`，作业成功或失败时按维护恢复规则释放。仍缺 `fallback_drop` 的真实 eBPF 丢包目标，以及 active + standby/direct/drop 三种 scope 的 220 影响面矩阵。
@@ -93,7 +93,7 @@
 | B 升级备位（active=sing-box，standby=mihomo 健康） | `normal` / mihomo / `maintenance=1` | `normal` / mihomo / `maintenance=0`，行 `switch_to_primary`（`before_active=sing-box`、`switched_to=mihomo`） | 首选主用成立，动作类型不再借用 `switch_to_standby`（详见 Step 3.5.2） |
 | C 无健康候选（stop sing-box 后升级 mihomo） | `manual_hold` / `active_egress=NULL` / flow `disabled`，LAN 默认 16 → 0 条 | `normal` / mihomo / flow `active`(`flow_id=0`)，16 条恢复 | `fallback_direct` + `restore_active_on_success` 成立 |
 | D 修复后复跑 C（起始 `maintenance=true` 残留） | 同上 | `normal` / mihomo / `maintenance=0`，version 44 → 48 | 版本 CAS 修复生效，残留标记被清 |
-| E `fallback_action=drop` + 无健康候选 | 不接管：scope 保持 `normal` / mihomo、`maintenance=0`、LAN 默认 16 条不动 | `stage=failed`，`error=维护接管需要 fallback_action=drop，但 drop 数据面尚未实现；拒绝在升级窗口内丢包`，没有动作行 | 拒绝保护在真机成立；测完把 `system_flow.fallback_action` 改回 `direct` |
+| E `fallback_action=drop` + 无健康候选（旧实现，2026-12-08 已被 Step 3.5.3 取代） | 不接管：scope 保持 `normal` / mihomo、`maintenance=0`、LAN 默认 16 条不动 | `stage=failed`，`error=维护接管需要 fallback_action=drop，但 drop 数据面尚未实现；拒绝在升级窗口内丢包`，没有动作行 | 拒绝保护在真机成立；测完把 `system_flow.fallback_action` 改回 `direct` |
 
 C 首跑暴露一个 bug：`maintenance_release` 用进入释放时的旧 `scope.version` 去清 `maintenance`，而切流已经推高版本，CAS `rows_affected=0`，作业结束后 `maintenance` 卡在 1。同一处还把回切前的 `active_egress`（`NULL`）当 `before_active` 覆盖动作行。修法两条：
 
@@ -124,6 +124,37 @@ C 首跑暴露一个 bug：`maintenance_release` 用进入释放时的旧 `scope
 PR #10 五项检查全 pass（rust-check 6m11s、config-cli-e2e 3m58s、c-format 15s、frontend-format 48s、rust-format 15s），合并进 `main@7888f7a6`。合并后按 `main` 重编 fast 二进制，sha 仍为 `34da6e6b`——本轮最后两个提交只改 rustfmt 与测试里的查询写法，产物字节不变，220 不需要再部署一次。第一次 CI 红了两个真实问题：`db.query_all_unprepared` 在 CI 的 clippy 特性矩阵下不解析（改成 `query_all(Statement::from_string(DbBackend::Sqlite, …))`），以及 WSL 里 `cargo fmt` 只覆盖了拷进副本的文件——`wiring.rs` 没同步进 WSL，所以本地 fmt 绿、CI 仍红。
 
 
+
+#### Step 3.5.3：`fallback_drop` 的真实打丢（2026-12-08）
+
+场景 E 之前是“拒绝作业”。`fallback_action=drop` 的意义是窗口内一个包都不许漏到物理 WAN，所以改成真丢：
+
+数据面：
+
+- 新增 `landscape-ebpf/src/bpf/route/lan_default_drop.h`：`BPF_MAP_TYPE_HASH`、key `u32`（只用 0）、value `u32`（非 0 即布防）、`max_entries=2`、`BPF_F_NO_PREALLOC`、`pinning`，配套 `lan_default_drop_enabled()`：key 查不到即视为关闭，未布防时只有一次失败 lookup。
+- 不动既有 map：`rt4_lan_default_map` 的 value 是 8 字节 `route4_target_info`，有 `_Static_assert`；改它会让 220 上的 pinned map value size 对不上、复用失败。所以另开一张开关表。
+- `tc_lan_ingress_route.bpf.c`：v4 ingress 在 `is_broadcast_ip4` 之后、`rt4_lan_default_map` 探测 / LAN cache 之前插 `if (get_flow_id(flow_mark) == 0 && lan_default_drop_enabled()) return TC_ACT_SHOT;`，v6 同理。放在 cache 之前是关键——否则记着旧 WAN slot 的缓存会绕开开关直连 `ens18`。日志 `DROP lan default v4 by drop switch: src -> dst`。
+- Rust 侧接线：`maps/route/init.rs` 的 `LAN_DEFAULT_DROP_PIN` / `SPEC` / `init_lan_default_drop()`（`recreate_pinned_map`，每次启动重建，避免继承崩溃残留的布防态）；`maps/mod.rs` 生产/测试两处 init；`LandscapeMapPath.lan_default_drop`；`maps/route/wan.rs` 的 `set_lan_default_drop`（布防 `update` 写 1，撤防先 `lookup` 再 `delete`，避免删不存在 key 报错）；`RouteTableDataplane::set_lan_default_drop` 默认空实现 + `IpRouteService` 转发 + eBPF impl；`chain/tc_lan_route.rs`、`chain/xdp_lan_route.rs`（同一程序两个 loader）与 `tests/helper/map.rs` 都加 pin。
+
+控制面（`wiring.rs`）：
+
+- `MaintenanceChoice::FallbackDrop`；`maintenance_choice` 的 `"drop"` 返回它，未知值仍拒绝。
+- `maintenance_fallback_drop()`：先 `set_lan_default_drop(true)` 再写 DB（scope `manual_hold` / `active_egress=NULL` / `last_reason=maintenance_drop`；flow `disabled` / `last_error=maintenance_drop`；事件 `maintenance_fallback`）。布防失败则立即撤防 + 回滚 maintenance，不留在“库里断网、数据面还在走”的半截状态。动作行 `fallback_drop` / `fallback_action=drop` / `restore_active=1`。
+- `both_down` + `fallback_action=drop`：先布防再写 DB，`last_error=both_down_drop`，不再靠死 ifindex。
+- 撤防统一挂在“发布成功”上：`publish_active_scope_locked` 两条成功返回都撤枪（幂等），覆盖 both_down 恢复、手动切换、failback、维护释放回切。`fallback_drop` 的释放额外保证“先回切成功再撤枪”，回切失败保持断网。
+- 面板重启补布防：`start_health_monitor` 启动时 `rearm_lan_default_drop()`，按 DB 里 `maintenance=1 + last_reason=maintenance_drop` 或 `system_flow.last_error=both_down_drop` 重新布防。
+
+220 验证（二进制 sha `ddc61ffc…`，启动即 pin 出 `lan_default_drop`）：
+
+1. 数据面 A/B：用 `BPF_OBJ_PIN` 把已加载的 tc 程序（id 802）pin 到 `/sys/fs/bpf/tc_lan_ingress_probe`，挂到隔离 veth 的 ingress，只切开关 map。未布防时 `trace_pipe` 里 `DROP lan default v4 by drop switch` **0 条**（只有 `tc_route4_lan_redirect_check_in_lan`）；`bpftool map update key 0 0 0 0 value 1 0 0 0` 后同样 4 个 ping **4 条** drop 日志（`192.168.5.200 -> 192.168.5.201`），`map delete` 后回到 0 条。
+2. `both_down`：`fallback_action=drop` 后停 `landscape-app-mihomo` 与 `landscape-app-sing-box`，25 秒内 scope `both_down`、flow `last_error=both_down_drop`、map `Found 1 element`，ping 被应用自己布防的开关打掉。
+3. 恢复：只起 sing-box，`standby_active` / active=sing-box / `switch_count_1h=0`、map `Found 0 elements`，drop 日志不再增长；再起 mihomo、`POST /scopes/{id}/failback` 回 `normal` / mihomo / version 63 / flow rev 36。
+4. 维护窗口：scope `fallback_action=drop`，停 mihomo 让候选为空，向 sing-box 上传“当前二进制 + `DROPTEST` 尾标后 gzip”的强制包。窗口内（08:52:17–18）scope `manual_hold` + `maintenance=1` + `last_reason=maintenance_drop`、flow `disabled` + `last_error=maintenance_drop`、动作行 `fallback_drop/success/drop/restore_active=1`、map 有 1 个元素；08:52:19 作业成功释放后回 `standby_active` + `maintenance_end` + flow rev 35、map 清空。`upgrade` 轮询 `stage=done / progress=100`。
+5. 单测：`maintenance_choice` 的 drop 分支两条断言由“必须报错”改成 `FallbackDrop`（含“候选进程活着但 CONNECT 失败”），新增 `fallback_action_column_matches_action_kind`；`cargo test -p landscape-webserver` 68 passed + 1 ignored，`clippy --all-targets` 仅剩既有的 `bool_assert_comparison`（`wiring.rs` 测试里的 `was_enabled`），与本次改动无关。
+
+清场：删掉 veth / netns / pinned 探针程序 / `/tmp` 脚本，`bpftool map dump` 回到 `Found 0 elements`，磁盘 74%。
+
+语义边界（未决）：丢的是 flow 0 的 LAN 入口流量，含 LAN 客户端到路由器自身的 DNS/管理请求，因此“断网保护”期间连面板页面从 LAN 也进不来（面板本身走 6443，属 host 出口，不受影响）。是否给 DNS 留白名单仍未定。
 
 ### Step 4：统一三条入口
 
