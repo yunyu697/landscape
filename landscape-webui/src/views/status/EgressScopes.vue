@@ -5,7 +5,7 @@ import { useI18n } from "vue-i18n";
 import {
   get_app_wirings,
   get_failover_events,
-  get_scopes,
+  get_scope_snapshot,
   type AppWiring,
   type EgressScope,
   type FailoverEvent,
@@ -21,6 +21,7 @@ const error = ref("");
 const wirings = ref<AppWiring[]>([]);
 const scopes = ref<EgressScope[]>([]);
 const events = ref<FailoverEvent[]>([]);
+const membership = ref("source_cidr");
 const updatedAt = ref<number | null>(null);
 
 let timer: number | null = null;
@@ -31,11 +32,12 @@ async function load(silent = false) {
   try {
     const [nextWirings, nextScopes] = await Promise.all([
       get_app_wirings(),
-      get_scopes(),
+      get_scope_snapshot(),
     ]);
     wirings.value = nextWirings;
-    scopes.value = nextScopes;
-    events.value = await get_failover_events(nextScopes[0]?.scope_id, 80);
+    scopes.value = nextScopes.items;
+    membership.value = nextScopes.membership;
+    events.value = await get_failover_events(nextScopes.items[0]?.scope_id, 80);
     updatedAt.value = Date.now();
   } catch (e: any) {
     error.value = e?.response?.data?.message ?? e?.message ?? String(e);
@@ -68,6 +70,16 @@ function egressLabel(id?: string | null): string {
   return w
     ? `${w.app_id} · ${w.iface_name ?? w.wiring_id.slice(0, 8)}`
     : id.slice(0, 8);
+}
+
+// 备用与当前出口是同一个接线时，再把它当"另一条路"展示会让读的人误以为
+// 还有独立备份；此时只说明"与当前出口同一"，切换能力仍由 policy 那行交代。
+function standbyLabel(scope?: EgressScope | null): string {
+  if (!scope?.standby_egress) return t("wiring.none");
+  if (scope.standby_egress === scope.active_egress) {
+    return t("wiring.standby_same");
+  }
+  return egressLabel(scope.standby_egress);
 }
 
 function scopeLabel(scope: EgressScope): string {
@@ -251,9 +263,13 @@ const updatedText = computed(() =>
       <div class="egress-intro">
         <n-flex align="center" :size="8">
           <h2>{{ t("wiring.title") }}</h2>
-          <n-tag size="small" :bordered="false">{{
-            t("wiring.readonly")
-          }}</n-tag>
+          <n-tag
+            v-if="membership === 'source_cidr'"
+            size="small"
+            type="info"
+            :bordered="false"
+            >{{ t("wiring.membership_source_cidr") }}</n-tag
+          >
         </n-flex>
         <p>{{ t("wiring.subtitle") }}</p>
       </div>
@@ -318,7 +334,7 @@ const updatedText = computed(() =>
             <n-card size="small" class="metric-card">
               <div class="metric-label">{{ t("wiring.standby") }}</div>
               <div class="metric-value">
-                {{ egressLabel(firstScope?.standby_egress) }}
+                {{ standbyLabel(firstScope) }}
               </div>
               <div class="metric-sub">
                 {{ policyLabel(firstScope?.failover_policy) }}
@@ -377,6 +393,9 @@ const updatedText = computed(() =>
                     >
                       {{ stateLabel(scope.state) }}
                     </n-tag>
+                    <n-tag v-if="scope.readonly" :bordered="false" size="small">
+                      {{ t("wiring.readonly") }}
+                    </n-tag>
                   </div>
 
                   <div v-if="gaps[scope.scope_id]" class="scope-gap">
@@ -424,9 +443,7 @@ const updatedText = computed(() =>
                     </div>
                     <div class="path-cell">
                       <div class="path-k">{{ t("wiring.standby") }}</div>
-                      <div class="path-v">
-                        {{ egressLabel(scope.standby_egress) }}
-                      </div>
+                      <div class="path-v">{{ standbyLabel(scope) }}</div>
                     </div>
                     <div class="path-cell">
                       <div class="path-k">{{ t("wiring.active") }}</div>
@@ -462,6 +479,16 @@ const updatedText = computed(() =>
                     <div>
                       <dt>{{ t("wiring.policy") }}</dt>
                       <dd>{{ policyLabel(scope.failover_policy) }}</dd>
+                    </div>
+                    <div>
+                      <dt>{{ t("wiring.members") }}</dt>
+                      <dd class="mono">
+                        {{
+                          scope.ipv4_cidrs?.length
+                            ? scope.ipv4_cidrs.join(" ")
+                            : t("wiring.none")
+                        }}
+                      </dd>
                     </div>
                     <div>
                       <dt>{{ t("wiring.ipv6_policy") }}</dt>

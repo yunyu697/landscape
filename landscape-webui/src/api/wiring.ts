@@ -48,6 +48,10 @@ export interface EgressScope {
   health_epoch: number;
   last_reason: string | null;
   version: number;
+  /** 只有 `default_lan` 为 true：它由启动回填创建，成员与删除一律拒写。 */
+  readonly: boolean;
+  /** 归属该 scope 的客户端源地址（`membership=source_cidr`）。 */
+  ipv4_cidrs: string[];
   system_flow: {
     system_flow_id: string;
     flow_id: number | null;
@@ -77,14 +81,25 @@ export interface FailoverEvent {
 
 type ListResponse<T> = { items: T[]; readonly?: boolean };
 
+/** `GET /scopes` 的集合信封：顶层不再全量只读，成员口径随 envelope 下发。 */
+export interface ScopeSnapshot {
+  items: EgressScope[];
+  readonly: boolean;
+  membership: string;
+}
+
 export async function get_app_wirings(): Promise<AppWiring[]> {
   const data: ListResponse<AppWiring> = await wiringAxios.get("/app-wirings");
   return data.items;
 }
 
-export async function get_scopes(): Promise<EgressScope[]> {
-  const data: ListResponse<EgressScope> = await wiringAxios.get("/scopes");
-  return data.items;
+export async function get_scope_snapshot(): Promise<ScopeSnapshot> {
+  const data: ScopeSnapshot = await wiringAxios.get("/scopes");
+  return {
+    items: data.items ?? [],
+    readonly: Boolean(data.readonly),
+    membership: data.membership ?? "source_cidr",
+  };
 }
 
 export async function get_failover_events(

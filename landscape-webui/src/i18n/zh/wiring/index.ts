@@ -1,13 +1,16 @@
 export default {
   title: "出口与双活",
   subtitle:
-    "mihomo 与 sing-box 的接线、主备出口和切换记录。这里是只读视图，改配置请回到应用页。",
+    "mihomo 与 sing-box 的接线、主备出口和切换记录。成员按客户端源地址归属到各自作用域。",
   loading: "读取接线状态",
   empty: "还没有应用接线或出口作用域。",
   error: "读取双活状态失败",
   retry: "重试",
   updated: "更新于 {time}",
   readonly: "只读",
+  membership_source_cidr: "按源 CIDR 归属",
+  members: "成员地址",
+  standby_same: "与当前出口同一",
   scope: "出口作用域",
   scopes: "作用域",
   state: "当前状态",

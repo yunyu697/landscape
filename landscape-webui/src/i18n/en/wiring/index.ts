@@ -1,13 +1,16 @@
 export default {
   title: "Egress & Failover",
   subtitle:
-    "App wirings, primary/standby egress and switch history for mihomo and sing-box. This view is read-only; edit config on the app pages.",
+    "App wirings, primary/standby egress and switch history for mihomo and sing-box. Members are matched by the client's source address.",
   loading: "Reading wiring state",
   empty: "No app wirings or egress scopes yet.",
   error: "Failed to read failover state",
   retry: "Retry",
   updated: "Updated {time}",
   readonly: "Read-only",
+  membership_source_cidr: "By source CIDR",
+  members: "Member addresses",
+  standby_same: "Same as active egress",
   scope: "Egress scope",
   scopes: "Scopes",
   state: "Current state",
