@@ -37,6 +37,11 @@ pub trait RouteTableDataplane: Send + Sync {
     /// target.
     fn del_lan_default_slots_v4(&self) {}
 
+    /// Arm (`true`) or disarm (`false`) the deliberate LAN break switch: while
+    /// armed, LAN-originated flow-0 traffic is dropped instead of following
+    /// any WAN target. Used by scopes whose `fallback_action=drop`.
+    fn set_lan_default_drop(&self, _on: bool) {}
+
     /// Replace the kernel IPv4 default route with the weighted nexthops
     /// derived from the WAN route state; an empty slice leaves the kernel
     /// default route untouched (landscape never deletes a route it may not

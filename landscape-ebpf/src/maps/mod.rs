@@ -561,6 +561,7 @@ pub(crate) fn init_path(paths: &LandscapeMapPath) {
     route::init_rt4_slot_map(&paths.rt4_slot_map).expect("init rt4_slot_map failed");
     route::init_rt4_lan_default_map(&paths.rt4_lan_default_map)
         .expect("init rt4_lan_default_map failed");
+    route::init_lan_default_drop(&paths.lan_default_drop).expect("init lan_default_drop failed");
     route::init_rt6_slot_map(&paths.rt6_slot_map).expect("init rt6_slot_map failed");
 
     // per-flow rule outers
@@ -612,6 +613,7 @@ pub(crate) fn init_maps_for_test(paths: &LandscapeMapPath) {
     route::init_rt4_slot_map(&paths.rt4_slot_map).expect("test init rt4_slot_map");
     route::init_rt4_lan_default_map(&paths.rt4_lan_default_map)
         .expect("test init rt4_lan_default_map");
+    route::init_lan_default_drop(&paths.lan_default_drop).expect("test init lan_default_drop");
     route::init_rt6_slot_map(&paths.rt6_slot_map).expect("test init rt6_slot_map");
     flow_dns::init_flow4_dns_map(&paths.flow4_dns_map).expect("test init flow4_dns_map");
     flow_dns::init_flow6_dns_map(&paths.flow6_dns_map).expect("test init flow6_dns_map");
