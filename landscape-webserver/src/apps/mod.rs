@@ -824,6 +824,18 @@ async fn app_start(State(state): State<LandscapeApp>, Path(kind): Path<String>) 
     } else if impact::pending(id.key()) > 0 {
         report["impact_pending"] = serde_json::json!(impact::pending(id.key()));
     }
+    // 停机时 scope 的指针被摘空（这是对的：不能让 API 假装应用还在）。用户手动
+    // 启动后要把它挂回去，否则应用在跑、LAN 依旧全部直连，界面上却看不出问题。
+    // 引用恢复在前、scope 回挂在后：回挂会重新发布 SystemFlow，规则要是指着死端口
+    // 就会把新发布的出口一起带坏。
+    if report["listening"].as_bool().unwrap_or(false) {
+        let reattach = wiring::reattach_after_start(&state, id).await;
+        if reattach["reattached"].as_u64().unwrap_or(0) > 0
+            || !reattach["failed"].as_array().map(|a| a.is_empty()).unwrap_or(true)
+        {
+            report["scope_reattach"] = reattach;
+        }
+    }
     Ok(Json(report))
 }
 
@@ -838,7 +850,11 @@ async fn app_start(State(state): State<LandscapeApp>, Path(kind): Path<String>) 
 async fn app_stop(State(state): State<LandscapeApp>, Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
     ensure_lifecycle_allowed(id)?;
-    let report = runtime::stop(id).await.map_err(io_err)?;
+    // 和 disable 一样：先撤引用再停进程。停用路径早就有这一步，stop 却漏了，
+    // 结果「停一下再启」会把指着它的 FLOW/静态 NAT 留在死端口上，而快照根本没写，
+    // 启动后也无从 restore。
+    let impact = impact::quiesce(&state, id).await;
+    let mut report = runtime::stop(id).await.map_err(io_err)?;
     // 进程停了，TUN 网卡跟着没了。登记留着就是一条指向空气的出口，
     // 规则还会往里导流量。
     if id == AppId::Mihomo {
@@ -848,6 +864,7 @@ async fn app_stop(State(state): State<LandscapeApp>, Path(kind): Path<String>) -
     }
     // Phase 1 只把观测行改成 detached / manual_hold；影子 SystemFlow 不发布。
     wiring::on_app_stopped(id).await;
+    report["impact"] = impact;
     Ok(Json(report))
 }
 
@@ -1028,7 +1045,10 @@ async fn app_reenable(Path(kind): Path<String>) -> ApiResult {
 async fn app_uninstall(State(state): State<LandscapeApp>, Path(kind): Path<String>) -> ApiResult {
     let id = resolve(&kind)?;
     ensure_lifecycle_allowed(id)?;
-    let report = runtime::uninstall(id).await.map_err(io_err)?;
+    // 卸载会把应用连配置一起删掉，引用必须先撤、并且不能指望「下次启动再恢复」：
+    // 这里写的快照随后会被 drop_snapshot 清掉，只留一条审计用的 impact 计数。
+    let impact = impact::quiesce(&state, id).await;
+    let mut report = runtime::uninstall(id).await.map_err(io_err)?;
     if id == AppId::Mihomo {
         tun_link::unregister(&state).await;
     } else if id == AppId::SingBox {
@@ -1037,6 +1057,7 @@ async fn app_uninstall(State(state): State<LandscapeApp>, Path(kind): Path<Strin
     // 应用本体和配置都没了，留着这条「还有 N 条待恢复」的记录只会误导下一次判断。
     impact::drop_snapshot(id.key());
     wiring::on_app_uninstalled(id).await;
+    report["impact"] = impact;
     Ok(Json(report))
 }
 

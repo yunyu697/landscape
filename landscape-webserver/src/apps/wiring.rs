@@ -736,6 +736,98 @@ pub async fn on_app_started(id: AppId) {
     }
 }
 
+/// 手动启动成功后，把「因为这台应用停掉而被摘空」的 scope 重新挂回去。
+///
+/// 停机时 `mark_inactive` 会把 active 置空、scope 落到 `manual_hold`，这是对的
+/// ——不能让 API 假装应用还在。但用户随后手动启动，数据面还是直连：scope 没有
+/// 任何代码把指针装回去。这里只认两类证据：scope 的 `preferred_primary_egress`
+/// 就是刚启动的这条接线，且 `active_egress` 为空、state 停在 `manual_hold`。
+/// 用户自己切走过（state 是 standby_active / 指向别的出口）的 scope 一律不动。
+pub async fn reattach_after_start(state: &LandscapeApp, id: AppId) -> Value {
+    let Some(db) = db() else {
+        return json!({ "reattached": 0, "skipped": "no_db" });
+    };
+    let wiring = match WiringEntity::find().filter(WiringColumn::AppId.eq(id.key())).one(&db).await
+    {
+        Ok(Some(w)) => w,
+        Ok(None) => return json!({ "reattached": 0, "skipped": "no_wiring" }),
+        Err(e) => return json!({ "reattached": 0, "error": e.to_string() }),
+    };
+    if wiring.state != "active" {
+        return json!({ "reattached": 0, "skipped": format!("wiring_{}", wiring.state) });
+    }
+
+    let scopes = match ScopeEntity::find()
+        .filter(ScopeColumn::PreferredPrimaryEgress.eq(wiring.wiring_id.clone()))
+        .filter(ScopeColumn::ActiveEgress.is_null())
+        .filter(ScopeColumn::State.eq("manual_hold"))
+        .all(&db)
+        .await
+    {
+        Ok(rows) => rows,
+        Err(e) => return json!({ "reattached": 0, "error": e.to_string() }),
+    };
+
+    let mut done = Vec::new();
+    let mut failed = Vec::new();
+    for scope in scopes {
+        let now = now_secs();
+        let old = scope.clone();
+        let mut active: ScopeActive = scope.into();
+        active.active_egress = sea_orm::Set(Some(wiring.wiring_id.clone()));
+        active.state = sea_orm::Set("normal".to_string());
+        active.last_reason = sea_orm::Set(Some("app_start_reattach".to_string()));
+        active.version = sea_orm::Set(old.version.saturating_add(1));
+        active.updated_at = sea_orm::Set(now);
+        if let Err(e) = update_scope_row(&db, active, Some(old.version), &old.scope_id).await {
+            let msg =
+                e.1.0
+                    .get("message")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("scope update failed")
+                    .to_string();
+            failed.push(json!({ "scope_id": old.scope_id, "error": msg }));
+            continue;
+        }
+        match publish_active_scope_locked(state, &old.scope_id).await {
+            Ok(published) => {
+                write_switch_event(
+                    &db,
+                    &old.scope_id,
+                    "scope_reattach",
+                    "app_start",
+                    None,
+                    Some(wiring.wiring_id.clone()),
+                    json!({
+                        "app": wiring.app_id,
+                        "flow_id": published["flow_id"],
+                        "compiled_revision": published["compiled_revision"],
+                    }),
+                    "user",
+                )
+                .await;
+                done.push(json!({
+                    "scope_id": old.scope_id,
+                    "scope_kind": old.scope_kind,
+                    "flow_id": published["flow_id"],
+                }));
+            }
+            Err(e) => {
+                // 发布失败就把指针退回空：宁可继续显示“没有出口”，也不让 API
+                // 说这个应用在带 LAN、而数据面一条槽都没装。
+                let restored = restore_scope_row(&db, &old.scope_id, &old).await;
+                failed.push(json!({
+                    "scope_id": old.scope_id,
+                    "error": e,
+                    "restored": restored,
+                }));
+            }
+        }
+    }
+
+    json!({ "reattached": done.len(), "items": done, "failed": failed })
+}
+
 /// 应用停止后把接线事实改成 detached；如果它正承担 active 或 standby，
 /// 同步清掉 scope 里的指针，避免 API 继续显示“还在用”。
 pub async fn on_app_stopped(id: AppId) {
