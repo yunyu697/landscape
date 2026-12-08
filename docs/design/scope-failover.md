@@ -1,6 +1,6 @@
 # Scope 主备与故障接管设计
 
-- 状态：目标契约 v1.7（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复已实现；`group` / `device` 两档仅 schema 预留、控制面未接，但数据面按源 CIDR 的目标表已落地（§1.2）；主动探测未实现）
+- 状态：目标契约 v1.8（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复已实现；`group` / `device` 两档已有创建与成员配置控制面（§1.3），成员语义固定为「客户端源地址 CIDR」，数据面 `rt4_lan_scope_map` 已落地（§1.2）；发布按 scope 收窄 match 与主动探测未实现）
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[phase-2-system-flow.md](phase-2-system-flow.md)、[lifecycle-safety.md](lifecycle-safety.md)、[addressing-and-ipv6.md](addressing-and-ipv6.md)
 
 > 本文的三选项、自动接管、flapping、`both_down` 是目标设计；当前代码已实现手动切换、硬健康自动切备、`both_down` 直连兜底/主优先恢复、flapping 锁定与 `fallback_action=drop` 的真实打丢（eBPF 开关 map），主动探测仍未实现。实现边界以 [README.md](README.md) 的“当前状态”为准。
@@ -78,11 +78,48 @@ POST /api/v1/scopes/re-resolve
 - 于是「默认 scope 仍是全 LAN 单例」这一约束被保留，多出来的 `group` / `device` scope 用 CIDR 切片表达，不再需要第二条 `lan_only_default`。
 - 220 实测：map 参数与骨架一致；`10.99.7.77` 命中 `/24` 目标、`10.99.9.77` 落 `/16` 目标、`10.100.1.77` 不命中、清理后为空；现役 `tc_route4_lan_ingress` 的 `map_ids` 已含该表，LAN 默认 16 槽与断网开关未变。
 
-仍缺的是控制面（断点 1 / 2）：建 scope 入口 + CIDR 配置列（含 `422 E_SCOPE_OVERLAP`）、发布时按 scope 收窄 match。
+仍缺的是断点 2：发布时按 scope 收窄 match（`match_summary` / `get_ipv4_lan_cidrs` 目前一律全 LAN）。
 
 220 实测（直插一条 `group` scope + `pending` flow）：`GET /scopes` 能列出两条；`POST /scopes/{id}/switch {"to":"standby"}` 回 **409 `E_SYSTEM_FLOW_PUBLISH_FAILED`**（`UNIQUE constraint failed: system_flow.flow_id`）；默认 scope 全程 `normal` / mihomo / v217 未扰动；删行后回到 1 scope + 1 flow。过程与台账见 [PROGRESS.md](PROGRESS.md) §3、DP-101、DT-484。
 
-因此多 scope 的正确顺序是：数据面「按 CIDR 的 TUN 目标」（✅ 已完成）→ 建 scope 入口（含 CIDR 配置与 `422 E_SCOPE_OVERLAP`）→ 发布时按 scope 收窄 match → 最后才跑矩阵。
+因此多 scope 的正确顺序是：数据面「按 CIDR 的 TUN 目标」（✅ 已完成）→ 建 scope 入口（含 CIDR 配置与 `422 E_SCOPE_OVERLAP`）（✅ 已完成，见 §1.3）→ 发布时按 scope 收窄 match → 最后才跑矩阵。
+
+### 1.3 成员控制面（2026-08 起的新契约）
+
+成员单独一表，不动 `scope_ownership` 的列：
+
+```sql
+CREATE TABLE scope_cidr (
+  scope_id   TEXT NOT NULL,
+  cidr       TEXT NOT NULL,     -- 规范化 a.b.c.d/len
+  prefixlen  INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (scope_id, cidr),
+  CHECK (prefixlen BETWEEN 1 AND 32),
+  FOREIGN KEY (scope_id) REFERENCES scope_ownership(scope_id) ON DELETE CASCADE
+);
+```
+
+不复用 `scope_ref` 的原因：`scope_ref` 被 `ux_scope_ref(scope_kind, COALESCE(scope_ref,''))` 约束成单值，且语义是 app/device 归属；成员是集合。
+
+接口：
+
+| 方法 | 路径 | 语义 |
+|---|---|---|
+| `POST` | `/scopes` | 建 `group` / `device` scope，body 含 `scope_kind`、`scope_ref`、`cidrs[]`、可选 `active_egress` / `standby_egress` |
+| `PUT` | `/scopes/{id}/cidrs` | 整组替换成员（先删后插，再整表重灌） |
+| `DELETE` | `/scopes/{id}` | 删 scope（连成员；有已发布 flow 时拒绝） |
+| `GET` | `/scopes`、`/scopes/{id}` | 响应新增 `ipv4_cidrs` |
+
+校验（全部 `422`，`409` 只用于只读/冲突写入）：
+
+- `E_SCOPE_CIDR_INVALID`：非 `a.b.c.d/len`、前缀越界、主机位非零（错误信息给出规范形式）。
+- `E_SCOPE_CIDR_OUTSIDE_LAN`：成员必须整段落在路由器拥有的 LAN 前缀内（否则写进 LPM 表永不命中，只是掩盖配错）。
+- `E_SCOPE_OVERLAP`：同请求内互相相交，或与**其它** scope 已占前缀相交；默认 scope 不占具体前缀（它就是 LAN 的剩余部分），不参与比较。`/0` 一律拒绝。
+- `E_SCOPE_EGRESS_UNSUPPORTED`：出口必须是 `active` 的 mihomo / sing-box 接线（普通链路要走 slot 路径，两条路径不能混）。
+- `E_SCOPE_READONLY`（409）：`default_lan` 不能删、不能改成员。
+
+数据面同步：`rebuild_lan_scope_map` 按库整表重灌 `rt4_lan_scope_map`（成员 × scope 当前 `active_egress` 的路由目标），在**启动、建 scope、改成员、删 scope、switch/failback 成功之后**各跑一次。该 map 是 rebuild 型，重启即空——不回填等于重启后切片客户端静默回落默认 scope。
 
 
 ## 2. 角色模型

@@ -1,6 +1,6 @@
 # Landscape 应用接线与故障接管设计
 
-- 状态：v1.25（Phase 1/2/5 已实现；Phase 3 与 3.5 为“部分”，Phase 4 只读页已落地；Phase 6 未开始。多 scope 的数据面按源 CIDR 目标表已落地，控制面待做）
+- 状态：v1.26（Phase 1/2/5 已实现；Phase 3 与 3.5 为“部分”，Phase 4 只读页已落地；Phase 6 未开始。多 scope 的数据面按源 CIDR 目标表与成员控制面（`scope_cidr` + `/scopes` 增删改）已落地，仅剩发布收窄 match）
 - 总进度：**[PROGRESS.md](PROGRESS.md)**（阶段状态、已完成条目、剩余项、最近流水只写那一页）
 - 最后更新：2026-12-08
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
@@ -250,3 +250,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-08 | 文档 v1.23：发布失败回滚修复（`Model → ActiveModel` 只写显式列的陷阱，改逐列快照），新增 DB 级单测 3 条，220 换装 `38c81450` 并实测回滚到位；细节见 PROGRESS §2/§5、台账 DT-484 / DT-486 / WT-99 |
 | 2026-12-08 | 文档 v1.24：多 scope 断点 3 复核为「LAN 默认出口全局单例」，顺序改为先补数据面按 CIDR 的 TUN 目标集合；见 PROGRESS §3、台账 DT-487 |
 | 2026-12-08 | 文档 v1.25：多 scope 数据面落地 `rt4_lan_scope_map`（LPM trie 按客户端源 CIDR，flow 0 优先于 LAN 默认与目的缓存），220 换装 `69d286d3` 并实测四条 LPM 断言；见 PROGRESS §2/§4、台账 DT-488 / DT-489 / WT-100 |
+| 2026-12-08 | 文档 v1.26：多 scope 成员控制面（`scope_cidr` 表 + `POST/PUT/DELETE /scopes`、重叠 `422 E_SCOPE_OVERLAP`、启动/变更/切换后整表重灌 scope map），`scope-failover.md` §1.3 新增契约；见 PROGRESS §2/§3/§4 |
