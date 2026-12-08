@@ -41,6 +41,12 @@ export default {
   fallback_drop: "Block traffic",
   revision: "Compiled revision",
   flow_error: "Flow error",
+  gap_title: "Maintenance ended, auto failback failed",
+  gap_body:
+    "{target} did not pass the egress check; traffic is still carried by {kept}.",
+  gap_error: "Reason: {error}",
+  gap_action:
+    "Call POST /scopes/{id}/failback once {target} recovers, or keep using {kept}.",
   wirings: "App wirings",
   app: "App",
   iface: "Interface",
@@ -75,6 +81,13 @@ export default {
   reason_migration: "Data migration",
   reason_flapping: "Flapping",
   reason_active_recovered: "Active recovered",
+  reason_maintenance_end: "Maintenance ended",
+  reason_maintenance_auto_failback_failed:
+    "Maintenance ended, auto failback failed",
+  reason_kernel_upgrade: "Kernel maintenance takeover",
+  reason_maintenance_direct: "Maintenance direct",
+  reason_maintenance_drop: "Maintenance drop protection",
+  reason_maintenance_fallback: "Maintenance fallback",
   reason_unknown: "Other reason",
   result: "Result",
   result_success: "Success",
@@ -100,6 +113,9 @@ export default {
   event_failover_locked: "Switch rate-limited",
   event_recovery: "Recovery action",
   event_system_flow_publish: "System Flow publish",
+  event_maintenance_switch: "Maintenance takeover",
+  event_maintenance_end: "Maintenance ended",
+  event_maintenance_fallback: "Maintenance fallback",
   event_migration: "Migration",
   event_unknown: "Other event",
 };

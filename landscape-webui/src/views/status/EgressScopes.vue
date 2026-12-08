@@ -115,6 +115,32 @@ function stateTone(state?: string | null): TagType {
   return "default";
 }
 
+// 维护窗口结束但自动回切失败：scope 保持在备位上，界面必须说清"窗口已收尾、
+// 回切没成功"，否则只能从 last_reason 的裸字符串猜。判据只看 scope 行，事件
+// 只用来取失败原因文案；每次加载算一遍，模板里按键取。
+const gaps = computed<
+  Record<string, { target: string; kept: string; error: string | null }>
+>(() => {
+  const out: Record<
+    string,
+    { target: string; kept: string; error: string | null }
+  > = {};
+  const ev = events.value.find(
+    (e) => e.reason === "maintenance_auto_failback_failed",
+  );
+  const raw = ev?.detail_json?.error;
+  for (const scope of scopes.value) {
+    if (scope.state !== "standby_active" || scope.maintenance) continue;
+    if (scope.last_reason !== "maintenance_auto_failback_failed") continue;
+    out[scope.scope_id] = {
+      target: egressLabel(scope.preferred_primary_egress),
+      kept: egressLabel(scope.active_egress),
+      error: typeof raw === "string" ? raw : null,
+    };
+  }
+  return out;
+});
+
 function healthOf(w: AppWiring): HealthState {
   const h = w.health_json;
   if (!h || h.checked_at == null) return "unknown";
@@ -166,7 +192,13 @@ function eventLabel(type: string): string {
   return te(key) ? t(key) : t("wiring.event_unknown");
 }
 
-function eventTone(type: string): TagType {
+// 事件色按"结局"而不是"类型"：维护结束但回切失败要和普通维护结束区分开。
+function eventTone(event: FailoverEvent): TagType {
+  if (event.reason === "maintenance_auto_failback_failed") return "warning";
+  return eventTypeTone(event.event_type);
+}
+
+function eventTypeTone(type: string): TagType {
   if (type === "both_down" || type === "failover_locked") return "error";
   if (
     type === "auto_failover" ||
@@ -347,6 +379,42 @@ const updatedText = computed(() =>
                     </n-tag>
                   </div>
 
+                  <div v-if="gaps[scope.scope_id]" class="scope-gap">
+                    <n-alert
+                      type="warning"
+                      :bordered="false"
+                      :title="t('wiring.gap_title')"
+                    >
+                      <div class="gap-body">
+                        {{
+                          t("wiring.gap_body", {
+                            target: gaps[scope.scope_id].target,
+                            kept: gaps[scope.scope_id].kept,
+                          })
+                        }}
+                      </div>
+                      <div
+                        v-if="gaps[scope.scope_id].error"
+                        class="gap-body gap-reason"
+                      >
+                        {{
+                          t("wiring.gap_error", {
+                            error: gaps[scope.scope_id].error,
+                          })
+                        }}
+                      </div>
+                      <div class="gap-body">
+                        {{
+                          t("wiring.gap_action", {
+                            target: gaps[scope.scope_id].target,
+                            kept: gaps[scope.scope_id].kept,
+                            id: scope.scope_id,
+                          })
+                        }}
+                      </div>
+                    </n-alert>
+                  </div>
+
                   <div class="scope-path">
                     <div class="path-cell">
                       <div class="path-k">{{ t("wiring.primary") }}</div>
@@ -508,7 +576,7 @@ const updatedText = computed(() =>
               <div class="event-body">
                 <div class="event-head">
                   <n-tag
-                    :type="eventTone(event.event_type)"
+                    :type="eventTone(event)"
                     :bordered="false"
                     size="small"
                   >
@@ -663,6 +731,26 @@ const updatedText = computed(() =>
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
   overflow-wrap: anywhere;
+}
+
+.scope-gap {
+  margin-top: 14px;
+}
+
+/* 圆角沿用全应用统一的 alert 形状（base.css：.n-alert 16px），不在这里单造一个值；
+ * 页面顶部整页错误也用同一个 alert，同页不出现两种提醒形状。 */
+
+.gap-body {
+  /* 字号/行高不写死：沿用 HIG 主题的 fontSize 13 / lineHeight 1.35（合同 text.control.regular=13）。 */
+  overflow-wrap: anywhere;
+}
+
+.gap-body + .gap-body {
+  margin-top: 4px;
+}
+
+.gap-reason {
+  color: var(--n-text-color-3);
 }
 
 .scope-path {
