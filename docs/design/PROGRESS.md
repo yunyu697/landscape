@@ -12,7 +12,7 @@
 | Phase 1 数据模型与只读观测 | ✅ 已实现 | 四表迁移、mihomo 回填、只读 API、旧 Flow 诊断 | 无（只读影子，本就不发布真实 Flow） |
 | Phase 2 SystemFlow 与应用 TUN 默认 LAN | ✅ 已实现（核心） | preview/publish、`lan_default_redirect`、手动 switch/failback/takeover、重启保持 | `app_stop` / `app_uninstall` 未接 quiesce |
 | Phase 3 Scope 状态机与自动故障转移 | 🟡 部分 | 手动四动作、10s 硬健康自动切备、`both_down` 直连/布防、flapping 锁定、v6 豁免（数据面 + 控制面） | 主动探测、每轮 `proxy_ready` |
-| Phase 3.5 更新维护作业 | 🟡 部分（八块收口 + 多 scope 三步） | 三入口 `update_jobs`、阶段迁移、`reconcile`、矩阵 standby/direct/drop、自动回切、`last_reason`、窗口内重启守卫、出口页提示、v6 控制面端到端；多 scope 数据面 + 成员控制面 + 发布收窄均已就位 | 多 scope 分流矩阵未跑、`standby == active` 展示口径 |
+| Phase 3.5 更新维护作业 | 🟡 部分（八块收口 + 多 scope 三步 + 矩阵） | 三入口 `update_jobs`、阶段迁移、`reconcile`、矩阵 standby/direct/drop、自动回切、`last_reason`、窗口内重启守卫、出口页提示、v6 控制面端到端；多 scope 数据面 + 成员控制面 + 发布收窄 + 按源地址的分流矩阵（group/device）已验收 | `standby == active` 展示口径、非默认 scope 自动接管 |
 | Phase 4 只读展示页 | 🟡 部分 | `/network/egress` 只读页：KPI、Scope 事实、接线健康、24 条事件、15s 轮询 | 事件“显示全部”、TUN 详情页、拓扑图 |
 | Phase 5 sing-box TUN 双活 | ✅ 已实现（核心） | `singbox-tun`（与 mihomo 的 `mihomo-tun` 同规则命名）、wiring 回填、挂备、自动切备、stop 撤数据面、Reality 节点链路 | 无 |
 | Phase 6 全应用能力清单 | ⬜ 未开始 | — | manifest 引擎、新应用接入检查 |
@@ -34,19 +34,22 @@
 | 2026-12-08 | 多 scope 成员控制面：新增 `scope_cidr` 表（成员单独落表，不复用 `scope_ref`），`POST /scopes` / `PUT /scopes/{id}/cidrs` / `DELETE /scopes/{id}`，`GET` 回 `ipv4_cidrs`；校验 `E_SCOPE_CIDR_INVALID`（网段形式、1..=32、主机位零）/`E_SCOPE_CIDR_OUTSIDE_LAN`/`E_SCOPE_OVERLAP`（跨 scope 区间重叠）/`E_SCOPE_EGRESS_UNSUPPORTED`（只认 active 的 app TUN）/`E_SCOPE_READONLY`。`rebuild_lan_scope_map` 按库整表重灌，启动改为逐 tick 重试直到 `entries == members`（首版启动回填跑得太早，实测 `entries=0 members=1`） | `main@a4ffe8e1`；台账 DT-497 / DP-104 |
 | 2026-12-09 | 多 scope ③ 发布收窄：`publish_mode` 三态（`lan_default_redirect`/`flow_match`/`lan_scope_redirect`），非默认 scope 发布**不造 `flow_configs`**，只写 `system_flow` 指针（`flow_id`/`flow_config_id` 置 NULL）+ `match_summary_json` + 整表重灌 LPM；`scope_publish_cidrs` 非默认取成员、空则拒；`keeps_published_scope_redirect` 防健康刷新打回 `pending`；`create_scope` 事务化写影子行（`readonly=1`）；`DELETE` 只挡真 flow，redirect scope 直接删并回灌 map | 220 `3a989291`；`scope-failover.md` §1.4；台账 DP-105 / DT-500 |
 | 2026-12-09 | 应用 TUN 强关联命名：`mihomo-tun` / `singbox-tun`（mihomo profile 与 sing-box config 均硬写），迁移 `m20261209_010000_app_tun_iface_names` 改 `app_wiring.iface_name`（`link_id` 不变）；`tun_link`/probe 先新后旧（旧名打 warn），建 scope 加命名守卫（名字不符 → `422 E_SCOPE_EGRESS_UNSUPPORTED`）；220 重写 profile 后真的建出两个新名、两出口 `active`、默认 scope 回到 `normal/mihomo` | 220 `3a989291`；`scope-failover.md` §1.5；台账 DT-505 / DT-506 |
+| 2026-12-09 | 多 scope 分流矩阵（真实源地址）：netns + veth 挂 `br-lan` 作客户端，判据是两块 TUN 的 `rx_bytes` 增量。`group 192.168.5.208/28`：`.209` 只增 `singbox-tun` 5140 B、`mihomo-tun` 0；`.100` 反向，只增 `mihomo-tun` 5140 B。`device 192.168.5.224/27`：`.226` 走 sing-box、`.209` 回落默认，数字同形。两次发布均 `lan_scope_redirect`/`flow_id=null`，删除后 map 0；16 槽与 `flow_match_map` 0 条全程未变，测试网络清理完毕 | `scope-failover.md` §1.6；台账 DT-507 |
 
 ## 3. 剩余项（按优先级）
 
 | # | 项 | 性质 | 下一步动作 |
 |---|---|---|---|
-| 1 | 多 scope 分流矩阵 | 验收 | 三步已全部落地（① `rt4_lan_scope_map` ② `scope_cidr` + `/scopes` ③ `lan_scope_redirect` 发布收窄，见 §2）。下一轮用真实客户端源地址（或 netns）打 `tc_route4_lan_ingress`，验证 A 段走 sing-box、B 段仍走默认 mihomo，并对照 `flow_match_map` 未被污染。依据：`scope-failover.md` §1.2–§1.4、台账 DP-105 |
-| 2 | `app_stop` / `app_uninstall` 接 quiesce | 缺口 | 与 Phase 3 主动探测一并排 |
-| 3 | 主动探测 / 每轮 `proxy_ready` | 缺口 | Phase 3 收尾项 |
-| 4 | Phase 4 事件“显示全部”/TUN 详情/拓扑 | 缺口 | UI 轮次 |
-| 5 | Phase 6 manifest 引擎 | 未开始 | — |
-| 6 | 220 历史备份与旧脚本清理 | 卫生 | 矩阵类验收不再依赖后再删（当前留 `bak-v6arr-*` 作退路） |
+| 1 | 非默认 scope 的自动接管 | 产品决策 + 实现 | `health_tick` 只遍历 `default_lan`，切片 scope 目前只有手动 switch/failback。需定：切片 scope 是否也参与 10s 硬健康自动切备（备位是同一对 app TUN，风险是同一出口故障会同时打掉多条 scope）；定了再接 `health_tick` 遍历 |
+| 2 | v6 对称切片 | 实现 | 现在只有 `rt4_lan_scope_map`；v6 客户端（`scope_cidr` 无 v6 成员列）一律走默认 scope。需要先定 v6 成员表形态（复用 `scope_cidr` 加 `family` 列，还是新表）+ `rt6_lan_scope_map` |
+| 3 | `standby_egress == active_egress` 展示口径 | 决策 | 出口页现在把两者并列展示，同值时语义重复；决定是合并成「主备同一出口」一行，还是加提示 |
+| 4 | `app_stop` / `app_uninstall` 接 quiesce | 缺口 | 与 Phase 3 主动探测一并排 |
+| 5 | 主动探测 / 每轮 `proxy_ready` | 缺口 | Phase 3 收尾项 |
+| 6 | Phase 4 事件“显示全部”/TUN 详情/拓扑 | 缺口 | UI 轮次 |
+| 7 | Phase 6 manifest 引擎 | 未开始 | — |
+| 8 | 220 历史备份与旧脚本清理 | 卫生 | 矩阵类验收不再依赖后再删（当前留 `bak-v6arr-*` 作退路） |
 
-## 4. 220 运行态（最近核对 2026-12-09 02:00）
+## 4. 220 运行态（最近核对 2026-12-09 02:10）
 
 - 三个单元全部 active；现役二进制 `3a989291`（63,252,832 B，官方 CLI 打包，远端回读 sha 一致）。
 - 出口网卡：`mihomo-tun`（ifindex 159，`198.18.0.1/30`）、`singbox-tun`（158，`198.19.0.1/30`），旧名已消失；`app_wiring` 两行 `iface_name` 已迁移为新名、`state=active`、`tun_present=true`。
@@ -54,11 +57,12 @@
 - 唯一 scope 仍是 `default_lan`：`normal` / active=mihomo / `flow_id=0` / `readonly:true` / `last_reason=both_down_recovered`；`flow_configs` 0 行；LAN 默认 16 槽、`flow_match_map` 0 条、`rt4_lan_scope_map` 0 条。
 - 验收事实（本版）：残留 redirect scope `0f89cb23` 直接 `DELETE` 200（`map_entries:0`）；新建 group scope `p53-v5` → 201 + map 1 条 → preview `lan_scope_redirect`/`singbox-tun` → publish `flow_id:null`/`flow_config_id:null`/`map_entries:1` → `PUT cidrs` 变 2 条 → `DELETE` 200 + map 0 条；全程默认 scope/16 槽/`flow_match_map` 未扰动。
 - 升级窗口（`e85a1a15` → `3a989291`）`app_wiring` 未再掉 `degraded`：probe 新旧名兼认生效。
+- 分流矩阵（本版实测）：`group 192.168.5.208/28` 与 `device 192.168.5.224/27` 各建一次，scope 内源地址只打 `singbox-tun`（Δrx 5140 B），域外源地址只打 `mihomo-tun`（Δrx 5140 B）；两次发布 `lan_scope_redirect`/`flow_id=null`，删除后 map 0；测试 netns/veth 全部清掉，`br-lan` 挂载设备回到 1 个。
 
 ## 5. 最近流水（只留最近 5 条，更早的看 §2 与台账）
 
+- 2026-12-09 02:10 220 分流矩阵：netns 客户端 `192.168.5.209/.226`（scope 内）只打 `singbox-tun`，`.100/.209`（域外）只打 `mihomo-tun`，各 5140 B；发布/删除/16 槽/`flow_match_map` 全部符合契约，测试网络清理完毕（台账 DT-507）。
 - 2026-12-09 02:00 220 换装 `3a989291` 并跑完多 scope ③ 全链（create→preview→publish→PUT cidrs→delete）与残留 scope 清理，全绿；升级窗口 `app_wiring` 保持 `active`。
 - 2026-12-09 01:55 门禁：webserver 80 passed / 1 ignored、migration 35 passed、`clippy -p landscape-webserver --all-targets -D warnings` 绿；构建 LTO 14m55s。
 - 2026-12-09 01:45 220 换装 `e85a1a15` 后暴露两件事：probe 只认新名把 `app_wiring` 打 `degraded`（无数据面故障）、`GET /apps/{kind}/profile` 回写清空导入节点；前者改新旧名兼认、后者用 `profile.json.pre-dns-120351` 复原（台账 DT-505 / DT-506）。
 - 2026-12-09 01:20 应用 TUN 改名（`mihomo-tun` / `singbox-tun`）落地：迁移改写 wiring、`compile.rs`/`singbox.rs` 硬写新名、`tun_link` 新旧兼认、建 scope 命名守卫；220 重写 profile 后真的建出新名网卡。
-- 2026-12-09 00:40 多 scope ③ 实机验收：非默认 scope 发布走 `lan_scope_redirect`（`flow_id:null`）、`flow_configs` 仍 0、`PUT cidrs` 摘要与 map 同步收窄；`DELETE` 对已发布 redirect scope 回 409（无回滚 API），改守卫为只挡真 flow（台账 DP-105）。

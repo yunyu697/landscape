@@ -1,6 +1,6 @@
 # Scope 主备与故障接管设计
 
-- 状态：目标契约 v1.9（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复已实现；`group` / `device` 两档的建入口、成员配置（§1.3）、数据面 `rt4_lan_scope_map`（§1.2）与「非默认 scope 只做 LPM、不造 flow」的发布收窄（§1.4）均已落地并经 220 实测；应用 TUN 命名契约见 §1.5；主动探测仍未实现）
+- 状态：目标契约 v1.10（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复已实现；`group` / `device` 两档的建入口、成员配置（§1.3）、数据面 `rt4_lan_scope_map`（§1.2）、非默认 scope 发布收窄（§1.4）与按源地址的分流矩阵（§1.6）均已落地并实测；应用 TUN 命名契约见 §1.5；主动探测仍未实现）
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[phase-2-system-flow.md](phase-2-system-flow.md)、[lifecycle-safety.md](lifecycle-safety.md)、[addressing-and-ipv6.md](addressing-and-ipv6.md)
 
 > 本文的三选项、自动接管、flapping、`both_down` 是目标设计；当前代码已实现手动切换、硬健康自动切备、`both_down` 直连兜底/主优先恢复、flapping 锁定与 `fallback_action=drop` 的真实打丢（eBPF 开关 map），主动探测仍未实现。实现边界以 [README.md](README.md) 的“当前状态”为准。
@@ -152,6 +152,21 @@ match 收窄：`scope_publish_cidrs(state, db, scope)` 取 `ipv4_cidrs`——默
 - 内核 `IFNAMSIZ` 限 15 字节，所以不加 `landscape-` 前缀；旧名 `landscape-tun` / `landscape-tun2` 只差序号、看不出归属，已由迁移 `m20261209_010000_app_tun_iface_names` 改写 `app_wiring.iface_name`（`link_id` 不变）。
 - **身份只认 `link_id` + app_id + `link_chain_id`**，网卡名只用于两件事：发现 netlink 设备（`tun_link.rs` 先查新名、再认旧名，过渡期两个名字都在）；建 scope 时核对（`ensure_scope_egress` 名字不等于本应用应得名字、或路由未登记 → `422 E_SCOPE_EGRESS_UNSUPPORTED`）。
 - 因此改名字不会改路由归属；反过来，名字不对时 scope 创建会显式失败，而不是静默把成员跳过（跳过等于客户端悄悄回落默认出口，最难查）。
+
+### 1.6 实测：按源地址的分流矩阵（2026-12-09，220）
+
+方法：在路由器上建 netns，用 veth 挂进 `br-lan` 作客户端，源地址分别取 scope 成员内 / 外，目的地址相同（`223.5.5.5`）。判据是两块 TUN 的 `rx_bytes` 增量：包被 tc 程序按 saddr 选中哪个目标，就只会进那一块 TUN。
+
+| scope | 源地址 | 命中 | `mihomo-tun` Δrx | `singbox-tun` Δrx |
+|---|---|---|---|---|
+| `group` `192.168.5.208/28` → sing-box | `192.168.5.209` | scope | 0 | 5140 |
+| 同上 | `192.168.5.100` | 默认 | 5140 | 0 |
+| `device` `192.168.5.224/27` → sing-box | `192.168.5.226` | scope | 0 | 5140 |
+| 同上 | `192.168.5.209` | 默认 | 5140 | 0 |
+
+两次发布都回 `published.mode=lan_scope_redirect`、`flow_id=null`，`system_flow.state=active`，`flow_configs` 0 行；两次删除都回 200 且 map 归 0；全程 LAN 默认 16 槽与 `flow_match_map` 0 条未变；清理后 `br-lan` 挂载设备回到 1 个、无 netns/veth 残留。
+
+注意判据要分开取证：`rt4_lan_scope_map` 在**建/改/删 scope 后就会重灌**，所以「流量已经走 scope」不能证明发布成功——发布要看响应体与 `system_flow` 行（见台账 DT-507）。
 
 
 ## 2. 角色模型
