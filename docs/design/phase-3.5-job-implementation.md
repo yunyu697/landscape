@@ -271,7 +271,17 @@ Step 3.5.3 的 v4 分支是"flow 0 + 开关布防即丢"，连 LAN 客户端访�
 
 维护窗口互斥实测：作业停在 `checking` 时，`POST /start`、`POST /stop`、`POST /disable` 均返回 409，body 为 `E_APP_MAINTENANCE: upgrade 作业停在 checking，请先完成核对或等待作业结束`。`install`、`uninstall`、`enable`、`reenable` 未逐一真实调用，但代码路径已插入同一个 `ensure_lifecycle_allowed` helper，单测 `maintenance_guard_blocks_running_and_reconcile_only` 覆盖 `running` 与 `reconciling` 两种拦截条件。
 
-仍未做的 Step 7 项：scope 维护接管已于 2026-12-08 接入（见 Step 3.5），`update_scope_actions` 已有写入路径并有单测覆盖判定与释放规则，`fallback_drop` 的真实丢包目标也已实现并在 220 验证；但 220 上 active + standby/direct/drop 三种 scope 的影响面矩阵仍待补。上传/回滚失败且服务原本未运行时，`swap_in` 只替换不启动，是否应自动启动仍待拍板。
+仍未做的 Step 7 项：scope 维护接管已于 2026-12-08 接入（见 Step 3.5），`update_scope_actions` 已有写入路径并有单测覆盖判定与释放规则，`fallback_drop` 的真实丢包目标也已实现并在 220 验证；`active + standby` 一格已于 2026-12-08 实机跑过（见下段），`active + direct` / `active + drop` 两种仍待补。上传/回滚失败且服务原本未运行时，`swap_in` 只替换不启动，是否应自动启动仍待拍板。
+
+2026-12-08 `active + standby` 维护矩阵（220 用产品自带升级还原 mihomo 官方内核）：
+
+| 项 | 实测 |
+|---|---|
+| 窗口内接管 | scope 从 `normal`/mihomo 切到 `standby_active`/sing-box，动作行 `switch_to_standby`，`last_reason=kernel_upgrade`，`maintenance=true` |
+| 作业 | `upgrade` / `channel=stable` / `done` / `progress=100` / `rolled_back=false`，镜像 `ghfast.top`，包 22.7 MB，`downtime_ms=2604`，`egress_before=true` / `egress_after=true`，`from` 从带测试尾标的版本换成官方 `Mihomo Meta v1.19.34` |
+| 释放 | `maintenance` 清 0、事件 `maintenance_end`（detail `kept`），scope **按设计保持在备位**（`switch_to_standby` 成功不自动回切），`last_reason=kernel_upgrade` |
+| 手动回切 | `POST /scopes/{id}/failback` → `normal` / mihomo active / sing-box standby / `last_reason=manual_switch` / version 70 |
+| 收尾核对 | 三个服务 active，`rt4_lan_default_map` 16 条，`lan_default_drop` 与 `lan_default_drop_allow_v4` 均 0 元素，7891 / 7892 两条 mixed 出口实际出网 IP 都是节点 `45.32.139.184` |
 
 ### Step 8：`update_jobs` 落库
 

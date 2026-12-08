@@ -84,7 +84,7 @@
 
 > 口径同步（2026-12-08）：`fallback_direct` 在维护接管里写 `state=manual_hold` + `active_egress=NULL` + `system_flow.state=disabled`，`last_reason=maintenance_direct`；`both_down` 的实现（撤 map、主优先恢复）见 [scope-failover.md](scope-failover.md) 5.2，两者共用清路由步骤但不共用状态。
 >
-> `fallback_drop`（2026-12-08 落地）：维护窗口没有健康候选时不再拒绝作业，改为布防 `lan_default_drop` 开关 map，动作行 `fallback_drop` / `fallback_action=drop` / `restore_active=1`，scope 记 `manual_hold` + `active_egress=NULL` + `last_reason=maintenance_drop`，流程 `disabled` + `last_error=maintenance_drop`，事件 `maintenance_fallback`（detail 带 `fallback_action=drop`）。布防先于 DB 写；布防失败立刻撤防并回滚 maintenance。释放时：作业成功→回切 `before_active` 成功后再撤防；回切失败→保持断网并记 `failed`。布防同时把路由器自己的 LAN IPv4 地址写入豁免表 `lan_default_drop_allow_v4`，窗口内 LAN 客户端仍可访问面板 / DNS / SSH 撤销 `drop`；IPv6 不豁免。
+> `fallback_drop`（2026-12-08 落地）：维护窗口没有健康候选时不再拒绝作业，改为布防 `lan_default_drop` 开关 map，动作行 `fallback_drop` / `fallback_action=drop` / `restore_active=1`，scope 记 `manual_hold` + `active_egress=NULL` + `last_reason=maintenance_drop`，流程 `disabled` + `last_error=maintenance_drop`，事件 `maintenance_fallback`（detail 带 `fallback_action=drop`）。布防先于 DB 写；布防失败立刻撤防并回滚 maintenance。释放时：作业成功→回切 `before_active` 成功后再撤防；回切失败→保持断网并记 `failed`。切备（`switch_to_standby` / `switch_to_primary`）成功后**保持在接管后的方向、不自动 failback**，`maintenance_end` 事件 detail 记 `kept`，要回到原 active 必须显式 `POST /scopes/{id}/failback`。布防同时把路由器自己的 LAN IPv4 地址写入豁免表 `lan_default_drop_allow_v4`，窗口内 LAN 客户端仍可访问面板 / DNS / SSH 撤销 `drop`；IPv6 不豁免。
 
 ## 5. 影响面预览
 
