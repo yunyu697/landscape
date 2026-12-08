@@ -459,7 +459,7 @@ mod tests {
         };
         let raw = serde_json::to_string(&snap).unwrap();
         let back: Snapshot = serde_json::from_str(&raw).unwrap();
-        assert_eq!(back.items[0].was_enabled, true);
+        assert!(back.items[0].was_enabled);
         assert_eq!(back.items[0].source, "static_nat4");
     }
 }
