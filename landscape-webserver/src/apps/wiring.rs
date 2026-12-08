@@ -2893,11 +2893,8 @@ pub(crate) async fn maintenance_take_over(
                     let target_state = if primary { "normal" } else { "standby_active" };
                     // 切到 preferred primary 与切到备位是两条不同的审计动作：
                     // `switch_to_primary` 由 m20261208_010000 的迁移加进 CHECK。
-                    let action_kind = if primary {
-                        "switch_to_primary"
-                    } else {
-                        "switch_to_standby"
-                    };
+                    let action_kind =
+                        if primary { "switch_to_primary" } else { "switch_to_standby" };
                     // 先置 maintenance：健康轮询不得在升级窗口里自己再切一次。
                     set_scope_maintenance(&db, &scope.scope_id, true).await?;
                     upsert_scope_action(
