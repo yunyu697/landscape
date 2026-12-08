@@ -179,7 +179,8 @@ maintenance_restart(app_id, reason, action)
 4. 执行 `action`（重启或换内核）。
 5. 等端口和健康检查。
 6. 按恢复规则处理：
-   - 切到 standby 的，不自动 failback；
+   - 切到 standby 的（`switch_to_standby`），自动回切被升级的原 active，收敛成 `normal`；
+   - 窗口里主动提主的（`switch_to_primary`），保持主位不自动回切；
    - 只是 fallback 的，按 `restore_active_on_success` 恢复。
 7. `maintenance=false`，写 `maintenance_end`。
 
