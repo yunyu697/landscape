@@ -1,6 +1,6 @@
 # 地址边界与 IPv6 设计
 
-- 状态：目标契约 v1.2（sing-box `landscape-tun2` / `198.19.0.1/30` 已在 `feat/phase5-singbox-tun` 实现；IPv6 策略未扩展）
+- 状态：目标契约 v1.2（sing-box `singbox-tun` / `198.19.0.1/30` 已在 `feat/phase5-singbox-tun` 实现；IPv6 策略未扩展）
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[scope-failover.md](scope-failover.md)
 
 ## 1. 为什么单写一份
@@ -13,8 +13,8 @@ IPv6 也不是“以后再说”的边角：如果 v1 只代理 IPv4，却让 IP
 
 | 对象 | 地址/网段 | 说明 |
 |---|---|---|
-| mihomo TUN | `198.18.0.1/30` | `landscape-tun` |
-| sing-box TUN | `198.19.0.1/30` | `landscape-tun2`；已实现，对端 `198.19.0.2` |
+| mihomo TUN | `198.18.0.1/30` | `mihomo-tun` |
+| sing-box TUN | `198.19.0.1/30` | `singbox-tun`；已实现，对端 `198.19.0.2` |
 | 用户 TUN | 用户自建 | 不得与上述重叠 |
 | LAN | 系统接口实际网段 | 不得与上述重叠 |
 | WAN | 上游接口实际网段 | 不得与上述重叠 |

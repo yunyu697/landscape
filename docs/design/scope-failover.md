@@ -1,6 +1,6 @@
 # Scope 主备与故障接管设计
 
-- 状态：目标契约 v1.8（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复已实现；`group` / `device` 两档已有创建与成员配置控制面（§1.3），成员语义固定为「客户端源地址 CIDR」，数据面 `rt4_lan_scope_map` 已落地（§1.2）；发布按 scope 收窄 match 与主动探测未实现）
+- 状态：目标契约 v1.9（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复已实现；`group` / `device` 两档的建入口、成员配置（§1.3）、数据面 `rt4_lan_scope_map`（§1.2）与「非默认 scope 只做 LPM、不造 flow」的发布收窄（§1.4）均已落地并经 220 实测；应用 TUN 命名契约见 §1.5；主动探测仍未实现）
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[phase-2-system-flow.md](phase-2-system-flow.md)、[lifecycle-safety.md](lifecycle-safety.md)、[addressing-and-ipv6.md](addressing-and-ipv6.md)
 
 > 本文的三选项、自动接管、flapping、`both_down` 是目标设计；当前代码已实现手动切换、硬健康自动切备、`both_down` 直连兜底/主优先恢复、flapping 锁定与 `fallback_action=drop` 的真实打丢（eBPF 开关 map），主动探测仍未实现。实现边界以 [README.md](README.md) 的“当前状态”为准。
@@ -58,7 +58,7 @@ POST /api/v1/scopes/re-resolve
 
 返回每个受影响 scope 的旧/新 active、是否 fallback、是否清理了 conntrack。
 
-### 1.2 多 scope 的现状（2026-12-08 核查：实施项，不是验收项）
+### 1.2 多 scope 的现状（2026-12-08 核查：三条断点，2026-12-09 已全部补齐）
 
 `group` / `device` 两档只是 schema 与契约里的预留，代码侧一条都没接。三条互相独立的断点，缺一条都跑不起来：
 
@@ -78,13 +78,13 @@ POST /api/v1/scopes/re-resolve
 - 于是「默认 scope 仍是全 LAN 单例」这一约束被保留，多出来的 `group` / `device` scope 用 CIDR 切片表达，不再需要第二条 `lan_only_default`。
 - 220 实测：map 参数与骨架一致；`10.99.7.77` 命中 `/24` 目标、`10.99.9.77` 落 `/16` 目标、`10.100.1.77` 不命中、清理后为空；现役 `tc_route4_lan_ingress` 的 `map_ids` 已含该表，LAN 默认 16 槽与断网开关未变。
 
-仍缺的是断点 2：发布时按 scope 收窄 match（`match_summary` / `get_ipv4_lan_cidrs` 目前一律全 LAN）。
+断点 2 已于 2026-12-09 补齐（发布时按 scope 收窄 match，见 §1.4）。下面这段是补齐前的实测记录，保留作背景。
 
 220 实测（直插一条 `group` scope + `pending` flow）：`GET /scopes` 能列出两条；`POST /scopes/{id}/switch {"to":"standby"}` 回 **409 `E_SYSTEM_FLOW_PUBLISH_FAILED`**（`UNIQUE constraint failed: system_flow.flow_id`）；默认 scope 全程 `normal` / mihomo / v217 未扰动；删行后回到 1 scope + 1 flow。过程与台账见 [PROGRESS.md](PROGRESS.md) §3、DP-101、DT-484。
 
-因此多 scope 的正确顺序是：数据面「按 CIDR 的 TUN 目标」（✅ 已完成）→ 建 scope 入口（含 CIDR 配置与 `422 E_SCOPE_OVERLAP`）（✅ 已完成，见 §1.3）→ 发布时按 scope 收窄 match → 最后才跑矩阵。
+因此多 scope 的正确顺序是：数据面「按 CIDR 的 TUN 目标」（✅ 已完成）→ 建 scope 入口（含 CIDR 配置与 `422 E_SCOPE_OVERLAP`）（✅ 已完成，见 §1.3）→ 发布时按 scope 收窄 match（✅ 已完成，见 §1.4）→ 最后才跑矩阵。
 
-### 1.3 成员控制面（2026-08 起的新契约）
+### 1.3 成员控制面（2026-12 起的新契约）
 
 成员单独一表，不动 `scope_ownership` 的列：
 
@@ -108,7 +108,7 @@ CREATE TABLE scope_cidr (
 |---|---|---|
 | `POST` | `/scopes` | 建 `group` / `device` scope，body 含 `scope_kind`、`scope_ref`、`cidrs[]`、可选 `active_egress` / `standby_egress` |
 | `PUT` | `/scopes/{id}/cidrs` | 整组替换成员（先删后插，再整表重灌） |
-| `DELETE` | `/scopes/{id}` | 删 scope（连成员；有已发布 flow 时拒绝） |
+| `DELETE` | `/scopes/{id}` | 删 scope（连成员；只有仍持有**真实 flow** 的 scope 拒绝，`lan_scope_redirect` 直接删并回灌 map） |
 | `GET` | `/scopes`、`/scopes/{id}` | 响应新增 `ipv4_cidrs` |
 
 校验（全部 `422`，`409` 只用于只读/冲突写入）：
@@ -120,6 +120,38 @@ CREATE TABLE scope_cidr (
 - `E_SCOPE_READONLY`（409）：`default_lan` 不能删、不能改成员。
 
 数据面同步：`rebuild_lan_scope_map` 按库整表重灌 `rt4_lan_scope_map`（成员 × scope 当前 `active_egress` 的路由目标），在**启动、建 scope、改成员、删 scope、switch/failback 成功之后**各跑一次。该 map 是 rebuild 型，重启即空——不回填等于重启后切片客户端静默回落默认 scope。
+
+### 1.4 发布模式：非默认 scope 只做 LPM，不造 flow
+
+`publish_mode(scope_kind, app_id, iface_name, link_chain_id)` 是唯一判定点（publish 与 preview 共用同一套），三态 + 一类错误：
+
+| 模式 | 条件 | 产物 |
+|---|---|---|
+| `lan_default_redirect` | `default_lan` + app TUN（chain 0） | flow 0 的 16 槽指向该 TUN，`system_flow.flow_id=0` |
+| `flow_match` | `default_lan` + 物理链路 | 真 `flow_configs` 行 + `flow_match_map` |
+| `lan_scope_redirect` | 非默认 scope + app TUN | **不造 `flow_configs`**：`system_flow` 指针的 `flow_id` / `flow_config_id` 置 NULL，写 `match_summary_json` 后整表重灌 `rt4_lan_scope_map` |
+| `UNSUPPORTED_TARGET` | 任何 scope + 非 app TUN 出口 | 拒绝发布 |
+
+非默认 scope 不能走 flow 的原因：flow 0 是默认出口的全局单例（`lan_only_default` 全局唯一），覆盖全 LAN 会遮蔽它；只覆盖自己那段又会和 LPM 表争同一段流量（命中 `flow_match_map` 的包走通用 slot，而 app TUN 没有 egress 链）。所以 scope 发布只做「指针 + 摘要 + LPM 表」，`system_flow` 的一行对应一个 scope，`flow_id` 允许 NULL（SQLite `UNIQUE` 不约束多个 NULL）。
+
+match 收窄：`scope_publish_cidrs(state, db, scope)` 取 `ipv4_cidrs`——默认 scope 取全 LAN（空则拒绝发布），非默认取 `scope_cidr` 成员（空则拒绝；含非法成员报错）。发布事件 `system_flow_publish` 记 `mode: lan_scope_redirect` 与 `map_entries`。
+
+健康刷新不得把已发布的 redirect scope 打回 `pending`：`sync_system_flow` 先按 `keeps_published_scope_redirect(state, flow_id, flow_config_id, target_egress, wiring_id)` 判定（`flow_id` 与 `flow_config_id` 皆 NULL、出口仍是同一 active app TUN 才提前返回）。
+
+撤销路径：redirect 没有可回滚的 flow，它唯一的回滚就是删除——`DELETE /scopes/{id}` 只挡仍持有**真实 flow** 的 scope（`flow_config_id.is_some()`），redirect scope 直接删 `system_flow` + 成员并整表重灌 `rt4_lan_scope_map`，响应带 `map_entries`。
+
+### 1.5 应用 TUN 命名契约
+
+应用创建的 TUN 网卡名必须与应用强关联，规则 **`<应用>-tun`**，让人 `ip link` 一眼认出归属：
+
+| 应用 | 网卡名 | 由谁写死 |
+|---|---|---|
+| mihomo | `mihomo-tun` | 生成的 profile 硬写 `tun.device`（忽略导入配置的 tun 段） |
+| sing-box | `singbox-tun` | 生成的 config 硬写 `inbounds[].interface_name` |
+
+- 内核 `IFNAMSIZ` 限 15 字节，所以不加 `landscape-` 前缀；旧名 `landscape-tun` / `landscape-tun2` 只差序号、看不出归属，已由迁移 `m20261209_010000_app_tun_iface_names` 改写 `app_wiring.iface_name`（`link_id` 不变）。
+- **身份只认 `link_id` + app_id + `link_chain_id`**，网卡名只用于两件事：发现 netlink 设备（`tun_link.rs` 先查新名、再认旧名，过渡期两个名字都在）；建 scope 时核对（`ensure_scope_egress` 名字不等于本应用应得名字、或路由未登记 → `422 E_SCOPE_EGRESS_UNSUPPORTED`）。
+- 因此改名字不会改路由归属；反过来，名字不对时 scope 创建会显式失败，而不是静默把成员跳过（跳过等于客户端悄悄回落默认出口，最难查）。
 
 
 ## 2. 角色模型

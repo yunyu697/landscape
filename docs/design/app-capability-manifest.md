@@ -67,7 +67,7 @@ Landscape 的应用是闭集，用户不能添加未实现应用。因此每个�
 | `tun` | true |
 | `dns` | true |
 | `controller` | true |
-| `iface_name` | `landscape-tun` |
+| `iface_name` | `mihomo-tun` |
 | `subnet` | `198.18.0.1/30` |
 | `link_id` | 现有固定值，迁移时保留 |
 | `mixed_port` | 7891 |
@@ -83,8 +83,8 @@ Landscape 的应用是闭集，用户不能添加未实现应用。因此每个�
 | `scope_participation.primary` | true |
 | `scope_participation.standby` | true |
 | `scope_participation.auto_takeover` | true |
-| `health_checks` | 进程、7891、9095、`landscape-tun`、1053、`proxy_ready` |
-| `impact_ifaces` | `landscape-tun` |
+| `health_checks` | 进程、7891、9095、`mihomo-tun`、1053、`proxy_ready` |
+| `impact_ifaces` | `mihomo-tun` |
 | `migration` | 现有 TUN、link id、端口原样回填 |
 | `ui_badge` | mihomo |
 
@@ -98,7 +98,7 @@ Landscape 的应用是闭集，用户不能添加未实现应用。因此每个�
 | `tun` | true（profile 可选，默认关） | `config_zone` 托管 |
 | `dns` | false | true |
 | `controller` | true | true |
-| `iface_name` | `landscape-tun2` | `landscape-tun2` |
+| `iface_name` | `singbox-tun` | `singbox-tun` |
 | `subnet` | `198.19.0.1/30` | `198.19.0.1/30` |
 | `link_id` | `8a4b2c1d-6e3f-4a50-9b62-3c4d5e6f7081`（固定） | 安装时生成，永久不变 |
 | `mixed_port` | 7892 | 7892 |
@@ -114,13 +114,13 @@ Landscape 的应用是闭集，用户不能添加未实现应用。因此每个�
 | `scope_participation.primary` | true | true |
 | `scope_participation.standby` | true | true |
 | `scope_participation.auto_takeover` | true（硬健康自动切备） | 主动探测、`both_down` |
-| `health_checks` | 进程、7892、9096、`landscape-tun2`；切备前查 `proxy_ready` | 追加 1054、`proxy_ready` 纳入每轮 |
-| `impact_ifaces` | `landscape-tun2` | `landscape-tun2` |
+| `health_checks` | 进程、7892、9096、`singbox-tun`；切备前查 `proxy_ready` | 追加 1054、`proxy_ready` 纳入每轮 |
+| `impact_ifaces` | `singbox-tun` | `singbox-tun` |
 | `migration` | 无旧 TUN，预留行 `state=reserved` | 新接入 |
 
 说明：
 
-- `capabilities.ts` 中 sing-box `tun=true`；`impact.rs` 是否列出 `landscape-tun2` 仍需单独核对。
+- `capabilities.ts` 中 sing-box `tun=true`；`impact.rs` 是否列出 `singbox-tun` 仍需单独核对。
 - TUN 默认关闭，只有 profile 打开后才生成 TUN 入站并进入主备；没有可用节点时 `proxy_ready=false`，不能作为切备目标。
 - 自动切备只对 `default_lan`、已挂 standby、`failover_policy=on_unexpected_failure` 且非 `manual_hold`/`flapping` 的 scope 生效。
 

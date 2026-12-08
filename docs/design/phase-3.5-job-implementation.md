@@ -294,13 +294,15 @@ Step 3.5.1 的释放规则是"切流成功就保持接管方向"，实际语义�
 
 `drop` 格窗口内（`installing`/`restarting` 期间）实测 `lan_default_drop=1`、`lan_default_drop_allow_v4=1`（LAN 白名单一条，对应 `192.168.5.1`），释放后两张表都归 0。三格共用一条 1.19.34 内核，测完用 `upgrade stable force` 把磁盘还原成官方字节 `5b6644c4…`（`61948030 B`）。
 
-#### Step 3.5.7：多 scope 矩阵的可行性（2026-12-08 核查，结论：实施项）
+#### Step 3.5.7：多 scope 矩阵的可行性（2026-12-08 核查，2026-12-09 已补齐全部前置）
 
 原待办“再建一条 scope 跑矩阵”没有起点：建 scope 无入口、发布固定用全 LAN CIDR、`flow_id=0` 单槽，三条断点与代码位置记在 [scope-failover.md](scope-failover.md) §1.2。
 
 220 实测：直插一条 `group` scope 后 `GET /scopes` 可见两条，`switch` 到备位回 409 `E_SYSTEM_FLOW_PUBLISH_FAILED`（撞 `flow_id` 唯一约束）；默认 scope 未被扰动；删行后回到 1 scope + 1 flow。
 
 同一实测暴露的“发布失败未回滚 scope 行、事件却写 `restored:true`”已定位并修复（2026-12-08 21:00）：根因是 SeaORM 的 `Model → ActiveModel` 转换不会把列标记为待写入，回滚只实际写了 `updated_at`，其余列被静默跳过且 `UpdateMany` 照样返回 `Ok`。现在回滚走 `scope_active_snapshot` 逐列快照 + 按主键 `update()`，事件 `restored` 记实际结果；220 复测 409 后行回到 `mihomo/normal/v1`。细节见台账 DT-484 / DT-486。
+
+三条前置已于 2026-12-09 全部补齐（成员控制面、数据面 LPM 表、非默认 scope 发布不造 flow），矩阵本身仍是 `PROGRESS.md` §3 的第 1 项。
 
 
 ### Step 4：统一三条入口
