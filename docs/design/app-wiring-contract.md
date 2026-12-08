@@ -431,6 +431,14 @@ scope_ownership 1 ── N failover_event
 - 保留：每 scope 2000 条，由 `health_tick` 按 6h 时间闸门清理，单轮最多删 5000 条；按 `event_id` 删而不按 `occurred_at` 截断，避免同秒连发的边界新记录被连带删掉。
 - 清理与探针都不写 `failover_event`；事件流仍只由切备、接管、发布路径产生。
 
+### 7.3 出口的 DNS 入口（Phase 3）
+
+- mihomo：`dns.listen` 监听 `127.0.0.1:1053`，上游 `dns_upstream`（默认 `127.0.0.1:53`）。
+- sing-box 1.12 起没有 `dns` 入站类型，用 `direct` 入站做 DNS 前置：`land-dns`（`network:"udp"`）与 `land-dns-tcp`（`network:"tcp"`）共用 `127.0.0.1:1054`，`override_address/override_port` 改写为 `127.0.0.1:53`。
+- `network` 必须显式写：留空时两个协议都不监听（`sing-box check` 仍通过，`run` 起来端口是空的）。
+- route 规则固定插在 `rules[0]`：`{"inbound":["land-dns","land-dns-tcp"],"outbound":"direct"}`，保证 DNS 报文不被用户规则或 `route.final` 带进代理。
+- 1054 只监回环：LAN 侧 DNS 仍由 Landscape 自己的 DNS 服务回答，该端口供本机与接线探针使用；`dns_port_ok` 由 `port_open(1054)` 判定。
+
 ## 8. UI 只读规则
 
 | 对象 | 展示 | 不可做 |
