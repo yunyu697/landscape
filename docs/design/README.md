@@ -1,9 +1,9 @@
 # Landscape 应用接线与故障接管设计
 
-- 状态：v1.15（Phase 1/2 已实现；Phase 3 自动切备与 `both_down`、Phase 5 sing-box TUN 与 Reality 节点、Phase 4 只读页已落地；Phase 3.5 的 `fallback_drop` 真实断网、路由器自身地址白名单、切备成功自动回切、窗口内重启不再改写 scope、`AutoFailback` 失败分支实机验证 + `last_reason` 改写、出口页“维护结束但仍在备位”提示 六块已收口；Phase 6 未开始）
+- 状态：v1.16（Phase 1/2 已实现；Phase 3 自动切备与 `both_down`、Phase 5 sing-box TUN 与 Reality 节点、Phase 4 只读页已落地；Phase 3.5 的 `fallback_drop` 真实断网、路由器自身地址白名单、切备成功自动回切、窗口内重启不再改写 scope、`AutoFailback` 失败分支实机验证 + `last_reason` 改写、出口页“维护结束但仍在备位”提示 六块已收口；Phase 6 未开始）
 - 最后更新：2026-12-08
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
-- 适用分支：`main`（已含 PR #7 `e66c6f1f`、PR #8 `0b7b2ab3`、PR #9 `61c3290e`、PR #10 `7888f7a6`、PR #11 `00fefbc3`、PR #12 `148852b7`、PR #13 `378fd1ca`、PR #14 `50d63307` 与文档 `ffa12d22`、`7d5d373b`、`0d159722`、PR #15 `5b1df51e`）
+- 适用分支：`main`（已含 PR #7 `e66c6f1f`、PR #8 `0b7b2ab3`、PR #9 `61c3290e`、PR #10 `7888f7a6`、PR #11 `00fefbc3`、PR #12 `148852b7`、PR #13 `378fd1ca`、PR #14 `50d63307` 与文档 `ffa12d22`、`7d5d373b`、`0d159722`、PR #15 `5b1df51e`、PR #16 `a419b8ac`）
 
 ## 当前状态（唯一状态入口）
 
@@ -238,3 +238,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-08 | `AutoFailback` 失败分支 220 实机验证：作业 `restarting` 后拆掉 `landscape-tun`（进程活着、`state=degraded`），`ready_egress` 失败 → `maintenance_end` 记 `maintenance_auto_failback_failed`、scope 保持 `standby_active`/sing-box、动作行仍 `success`、`downtime_ms=2521`；顺带发现 `last_reason` 仍停在 `kernel_upgrade`，新增 `set_scope_reason`（重读版本再 CAS）在失败与 `Keep` 分支改写 `last_reason`，复测 v 122→124 且值正确（Step 3.5.5） |
 | 2026-12-08 | PR #15 五项检查全 pass（rust-check 5m50s、config-cli-e2e 4m57s、c-format 18s、frontend-format 44s、rust-format 16s），`last_reason` 改写合并进 `main@5b1df51e`；220 运行同一份代码的 fast 构建 `2e7cdd66`，收尾态 `normal`/mihomo、官方内核 `5b6644c4…`、两张 drop map 0 元素 |
 | 2026-12-08 | 出口页补「维护结束但仍在备位」提示：`EgressScopes.vue` 按 `standby_active + maintenance=false + last_reason=maintenance_auto_failback_failed` 在 scope 行插 warning 提示（未回切目标 / 当前承载出口 / 事件 `detail.error` / `POST /scopes/{id}/failback`），事件行按结局判色；补齐 `maintenance_*`、`kernel_upgrade` 与对应 event 的中英文案（此前一律“其他事件 / 原始 key”）；1440/390 亮暗四张 + 常态对照两张实测，无横向溢出（PR #16） |
+| 2026-12-08 | PR #16 五项检查全 pass（rust-check 5m15s、config-cli-e2e 5m35s、c-format 21s、frontend-format 32s、rust-format 17s），提示块合并进 `main@a419b8ac`；渲染证据不复现瞬时态、不动 220：只读接口快照 + `vite preview` + Playwright 路由拦截，`gap-light/dark` 1440 与 390 四张 + `normal-light` 两张（`gapVisible=false`），`scrollWidth==innerWidth`；220 静态目录维持最新 dist，收尾态 `normal` / mihomo / `last_reason=manual_switch` / v125 |
