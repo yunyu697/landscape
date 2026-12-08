@@ -1,6 +1,6 @@
 # Landscape 应用接线与故障接管设计
 
-- 状态：v1.23（Phase 1/2/5 已实现；Phase 3 与 3.5 为“部分”，Phase 4 只读页已落地；Phase 6 未开始）
+- 状态：v1.24（Phase 1/2/5 已实现；Phase 3 与 3.5 为“部分”，Phase 4 只读页已落地；Phase 6 未开始）
 - 总进度：**[PROGRESS.md](PROGRESS.md)**（阶段状态、已完成条目、剩余项、最近流水只写那一页）
 - 最后更新：2026-12-08
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
@@ -248,3 +248,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-08 | 测完 `DELETE /api/v1/services/lan_ipv6/br-lan`，`br-lan` 回到仅 link-local、`allow_v6` 恢复单条全零表；220 收尾态 `normal` / mihomo active / sing-box standby / 两张 drop map 0 元素 / 内核为官方 `5b6644c4…` |
 | 2026-12-08 | 文档 v1.20：CI clippy 升 `--all-targets` 并入 `main@55cc76d3`；细节见 PROGRESS §2 |
 | 2026-12-08 | 文档 v1.23：发布失败回滚修复（`Model → ActiveModel` 只写显式列的陷阱，改逐列快照），新增 DB 级单测 3 条，220 换装 `38c81450` 并实测回滚到位；细节见 PROGRESS §2/§5、台账 DT-484 / DT-486 / WT-99 |
+| 2026-12-08 | 文档 v1.24：多 scope 断点 3 复核为「LAN 默认出口全局单例」，顺序改为先补数据面按 CIDR 的 TUN 目标集合；见 PROGRESS §3、台账 DT-487 |

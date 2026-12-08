@@ -26,7 +26,8 @@
 | 2026-12-08 | Phase 3.5 维护接管八块收口：`fallback_drop` 真实断网、路由器自身地址 v4/v6 白名单、切备成功自动回切、窗口内重启不再改写 scope、`AutoFailback` 失败分支 + `last_reason`、出口页提示 | 台账 GW-40～47 |
 | 2026-12-08 | v6 豁免端到端：数据面 S0–S4 A/B + 真实 `upload` 窗口控制面（`allow_v6` 写 `fd00:0:0:1::1`、ALLOW/DROP 双向命中） | 台账 GW-47 / DP-99 / DP-100 / DT-476 |
 | 2026-12-08 | CI 升为 workspace 级 `clippy --all-targets`，修 3 处测试 lint，PR #18 → `main@55cc76d3` | 台账 DT-483 / WT-98 |
-| 2026-12-08 | 多 scope 核查：判为**实施项**（三条断点：无建入口 / 全 LAN CIDR / `flow_id=0` 单槽），默认 scope 未受扰动 | 台账 DP-101 |
+| 2026-12-08 | 多 scope 核查：判为**实施项**（三条断点：无建入口 / 全 LAN CIDR / LAN 默认出口单例），默认 scope 未受扰动 | 台账 DP-101 / DT-487 |
+| 2026-12-08 | 多 scope 断点 3 复核：`flow_id` 唯一约束只是表象，真因是 `lan_only_default` 全局单例（`wan.rs:86` `find` 取唯一、`wiring.rs:1254` 主动清另一条）；多 scope 须先补数据面按 CIDR 的 TUN 目标集合 | 台账 DT-487；`scope-failover.md` §1.2 |
 | 2026-12-08 | 发布失败回滚修复：真因是 `Model → ActiveModel` 转换后只有显式赋值的列进 SET，回滚只写了 `updated_at` 却报成功；改逐列快照写回，事件 `restored` 记实际结果，220 实测切备 409 后行回到 `mihomo/normal/v1` | 台账 DT-484 / DT-486 |
 | 2026-12-08 | 补 DB 级单测基座（`sqlite::memory` + 逐列 DDL）：webserver 单测 75 passed，覆盖“整行回滚生效”与“零行必须报 false” | 本页 §5；台账 DT-486 |
 
@@ -34,7 +35,7 @@
 
 | # | 项 | 性质 | 下一步动作 |
 |---|---|---|---|
-| 1 | 多 scope 能力 | 实施项 | ①建 scope 入口（含 `422 E_SCOPE_OVERLAP`）②按 scope 收窄 CIDR ③`flow_id` 按 scope 分配；之后才跑矩阵；台账 DP-101 |
+| 1 | 多 scope 能力 | 实施项（Phase 3.6 级） | 顺序已修正：①数据面「按 CIDR 的 TUN 目标集合」（`lan_only_default` 现在是全局单例，`flow_id` 唯一约束只是它的投影）②建 scope 入口 + CIDR 配置（含 `422 E_SCOPE_OVERLAP`）③发布按 scope 收窄 match；三件齐了才跑矩阵。依据：`scope-failover.md` §1.2、台账 DP-101 / DT-487 |
 | 2 | `app_stop` / `app_uninstall` 接 quiesce | 缺口 | 与 Phase 3 主动探测一并排 |
 | 3 | 主动探测 / 每轮 `proxy_ready` | 缺口 | Phase 3 收尾项 |
 | 4 | Phase 4 事件“显示全部”/TUN 详情/拓扑 | 缺口 | UI 轮次 |

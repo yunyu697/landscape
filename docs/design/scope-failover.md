@@ -1,6 +1,6 @@
 # Scope 主备与故障接管设计
 
-- 状态：目标契约 v1.5（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复已实现；`group` / `device` 两档仅 schema 预留、代码未接，see §1.2；主动探测未实现）
+- 状态：目标契约 v1.6（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复已实现；`group` / `device` 两档仅 schema 预留、代码未接，且第 3 条断点是**数据面单例**而非槽位分配，see §1.2；主动探测未实现）
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[phase-2-system-flow.md](phase-2-system-flow.md)、[lifecycle-safety.md](lifecycle-safety.md)、[addressing-and-ipv6.md](addressing-and-ipv6.md)
 
 > 本文的三选项、自动接管、flapping、`both_down` 是目标设计；当前代码已实现手动切换、硬健康自动切备、`both_down` 直连兜底/主优先恢复、flapping 锁定与 `fallback_action=drop` 的真实打丢（eBPF 开关 map），主动探测仍未实现。实现边界以 [README.md](README.md) 的“当前状态”为准。
@@ -64,13 +64,15 @@ POST /api/v1/scopes/re-resolve
 
 | # | 断点 | 代码位置 |
 |---|---|---|
-| 1 | 建不出来：只由 `ensure_default_scope` 插 `default_lan`，`GET /scopes` 恒 `readonly:true`，无创建入口 | `wiring.rs` 907 / 2203 |
+| 1 | 建不出来：只由 `ensure_default_scope` 插 `default_lan`，`GET /scopes` 恒 `readonly:true`，无创建入口；`scope_ownership` 也没有“这个 scope 拥有哪些 LAN CIDR”的配置列 | `wiring.rs` 907 / 2203 |
 | 2 | match 不认 scope 边界：一律取 `get_ipv4_lan_cidrs()`（全 LAN），`match_summary()` 只抄 `scope_kind` | `wiring.rs` 1160 / 1041 |
-| 3 | `flow_id = 0` 单槽：app TUN 发布固定写 0，而 `system_flow.flow_id` 有唯一约束 | `wiring.rs` 1273 起 |
+| 3 | **LAN 默认出口是全局单例**：app TUN 的 LAN 承载走 `lan_only_default`，`lan_only_default_route()` 用 `find` 取唯一一条，发布新 TUN 时还会主动清掉另一条 TUN 的该标志；`flow_id=0` 唯一约束只是这个单例语义投影到 DB | `wiring.rs` 1216/1254；`landscape-core/src/route/wan.rs` 86/326 |
 
-220 实测（直插一条 `group` scope + `pending` flow）：`GET /scopes` 能列出两条；`POST /scopes/{id}/switch {"to":"standby"}` 回 **409 `E_SYSTEM_FLOW_PUBLISH_FAILED`**（`UNIQUE constraint failed: system_flow.flow_id`，撞第 3 条）；默认 scope 全程 `normal` / mihomo / v217 未扰动；删行后回到 1 scope + 1 flow。过程与台账见 [PROGRESS.md](PROGRESS.md) §3、DP-101、DT-484。
+第 3 条的复核结论（2026-12-08）：`system_flow.flow_id` 撞唯一约束只是表象，**给第二个 scope 分配 flow 1 不会换来第二条 LAN 承载路径**。多 scope 要真正可用，必须先补数据面的「按 CIDR 的 TUN 目标集合」能力（让 `rt4_lan_default_map` 能表达「这段 CIDR 走这个 TUN」），或让通用 flow 路径能解析 chain-0 的 TUN 目标（现在 `ensure_supported_target_chain` 明确拒绝）。这属于 Phase 3.6 级的实现，不是参数调整；诊断过程见台账 DT-487。
 
-因此多 scope 需要先补：建 scope 入口（含 `422 E_SCOPE_OVERLAP`）→ 按 scope 收窄 CIDR → `flow_id` 按 scope 分配（把 TUN 默认流从 0 槽解耦），之后才谈得上跑矩阵。
+220 实测（直插一条 `group` scope + `pending` flow）：`GET /scopes` 能列出两条；`POST /scopes/{id}/switch {"to":"standby"}` 回 **409 `E_SYSTEM_FLOW_PUBLISH_FAILED`**（`UNIQUE constraint failed: system_flow.flow_id`）；默认 scope 全程 `normal` / mihomo / v217 未扰动；删行后回到 1 scope + 1 flow。过程与台账见 [PROGRESS.md](PROGRESS.md) §3、DP-101、DT-484。
+
+因此多 scope 的正确顺序是：数据面「按 CIDR 的 TUN 目标」→ 建 scope 入口（含 CIDR 配置与 `422 E_SCOPE_OVERLAP`）→ 发布时按 scope 收窄 match → 最后才跑矩阵。
 
 
 ## 2. 角色模型
