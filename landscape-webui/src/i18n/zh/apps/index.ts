@@ -242,7 +242,7 @@ export default {
       "只监听本机回环，流量由 Landscape 的流量规则送进来。sing-box 不读 Clash 订阅，节点请用链接或导入 JSON。",
     tun_label: "开 TUN 网卡给局域网用",
     tun_note:
-      "建出应用 TUN（mihomo 为 landscape-tun，sing-box 为 landscape-tun2），不接管本机路由，因此不会影响远程管理连接。启动后会自动把它登记成一条出口链路，再去 scope 里设为出口，局域网设备才会真的走代理。",
+      "建出应用 TUN（按「应用名-tun」命名：mihomo 为 mihomo-tun，sing-box 为 singbox-tun），不接管本机路由，因此不会影响远程管理连接。启动后会自动把它登记成一条出口链路，再去 scope 里设为出口，局域网设备才会真的走代理。",
     auth_key: "授权 Key",
     auth_key_placeholder: "tskey-auth-…（留空则首次启用时给登录链接）",
     accept_routes: "接受对端子网路由",

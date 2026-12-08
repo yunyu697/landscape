@@ -22,6 +22,12 @@ pub const AI_GROUP: &str = "LAND-AI";
 pub const PROVIDER_NAME: &str = "landscape-sub";
 pub const MIXED_PORT: u16 = 7891;
 
+/// mihomo TUN 的网卡名。命名规则 `<应用>-tun`：与应用强关联、一眼可辨，
+/// 且必须在 15 字节以内（内核 `IFNAMSIZ`）。与
+/// `landscape_common::wan_link::MIHOMO_TUN_IFACE` 必须一致，由
+/// landscape-webserver 的单测跨 crate 核对。
+pub const MIHOMO_TUN_DEVICE: &str = "mihomo-tun";
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Layer {
     pub name: String,
@@ -429,9 +435,9 @@ pub fn compile_mihomo(profile: &MihomoProfile) -> CompileOutput {
         // `dns-hijack: any:53` 跟着 TUN 一起开：局域网设备的 DNS 会被流量规则
         // 一起导进来，内核侧如果没人应答，这些查询会被当成普通流量送回网关，
         // 绕一圈后超时。实测症状是「IP 能通、域名全挂」。
-        yaml.push_str(
-            "tun:\n  enable: true\n  stack: gvisor\n  device: landscape-tun\n  auto-route: false\n  auto-detect-interface: false\n  dns-hijack:\n    - any:53\n",
-        );
+        yaml.push_str(&format!(
+            "tun:\n  enable: true\n  stack: gvisor\n  device: {MIHOMO_TUN_DEVICE}\n  auto-route: false\n  auto-detect-interface: false\n  dns-hijack:\n    - any:53\n",
+        ));
         // DNS 只做「接管 + 转发」，不做「自己递归」：
         // 客户端在 TUN 里的 53 查询被 mihomo 接住后，原样转给 Landscape 自己的
         // 53（127.0.0.1:53）。这样解析结果、缓存、面板上的 DNS 记录全部仍然
@@ -660,7 +666,7 @@ mod tests {
         let p = MihomoProfile { tun_enabled: true, ..profile_with_provider() };
         let out = compile_mihomo(&p);
         assert!(out.yaml.contains("tun:\n  enable: true"));
-        assert!(out.yaml.contains("device: landscape-tun"));
+        assert!(out.yaml.contains("device: mihomo-tun"));
         // auto-route 会让内核接管整机路由，远程连接会一起被劫走，必须保持关闭。
         assert!(out.yaml.contains("auto-route: false"));
     }

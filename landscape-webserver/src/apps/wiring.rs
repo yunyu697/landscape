@@ -798,7 +798,15 @@ async fn sync_transparent_app(
 
     let running = status["active"].as_bool().unwrap_or(false);
     let listening = status["listening"].as_bool().unwrap_or(false);
-    let iface = get_iface_by_name(app.iface).await;
+    // 应用配置还没按新命名重生成时，网卡仍是 `landscape-tun*`：这时必须继续认，
+    // 否则升级瞬间两个出口都被判 degraded，默认 scope 会掉进 both_down。
+    let iface = match get_iface_by_name(app.iface).await {
+        Some(iface) => Some(iface),
+        None => match legacy_app_tun_iface(app.key) {
+            Some(legacy) => get_iface_by_name(legacy).await,
+            None => None,
+        },
+    };
     let tun_present = iface.is_some();
     let state = if running && tun_present {
         "active"
@@ -1028,6 +1036,22 @@ fn keeps_published_lan_default(
         && target_egress == Some(wiring_id)
 }
 
+/// 非默认 scope 的「已发布」形态：`state=active`，没有 flow（`flow_id` /
+/// `flow_config_id` 都是 NULL），出口指向本接线。这类 scope 靠 `scope_cidr`
+/// 的 LPM 表分流，健康刷新同样不能把它打回 `pending`。
+fn keeps_published_scope_redirect(
+    state: &str,
+    flow_id: Option<i32>,
+    flow_config_id: Option<&str>,
+    target_egress: Option<&str>,
+    wiring_id: &str,
+) -> bool {
+    state == "active"
+        && flow_id.is_none()
+        && flow_config_id.is_none()
+        && target_egress == Some(wiring_id)
+}
+
 async fn sync_system_flow(
     db: &DatabaseConnection,
     scope_id: &str,
@@ -1046,6 +1070,12 @@ async fn sync_system_flow(
     // pending: that would clear the LAN default on the next restart and
     // silently send LAN traffic back to the physical WAN.
     if keeps_published_lan_default(
+        &flow.state,
+        flow.flow_id,
+        flow.flow_config_id.as_deref(),
+        flow.target_egress.as_deref(),
+        wiring_id,
+    ) || keeps_published_scope_redirect(
         &flow.state,
         flow.flow_id,
         flow.flow_config_id.as_deref(),
@@ -1191,6 +1221,98 @@ async fn mixed_proxy_ready(port: i32) -> bool {
         .unwrap_or(false)
 }
 
+/// 这个 scope 的发布该走哪条路径。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PublishMode {
+    /// 默认 scope + app TUN：flow 0 + `lan_only_default`。
+    LanDefaultRedirect,
+    /// 默认 scope + 普通链路：通用 flow（带 egress slot）。
+    FlowMatch,
+    /// 非默认 scope：不造 flow，靠 `rt4_lan_scope_map` 按源 CIDR 分流。
+    LanScopeRedirect,
+}
+
+/// 发布路径的纯判定。默认 scope 只有「app TUN + chain 0」和「普通链路」两条
+/// 合法路径；非默认 scope 一律走按源 CIDR 的 LPM 分流，因为它拿不到 flow 0
+/// （那是默认出口的全局单例），也不该碰通用 slot 路径（app TUN 没有 egress 链）。
+fn publish_mode(
+    scope_kind: &str,
+    app_id: &str,
+    iface_name: &str,
+    link_chain_id: u16,
+) -> Result<PublishMode, String> {
+    let is_app_tun = app_id == MIHOMO_APP || app_id == SINGBOX_APP;
+    if scope_kind == "default_lan" {
+        if is_app_tun && link_chain_id == 0 {
+            return Ok(PublishMode::LanDefaultRedirect);
+        }
+        if link_chain_id == 0 {
+            ensure_supported_target_chain(link_chain_id, iface_name)?;
+        }
+        return Ok(PublishMode::FlowMatch);
+    }
+    if is_app_tun {
+        return Ok(PublishMode::LanScopeRedirect);
+    }
+    Err(format!(
+        "{UNSUPPORTED_TARGET_PREFIX}: scope egress app `{app_id}` is not an app TUN; only the default scope may publish a physical link"
+    ))
+}
+
+/// 发布时该用的 match：默认 scope 是整张 LAN，其余 scope 只匹配自己的成员。
+/// 拿全 LAN 的 match 去编译第二个 scope 等于把整张 LAN 拽到它的出口上。
+async fn scope_publish_cidrs(
+    state: &LandscapeApp,
+    db: &DatabaseConnection,
+    scope: &ScopeModel,
+) -> Result<Vec<(Ipv4Addr, u8)>, String> {
+    if scope.scope_kind == "default_lan" {
+        let cidrs = state.route_service.get_ipv4_lan_cidrs().await;
+        if cidrs.is_empty() {
+            return Err(
+                "no IPv4 LAN CIDR is registered; refusing to compile an empty match".to_string()
+            );
+        }
+        return Ok(cidrs);
+    }
+    let members = ScopeCidrEntity::find()
+        .filter(ScopeCidrColumn::ScopeId.eq(scope.scope_id.clone()))
+        .all(db)
+        .await
+        .map_err(|e| e.to_string())?;
+    if members.is_empty() {
+        return Err(format!(
+            "scope {} has no member CIDR; refusing to publish an empty match",
+            scope.scope_id
+        ));
+    }
+    let mut cidrs = Vec::with_capacity(members.len());
+    for row in members {
+        let (addr, prefixlen) = parse_scope_cidr(&row.cidr)
+            .map_err(|e| format!("scope {} has an invalid member CIDR: {e}", scope.scope_id))?;
+        cidrs.push((addr, prefixlen));
+    }
+    Ok(cidrs)
+}
+
+/// mihomo TUN 只有在「配置里有节点」且「至少一个节点延迟可用、或 mixed 口真能
+/// CONNECT」时才能承载 LAN 流量，否则整段流量会被送进死 TUN。
+async fn ensure_proxy_can_carry_lan(app_id: &str, mixed_port: i32) -> Result<(), String> {
+    if app_id != MIHOMO_APP {
+        return Ok(());
+    }
+    let health = crate::apps::insight::snapshot(AppId::Mihomo).await;
+    let has_alive_node = health["nodes"]
+        .as_array()
+        .is_some_and(|nodes| nodes.iter().any(|n| n["alive"].as_bool() == Some(true)));
+    let mixed_ok = mixed_proxy_ready(mixed_port).await;
+    if !health["proxy_ready"].as_bool().unwrap_or(false) || (!has_alive_node && !mixed_ok) {
+        return Err("mihomo has no reachable proxy node; publishing would blackhole LAN traffic"
+            .to_string());
+    }
+    Ok(())
+}
+
 /// Compile the scope's current active egress into a real `flow_configs` row
 /// and publish it through `FlowRuleService`. The caller holds
 /// `SCOPE_PUBLISH_LOCK`: scope switching updates `scope_ownership` and then
@@ -1224,32 +1346,17 @@ async fn publish_active_scope_locked(
     if wiring.state != "active" {
         return Err(format!("active egress {target} is {}, not active", wiring.state));
     }
-    if wiring.app_id == MIHOMO_APP {
-        let health = crate::apps::insight::snapshot(AppId::Mihomo).await;
-        // `proxy_ready` only means the config has node entries. For publishing a
-        // LAN default route we need at least one node that actually passed its
-        // delay test, otherwise every LAN packet would be sent into a dead TUN.
-        let has_alive_node = health["nodes"]
-            .as_array()
-            .is_some_and(|nodes| nodes.iter().any(|n| n["alive"].as_bool() == Some(true)));
-        // `alive` is the last cached delay-test result and can be stale after a
-        // controller restart. A real CONNECT through the mixed port is the
-        // authoritative check before we point the LAN default at this TUN.
-        let mixed_ok = mixed_proxy_ready(wiring.mixed_port).await;
-        if !health["proxy_ready"].as_bool().unwrap_or(false) || (!has_alive_node && !mixed_ok) {
-            return Err(
-                "mihomo has no reachable proxy node; publishing would blackhole LAN traffic"
-                    .to_string(),
-            );
-        }
-    }
+    // `proxy_ready` only means the config has node entries. For publishing a
+    // default route we need at least one node that actually passed its delay
+    // test, otherwise every LAN packet would be sent into a dead TUN.
+    ensure_proxy_can_carry_lan(&wiring.app_id, wiring.mixed_port).await?;
 
     let link_id = uuid::Uuid::parse_str(&wiring.link_id)
         .map_err(|e| format!("wiring link_id is not a uuid: {e}"))?;
     let routes = state.route_service.get_all_ipv4_wan_routes().await;
     let Some(route) = routes.get(&RouteOwner::Link(link_id)) else {
         return Err(format!(
-            "app egress route {} ({}) is not registered in the dataplane",
+            "app egress route {} ({}) is not registered in the dataplane; app TUNs must be named `{MIHOMO_TUN_IFACE}` (mihomo) / `{SINGBOX_TUN_IFACE}` (sing-box) and have TUN enabled",
             wiring.iface_name, wiring.link_id
         ));
     };
@@ -1257,20 +1364,13 @@ async fn publish_active_scope_locked(
     // use a generic WAN egress slot, but they *can* own flow 0 (the default LAN
     // egress) through `lan_only_default`, which never touches the kernel
     // default route. Every other chain-0 target is still unsupported.
-    let is_tun_default =
-        (wiring.app_id == MIHOMO_APP || wiring.app_id == SINGBOX_APP) && route.link_chain_id == 0;
-    if route.link_chain_id == 0 && !is_tun_default {
-        ensure_supported_target_chain(route.link_chain_id, &wiring.iface_name)?;
-    }
+    let mode =
+        publish_mode(&scope.scope_kind, &wiring.app_id, &wiring.iface_name, route.link_chain_id)?;
 
-    let cidrs = state.route_service.get_ipv4_lan_cidrs().await;
-    if cidrs.is_empty() {
-        return Err(
-            "no IPv4 LAN CIDR is registered; refusing to compile an empty match".to_string()
-        );
-    }
+    // match 按 scope 收窄：默认 scope 是全 LAN，其余 scope 只是自己的成员前缀。
+    let cidrs = scope_publish_cidrs(state, &db, &scope).await?;
     reject_wan_overlap(state, &cidrs).await?;
-    tracing::info!(scope_id = %scope_id, ?cidrs, "publishing SystemFlow after CIDR guard");
+    tracing::info!(scope_id = %scope_id, ?cidrs, ?mode, "publishing SystemFlow after CIDR guard");
 
     let system_flow = SystemFlowEntity::find()
         .filter(SystemFlowColumn::ScopeId.eq(scope_id.to_string()))
@@ -1290,7 +1390,84 @@ async fn publish_active_scope_locked(
     let hash = match_hash(&summary);
     let next_revision = system_flow.compiled_revision.saturating_add(1);
 
-    if is_tun_default {
+    if mode == PublishMode::LanScopeRedirect {
+        // 非默认 scope 不造 flow：数据面已经按源 CIDR 查 `rt4_lan_scope_map`。
+        // 造一条覆盖全 LAN 的 flow 会遮蔽 flow 0 的默认出口；只覆盖自己那段
+        // 又和 LPM 表争同一段流量（`flow_match_map` 命中会让包走通用 slot，
+        // 而 app TUN 没有 egress 链）。所以这里只推进指针与 match 摘要，再把
+        // map 整表重灌一次：数据面先动、DB 指针后动，失败时下次发布重来即可。
+        let (entries, members) = rebuild_lan_scope_map(state).await?;
+        if entries < members {
+            tracing::warn!(
+                scope_id = %scope_id,
+                entries,
+                members,
+                "scope publish: egress route missing for some members"
+            );
+        }
+        let _ = SystemFlowActive {
+            system_flow_id: sea_orm::Set(system_flow.system_flow_id.clone()),
+            flow_id: sea_orm::Set(None),
+            flow_config_id: sea_orm::Set(None),
+            target_egress: sea_orm::Set(Some(wiring.wiring_id.clone())),
+            match_summary_json: sea_orm::Set(summary.clone()),
+            match_hash: sea_orm::Set(hash),
+            compiled_revision: sea_orm::Set(next_revision),
+            state: sea_orm::Set("active".to_string()),
+            last_compiled_at: sea_orm::Set(Some(now_secs())),
+            last_error: sea_orm::Set(None),
+            updated_at: sea_orm::Set(now_secs()),
+            ..Default::default()
+        }
+        .update(&db)
+        .await
+        .map_err(|e| format!("system_flow update failed: {e}"))?;
+
+        // 若这个 scope 曾经误发过一条 flow，现在必须删掉：它仍留在
+        // `flow_match_map` 里，会继续抢同一段流量。
+        if let Some(old) = old_flow
+            && let Err(e) = state.managed.flow_rule_service.delete_flow_cascade(old.id).await
+        {
+            tracing::warn!(error = %e, "failed to delete stale flow for scope redirect");
+        }
+
+        let _ = EventActive {
+            event_id: sea_orm::Set(uuid::Uuid::new_v4().to_string()),
+            scope_id: sea_orm::Set(scope_id.to_string()),
+            event_type: sea_orm::Set("system_flow_publish".to_string()),
+            from_egress: sea_orm::Set(system_flow.target_egress.clone()),
+            to_egress: sea_orm::Set(Some(wiring.wiring_id.clone())),
+            reason: sea_orm::Set("system_flow_publish".to_string()),
+            actor: sea_orm::Set("system".to_string()),
+            result: sea_orm::Set("success".to_string()),
+            occurred_at: sea_orm::Set(now_secs()),
+            completed_at: sea_orm::Set(Some(now_secs())),
+            detail_json: sea_orm::Set(json!({
+                "flow_id": Value::Null,
+                "flow_config_id": Value::Null,
+                "compiled_revision": next_revision,
+                "mode": "lan_scope_redirect",
+                "map_entries": entries,
+            })),
+            ..Default::default()
+        }
+        .insert(&db)
+        .await
+        .map_err(|e| tracing::warn!("failed to write system_flow_publish event: {e}"));
+
+        return Ok(json!({
+            "scope_id": scope_id,
+            "flow_id": Value::Null,
+            "flow_config_id": Value::Null,
+            "compiled_revision": next_revision,
+            "target_egress": wiring.wiring_id,
+            "ipv4_cidrs": summary["ipv4_cidrs"],
+            "mode": "lan_scope_redirect",
+            "map_entries": entries,
+        }));
+    }
+
+    if mode == PublishMode::LanDefaultRedirect {
         // App TUNs cannot go through the generic WAN slot path. Make the TUN
         // the default LAN egress instead: flow 0 carries every LAN packet,
         // `lan_only_default` keeps it out of the kernel default-route set, so
@@ -1910,27 +2087,36 @@ async fn preview_system_flow(
         conflict("E_SYSTEM_FLOW_PUBLISH_FAILED", &format!("wiring link_id is not a uuid: {e}"))
     })?;
 
-    let cidrs = state.route_service.get_ipv4_lan_cidrs().await;
-    if cidrs.is_empty() {
-        return Err(conflict(
-            "E_SYSTEM_FLOW_PUBLISH_FAILED",
-            "no IPv4 LAN CIDR is registered; refusing to compile an empty match",
-        ));
-    }
+    let cidrs = scope_publish_cidrs(&state, &db, &scope).await.map_err(|e| {
+        let code = if e.contains("no member CIDR") {
+            "E_SCOPE_CIDR_INVALID"
+        } else {
+            "E_SYSTEM_FLOW_PUBLISH_FAILED"
+        };
+        conflict(code, &e)
+    })?;
     reject_wan_overlap(&state, &cidrs)
         .await
         .map_err(|e| conflict("E_MANAGEMENT_CIDR_OVERLAP", &e))?;
 
     let routes = state.route_service.get_all_ipv4_wan_routes().await;
-    let is_tun_default = wiring.app_id == MIHOMO_APP || wiring.app_id == SINGBOX_APP;
     let (target_chain_id, publishable, reason, mode) = match routes.get(&RouteOwner::Link(link_id))
     {
-        Some(route) if is_tun_default && route.link_chain_id == 0 => {
-            (Some(route.link_chain_id), true, Value::Null, "lan_default_redirect")
-        }
-        Some(route) => match ensure_supported_target_chain(route.link_chain_id, &wiring.iface_name)
-        {
-            Ok(()) => (Some(route.link_chain_id), true, Value::Null, "flow_match"),
+        Some(route) => match publish_mode(
+            &scope.scope_kind,
+            &wiring.app_id,
+            &wiring.iface_name,
+            route.link_chain_id,
+        ) {
+            Ok(PublishMode::LanDefaultRedirect) => {
+                (Some(route.link_chain_id), true, Value::Null, "lan_default_redirect")
+            }
+            Ok(PublishMode::LanScopeRedirect) => {
+                (Some(route.link_chain_id), true, Value::Null, "lan_scope_redirect")
+            }
+            Ok(PublishMode::FlowMatch) => {
+                (Some(route.link_chain_id), true, Value::Null, "flow_match")
+            }
             Err(e) => (Some(route.link_chain_id), false, Value::String(e), "unsupported"),
         },
         None => (
@@ -2149,6 +2335,10 @@ fn scope_json(
         "scope_id": scope.scope_id,
         "scope_kind": scope.scope_kind,
         "scope_ref": scope.scope_ref,
+        // 这一列在 `scope_ownership` 上不存在：`readonly` 是 `system_flow` 表的
+        // 冻结常量（`CHECK (readonly = 1)`）。scope 能不能写由种类决定：
+        // `default_lan` 由启动回填创建，改成员/删除一律拒写；其余 scope 可写。
+        "readonly": scope.scope_kind == "default_lan",
         "ipv4_cidrs": cidrs,
         "preferred_primary": scope.preferred_primary_egress,
         "standby": scope.standby_egress,
@@ -2350,7 +2540,10 @@ async fn list_scopes(
             scope_json(s, flow, &cidrs)
         })
         .collect();
-    Ok(Json(json!({ "items": items, "readonly": true, "membership": "source_cidr" })))
+    // 写接口自 Phase 3.6 起已存在（建 scope / 改成员 / 删 scope），所以这里
+    // 不再声称整个集合只读；每个 item 自带 `readonly`，只有 `default_lan`
+    // 那行是真正的只读。
+    Ok(Json(json!({ "items": items, "readonly": false, "membership": "source_cidr" })))
 }
 
 #[utoipa::path(
@@ -2487,10 +2680,15 @@ async fn list_legacy_flows(State(_state): State<LandscapeApp>) -> ApiResult<Json
             )
         })?;
     let tun = MIHOMO_TUN_IFACE;
+    let tun_legacy = landscape_common::wan_link::MIHOMO_TUN_IFACE_LEGACY;
     let link = MIHOMO_TUN_LINK_ID.to_string();
     let items: Vec<Value> = flows
         .into_iter()
-        .filter(|f| value_mentions(&f.packet_handle_iface_name, tun, &link))
+        .filter(|f| {
+            // 旧 flow 可能写旧名也可能写新名，两个都要认，否则升级后诊断会漏。
+            value_mentions(&f.packet_handle_iface_name, tun, &link)
+                || value_mentions(&f.packet_handle_iface_name, tun_legacy, &link)
+        })
         .map(|f| {
             json!({
                 "flow_id": f.flow_id,
@@ -3820,9 +4018,36 @@ async fn validate_scope_cidrs(
     Ok(parsed)
 }
 
-/// scope 的出口必须是已登记的 app TUN 接线：普通链路要用 slot 路径，
-/// 而 scope 表只负责「把源地址送到哪个接口」，两者不能混。
-async fn ensure_scope_egress(db: &DatabaseConnection, wiring_id: &str) -> Result<(), ApiError> {
+/// 应用 TUN 的网卡名是固定契约，命名规则 `<应用>-tun`：mihomo 生成的配置强制
+/// `device: mihomo-tun`，sing-box 强制 `interface_name: singbox-tun`。这样人
+/// 一眼就能看出网卡属于哪个应用（旧名 `landscape-tun`/`landscape-tun2` 只差
+/// 一个序号，认不出来）。识别出口时靠它做一次核对，
+/// 但**路由归属只按 link_id**（网卡名不能当身份：TUN 每次重启都会重建、ifindex 递增）。
+fn expected_app_tun_iface(app_id: &str) -> Option<&'static str> {
+    match app_id {
+        MIHOMO_APP => Some(MIHOMO_TUN_IFACE),
+        SINGBOX_APP => Some(SINGBOX_TUN_IFACE),
+        _ => None,
+    }
+}
+
+/// 升级前的旧网卡名，只用于过渡期识别（新配置一律写新名字）。
+fn legacy_app_tun_iface(app_id: &str) -> Option<&'static str> {
+    match app_id {
+        MIHOMO_APP => Some(landscape_common::wan_link::MIHOMO_TUN_IFACE_LEGACY),
+        SINGBOX_APP => Some(landscape_common::wan_link::SINGBOX_TUN_IFACE_LEGACY),
+        _ => None,
+    }
+}
+
+/// scope 的出口必须是已登记、且真的存在于数据面的 app TUN：普通链路要用 slot
+/// 路径，而 scope 表只负责「把源地址送到哪个接口」，两者不能混。名字对不上或
+/// 路由没登记时直接拒绝——否则成员会被静默跳过，客户端悄悄回落默认出口。
+async fn ensure_scope_egress(
+    state: &LandscapeApp,
+    db: &DatabaseConnection,
+    wiring_id: &str,
+) -> Result<(), ApiError> {
     let wiring = WiringEntity::find_by_id(wiring_id.to_string())
         .one(db)
         .await
@@ -3837,20 +4062,56 @@ async fn ensure_scope_egress(db: &DatabaseConnection, wiring_id: &str) -> Result
                 json!({"wiring_id": wiring_id}),
             )
         })?;
-    if wiring.app_id != MIHOMO_APP && wiring.app_id != SINGBOX_APP {
+    let Some(expected_iface) = expected_app_tun_iface(&wiring.app_id) else {
         return Err(api_error(
             E_SCOPE_EGRESS_UNSUPPORTED,
             StatusCode::UNPROCESSABLE_ENTITY,
             format!("egress `{}` is not an app TUN", wiring.app_id),
             json!({"wiring_id": wiring_id, "app_id": wiring.app_id}),
         ));
-    }
+    };
     if wiring.state != "active" {
         return Err(api_error(
             E_SCOPE_EGRESS_UNSUPPORTED,
             StatusCode::UNPROCESSABLE_ENTITY,
             format!("egress `{wiring_id}` is {}, not active", wiring.state),
             json!({"wiring_id": wiring_id, "state": wiring.state}),
+        ));
+    }
+    // 网卡名偏离命名规则 ⇒ 这份接线指的不是应用 TUN（或被用户改成了别的名字），
+    // 按 link_id 查路由必然落空，成员会被静默跳过。
+    if wiring.iface_name != expected_iface {
+        return Err(api_error(
+            E_SCOPE_EGRESS_UNSUPPORTED,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!(
+                "egress iface `{}` is not `{expected_iface}`; app TUNs must follow the landscape naming rule (`{MIHOMO_TUN_IFACE}` for mihomo, `{SINGBOX_TUN_IFACE}` for sing-box)",
+                wiring.iface_name
+            ),
+            json!({
+                "wiring_id": wiring_id,
+                "iface_name": wiring.iface_name,
+                "expected_iface": expected_iface,
+            }),
+        ));
+    }
+    let link_id = uuid::Uuid::parse_str(&wiring.link_id).map_err(|e| {
+        api_error(
+            "E_DB",
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("wiring link_id is not a uuid: {e}"),
+            Value::Null,
+        )
+    })?;
+    if state.route_service.get_ipv4_wan_route(&RouteOwner::Link(link_id)).await.is_none() {
+        return Err(api_error(
+            E_SCOPE_EGRESS_UNSUPPORTED,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!(
+                "app TUN `{}` is not registered in the dataplane; make sure the app has TUN enabled and the iface is still named `{expected_iface}`",
+                wiring.iface_name
+            ),
+            json!({"wiring_id": wiring_id, "iface_name": wiring.iface_name}),
         ));
     }
     Ok(())
@@ -3946,13 +4207,19 @@ async fn create_scope(
     let parsed = validate_scope_cidrs(&state, &db, &body.cidrs, None).await?;
     let active_egress = match body.active_egress.as_deref() {
         Some(w) => {
-            ensure_scope_egress(&db, w).await?;
+            ensure_scope_egress(&state, &db, w).await?;
             Some(w.to_string())
         }
         None => None,
     };
     let now = now_secs();
     let scope_id = uuid::Uuid::new_v4().to_string();
+    // scope 行、成员、`system_flow` 影子行必须一起落地：分开写会留下
+    // 「scope 建好了、影子行没建」的半成品（实测踩到过：`system_flow` 表上有
+    // `CHECK (readonly = 1)`，写 0 直接 500，scope 和成员却已经提交）。
+    let txn = db.begin().await.map_err(|e| {
+        api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+    })?;
     let scope = ScopeActive {
         scope_id: sea_orm::Set(scope_id.clone()),
         scope_kind: sea_orm::Set(body.scope_kind.clone()),
@@ -3971,7 +4238,7 @@ async fn create_scope(
         updated_at: sea_orm::Set(now),
         ..Default::default()
     };
-    scope.insert(&db).await.map_err(|e| {
+    scope.insert(&txn).await.map_err(|e| {
         api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
     })?;
     for (cidr, (_, prefixlen)) in &parsed {
@@ -3981,12 +4248,45 @@ async fn create_scope(
             prefixlen: sea_orm::Set(*prefixlen as i32),
             created_at: sea_orm::Set(now),
         }
-        .insert(&db)
+        .insert(&txn)
         .await
         .map_err(|e| {
             api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
         })?;
     }
+    // 新 scope 必须有 `system_flow` 影子行：发布、健康刷新、删除守卫都按
+    // scope_id 找它。默认 scope 那行走启动回填，这里补非默认 scope 的那条。
+    // `flow_id` / `flow_config_id` 留空——非默认 scope 的发布形态是
+    // 「不占 flow、按源 CIDR 分流」，见 `publish_mode`。
+    // `readonly` 在这张表上是冻结常量（`CHECK (readonly = 1)`），scope 是否
+    // 可写由 API 按 `scope_kind` 说出来，不靠这一列。
+    let prefixes: Vec<(Ipv4Addr, u8)> = parsed.iter().map(|(_, p)| *p).collect();
+    let summary = match_summary(&body.scope_kind, &prefixes);
+    let hash = match_hash(&summary);
+    SystemFlowActive {
+        system_flow_id: sea_orm::Set(uuid::Uuid::new_v4().to_string()),
+        flow_id: sea_orm::Set(None),
+        flow_config_id: sea_orm::Set(None),
+        scope_id: sea_orm::Set(scope_id.clone()),
+        target_egress: sea_orm::Set(active_egress.clone()),
+        fallback_action: sea_orm::Set("direct".to_string()),
+        match_summary_json: sea_orm::Set(summary),
+        match_hash: sea_orm::Set(hash),
+        compiled_revision: sea_orm::Set(0),
+        state: sea_orm::Set("pending".to_string()),
+        readonly: sea_orm::Set(1),
+        created_at: sea_orm::Set(now),
+        updated_at: sea_orm::Set(now),
+        ..Default::default()
+    }
+    .insert(&txn)
+    .await
+    .map_err(|e| {
+        api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+    })?;
+    txn.commit().await.map_err(|e| {
+        api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+    })?;
     let (applied, members) = rebuild_lan_scope_map(&state)
         .await
         .map_err(|e| api_error("E_SCOPE_MAP", StatusCode::INTERNAL_SERVER_ERROR, e, Value::Null))?;
@@ -4087,6 +4387,29 @@ async fn set_scope_cidrs(
     if applied < members {
         tracing::warn!(applied, members, "scope members not fully applied: egress route missing");
     }
+    // 成员换了，match 摘要也要跟着换：摘要就是发布契约里的「这个 scope 匹配谁」，
+    // 留着旧前缀等于让审计看到一个已经不存在的匹配。
+    let prefixes: Vec<(Ipv4Addr, u8)> = parsed.iter().map(|(_, p)| *p).collect();
+    let summary = match_summary(&scope.scope_kind, &prefixes);
+    let hash = match_hash(&summary);
+    if let Some(flow) = SystemFlowEntity::find()
+        .filter(SystemFlowColumn::ScopeId.eq(scope_id.clone()))
+        .one(&db)
+        .await
+        .map_err(|e| {
+            api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+        })?
+    {
+        let _ = SystemFlowActive {
+            system_flow_id: sea_orm::Set(flow.system_flow_id),
+            match_summary_json: sea_orm::Set(summary),
+            match_hash: sea_orm::Set(hash),
+            updated_at: sea_orm::Set(now_secs()),
+            ..Default::default()
+        }
+        .update(&db)
+        .await;
+    }
     Ok(Json(json!({
         "scope_id": scope_id,
         "ipv4_cidrs": parsed.iter().map(|(c, _)| c.clone()).collect::<Vec<_>>(),
@@ -4133,11 +4456,15 @@ async fn delete_scope(
         .map_err(|e| {
             api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
         })?;
+    // 只有「真 flow」必须先把出口回滚掉（它会被别的 scope / 物理链路共享）。
+    // 非默认 scope 的 `lan_scope_redirect` 没有 `flow_configs`，它只占自己这段
+    // 前缀；删 scope 时下面的 system_flow + scope_cidr 删除与整表重灌就是它
+    // 天然的回滚路径——若也挡，会留下删不掉的 redirect scope（没有回滚 API）。
     if flows.iter().any(|f| f.flow_config_id.is_some()) {
         return Err(api_error(
             E_SCOPE_HAS_ACTIVE_FLOW,
             StatusCode::CONFLICT,
-            "scope still owns a published flow; roll it back before deleting",
+            "scope still owns a published egress; roll it back before deleting",
             json!({"scope_id": scope_id}),
         ));
     }
@@ -4235,13 +4562,80 @@ mod tests {
     fn legacy_flow_detects_tun_name_and_link_id() {
         let by_name = json!([
             { "target": { "t": "interface", "name": "eth0" }, "weight": 1 },
-            { "target": { "t": "interface", "name": "landscape-tun" }, "weight": 2 }
+            { "target": { "t": "interface", "name": "mihomo-tun" }, "weight": 2 }
         ]);
         assert!(value_mentions(&by_name, MIHOMO_TUN_IFACE, &MIHOMO_TUN_LINK_ID.to_string()));
+        // 升级前写下的旧名同样必须被诊断认出。
+        let by_legacy = json!([
+            { "target": { "t": "interface", "name": "landscape-tun" }, "weight": 1 }
+        ]);
+        assert!(value_mentions(
+            &by_legacy,
+            landscape_common::wan_link::MIHOMO_TUN_IFACE_LEGACY,
+            &MIHOMO_TUN_LINK_ID.to_string()
+        ));
+        assert!(!value_mentions(&by_legacy, MIHOMO_TUN_IFACE, &MIHOMO_TUN_LINK_ID.to_string()));
 
         let by_id =
             json!({ "target": { "t": "interface", "link_id": MIHOMO_TUN_LINK_ID.to_string() } });
         assert!(value_mentions(&by_id, MIHOMO_TUN_IFACE, &MIHOMO_TUN_LINK_ID.to_string()));
+    }
+
+    #[test]
+    fn app_tun_iface_names_are_fixed() {
+        // 识别应用 TUN 只按 app_id 取固定名字；路由归属仍按 link_id。
+        // 识别应用 TUN 只按 app_id 取固定名字；路由归属仍按 link_id。
+        assert_eq!(expected_app_tun_iface(MIHOMO_APP), Some("mihomo-tun"));
+        assert_eq!(expected_app_tun_iface(SINGBOX_APP), Some("singbox-tun"));
+        // 跨 crate：配置生成侧写出的设备名必须和这里的识别名一致。
+        assert_eq!(MIHOMO_TUN_IFACE, landscape_apps::compile::MIHOMO_TUN_DEVICE);
+        assert_eq!(SINGBOX_TUN_IFACE, landscape_apps::singbox::SB_TUN_IFACE);
+        assert_eq!(expected_app_tun_iface("ens18"), None);
+        assert_ne!(MIHOMO_TUN_LINK_ID, SINGBOX_TUN_LINK_ID);
+    }
+
+    #[test]
+    fn scope_redirect_survives_app_health_sync() {
+        let wiring = "wiring-sb";
+        assert!(keeps_published_scope_redirect("active", None, None, Some(wiring), wiring));
+        // 回填出来的影子行是 pending，必须允许被拉回 pending（等于无操作）。
+        assert!(!keeps_published_scope_redirect("pending", None, None, Some(wiring), wiring));
+        // 有 flow 的行不是 scope 分流形态；出口不同也不是。
+        assert!(!keeps_published_scope_redirect("active", Some(0), None, Some(wiring), wiring));
+        assert!(!keeps_published_scope_redirect(
+            "active",
+            None,
+            None,
+            Some("other-wiring"),
+            wiring
+        ));
+    }
+
+    #[test]
+    fn publish_mode_narrows_non_default_scopes() {
+        // 默认 scope + app TUN → flow 0；默认 scope + 物理链路 → 通用 flow。
+        assert_eq!(
+            publish_mode("default_lan", MIHOMO_APP, "tun", 0).unwrap(),
+            PublishMode::LanDefaultRedirect
+        );
+        assert_eq!(
+            publish_mode("default_lan", "ens18", "ens18", 3).unwrap(),
+            PublishMode::FlowMatch
+        );
+        // 非默认 scope 一律走按源 CIDR 的 LPM 分流，绝不占 flow 0。
+        assert_eq!(
+            publish_mode("group", SINGBOX_APP, "singbox-tun", 0).unwrap(),
+            PublishMode::LanScopeRedirect
+        );
+        assert_eq!(
+            publish_mode("device", MIHOMO_APP, "mihomo-tun", 0).unwrap(),
+            PublishMode::LanScopeRedirect
+        );
+        // 非 app TUN 的出口不能当 scope 出口；默认 scope 的 chain-0 非 TUN 也不行。
+        let err = publish_mode("group", "ens18", "ens18", 3).unwrap_err();
+        assert_eq!(publish_error_code(&err), "E_SYSTEM_FLOW_UNSUPPORTED_TARGET");
+        let err = publish_mode("default_lan", "ens18", "ens18", 0).unwrap_err();
+        assert_eq!(publish_error_code(&err), "E_SYSTEM_FLOW_UNSUPPORTED_TARGET");
     }
 
     #[test]

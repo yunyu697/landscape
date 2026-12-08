@@ -22,15 +22,25 @@ pub const MIHOMO_TUN_LINK_ID: uuid::Uuid =
     uuid::Uuid::from_u128(0x6d3f_0e2a_9b41_4c07_8a55_1f2d_6c0b_7e91);
 
 /// mihomo TUN 的网卡名，也是它出现在链路/规则里的显示名。
-pub const MIHOMO_TUN_IFACE: &str = "landscape-tun";
+///
+/// 命名规则：`<应用>-tun`，与应用 id 强绑定，人一眼就能认出这张网卡属于哪个
+/// 应用（历史上叫 `landscape-tun`/`landscape-tun2`，只差一个序号，看不出归属）。
+/// 长度受内核 `IFNAMSIZ` 限制（≤15 字节），所以不带 `landscape-` 前缀。
+pub const MIHOMO_TUN_IFACE: &str = "mihomo-tun";
+
+/// 旧命名，仅用于识别升级前遗留的网卡；新配置一律写新名字。
+pub const MIHOMO_TUN_IFACE_LEGACY: &str = "landscape-tun";
 
 /// sing-box TUN 的固定链路 id。与 mihomo 分开：两张网卡必须能被同一条
 /// `system_flow` 区分为不同的出口，切换时才不会把旧链路的默认标记留下。
 pub const SINGBOX_TUN_LINK_ID: uuid::Uuid =
     uuid::Uuid::from_u128(0x8a4b_2c1d_6e3f_4a50_9b62_3c4d_5e6f_7081);
 
-/// sing-box TUN 的网卡名。
-pub const SINGBOX_TUN_IFACE: &str = "landscape-tun2";
+/// sing-box TUN 的网卡名，同样按 `<应用>-tun` 命名。
+pub const SINGBOX_TUN_IFACE: &str = "singbox-tun";
+
+/// 旧命名，仅用于识别升级前遗留的网卡。
+pub const SINGBOX_TUN_IFACE_LEGACY: &str = "landscape-tun2";
 
 /// 虚拟链路的 id → 名字。目前只有两张应用 TUN。
 pub fn virtual_link_name(link_id: &uuid::Uuid) -> Option<&'static str> {

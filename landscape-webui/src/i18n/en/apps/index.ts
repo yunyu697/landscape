@@ -256,7 +256,7 @@ export default {
       "Listens on loopback only; Landscape flow rules feed it traffic. sing-box does not read Clash subscriptions — use node links or an imported JSON config.",
     tun_label: "Create a TUN device for the LAN",
     tun_note:
-      "Creates the app TUN (landscape-tun for mihomo, landscape-tun2 for sing-box) without taking over host routes, so remote management stays reachable. Once the app starts, the device is registered as an egress link — pick it as the scope egress to send LAN traffic through the proxy.",
+      "Creates the app TUN (named `<app>-tun`: mihomo-tun for mihomo, singbox-tun for sing-box) without taking over host routes, so remote management stays reachable. Once the app starts, the device is registered as an egress link — pick it as the scope egress to send LAN traffic through the proxy.",
     auth_key: "Auth key",
     auth_key_placeholder:
       "tskey-auth-… (leave empty to get a login link on first enable)",

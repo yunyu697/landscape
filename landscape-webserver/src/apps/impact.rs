@@ -35,11 +35,18 @@ struct Endpoints {
 fn endpoints(id: AppId) -> Endpoints {
     match id {
         // mixed-port 与 external-controller 都只听回环。tun 默认关闭；一旦用户在
-        // profile 里打开，mihomo 会建出 landscape-tun，此时若某条流量规则把它当
-        // 出口，这条规则就变成对 mihomo 的硬依赖——停用应用必须一起收回来。
+        // profile 里打开，mihomo 会建出 `mihomo-tun`（应用 TUN 按 `<应用>-tun`
+        // 命名），此时若某条流量规则把它当出口，这条规则就变成对 mihomo 的硬依赖
+        // ——停用应用必须一起收回来。
         // 这里按「永远可能建」登记网卡名，宁可多算一条引用，也不漏掉硬依赖。
-        AppId::Mihomo => Endpoints { ports: &[7891, 9095], ifaces: &["landscape-tun"] },
-        AppId::SingBox => Endpoints { ports: &[7892, 9096], ifaces: &[] },
+        AppId::Mihomo => Endpoints {
+            ports: &[7891, 9095],
+            ifaces: &[landscape_common::wan_link::MIHOMO_TUN_IFACE],
+        },
+        AppId::SingBox => Endpoints {
+            ports: &[7892, 9096],
+            ifaces: &[landscape_common::wan_link::SINGBOX_TUN_IFACE],
+        },
         // tailscaled 会起一张 tailscale0；Landscape 若把它当出口就是硬依赖。
         AppId::Tailscale => Endpoints { ports: &[41641], ifaces: &["tailscale0"] },
     }
@@ -441,8 +448,9 @@ mod tests {
     fn tailscale_declares_its_interface() {
         let ep = endpoints(AppId::Tailscale);
         assert!(ep.ifaces.contains(&"tailscale0"));
-        // 代理应用只要用户打开 TUN 就可能建出 landscape-tun，按「永远可能建」登记
-        assert_eq!(endpoints(AppId::Mihomo).ifaces, &["landscape-tun"]);
+        // 代理应用只要用户打开 TUN 就可能建出 `<应用>-tun`，按「永远可能建」登记
+        assert_eq!(endpoints(AppId::Mihomo).ifaces, &["mihomo-tun"]);
+        assert_eq!(endpoints(AppId::SingBox).ifaces, &["singbox-tun"]);
     }
 
     #[test]

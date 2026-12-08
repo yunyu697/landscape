@@ -32,6 +32,22 @@ pub const MIHOMO_TUN_IFACE: &str = landscape_common::wan_link::MIHOMO_TUN_IFACE;
 pub const SINGBOX_TUN_LINK_ID: Uuid = landscape_common::wan_link::SINGBOX_TUN_LINK_ID;
 pub const SINGBOX_TUN_IFACE: &str = landscape_common::wan_link::SINGBOX_TUN_IFACE;
 
+/// 升级过渡：旧命名 `landscape-tun` / `landscape-tun2`。应用配置还没按新
+/// `<应用>-tun` 重写时，这里仍认它，否则升级瞬间会把一张存在的 TUN 判成不存在。
+const MIHOMO_TUN_IFACE_LEGACY: &str = landscape_common::wan_link::MIHOMO_TUN_IFACE_LEGACY;
+const SINGBOX_TUN_IFACE_LEGACY: &str = landscape_common::wan_link::SINGBOX_TUN_IFACE_LEGACY;
+
+/// 按新名字找网卡，找不到再退回旧名字。返回值第二项表示「用的是旧名字」。
+async fn find_app_tun(
+    name: &str,
+    legacy: &str,
+) -> Option<(landscape_common::dev::LandscapeInterface, bool)> {
+    if let Some(iface) = landscape::get_iface_by_name(name).await {
+        return Some((iface, false));
+    }
+    landscape::get_iface_by_name(legacy).await.map(|iface| (iface, true))
+}
+
 /// sing-box 的 TUN 地址（与 `landscape-apps/src/singbox.rs` 的 `SB_TUN_ADDR` 一致）。
 const SINGBOX_TUN_ADDR: Ipv4Addr = Ipv4Addr::new(198, 19, 0, 1);
 const SINGBOX_TUN_PEER: Ipv4Addr = Ipv4Addr::new(198, 19, 0, 2);
@@ -78,6 +94,7 @@ pub async fn register(state: &LandscapeApp) -> Result<u32, String> {
     register_tun_in(
         &state.route_service,
         MIHOMO_TUN_IFACE,
+        MIHOMO_TUN_IFACE_LEGACY,
         MIHOMO_TUN_LINK_ID,
         MIHOMO_TUN_ADDR,
         MIHOMO_TUN_PEER,
@@ -90,6 +107,7 @@ pub async fn register_in(route_service: &IpRouteService) -> Result<u32, String> 
     register_tun_in(
         route_service,
         MIHOMO_TUN_IFACE,
+        MIHOMO_TUN_IFACE_LEGACY,
         MIHOMO_TUN_LINK_ID,
         MIHOMO_TUN_ADDR,
         MIHOMO_TUN_PEER,
@@ -101,6 +119,7 @@ pub async fn register_singbox_in(route_service: &IpRouteService) -> Result<u32, 
     register_tun_in(
         route_service,
         SINGBOX_TUN_IFACE,
+        SINGBOX_TUN_IFACE_LEGACY,
         SINGBOX_TUN_LINK_ID,
         SINGBOX_TUN_ADDR,
         SINGBOX_TUN_PEER,
@@ -111,12 +130,18 @@ pub async fn register_singbox_in(route_service: &IpRouteService) -> Result<u32, 
 async fn register_tun_in(
     route_service: &IpRouteService,
     iface_name: &str,
+    legacy_name: &str,
     link_id: Uuid,
     addr: Ipv4Addr,
     peer: Ipv4Addr,
 ) -> Result<u32, String> {
-    let iface = wait_for_iface(iface_name, 20).await?;
-    let info = RouteTargetInfo::new_gateway_v4(iface.index, iface_name, None, addr, peer, false);
+    // 网卡名以内核里实际存在的那个为准（升级过渡期可能还是旧名字）。
+    let (iface, legacy) = wait_for_iface(iface_name, legacy_name, 20).await?;
+    let actual = iface.name.clone();
+    if legacy {
+        tracing::warn!(iface = %actual, expected = iface_name, "app tun uses the legacy name");
+    }
+    let info = RouteTargetInfo::new_gateway_v4(iface.index, &actual, None, addr, peer, false);
     let mut target = WanRouteTarget::link(0, info);
     // TUN 是点对点设备：没有 ARP 可达的网关，内核与数据面都只能按设备出包。
     target.info.dev_only_nexthop = true;
@@ -125,10 +150,10 @@ async fn register_tun_in(
     target.info.lan_only_default = crate::apps::wiring::tun_default_requested(link_id).await;
 
     route_service.insert_ipv4_link_route(link_id, target).await;
-    ensure_tun_ipv4_forward(iface_name);
+    ensure_tun_ipv4_forward(&actual);
     tracing::info!(
         ifindex = iface.index,
-        iface = iface_name,
+        iface = %actual,
         addr = %format!("{addr}/30"),
         "app tun registered as a route target"
     );
@@ -162,11 +187,19 @@ pub async fn watch_loop(route_service: IpRouteService) {
             registered = None;
             continue;
         }
-        let Some(iface) = landscape::get_iface_by_name(MIHOMO_TUN_IFACE).await else {
+        let Some((iface, legacy)) = find_app_tun(MIHOMO_TUN_IFACE, MIHOMO_TUN_IFACE_LEGACY).await
+        else {
             // mihomo 没在跑（或 TUN 初始化失败），等它回来。
             registered = None;
             continue;
         };
+        if legacy {
+            tracing::warn!(
+                iface = %iface.name,
+                expected = MIHOMO_TUN_IFACE,
+                "mihomo tun still uses the legacy name; it will switch to the expected name on next app start"
+            );
+        }
         if registered == Some(iface.index) {
             continue;
         }
@@ -190,10 +223,18 @@ pub async fn watch_singbox_loop(route_service: IpRouteService) {
     let mut registered: Option<u32> = None;
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-        let Some(iface) = landscape::get_iface_by_name(SINGBOX_TUN_IFACE).await else {
+        let Some((iface, legacy)) = find_app_tun(SINGBOX_TUN_IFACE, SINGBOX_TUN_IFACE_LEGACY).await
+        else {
             registered = None;
             continue;
         };
+        if legacy {
+            tracing::warn!(
+                iface = %iface.name,
+                expected = SINGBOX_TUN_IFACE,
+                "sing-box tun still uses the legacy name; it will switch to the expected name on next app start"
+            );
+        }
         if registered == Some(iface.index) {
             continue;
         }
@@ -227,18 +268,23 @@ pub async fn unregister_singbox(state: &LandscapeApp) {
 }
 
 /// 网卡存在与否直接查 netlink，不读缓存：网卡是进程刚建出来的，缓存还没刷新。
+/// 先按首选名字查，查不到再接受旧名字（升级过渡期配置还没重生成）。
 async fn wait_for_iface(
     name: &str,
+    legacy: &str,
     seconds: u64,
-) -> Result<landscape_common::dev::LandscapeInterface, String> {
+) -> Result<(landscape_common::dev::LandscapeInterface, bool), String> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
     loop {
         if let Some(iface) = landscape::get_iface_by_name(name).await {
-            return Ok(iface);
+            return Ok((iface, false));
+        }
+        if let Some(iface) = landscape::get_iface_by_name(legacy).await {
+            return Ok((iface, true));
         }
         if std::time::Instant::now() >= deadline {
             return Err(format!(
-                "等了 {seconds}s 还没看到网卡 {name}：mihomo 可能没起来，或者 TUN 初始化失败（日志里找 Start TUN listening error）"
+                "等了 {seconds}s 还没看到网卡 {name}（旧名 {legacy}）：应用可能没起来，或 TUN 初始化失败（日志里找 Start TUN listening error）"
             ));
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;

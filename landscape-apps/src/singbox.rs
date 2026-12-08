@@ -3,7 +3,7 @@
 //! 和 mihomo 共用同一份分层模型（场景 / 规则集 / 修复项 / 自定义规则），
 //! 差别只在输出格式和运行时口径：
 //! - 默认只开一个 mixed 入站，监听 127.0.0.1，流量由 Landscape 送进来；
-//! - `tun_enabled` 打开时再建 `landscape-tun2`，地址 `198.19.0.1/30`；
+//! - `tun_enabled` 打开时再建 `singbox-tun`，地址 `198.19.0.1/30`；
 //!   不接管本机路由（`auto_route=false`），只作为 scope 的备出口；
 //! - 规则统一走 selector / urltest 组，节点来自节点链接或已导入的 JSON。
 
@@ -25,7 +25,11 @@ pub const SB_AI: &str = "LAND-AI";
 pub const SB_MIXED_PORT: u16 = 7892;
 /// 备出口 TUN 的网卡名与地址。地址段与 mihomo 的 `198.18.0.1/30` 分开，
 /// 两张 TUN 同时存在时不会互相覆盖。
-pub const SB_TUN_IFACE: &str = "landscape-tun2";
+///
+/// 命名规则 `<应用>-tun`：一眼能看出这张网卡属于 sing-box，且在 15 字节
+/// 以内（内核 `IFNAMSIZ`）。与 `landscape_common::wan_link::SINGBOX_TUN_IFACE`
+/// 一致，由 landscape-webserver 单测跨 crate 核对。
+pub const SB_TUN_IFACE: &str = "singbox-tun";
 pub const SB_TUN_ADDR: &str = "198.19.0.1/30";
 /// 控制器端口与 mihomo 的 9095 分开：两个内核可以同时装、同时跑，端口撞了
 /// 后装的那个会起不来，而且面板会把快照读成另一颗内核的。
