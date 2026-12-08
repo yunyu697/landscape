@@ -419,6 +419,18 @@ scope_ownership 1 ── N failover_event
 - `teardown()` 不能删除节点、订阅、规则。
 - 任何 adapter 不能把另一个应用的 TUN 当作上游。
 
+### 7.2 事件列表分页与保留（Phase 3）
+
+| 参数 | 默认 | 上限 | 说明 |
+|---|---|---|---|
+| `scope_id` | 无 | — | 缺省返回全部 scope |
+| `limit` | 50 | 200 | 超过按 200 截断 |
+| `offset` | 0 | — | 跳过条数 |
+
+- 响应在 `items` 之外回 `total` / `limit` / `offset`；排序为 `occurred_at DESC, event_id DESC`，同一秒多条事件翻页不跳不重。
+- 保留：每 scope 2000 条，由 `health_tick` 按 6h 时间闸门清理，单轮最多删 5000 条；按 `event_id` 删而不按 `occurred_at` 截断，避免同秒连发的边界新记录被连带删掉。
+- 清理与探针都不写 `failover_event`；事件流仍只由切备、接管、发布路径产生。
+
 ## 8. UI 只读规则
 
 | 对象 | 展示 | 不可做 |
