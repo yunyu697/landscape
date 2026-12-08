@@ -25,7 +25,11 @@ export interface AppWiring {
   health_json: {
     process_alive?: boolean | null;
     mixed_port_ok?: boolean | null;
+    controller_ok?: boolean | null;
     tun_present?: boolean | null;
+    dns_port_ok?: boolean | null;
+    proxy_ready?: boolean | null;
+    api_ready?: boolean | null;
     checked_at?: number | null;
     ifindex?: number | null;
   } | null;

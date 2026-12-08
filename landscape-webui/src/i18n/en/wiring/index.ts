@@ -63,6 +63,8 @@ export default {
   process: "Process",
   tun: "TUN",
   mixed: "Proxy port",
+  proxy: "Proxy egress",
+  api: "Controller API",
   events: "Switch history",
   events_note:
     "Latest {n} switch and control events, excluding routine Flow publishes.",

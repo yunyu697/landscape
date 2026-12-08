@@ -177,9 +177,16 @@ const gaps = computed<
 function healthOf(w: AppWiring): HealthState {
   const h = w.health_json;
   if (!h || h.checked_at == null) return "unknown";
-  const checks = [h.process_alive, h.mixed_port_ok, h.tun_present].filter(
-    (v): v is boolean => typeof v === "boolean",
-  );
+  // 端口开 ≠ 代理真能用 ≠ 控制器真能读：`proxy_ready` 是真发一次 CONNECT 的结果，
+  // `api_ready` 是真读一次 `/proxies` 的结果，两者都必须进总判定，否则端口通但节点
+  // 全挂的接线会被标成“正常”。
+  const checks = [
+    h.process_alive,
+    h.mixed_port_ok,
+    h.tun_present,
+    h.proxy_ready,
+    h.api_ready,
+  ].filter((v): v is boolean => typeof v === "boolean");
   if (checks.length === 0) return "unknown";
   if (checks.every(Boolean)) return "ok";
   if (checks.some(Boolean)) return "partial";
@@ -216,6 +223,13 @@ function healthFacts(
   }
   if (typeof h.mixed_port_ok === "boolean") {
     facts.push({ key: "mixed", label: t("wiring.mixed"), ok: h.mixed_port_ok });
+  }
+  // 代理出口与控制接口是两件事：端口在、进程活着也可能节点全挂或 API 401。
+  if (typeof h.proxy_ready === "boolean") {
+    facts.push({ key: "proxy", label: t("wiring.proxy"), ok: h.proxy_ready });
+  }
+  if (typeof h.api_ready === "boolean") {
+    facts.push({ key: "api", label: t("wiring.api"), ok: h.api_ready });
   }
   return facts;
 }

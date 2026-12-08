@@ -74,7 +74,7 @@ fn controller_secret(id: AppId) -> Option<String> {
 }
 
 /// 控制器是 HTTP，但只走回环，用 curl 比引一个客户端库省事，也便于设短超时。
-async fn ctrl_get(id: AppId, path: &str) -> Result<Value, String> {
+pub(crate) async fn ctrl_get(id: AppId, path: &str) -> Result<Value, String> {
     let url = format!("http://{}{path}", ctrl_addr(id));
     let mut cmd = Command::new("curl");
     cmd.args(["-s", "-S", "-m", "3"]);

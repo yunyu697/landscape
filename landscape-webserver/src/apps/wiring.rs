@@ -94,6 +94,10 @@ fn db() -> Option<DatabaseConnection> {
 /// 改道。真正的双活要等 sing-box TUN 起来、standby 被显式挂上之后才生效。
 const HEALTH_TICK_SECS: u64 = 10;
 const HEALTH_FAIL_THRESHOLD: u32 = 2;
+/// 独立于切备循环的接线探测周期：切备照旧 10s 判一次硬健康，探针只负责把
+/// `proxy_ready`/`api_ready` 这类要真连一次才知道的结果落进健康快照，
+/// 免得把 4s 的 CONNECT 超时叠进切备节拍。
+const WIRING_PROBE_SECS: u64 = 15;
 /// 启动回填 scope map 的重试上限（tick 数）：60 × 10s ≈ 10 分钟，
 /// 足够等 app TUN 起链路；再等不到就交给成员变更触发，避免无限刷日志。
 const SCOPE_MAP_MAX_ATTEMPTS: u32 = 60;
@@ -162,6 +166,16 @@ fn failover_alternative<'a>(
 }
 
 pub fn start_health_monitor(state: LandscapeApp) {
+    // 接线探测单独一条循环：只写 `app_wiring.health_json`，不参与切备判定，
+    // 也不挡在 health_tick 前面（CONNECT 最坏 4s，叠进去会把切备节拍拉长）。
+    tokio::spawn(async move {
+        loop {
+            if let Err(e) = refresh_wiring_health().await {
+                tracing::warn!("wiring health probe failed: {e}");
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(WIRING_PROBE_SECS)).await;
+        }
+    });
     tokio::spawn(async move {
         // 开关 map 每次启动都会重建（见 `init_lan_default_drop`），所以重启之后
         // 库里记着"已断网"的 scope 必须重新武装，否则面板重启就等于偷偷放行。
@@ -1389,6 +1403,100 @@ async fn mixed_proxy_ready(port: i32) -> bool {
         .ok()
         .flatten()
         .unwrap_or(false)
+}
+
+/// 一次探针采到的原始事实。单独建模是为了能对「哪些信号进快照」做纯单测：
+/// 控制器能连不等于 API 能读，API 能读也不等于代理真的有出口节点。
+#[derive(Debug, Clone, Copy)]
+struct HealthProbe {
+    process_alive: bool,
+    mixed_port_ok: bool,
+    controller_ok: bool,
+    tun_present: bool,
+    ifindex: Option<i32>,
+    dns_port_ok: bool,
+    proxy_ready: bool,
+    api_ready: bool,
+    checked_at: i64,
+}
+
+fn probe_json(p: HealthProbe) -> Value {
+    json!({
+        "process_alive": p.process_alive,
+        "mixed_port_ok": p.mixed_port_ok,
+        "controller_ok": p.controller_ok,
+        "tun_present": p.tun_present,
+        "ifindex": p.ifindex,
+        "dns_port_ok": p.dns_port_ok,
+        "proxy_ready": p.proxy_ready,
+        "api_ready": p.api_ready,
+        "checked_at": p.checked_at,
+    })
+}
+
+/// 端口能不能连：只判 TCP 可达，不判对方是不是真能干活（那是 proxy/api 的事）。
+async fn port_open(port: i32) -> bool {
+    if !(1..=65535).contains(&port) {
+        return false;
+    }
+    let fut = tokio::net::TcpStream::connect(("127.0.0.1", port as u16));
+    tokio::time::timeout(std::time::Duration::from_millis(600), fut)
+        .await
+        .map(|r| r.is_ok())
+        .unwrap_or(false)
+}
+
+/// 每 15s 把接线健康快照写回库：只更新 `health_json` 与 `last_ifindex/checked_at`，
+/// 不改 `state`（状态仍由 health_tick 的硬健康 + 切备策略决定），也不碰 scope。
+async fn refresh_wiring_health() -> Result<(), String> {
+    let Some(db) = db() else { return Ok(()) };
+    let wirings = WiringEntity::find().all(&db).await.map_err(|e| e.to_string())?;
+    let now = now_secs();
+    for w in wirings {
+        let Some(app) = AppId::from_key(&w.app_id) else {
+            continue;
+        };
+        let status = runtime::status(app).await;
+        let running = status["active"].as_bool().unwrap_or(false);
+        let listening = status["listening"].as_bool().unwrap_or(false);
+        let iface = match get_iface_by_name(&w.iface_name).await {
+            Some(iface) => Some(iface),
+            None => match legacy_app_tun_iface(&w.app_id) {
+                Some(legacy) => get_iface_by_name(legacy).await,
+                None => None,
+            },
+        };
+        let mixed_port_ok = listening || port_open(w.mixed_port).await;
+        let controller_ok = running && port_open(w.controller_port).await;
+        // 控制器只监听回环且要密钥；`ctrl_get` 现读生效配置里的 secret，
+        // 配置重生成换了密钥也不会误报 401。
+        let api_ready =
+            controller_ok && crate::apps::insight::ctrl_get(app, "/proxies").await.is_ok();
+        let dns_port_ok = port_open(w.dns_port).await;
+        // 真走一次 CONNECT：端口开但节点全挂时必须落 false，否则切备目标是个黑洞。
+        let proxy_ready = running && mixed_port_ok && mixed_proxy_ready(w.mixed_port).await;
+        let probe = HealthProbe {
+            process_alive: running,
+            mixed_port_ok,
+            controller_ok,
+            tun_present: iface.is_some(),
+            ifindex: iface.map(|i| i.index as i32),
+            dns_port_ok,
+            proxy_ready,
+            api_ready,
+            checked_at: now,
+        };
+        let active = WiringActive {
+            wiring_id: sea_orm::Set(w.wiring_id.clone()),
+            health_json: sea_orm::Set(probe_json(probe)),
+            last_ifindex: sea_orm::Set(probe.ifindex),
+            last_health_at: sea_orm::Set(Some(now)),
+            updated_at: sea_orm::Set(now),
+            ..Default::default()
+        };
+        active.update(&db).await.map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// 这个 scope 的发布该走哪条路径。
@@ -5194,5 +5302,50 @@ mod tests {
         let taken = vec![("10.99.7.0/24".to_string(), a)];
         assert_eq!(find_scope_overlap(lan, &taken).as_deref(), Some("10.99.7.0/24"));
         assert!(find_scope_overlap(b, &taken).is_none());
+    }
+
+    fn probe_fixture() -> HealthProbe {
+        HealthProbe {
+            process_alive: true,
+            mixed_port_ok: true,
+            controller_ok: true,
+            tun_present: true,
+            ifindex: Some(186),
+            dns_port_ok: true,
+            proxy_ready: true,
+            api_ready: true,
+            checked_at: 1_795_000_000,
+        }
+    }
+
+    #[test]
+    fn probe_json_keeps_proxy_and_api_independent() {
+        let mut p = probe_fixture();
+        p.proxy_ready = false;
+        let v = probe_json(p);
+        assert_eq!(v["proxy_ready"], json!(false));
+        assert_eq!(v["api_ready"], json!(true));
+        assert_eq!(v["controller_ok"], json!(true));
+
+        // 端口通不等于代理可用：这条正是旧快照只有 `mixed_port_ok` 时会漏掉的。
+        let mut p = probe_fixture();
+        p.mixed_port_ok = true;
+        p.proxy_ready = false;
+        p.api_ready = false;
+        let v = probe_json(p);
+        assert_eq!(v["mixed_port_ok"], json!(true));
+        assert_eq!(v["proxy_ready"], json!(false));
+        assert_eq!(v["api_ready"], json!(false));
+    }
+
+    #[test]
+    fn probe_json_carries_ifindex_and_check_time() {
+        let mut p = probe_fixture();
+        p.tun_present = false;
+        p.ifindex = None;
+        let v = probe_json(p);
+        assert_eq!(v["ifindex"], Value::Null);
+        assert_eq!(v["tun_present"], json!(false));
+        assert_eq!(v["checked_at"], json!(1_795_000_000));
     }
 }
