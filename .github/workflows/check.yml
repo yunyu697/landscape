@@ -198,3 +198,57 @@ jobs:
 
       - name: Check frontend code formatting
         run: pnpm --filter landscape-webui run format:check
+
+  # 应用层与接线层的单测此前只在本地跑，CI 绿并不代表它们没退化：
+  # `proxy_ready` 假阳性（DT-530）与能力清单撞车（DT-531）都是这类单测能拦住、
+  # clippy 拦不住的问题，所以单独加一个 job，把 159 条断言纳入门禁。
+  rust-unit-tests:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install build toolchain
+        run: ./scripts/setup_ubuntu_build.sh
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+          components: rustfmt, clippy
+
+      - name: Cache cargo registry
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-tests-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-tests-
+            ${{ runner.os }}-cargo-
+
+      - name: Configure sccache
+        uses: actions/github-script@v8
+        with:
+          script: |
+            core.exportVariable('ACTIONS_CACHE_SERVICE_V2', process.env.ACTIONS_CACHE_SERVICE_V2 || 'on');
+            core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL || '');
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+
+      - name: Setup sccache
+        run: |
+          wget -qO- https://github.com/mozilla/sccache/releases/download/v0.12.0/sccache-v0.12.0-x86_64-unknown-linux-musl.tar.gz | sudo tar -xzf - -C /usr/local/bin/ --strip-components=1
+          echo "RUSTC_WRAPPER=sccache" >> $GITHUB_ENV
+          echo "SCCACHE_GHA_ENABLED=on" >> $GITHUB_ENV
+
+      - name: Run landscape-apps unit tests
+        run: cargo test --locked -p landscape-apps --lib
+
+      - name: Run landscape-webserver unit tests
+        run: cargo test --locked -p landscape-webserver
+
+      - name: Show sccache stats
+        if: always()
+        run: sccache --show-stats
