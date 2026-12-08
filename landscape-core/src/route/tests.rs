@@ -804,6 +804,9 @@ enum LanRouteOp {
     Del(LanRouteInfo),
 }
 
+/// One recorded `set_lan_default_drop` call: switch state plus both allow lists.
+type DropArm = (bool, Vec<Ipv4Addr>, Vec<Ipv6Addr>);
+
 /// No-op dataplane recording every `sync_kernel_default_ipv4` payload and
 /// `add_lan_route`/`del_lan_route` call; `set_fail_next` makes the next
 /// kernel-default sync report failure.
@@ -811,7 +814,7 @@ enum LanRouteOp {
 struct RecordingRouteDataplane {
     calls: std::sync::Mutex<Vec<Vec<RouteTargetInfo>>>,
     lan_ops: std::sync::Mutex<Vec<LanRouteOp>>,
-    drop_arms: std::sync::Mutex<Vec<(bool, Vec<Ipv4Addr>, Vec<Ipv6Addr>)>>,
+    drop_arms: std::sync::Mutex<Vec<DropArm>>,
     fail_next: std::sync::atomic::AtomicBool,
 }
 
@@ -1448,7 +1451,7 @@ fn lan_default_drop_arms_ipv6_host_ips_and_skips_unusable_ones() {
 
         let arms = dataplane.take_drop_arms();
         assert_eq!(arms.len(), 1);
-        assert_eq!(arms[0].0, true);
+        assert!(arms[0].0, "布防时开关应为 true");
         assert!(arms[0].1.is_empty(), "没有 v4 LAN 地址时 v4 白名单为空");
         let mut got = arms[0].2.clone();
         got.sort_unstable();
