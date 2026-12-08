@@ -1,6 +1,6 @@
 # Scope 主备与故障接管设计
 
-- 状态：目标契约 v1.6（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复已实现；`group` / `device` 两档仅 schema 预留、代码未接，且第 3 条断点是**数据面单例**而非槽位分配，see §1.2；主动探测未实现）
+- 状态：目标契约 v1.7（手动 switch/failback/takeover、自动切备与 `both_down` 直连/恢复已实现；`group` / `device` 两档仅 schema 预留、控制面未接，但数据面按源 CIDR 的目标表已落地（§1.2）；主动探测未实现）
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)、[phase-2-system-flow.md](phase-2-system-flow.md)、[lifecycle-safety.md](lifecycle-safety.md)、[addressing-and-ipv6.md](addressing-and-ipv6.md)
 
 > 本文的三选项、自动接管、flapping、`both_down` 是目标设计；当前代码已实现手动切换、硬健康自动切备、`both_down` 直连兜底/主优先恢复、flapping 锁定与 `fallback_action=drop` 的真实打丢（eBPF 开关 map），主动探测仍未实现。实现边界以 [README.md](README.md) 的“当前状态”为准。
@@ -70,9 +70,19 @@ POST /api/v1/scopes/re-resolve
 
 第 3 条的复核结论（2026-12-08）：`system_flow.flow_id` 撞唯一约束只是表象，**给第二个 scope 分配 flow 1 不会换来第二条 LAN 承载路径**。多 scope 要真正可用，必须先补数据面的「按 CIDR 的 TUN 目标集合」能力（让 `rt4_lan_default_map` 能表达「这段 CIDR 走这个 TUN」），或让通用 flow 路径能解析 chain-0 的 TUN 目标（现在 `ensure_supported_target_chain` 明确拒绝）。这属于 Phase 3.6 级的实现，不是参数调整；诊断过程见台账 DT-487。
 
+第 3 条的数据面已补（2026-12-08，`main@eed59b61`）：
+
+- 新增 pinned map `rt4_lan_scope_map`（`BPF_MAP_TYPE_LPM_TRIE`，key = `{u32 prefixlen; u32 addr}` 的客户端**源**地址，value 与槽位表同为 `route4_target_info`，256 条，`BPF_F_NO_PREALLOC`）。
+- `tc_lan_ingress_route` 在 `flow_id == 0` 时先按 `saddr` 查该表；命中就用它的目标，未命中才落到 `rt4_lan_default_map`。命中同时计入 `has_lan_default`，所以目的地址缓存不会抢在 scope 判断之前把包发走。
+- 写入语义：Rust 侧 `replace_lan_scope_targets_v4` 整表替换（成员关系由 DB 拥有，删 scope 不能留下继续偷流量的前缀），拒绝 `/0`（全 LAN 归默认 scope），地址按网络字节序存。
+- 于是「默认 scope 仍是全 LAN 单例」这一约束被保留，多出来的 `group` / `device` scope 用 CIDR 切片表达，不再需要第二条 `lan_only_default`。
+- 220 实测：map 参数与骨架一致；`10.99.7.77` 命中 `/24` 目标、`10.99.9.77` 落 `/16` 目标、`10.100.1.77` 不命中、清理后为空；现役 `tc_route4_lan_ingress` 的 `map_ids` 已含该表，LAN 默认 16 槽与断网开关未变。
+
+仍缺的是控制面（断点 1 / 2）：建 scope 入口 + CIDR 配置列（含 `422 E_SCOPE_OVERLAP`）、发布时按 scope 收窄 match。
+
 220 实测（直插一条 `group` scope + `pending` flow）：`GET /scopes` 能列出两条；`POST /scopes/{id}/switch {"to":"standby"}` 回 **409 `E_SYSTEM_FLOW_PUBLISH_FAILED`**（`UNIQUE constraint failed: system_flow.flow_id`）；默认 scope 全程 `normal` / mihomo / v217 未扰动；删行后回到 1 scope + 1 flow。过程与台账见 [PROGRESS.md](PROGRESS.md) §3、DP-101、DT-484。
 
-因此多 scope 的正确顺序是：数据面「按 CIDR 的 TUN 目标」→ 建 scope 入口（含 CIDR 配置与 `422 E_SCOPE_OVERLAP`）→ 发布时按 scope 收窄 match → 最后才跑矩阵。
+因此多 scope 的正确顺序是：数据面「按 CIDR 的 TUN 目标」（✅ 已完成）→ 建 scope 入口（含 CIDR 配置与 `422 E_SCOPE_OVERLAP`）→ 发布时按 scope 收窄 match → 最后才跑矩阵。
 
 
 ## 2. 角色模型
