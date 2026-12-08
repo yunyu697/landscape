@@ -1,9 +1,9 @@
 # Landscape 应用接线与故障接管设计
 
-- 状态：v1.19（Phase 1/2 已实现；Phase 3 自动切备与 `both_down`、Phase 5 sing-box TUN 与 Reality 节点、Phase 4 只读页已落地；Phase 3.5 的 `fallback_drop` 真实断网、路由器自身地址白名单（v4 + v6，v6 已在 220 跑完 S0–S4 数据面 A/B，并用真实维护窗口补上控制面端到端：`allow_v6` 写入 `fd00:0:0:1::1`、ALLOW/DROP 双向命中）、切备成功自动回切、窗口内重启不再改写 scope、`AutoFailback` 失败分支实机验证 + `last_reason` 改写、出口页“维护结束但仍在备位”提示 八块已收口；Phase 6 未开始）
+- 状态：v1.20（Phase 1/2 已实现；Phase 3 自动切备与 `both_down`、Phase 5 sing-box TUN 与 Reality 节点、Phase 4 只读页已落地；Phase 3.5 的 `fallback_drop` 真实断网、路由器自身地址白名单（v4 + v6，v6 已在 220 跑完 S0–S4 数据面 A/B，并用真实维护窗口补上控制面端到端：`allow_v6` 写入 `fd00:0:0:1::1`、ALLOW/DROP 双向命中）、切备成功自动回切、窗口内重启不再改写 scope、`AutoFailback` 失败分支实机验证 + `last_reason` 改写、出口页“维护结束但仍在备位”提示 八块已收口；CI 门禁升为 workspace 级 `clippy --all-targets`，测试代码同样受 `-D warnings` 约束；Phase 6 未开始）
 - 最后更新：2026-12-08
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
-- 适用分支：`main`（已含 PR #7 `e66c6f1f`、PR #8 `0b7b2ab3`、PR #9 `61c3290e`、PR #10 `7888f7a6`、PR #11 `00fefbc3`、PR #12 `148852b7`、PR #13 `378fd1ca`、PR #14 `50d63307` 与文档 `ffa12d22`、`7d5d373b`、`0d159722`、PR #15 `5b1df51e`、PR #16 `a419b8ac`）
+- 适用分支：`main`（已含 PR #7 `e66c6f1f`、PR #8 `0b7b2ab3`、PR #9 `61c3290e`、PR #10 `7888f7a6`、PR #11 `00fefbc3`、PR #12 `148852b7`、PR #13 `378fd1ca`、PR #14 `50d63307` 与文档 `ffa12d22`、`7d5d373b`、`0d159722`、PR #15 `5b1df51e`、PR #16 `a419b8ac`、PR #18 `55cc76d3`）
 
 ## 当前状态（唯一状态入口）
 
@@ -243,3 +243,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-08 | 回退 `/proc/net/if_inet6` 兜底后重打官方 CLI 产物 `34ca20c0`（63,010,976 B）部署 220：服务 active、br-lan ingress `tc_lan_ingress_route` id 3545（tag 仍 `694d22ef4225c485`），同一份 S0–S4 复跑仍 S1/S3 3×DROP、S2 3×ALLOW 且 ping 0% loss、S4 无日志；core 单测 163 passed，clippy 全绿 |
 | 2026-12-08 | **v6 豁免的控制面端到端补齐**：先用 `PUT /api/v1/services/lan_ipv6`（服务路由在 `/services` 前缀下，`/api/v1/lan_ipv6` 是 404）给 `br-lan` 配静态 `fd00::/56`（group `ra`+`na` 且 `pool_index=1`、`ra_flag.managed_address_config=false`），`br-lan` 得到 `fd00:0:0:1::1/64`；停 sing-box 去掉健康备位、`fallback_action=drop` 后用 `upload` 作业开真实维护窗口：`restarting`/`gating` 阶段 scope `manual_hold`/`maintenance_drop`，pinned `lan_default_drop` 1 条、`allow_v4` 为 `192.168.5.1`、`allow_v6` slot0 = `fd00:0:0:1::1`；netns 客户端 ping `fd00:0:0:1::1` 0% loss + `ALLOW lan default v6`，ping `fd00:99::1` 100% loss + `DROP lan default v6`，释放后两表清空、`fallback_drop`/`restore_active=1`；对照组 `active+standby` 同一作业走 `switch_to_standby`、drop 表全程 0 条——布防只在切备不可用时发生 |
 | 2026-12-08 | 测完 `DELETE /api/v1/services/lan_ipv6/br-lan`，`br-lan` 回到仅 link-local、`allow_v6` 恢复单条全零表；220 收尾态 `normal` / mihomo active / sing-box standby / 两张 drop map 0 元素 / 内核为官方 `5b6644c4…` |
+| 2026-12-08 | PR #18 合并进 `main@55cc76d3`：`check.yml` 的 clippy 步骤改为 `--workspace --all-targets`，测试代码也进 `-D warnings` 门禁；顺带修掉三处测试 lint（`tests.rs` 的 `DropArm` 别名消 `type_complexity`、两处 `assert_eq!(x, true)` 改 `assert!(x)`）。本地 WSL 副本 `fmt --check` 干净、`clippy --all-targets` 绿、`cargo test -p landscape-core --lib` 163 passed；CI rust-check 4m50s 全 pass |
