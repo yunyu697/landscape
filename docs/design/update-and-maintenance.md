@@ -1,6 +1,6 @@
 # 应用更新与维护接管设计
 
-- 状态：目标契约 v1.5（Phase 3.5 Step 1–8 主体已实现，`update_scope_actions` 已接；释放规则 2026-12-08 起切备成功自动回切原 active；窗口内应用重启不再改写 scope；出口页已提示“维护结束但仍在备位”）
+- 状态：目标契约 v1.7（Phase 3.5 Step 1–8 主体已实现，`update_scope_actions` 已接；释放规则 2026-12-08 起切备成功自动回切原 active；窗口内应用重启不再改写 scope；出口页已提示“维护结束但仍在备位”；`fallback_drop` 豁免 v4 与 v6 客户端）
 - 关联文档：[lifecycle-safety.md](lifecycle-safety.md)、[scope-failover.md](scope-failover.md)
 
 > 本文是目标契约。实现进度见 [README.md](README.md) 的“当前状态”与 [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md)。
@@ -85,7 +85,7 @@
 
 > 口径同步（2026-12-08）：`fallback_direct` 在维护接管里写 `state=manual_hold` + `active_egress=NULL` + `system_flow.state=disabled`，`last_reason=maintenance_direct`；`both_down` 的实现（撤 map、主优先恢复）见 [scope-failover.md](scope-failover.md) 5.2，两者共用清路由步骤但不共用状态。
 >
-> `fallback_drop`（2026-12-08 落地）：维护窗口没有健康候选时不再拒绝作业，改为布防 `lan_default_drop` 开关 map，动作行 `fallback_drop` / `fallback_action=drop` / `restore_active=1`，scope 记 `manual_hold` + `active_egress=NULL` + `last_reason=maintenance_drop`，流程 `disabled` + `last_error=maintenance_drop`，事件 `maintenance_fallback`（detail 带 `fallback_action=drop`）。布防先于 DB 写；布防失败立刻撤防并回滚 maintenance。释放时：作业成功→回切 `before_active` 成功后再撤防；回切失败→保持断网并记 `failed`。切备（`switch_to_standby`）成功后**自动回切**被升级的原 active，回切再走一次 `maintenance_switch`（先过 `ready_egress`）；回切失败保持备位、`maintenance_end` detail 记 `auto_failback=false` 与错误，动作行仍是 `success`。切主（`switch_to_primary`）成功后保持接管方向，`maintenance_end` detail 记 `kept`，要回到原 active 必须显式 `POST /scopes/{id}/failback`。布防同时把路由器自己的 LAN IPv4 地址写入豁免表 `lan_default_drop_allow_v4`，窗口内 LAN 客户端仍可访问面板 / DNS / SSH 撤销 `drop`；IPv6 不豁免。
+> `fallback_drop`（2026-12-08 落地）：维护窗口没有健康候选时不再拒绝作业，改为布防 `lan_default_drop` 开关 map，动作行 `fallback_drop` / `fallback_action=drop` / `restore_active=1`，scope 记 `manual_hold` + `active_egress=NULL` + `last_reason=maintenance_drop`，流程 `disabled` + `last_error=maintenance_drop`，事件 `maintenance_fallback`（detail 带 `fallback_action=drop`）。布防先于 DB 写；布防失败立刻撤防并回滚 maintenance。释放时：作业成功→回切 `before_active` 成功后再撤防；回切失败→保持断网并记 `failed`。切备（`switch_to_standby`）成功后**自动回切**被升级的原 active，回切再走一次 `maintenance_switch`（先过 `ready_egress`）；回切失败保持备位、`maintenance_end` detail 记 `auto_failback=false` 与错误，动作行仍是 `success`。切主（`switch_to_primary`）成功后保持接管方向，`maintenance_end` detail 记 `kept`，要回到原 active 必须显式 `POST /scopes/{id}/failback`。布防同时把路由器自己的 LAN IPv4 地址写入豁免表 `lan_default_drop_allow_v4`，把 LAN IPv6 地址写入 `lan_default_drop_allow_v6`（单个数组元素里放 16 条地址的表，未用条目写全零：每包只查一次 map，随后是常量展开的逐条比对，避免按槽位逐个 lookup 的循环被 verifier 判成无界），窗口内 v4 与 v6 客户端都仍可访问面板 / DNS / SSH 撤销 `drop`。v6 表收录 `ipv6_lan_ifaces` 里 LAN 接口的全局地址，跳过 `WanReachable` 管理上行、未指定地址与 loopback；**link-local 不必进表**：tc 入口对 `fe80::/10` 目标先按 `is_broadcast_ip6` 返回 `TC_ACT_UNSPEC`，包不进断网开关，220 实测布防空表时到 `br-lan` link-local 的 ping 仍 0% 丢包且无 `DROP`/`ALLOW` 日志。WAN 侧地址一律不入表，外部 v6 在 drop 期间仍然被丢弃。命中豁免表后程序直接 `return TC_ACT_UNSPEC`（豁免表只装路由器自身地址，包到本机即止），不再往下走 LAN v6 路由查找——`rt6_lan_map` 为空时继续走照样把包扔掉。撤防时两张豁免表都清空，下一次布防按当时的地址重建。
 
 > 窗口内应用重启（2026-12-08 修）：`installing` / `restarting` 阶段应用会被重启，`on_app_started` → wiring backfill → `ensure_default_scope` 原本会把 `active_egress=NULL` 当作“新部署还没迁移”补回主出口，窗口因此提前结束并让释放落到 `Keep`。现在 `wiring_reconcile_should_skip(state, maintenance)` 在 `maintenance=1` 或 `state ∈ {manual_hold, both_down}` 时直接跳过，reconcile 不动 scope；代价是 `manual_hold` 失败后 `maintenance` 已清、状态仍是 `manual_hold` 的 scope 只能显式 `failback` / `switch` 收口，不会被自动补回。
 

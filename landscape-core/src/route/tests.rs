@@ -811,7 +811,7 @@ enum LanRouteOp {
 struct RecordingRouteDataplane {
     calls: std::sync::Mutex<Vec<Vec<RouteTargetInfo>>>,
     lan_ops: std::sync::Mutex<Vec<LanRouteOp>>,
-    drop_arms: std::sync::Mutex<Vec<(bool, Vec<Ipv4Addr>)>>,
+    drop_arms: std::sync::Mutex<Vec<(bool, Vec<Ipv4Addr>, Vec<Ipv6Addr>)>>,
     fail_next: std::sync::atomic::AtomicBool,
 }
 
@@ -824,7 +824,7 @@ impl RecordingRouteDataplane {
         std::mem::take(&mut *self.lan_ops.lock().unwrap())
     }
 
-    fn take_drop_arms(&self) -> Vec<(bool, Vec<Ipv4Addr>)> {
+    fn take_drop_arms(&self) -> Vec<(bool, Vec<Ipv4Addr>, Vec<Ipv6Addr>)> {
         std::mem::take(&mut *self.drop_arms.lock().unwrap())
     }
 
@@ -853,8 +853,8 @@ impl landscape_common::sys_service::route_service::dataplane::RouteTableDataplan
 
     fn del_wan_slots_v6(&self, _flow_id: FlowId) {}
 
-    fn set_lan_default_drop(&self, on: bool, allow_v4: &[Ipv4Addr]) {
-        self.drop_arms.lock().unwrap().push((on, allow_v4.to_vec()));
+    fn set_lan_default_drop(&self, on: bool, allow_v4: &[Ipv4Addr], allow_v6: &[Ipv6Addr]) {
+        self.drop_arms.lock().unwrap().push((on, allow_v4.to_vec(), allow_v6.to_vec()));
     }
 
     async fn sync_kernel_default_ipv4(&self, nexthops: &[RouteTargetInfo]) -> bool {
@@ -1393,10 +1393,106 @@ fn lan_default_drop_arms_with_lan_host_ips_only() {
         let arms = dataplane.take_drop_arms();
         assert_eq!(arms.len(), 2);
         // 布防时把 br-lan 自己的地址交给数据面；管理上行（WanReachable）不算
-        // LAN 入口，不能进白名单。
-        assert_eq!(arms[0], (true, vec![Ipv4Addr::new(192, 168, 5, 1)]));
-        // 撤防同样重建白名单，数据面收到空集合即清空。
-        assert_eq!(arms[1], (false, vec![Ipv4Addr::new(192, 168, 5, 1)]));
+        // LAN 入口，不能进白名单。两族地址一起下发，撤防时数据面按 on=false
+        // 自行清空（这里没有 v6 地址，v6 列表为空）。
+        assert_eq!(arms[0], (true, vec![Ipv4Addr::new(192, 168, 5, 1)], Vec::<Ipv6Addr>::new()));
+        assert_eq!(arms[1], (false, vec![Ipv4Addr::new(192, 168, 5, 1)], Vec::<Ipv6Addr>::new()));
+    });
+}
+
+#[test]
+fn lan_default_drop_arms_ipv6_host_ips_and_skips_unusable_ones() {
+    run_async_test(async {
+        let dataplane = std::sync::Arc::new(RecordingRouteDataplane::default());
+        let service = IpRouteService::new(dataplane.clone());
+
+        let br_lan_v6 = Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1);
+        let global_v6 = Ipv6Addr::new(0x2408, 0x8888, 0, 0, 0, 0, 0, 1);
+        {
+            let mut routes = service.ipv6_lan_ifaces.write().await;
+            let mut insert = |ifindex: u32, name: &str, ip: Ipv6Addr, mode: LanRouteMode| {
+                routes.insert(
+                    LanIPv6RouteKey {
+                        iface_name: name.to_string(),
+                        subnet: ip,
+                        prefix_len: 64,
+                    },
+                    LanRouteInfo {
+                        ifindex,
+                        iface_name: name.to_string(),
+                        iface_ip: IpAddr::V6(ip),
+                        mac: None,
+                        prefix: 64,
+                        mode,
+                    },
+                );
+            };
+            // br-lan 的 link-local 与全局地址都在白名单里；同一个 /128 由另一个
+            // 接口重复发布时只留一份。
+            insert(1, "br-lan", br_lan_v6, LanRouteMode::Reachable);
+            insert(2, "br-lan", global_v6, LanRouteMode::Reachable);
+            insert(3, "br-lan2", br_lan_v6, LanRouteMode::Reachable);
+            // 管理上行的 v6 地址（WanReachable）不是 LAN 入口。
+            insert(
+                4,
+                "ens18",
+                Ipv6Addr::new(0x2408, 0x8888, 0, 0, 0, 0, 0, 0x220),
+                LanRouteMode::WanReachable,
+            );
+            // 未指定与 loopback 永远不该进白名单。
+            insert(5, "lan3", Ipv6Addr::UNSPECIFIED, LanRouteMode::Reachable);
+            insert(6, "lan4", Ipv6Addr::LOCALHOST, LanRouteMode::Reachable);
+        }
+
+        service.set_lan_default_drop(true).await;
+
+        let arms = dataplane.take_drop_arms();
+        assert_eq!(arms.len(), 1);
+        assert_eq!(arms[0].0, true);
+        assert!(arms[0].1.is_empty(), "没有 v4 LAN 地址时 v4 白名单为空");
+        let mut got = arms[0].2.clone();
+        got.sort_unstable();
+        let mut want = vec![br_lan_v6, global_v6];
+        want.sort_unstable();
+        assert_eq!(got, want, "白名单内容按集合比较，map 迭代顺序不定");
+    });
+}
+
+#[test]
+fn link_local_is_exempt_before_the_drop_gate_not_by_table() {
+    // 220 实测：布防 + 豁免表全零时，到 br-lan 自己 link-local 的 ping 仍 0% 丢包、
+    // 且没有任何 DROP/ALLOW 日志 —— 因为 tc 入口对 fe80::/10 先按
+    // `is_broadcast_ip6` 返回 TC_ACT_UNSPEC，根本不进断网开关。link-local 从来
+    // 不需要进豁免表，表里只放配置过的 LAN 全局地址。这里守住白名单不含 link-local
+    // 这一事实，避免有人为了"兜住 v6-only 客户端"再把 /proc 兜底加回来。
+    run_async_test(async {
+        let dataplane = std::sync::Arc::new(RecordingRouteDataplane::default());
+        let service = IpRouteService::new(dataplane.clone());
+        let global_v6 = Ipv6Addr::new(0xfd00, 5, 0, 0, 0, 0, 0, 1);
+        {
+            let mut routes = service.ipv6_lan_ifaces.write().await;
+            routes.insert(
+                LanIPv6RouteKey {
+                    iface_name: "br-lan".to_string(),
+                    subnet: global_v6,
+                    prefix_len: 64,
+                },
+                LanRouteInfo {
+                    ifindex: 1,
+                    iface_name: "br-lan".to_string(),
+                    iface_ip: IpAddr::V6(global_v6),
+                    mac: None,
+                    prefix: 64,
+                    mode: LanRouteMode::Reachable,
+                },
+            );
+        }
+
+        service.set_lan_default_drop(true).await;
+
+        let arms = dataplane.take_drop_arms();
+        assert_eq!(arms.len(), 1);
+        assert_eq!(arms[0].2, vec![global_v6]);
     });
 }
 

@@ -263,34 +263,63 @@ impl IpRouteService {
     ///
     /// The exemption list is rebuilt from the current LAN host addresses on
     /// every call, so a scope that goes dark still leaves the panel / DNS / SSH
-    /// on the router's own LAN address reachable.
+    /// on the router's own LAN address reachable — over IPv4 and over IPv6.
     pub async fn set_lan_default_drop(&self, on: bool) {
-        let allow = self.lan_host_ipv4_addrs().await;
-        self.dataplane.set_lan_default_drop(on, &allow);
+        let (allow_v4, allow_v6) = self.lan_host_addrs().await;
+        self.dataplane.set_lan_default_drop(on, &allow_v4, &allow_v6);
     }
 
-    /// IPv4 addresses the router itself owns on LAN ingress interfaces. Frames
-    /// addressed here end at the router (panel 6443, DNS 53, SSH 22) and must
-    /// not be treated as a WAN leak. `WanReachable` entries are the management
-    /// uplink published as "lan", not a LAN ingress surface, so they are
-    /// skipped for the same reason `get_ipv4_lan_cidrs` skips them.
-    async fn lan_host_ipv4_addrs(&self) -> Vec<std::net::Ipv4Addr> {
-        let routes = self.ipv4_lan_ifaces.read().await;
-        let mut seen = std::collections::HashSet::new();
-        let mut result = Vec::new();
-        for route in routes.values().flatten() {
-            if route.mode == LanRouteMode::WanReachable {
-                continue;
-            }
-            let IpAddr::V4(ip) = route.iface_ip else { continue };
-            if ip.is_unspecified() || ip.is_loopback() {
-                continue;
-            }
-            if seen.insert(ip) {
-                result.push(ip);
+    /// Addresses the router itself owns on LAN ingress interfaces, per family.
+    /// Frames addressed here end at the router (panel 6443, DNS 53, SSH 22) and
+    /// must not be treated as a WAN leak. `WanReachable` entries are the
+    /// management uplink published as "lan", not a LAN ingress surface, so they
+    /// are skipped for the same reason `get_ipv4_lan_cidrs` skips them.
+    ///
+    /// IPv6 keeps link-local (`fe80::/64`) addresses: they are the only address
+    /// a SLAAC-only client is guaranteed to reach the router on, and they never
+    /// leave the link. Unspecified and loopback are dropped, and duplicates
+    /// collapse because several LAN interfaces can publish the same host IID.
+    ///
+    /// Note that the eBPF entry already returns `TC_ACT_UNSPEC` for any
+    /// `fe80::/10` destination (`is_broadcast_ip6`), so link-local reaches the
+    /// local stack even with the switch armed — the table's real job is the
+    /// configured LAN global addresses below.
+    async fn lan_host_addrs(&self) -> (Vec<std::net::Ipv4Addr>, Vec<std::net::Ipv6Addr>) {
+        let mut v4 = Vec::new();
+        let mut v6 = Vec::new();
+        {
+            let routes = self.ipv4_lan_ifaces.read().await;
+            let mut seen = std::collections::HashSet::new();
+            for route in routes.values().flatten() {
+                if route.mode == LanRouteMode::WanReachable {
+                    continue;
+                }
+                let IpAddr::V4(ip) = route.iface_ip else { continue };
+                if ip.is_unspecified() || ip.is_loopback() {
+                    continue;
+                }
+                if seen.insert(ip) {
+                    v4.push(ip);
+                }
             }
         }
-        result
+        {
+            let routes = self.ipv6_lan_ifaces.read().await;
+            let mut seen = std::collections::HashSet::new();
+            for route in routes.values() {
+                if route.mode == LanRouteMode::WanReachable {
+                    continue;
+                }
+                let IpAddr::V6(ip) = route.iface_ip else { continue };
+                if ip.is_unspecified() || ip.is_loopback() {
+                    continue;
+                }
+                if seen.insert(ip) {
+                    v6.push(ip);
+                }
+            }
+        }
+        (v4, v6)
     }
 
     pub async fn refresh_default_router(&self) {

@@ -1,6 +1,6 @@
 # Phase 3.5 作业模型实施计划
 
-- 状态：实施记录 v1.9（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`、`fallback_drop` 真实断网；`drop` 期间路由器自身 LAN 地址已留白名单；`action_kind` 已补 `switch_to_primary`；释放规则已改成切备成功自动回切（Step 3.5.5）；`active + standby` / `active + direct` / `active + drop` 三格矩阵已全部实机通过，并修掉窗口内应用重启被误判成 `migration` 的缺陷（Step 3.5.6）；`AutoFailback` 失败分支已在 220 造出真实窗口（拆 TUN 让 `ready_egress` 失败），并补上 `last_reason` 改写（Step 3.5.5）；多 scope 矩阵仍待补，截至 2026-12-08 11:45）
+- 状态：实施记录 v1.11（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`、`fallback_drop` 真实断网；`drop` 期间路由器自身 LAN 地址 v4 与 v6 都已留白名单（Step 3.5.4 / 3.5.4b），v6 豁免表已在 220 跑完 S0–S4 数据面 A/B，link-local 经实测确认天然豁免、不进表；`action_kind` 已补 `switch_to_primary`；释放规则已改成切备成功自动回切（Step 3.5.5）；`active + standby` / `active + direct` / `active + drop` 三格矩阵已全部实机通过，并修掉窗口内应用重启被误判成 `migration` 的缺陷（Step 3.5.6）；`AutoFailback` 失败分支已在 220 造出真实窗口（拆 TUN 让 `ready_egress` 失败），并补上 `last_reason` 改写（Step 3.5.5）；v6 豁免的**控制面端到端**在 220 造不出布防场景（停 app 只落 `manual_hold`、app 单元 `Restart=always`），仅有单测覆盖；多 scope 矩阵仍待补，截至 2026-12-08 16:40）
 - 设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
 
 当前 Step 1–8 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通；`upgrade`/`rollback`/`upload` 三条入口现在都会把作业阶段镜像到 `update_jobs`。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）已于 2026-12-06 落地；2026-12-08 补上 scope 级维护接管，`update_scope_actions` 已有唯一写入路径（见 §3 Step 3.5）：`quiescing` 前按 scope 决定 `switch_to_primary` / `switch_to_standby` / `fallback_direct` / `noop`，作业成功或失败时按维护恢复规则释放。`fallback_drop` 的真实 eBPF 丢包目标已于 2026-12-08 实现并在 220 验证（含路由器自身地址白名单，见 Step 3.5.3 / 3.5.4）；释放规则同日改为切备成功自动回切原 active（Step 3.5.5）。仍缺 active + direct / active + drop 两种 scope 的 220 影响面矩阵。
@@ -155,7 +155,7 @@ PR #10 五项检查全 pass（rust-check 6m11s、config-cli-e2e 3m58s、c-format
 
 清场：删掉 veth / netns / pinned 探针程序 / `/tmp` 脚本，`bpftool map dump` 回到 `Found 0 elements`，磁盘 74%。
 
-语义边界（2026-12-08 已收口，见 Step 3.5.4）：丢的是 flow 0 的 LAN 入口流量里**目的地不是路由器自身**的那部分；到路由器自身 LAN 地址的包（面板 6443、DNS 53、SSH 22）放行，否则断网保护期间从 LAN 侧连"撤销"都做不到。IPv6 仍整体丢弃。
+语义边界（2026-12-08 已收口，见 Step 3.5.4 / 3.5.4b）：丢的是 flow 0 的 LAN 入口流量里**目的地不是路由器自身**的那部分；到路由器自身 LAN 地址的包（面板 6443、DNS 53、SSH 22）放行，否则断网保护期间从 LAN 侧连"撤销"都做不到。v4 与 v6 各有一张豁免表，v6-only / SLAAC-only 客户端同样能回来撤销 `drop`。
 
 #### Step 3.5.4：drop 期间保留路由器自身地址（2026-12-08）
 
@@ -164,7 +164,7 @@ Step 3.5.3 的 v4 分支是"flow 0 + 开关布防即丢"，连 LAN 客户端访�
 数据面：
 
 - `lan_default_drop.h` 新增 `lan_default_drop_allow_v4`：`BPF_MAP_TYPE_HASH`、key `__be32`（目标地址）、value `u8`、`max_entries=16`、`BPF_F_NO_PREALLOC`、`pinning`；`lan_default_drop_allow_v4_hit(daddr)` 只做一次 lookup。
-- `tc_lan_ingress_route.bpf.c` v4：开关布防时先查白名单，命中打 `ALLOW lan default v4 to router by drop switch` 并继续原路径，未命中才 `TC_ACT_SHOT`；v6 没有白名单，整体照旧丢弃（注释写在 v6 分支上）。
+- `tc_lan_ingress_route.bpf.c` v4：开关布防时先查白名单，命中打 `ALLOW lan default v4 to router by drop switch` 并继续原路径，未命中才 `TC_ACT_SHOT`；v6 白名单见 Step 3.5.4b（当日补上）。
 - Rust：`LAN_DEFAULT_DROP_ALLOW_V4_PIN` / `SPEC` / `init_lan_default_drop_allow_v4()`；`LandscapeMapPath.lan_default_drop_allow_v4`；`maps/mod.rs` 生产/测试两处 init；两个 loader（`tc_lan_route.rs`、`xdp_lan_route.rs`）与 `tests/helper/map.rs` 加 pin；`set_lan_default_drop(paths, on, allow_v4)` 每次布防先清空旧条目再整批写入（LAN 地址变了不会留旧豁免），撤防一律清空。
 
 控制面：
@@ -180,6 +180,38 @@ Step 3.5.3 的 v4 分支是"flow 0 + 开关布防即丢"，连 LAN 客户端访�
 4. 单测/clippy：`cargo test -p landscape-core --lib` 161 passed（含新用例）、`-p landscape-webserver` 68 passed + 1 ignored，`clippy --all-targets` 仅剩既有 `bool_assert_comparison`（`impact.rs` 的 `was_enabled`）。
 
 清场：删 veth `ta`、netns `probe`、pinned 探针与 `/tmp` 脚本，`Device "ta" does not exist`、两张 map 均 `Found 0 elements`、磁盘 75%。
+
+#### Step 3.5.4b：drop 期间保留路由器自身 IPv6 地址（2026-12-08）
+
+v4 白名单只覆盖 v4 客户端；SLAAC-only / v6-only 客户端在 `drop` 期间被整体丢弃，仍只能回 PVE 控制台撤销。补 v6 对等豁免表：
+
+数据面：
+
+- `lan_default_drop_allow_v6` 为 `BPF_MAP_TYPE_ARRAY`，只有一个元素（key 0），value 是 `struct lan_default_drop_allow_v6_table`（16 条 `struct in6_addr`，256 B）。每包一次 lookup，随后常量展开的逐条比对（`ip_addr_is_zero_in6` 跳空条目、`ip_addr_equal_in6` 命中即 OR 累加），未用条目写全零。
+- `tc_lan_ingress_route.bpf.c` v6 分支与 v4 同构，但命中后**直接 `return TC_ACT_UNSPEC`**而不是"打日志继续原路径"：豁免表只放路由器自己的 LAN 地址，包本就终止于本机，交给本地栈即可。改这一条之前，S2（表里有地址）虽然打出了 `ALLOW`，ping 仍 100% 丢——因为 `rt6_lan_map` 为空，继续往下走的路由/缓存路径照样把包扔掉。
+- Rust：`LAN_DEFAULT_DROP_ALLOW_V6_PIN` / `SPEC`（Array、k4、v256、max 1）/ `init_lan_default_drop_allow_v6()`；`set_lan_default_drop(paths, on, allow_v4, allow_v6)` 与 `sync_lan_default_drop_allow_v6()`（一次 `update` 写满 16 条，超出丢弃）；撤防清空。
+
+控制面：`lan_host_addrs()` 从 `ipv6_lan_ifaces` 收 LAN 接口的地址，跳过 `WanReachable` 管理上行、未指定地址与 loopback，去重；WAN 侧地址不入表。
+
+**link-local 不需要进表（220 实测修正）**：tc 入口对 `fe80::/10` 目标先按 `is_broadcast_ip6` 返回 `TC_ACT_UNSPEC`，包根本不进断网开关。实测布防 + 表全零时，到 `br-lan` 自己 link-local（`fe80::3067:9dff:fedb:6782`）的 ping 仍 0% 丢包且没有任何 `DROP`/`ALLOW` 日志；同一状态下到全局地址（`fd00:5::1`）就是 3/3 DROP。所以表里只需放配置过的 LAN 全局地址，link-local 天然豁免；曾按"v6-only 客户端只能靠 fe80 摸到路由器"加过从 `/proc/net/if_inet6` 兜底收集 link-local 的改法，实测后回退——它到不了开关，纯属无用代码。
+
+两次改型与实机坑（同一天）：
+
+1. 第一版用 HASH（key 16 B 地址、value u8）：pinned map dump 与 `bpftool map lookup` 都确认 key 存在，xlated 里程序引用的就是同一 map id，lookup 仍恒 NULL，v6 始终 DROP；未定论，改 ARRAY。
+2. 第二版每个地址占一个 array 槽（key 槽位、value `in6_addr`）：**程序直接加载失败**，verifier log 报 `infinite loop detected at insn 574`（`for` 循环里每槽一次 `bpf_map_lookup_elem`，`continue` 路径让归纳变量状态不收敛）。表现为 `tc filter show dev br-lan ingress` 空、`bpftool prog show` 里没有 `tc_route6_lan_ingress`，LAN 侧 tc 整体没挂上——此时 v6 ping 反而"通"，因为包根本不进 BPF。教训：**`cargo check`/clippy 通过 ≠ 程序可加载**，卸载/重挂后必须确认 `tc filter show` 有 prog。
+3. 第三版（当前）单元素表 + 一次 lookup + 展开比对：反汇编确认 16 条比对为直线代码（无回跳、`r1 |= r3` 累加），程序可加载。
+
+数据面 A/B（官方 CLI 产物 `sha 8b4b0e38…`、br-lan ingress `tc_lan_ingress_route` id 3239）：
+
+| 步 | 布防 | 表 | ping `fd00:5::1` | 日志 |
+|---|---|---|---|---|
+| S0 | 撤防 | 全零 | 100% loss | 无 |
+| S1 | 布防 | 全零 | 100% loss | `drop_v6=3` |
+| S2 | 布防 | 前 16 B 为 `fd00:5::1` | **0% loss** | `allow_v6=3` |
+| S3 | 布防 | 全零（回退） | 100% loss | `drop_v6=3` |
+| S4 | 撤防 | 全零 | 100% loss | 无 |
+
+**控制面端到端在 220 复现不出来**（截至 2026-12-08 16:30）：停两个 app 走 `mark_inactive` → `manual_hold`/`app_stop`、不布防；直接 `systemctl stop` 两个 app 单元后等 120 s，scope 仍是 `normal`/`manual_switch`——两个 app 单元都是 `Restart=always`，且本机没启用自动故障转移循环，造不出 `both_down`。维护窗口的 `maintenance_fallback_drop` 需要真实更新作业才触发，本轮没跑。因此"布防时 `allow_v6` 表内容由控制面写入"只有单测覆盖（`set_lan_default_drop` 的 v4/v6 列表拼接 + 数据面一次 `update`），没有 220 端到端证据。
 
 #### Step 3.5.5：切备成功自动回切（2026-12-08）
 
