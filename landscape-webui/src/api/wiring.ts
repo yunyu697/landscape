@@ -102,13 +102,18 @@ export async function get_scope_snapshot(): Promise<ScopeSnapshot> {
   };
 }
 
+/**
+ * 切换事件。后端目前按 scope 过滤后整份返回（忽略 limit），这里的 limit 只是
+ * 前端截断：不传 = 拿全量（页面「显示全部」用），传数字 = 只取前 N 条。
+ */
 export async function get_failover_events(
   scopeId?: string,
-  limit = 24,
+  limit?: number,
 ): Promise<FailoverEvent[]> {
   const data: ListResponse<FailoverEvent> = await wiringAxios.get(
     "/failover-events",
     { params: scopeId ? { scope_id: scopeId } : undefined },
   );
-  return data.items.slice(0, limit);
+  const items = data.items ?? [];
+  return typeof limit === "number" ? items.slice(0, limit) : items;
 }

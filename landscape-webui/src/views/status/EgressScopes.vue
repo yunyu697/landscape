@@ -37,7 +37,7 @@ async function load(silent = false) {
     wirings.value = nextWirings;
     scopes.value = nextScopes.items;
     membership.value = nextScopes.membership;
-    events.value = await get_failover_events(nextScopes.items[0]?.scope_id, 80);
+    events.value = await get_failover_events(nextScopes.items[0]?.scope_id);
     updatedAt.value = Date.now();
   } catch (e: any) {
     error.value = e?.response?.data?.message ?? e?.message ?? String(e);
@@ -251,6 +251,23 @@ const recentEvents = computed(() =>
     .filter((e) => e.event_type !== "system_flow_publish")
     .slice(0, 24),
 );
+
+// 默认面只放最近 24 条（技术层不外露）；「显示全部」是显式触发，打开后展示
+// 该作用域的全部事件（含例行 Flow 发布）。数据本来就整份拿到，不再请求。
+const allEvents = computed(() =>
+  [...events.value].sort((a, b) => b.occurred_at - a.occurred_at),
+);
+
+const showAllEvents = ref(false);
+const detailWiring = ref<AppWiring | null>(null);
+
+function openEventList() {
+  showAllEvents.value = true;
+}
+
+function openWiringDetail(wiring: AppWiring) {
+  detailWiring.value = wiring;
+}
 
 const updatedText = computed(() =>
   updatedAt.value ? new Date(updatedAt.value).toLocaleTimeString() : "",
@@ -542,13 +559,22 @@ const updatedText = computed(() =>
                         {{ wiring.iface_name ?? wiring.wiring_id }}
                       </div>
                     </div>
-                    <n-tag
-                      :type="healthTone(wiring)"
-                      :bordered="false"
-                      size="small"
-                    >
-                      {{ healthLabel(wiring) }}
-                    </n-tag>
+                    <div class="wiring-head-right">
+                      <n-tag
+                        :type="healthTone(wiring)"
+                        :bordered="false"
+                        size="small"
+                      >
+                        {{ healthLabel(wiring) }}
+                      </n-tag>
+                      <n-button
+                        size="small"
+                        class="detail-btn"
+                        @click="openWiringDetail(wiring)"
+                      >
+                        {{ t("wiring.detail") }}
+                      </n-button>
+                    </div>
                   </div>
 
                   <div class="wiring-facts">
@@ -582,9 +608,19 @@ const updatedText = computed(() =>
           <template #header>
             <div class="section-title">
               <strong>{{ t("wiring.events") }}</strong>
-              <span class="section-hint">
-                {{ t("wiring.events_note", { n: recentEvents.length }) }}
-              </span>
+              <div class="section-actions">
+                <span class="section-hint">
+                  {{ t("wiring.events_note", { n: recentEvents.length }) }}
+                </span>
+                <n-button
+                  size="tiny"
+                  quaternary
+                  :disabled="events.length === 0"
+                  @click="openEventList"
+                >
+                  {{ t("wiring.events_all") }}
+                </n-button>
+              </div>
             </div>
           </template>
 
@@ -632,6 +668,144 @@ const updatedText = computed(() =>
         </n-card>
       </n-flex>
     </n-spin>
+
+    <n-modal
+      v-model:show="showAllEvents"
+      preset="card"
+      :title="t('wiring.events_all_title')"
+      class="event-modal"
+      :style="{ width: 'min(960px, 92vw)', maxHeight: '88vh' }"
+    >
+      <div class="event-modal-meta">{{ t("wiring.events_all_note") }}</div>
+      <div class="event-modal-count">
+        {{ t("wiring.events_count", { n: allEvents.length }) }}
+      </div>
+      <n-empty
+        v-if="allEvents.length === 0"
+        :description="t('wiring.event_empty')"
+        class="section-empty"
+      />
+      <div v-else class="event-list event-list-scroll">
+        <div v-for="event in allEvents" :key="event.event_id" class="event-row">
+          <div class="event-time">{{ formatTime(event.occurred_at) }}</div>
+          <div class="event-body">
+            <div class="event-head">
+              <n-tag :type="eventTone(event)" :bordered="false" size="small">
+                {{ eventLabel(event.event_type) }}
+              </n-tag>
+              <span class="event-reason">{{ reasonLabel(event.reason) }}</span>
+              <n-tag v-if="event.result !== 'success'" type="error" size="tiny">
+                {{ t("wiring.result_failure") }}
+              </n-tag>
+            </div>
+            <div class="event-path">
+              <span>{{ egressLabel(event.from_egress) }}</span>
+              <span class="event-sep" aria-hidden="true"></span>
+              <span>{{ egressLabel(event.to_egress) }}</span>
+            </div>
+          </div>
+          <div class="event-actor">{{ actorLabel(event.actor) }}</div>
+        </div>
+      </div>
+    </n-modal>
+
+    <n-drawer
+      :show="detailWiring !== null"
+      :width="'min(420px, 100vw)'"
+      placement="right"
+      @update:show="(v: boolean) => (detailWiring = v ? detailWiring : null)"
+    >
+      <n-drawer-content
+        v-if="detailWiring"
+        :title="t('wiring.detail_title', { app: detailWiring.app_id })"
+        closable
+      >
+        <div class="detail-note">{{ t("wiring.detail_note") }}</div>
+        <dl class="scope-facts detail-facts">
+          <div>
+            <dt>{{ t("wiring.app") }}</dt>
+            <dd>{{ detailWiring.app_id }}</dd>
+          </div>
+          <div>
+            <dt>{{ t("wiring.state") }}</dt>
+            <dd>{{ stateLabel(detailWiring.state) }}</dd>
+          </div>
+          <div>
+            <dt>{{ t("wiring.iface") }}</dt>
+            <dd class="mono">
+              {{ detailWiring.iface_name ?? t("wiring.none") }}
+            </dd>
+          </div>
+          <div>
+            <dt>{{ t("wiring.ifindex") }}</dt>
+            <dd>
+              {{
+                detailWiring.last_ifindex ??
+                detailWiring.health_json?.ifindex ??
+                "-"
+              }}
+            </dd>
+          </div>
+          <div>
+            <dt>{{ t("wiring.subnet") }}</dt>
+            <dd class="mono">{{ detailWiring.subnet ?? "-" }}</dd>
+          </div>
+          <div>
+            <dt>{{ t("wiring.mixed") }}</dt>
+            <dd>{{ detailWiring.mixed_port ?? "-" }}</dd>
+          </div>
+          <div>
+            <dt>{{ t("wiring.controller_port") }}</dt>
+            <dd>{{ detailWiring.controller_port ?? "-" }}</dd>
+          </div>
+          <div>
+            <dt>{{ t("wiring.dns_port") }}</dt>
+            <dd>{{ detailWiring.dns_port ?? "-" }}</dd>
+          </div>
+          <div>
+            <dt>{{ t("wiring.mtu") }}</dt>
+            <dd>{{ detailWiring.mtu ?? "-" }}</dd>
+          </div>
+          <div>
+            <dt>{{ t("wiring.checked_at") }}</dt>
+            <dd>
+              {{
+                formatTime(
+                  detailWiring.last_health_at ??
+                    detailWiring.health_json?.checked_at,
+                )
+              }}
+            </dd>
+          </div>
+        </dl>
+        <div class="detail-ids">
+          <div>
+            <div class="detail-k">{{ t("wiring.wiring_id") }}</div>
+            <div class="detail-v mono">{{ detailWiring.wiring_id }}</div>
+          </div>
+          <div>
+            <div class="detail-k">{{ t("wiring.link_id") }}</div>
+            <div class="detail-v mono">
+              {{ detailWiring.link_id ?? t("wiring.none") }}
+            </div>
+          </div>
+        </div>
+        <div class="health-facts detail-health">
+          <n-tag
+            v-for="fact in healthFacts(detailWiring)"
+            :key="fact.key"
+            size="tiny"
+            :bordered="false"
+            :type="fact.ok ? 'success' : 'error'"
+          >
+            {{ fact.label }}
+          </n-tag>
+        </div>
+        <div v-if="detailWiring.last_error" class="flow-error">
+          {{ t("wiring.flow_error") }}: {{ detailWiring.last_error }}
+        </div>
+      </n-drawer-content>
+    </n-drawer>
   </n-flex>
 </template>
 
@@ -725,6 +899,75 @@ const updatedText = computed(() =>
   color: var(--n-text-color-3);
   font-size: 12px;
   text-align: right;
+}
+
+.section-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* 行内次级动作：显式按钮，热区不低于 32px（DPP 可点击行口径）。 */
+.detail-btn {
+  min-height: 32px;
+}
+
+.wiring-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.event-list-scroll {
+  padding-right: 4px;
+}
+
+.event-modal-meta {
+  color: var(--n-text-color-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.event-modal-count {
+  margin-top: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.detail-note {
+  color: var(--n-text-color-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.detail-facts {
+  margin-top: 10px;
+}
+
+.detail-ids {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.detail-k {
+  color: var(--n-text-color-3);
+  font-size: 12px;
+}
+
+.detail-v {
+  margin-top: 2px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.detail-health {
+  margin-top: 10px;
 }
 
 .section-empty {
@@ -934,5 +1177,21 @@ const updatedText = computed(() =>
   .event-actor {
     text-align: left;
   }
+}
+</style>
+
+<!-- n-modal 内容被 teleport 到 body，scoped 规则到不了卡片内部；class 落在
+     wrapper（.n-modal）上，卡片是它的子节点，所以高度/滚动都从这里约束。 -->
+<style>
+.event-modal {
+  display: flex;
+  flex-direction: column;
+}
+
+.event-modal > .n-card-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 8px;
 }
 </style>
