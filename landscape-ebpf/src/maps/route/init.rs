@@ -20,8 +20,9 @@ use crate::maps::{InnerMapSpec, MapCreateSpec, recreate_pinned_map};
 
 use super::cache;
 use super::types::{
-    Route4CacheKey, Route4CacheValue, Route4LanInfo, Route4LanKey, Route4SlotKey, Route4TargetInfo,
-    Route6CacheKey, Route6CacheValue, Route6LanInfo, Route6LanKey, Route6SlotKey, Route6TargetInfo,
+    Route4CacheKey, Route4CacheValue, Route4LanInfo, Route4LanKey, Route4LanScopeKey,
+    Route4SlotKey, Route4TargetInfo, Route6CacheKey, Route6CacheValue, Route6LanInfo, Route6LanKey,
+    Route6SlotKey, Route6TargetInfo,
 };
 
 const LAN_ROUTE_MAX_ENTRIES: u32 = 1024;
@@ -35,6 +36,8 @@ pub(crate) const RT4_LAN_MAP_PIN: &str = "rt4_lan_map";
 pub(crate) const RT6_LAN_MAP_PIN: &str = "rt6_lan_map";
 pub(crate) const RT4_SLOT_MAP_PIN: &str = "rt4_slot_map";
 pub(crate) const RT4_LAN_DEFAULT_MAP_PIN: &str = "rt4_lan_default_map";
+/// 按源地址划分 scope 的 LAN 出口表（LPM trie，见 `route4_lan_scope.h`）。
+pub(crate) const RT4_LAN_SCOPE_MAP_PIN: &str = "rt4_lan_scope_map";
 /// 维护窗口内的 LAN 断网开关：key 0 存在即丢包（见 `lan_default_drop.h`）。
 pub(crate) const LAN_DEFAULT_DROP_PIN: &str = "lan_default_drop";
 /// 断网期间仍放行的目的地址（路由器自己的 LAN IPv4 地址）。
@@ -91,6 +94,20 @@ pub(crate) const RT4_LAN_DEFAULT_MAP_SPEC: MapCreateSpec = MapCreateSpec {
     key_size: size_of::<Route4SlotKey>() as u32,
     value_size: size_of::<Route4TargetInfo>() as u32,
     max_entries: 16,
+    map_flags: libbpf_sys::BPF_F_NO_PREALLOC,
+    inner: None,
+};
+
+/// `rt4_lan_scope_map`: per-scope LAN egress keyed by the client *source*
+/// address (`BPF_MAP_TYPE_LPM_TRIE`). A group/device scope owns a CIDR slice,
+/// which the whole-LAN `rt4_lan_default_map` cannot express. Values share
+/// `route4_target_info` with the slot maps so the redirect path is identical.
+pub(crate) const RT4_LAN_SCOPE_MAP_SPEC: MapCreateSpec = MapCreateSpec {
+    map_type: MapType::LpmTrie,
+    name: RT4_LAN_SCOPE_MAP_PIN,
+    key_size: size_of::<Route4LanScopeKey>() as u32,
+    value_size: size_of::<Route4TargetInfo>() as u32,
+    max_entries: 256,
     map_flags: libbpf_sys::BPF_F_NO_PREALLOC,
     inner: None,
 };
@@ -219,6 +236,13 @@ pub fn init_rt4_lan_default_map(path: &Path) -> LdEbpfResult<MapHandle> {
     recreate_pinned_map(&RT4_LAN_DEFAULT_MAP_SPEC, path)
 }
 
+/// Recreate the pinned `rt4_lan_scope_map` at `path`. Recreated (not reused)
+/// like the LAN default map: scope membership is rebuilt from the DB on every
+/// boot, so a stale prefix from the previous run must not survive.
+pub fn init_rt4_lan_scope_map(path: &Path) -> LdEbpfResult<MapHandle> {
+    recreate_pinned_map(&RT4_LAN_SCOPE_MAP_SPEC, path)
+}
+
 /// Recreate the pinned `lan_default_drop` switch at `path`. Recreating (not
 /// reusing) guarantees a panel restart never inherits a stale "drop" arm left
 /// behind by a crash mid-maintenance.
@@ -299,5 +323,24 @@ mod tests {
         crate::maps::assert_skel_map_matches(&open.maps.rt6_slot_map, &RT6_SLOT_MAP_SPEC);
         crate::maps::assert_skel_map_matches(&open.maps.rt4_cache_map, &RT4_CACHE_MAP_SPEC);
         crate::maps::assert_skel_map_matches(&open.maps.rt6_cache_map, &RT6_CACHE_MAP_SPEC);
+    }
+
+    /// `rt4_lan_scope_map` only exists in the LAN ingress chain (it is keyed by
+    /// the client source address, which the WAN-side programs never see), so
+    /// the anchor skel for it is `tc_lan_ingress_route`.
+    #[test]
+    fn lan_scope_map_params_match_skel() {
+        use crate::skel::tc_lan_ingress_route::TcLanIngressRouteSkelBuilder;
+
+        let mut obj = std::mem::MaybeUninit::uninit();
+        let open = TcLanIngressRouteSkelBuilder::default()
+            .open(&mut obj)
+            .expect("open tc_lan_ingress_route skel");
+        crate::maps::assert_skel_map_matches(&open.maps.rt4_lan_scope_map, &RT4_LAN_SCOPE_MAP_SPEC);
+        crate::maps::assert_skel_map_matches(
+            &open.maps.rt4_lan_default_map,
+            &RT4_LAN_DEFAULT_MAP_SPEC,
+        );
+        crate::maps::assert_skel_map_matches(&open.maps.lan_default_drop, &LAN_DEFAULT_DROP_SPEC);
     }
 }

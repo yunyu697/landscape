@@ -8,6 +8,7 @@
 #include "base/landscape.h"
 #include "route/route4_path.h"
 #include "route/route4_lan_default.h"
+#include "route/route4_lan_scope.h"
 #include "route/lan_default_drop.h"
 #include "route/route6_path.h"
 #include "route/route4_context.h"
@@ -34,7 +35,12 @@ static __always_inline int tc_route4_pick_wan_in_lan(struct __sk_buff *skb, u32 
         .slot = route4_target_slot(context->daddr),
     };
     struct route4_target_info *target_info = NULL;
+    // A group/device scope claims its own CIDR slice: match the *source* first,
+    // so a client that belongs to a scope never follows the whole-LAN default.
     if (resolved_flow_id == 0) {
+        target_info = route4_lan_scope_target(context->saddr);
+    }
+    if (target_info == NULL && resolved_flow_id == 0) {
         target_info = bpf_map_lookup_elem(&rt4_lan_default_map, &slot_key);
     }
     if (target_info == NULL) {
@@ -157,14 +163,20 @@ int tc_route4_lan_ingress(struct __sk_buff *skb) {
     // A LAN-only default (mihomo TUN) must win over the per-destination LAN
     // cache.  The cache remembers the physical WAN slot from before the
     // switch and would otherwise redirect the packet straight to `ens18`
-    // without ever reaching `tc_route4_pick_wan_in_lan`.
+    // without ever reaching `tc_route4_pick_wan_in_lan`.  The same applies to a
+    // per-scope target: the cache does not know which client belongs to which
+    // scope, so any scope owned by this source must bypass it.
     bool has_lan_default = false;
     if (get_flow_id(flow_mark) == 0) {
-        struct route4_slot_key default_key = {
-            .flow_id = 0,
-            .slot = route4_target_slot(context.daddr),
-        };
-        has_lan_default = bpf_map_lookup_elem(&rt4_lan_default_map, &default_key) != NULL;
+        if (route4_lan_scope_target(context.saddr) != NULL) {
+            has_lan_default = true;
+        } else {
+            struct route4_slot_key default_key = {
+                .flow_id = 0,
+                .slot = route4_target_slot(context.daddr),
+            };
+            has_lan_default = bpf_map_lookup_elem(&rt4_lan_default_map, &default_key) != NULL;
+        }
     }
     if (!has_lan_default) {
         ret = route4_search_cache_in_lan(skb, current_l3_offset, &context, &flow_mark);

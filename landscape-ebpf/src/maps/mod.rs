@@ -561,6 +561,7 @@ pub(crate) fn init_path(paths: &LandscapeMapPath) {
     route::init_rt4_slot_map(&paths.rt4_slot_map).expect("init rt4_slot_map failed");
     route::init_rt4_lan_default_map(&paths.rt4_lan_default_map)
         .expect("init rt4_lan_default_map failed");
+    route::init_rt4_lan_scope_map(&paths.rt4_lan_scope_map).expect("init rt4_lan_scope_map failed");
     route::init_lan_default_drop(&paths.lan_default_drop).expect("init lan_default_drop failed");
     route::init_lan_default_drop_allow_v4(&paths.lan_default_drop_allow_v4)
         .expect("init lan_default_drop_allow_v4 failed");
@@ -617,6 +618,7 @@ pub(crate) fn init_maps_for_test(paths: &LandscapeMapPath) {
     route::init_rt4_slot_map(&paths.rt4_slot_map).expect("test init rt4_slot_map");
     route::init_rt4_lan_default_map(&paths.rt4_lan_default_map)
         .expect("test init rt4_lan_default_map");
+    route::init_rt4_lan_scope_map(&paths.rt4_lan_scope_map).expect("test init rt4_lan_scope_map");
     route::init_lan_default_drop(&paths.lan_default_drop).expect("test init lan_default_drop");
     route::init_lan_default_drop_allow_v4(&paths.lan_default_drop_allow_v4)
         .expect("test init lan_default_drop_allow_v4");
@@ -685,6 +687,7 @@ mod tests {
             FlowIpTrieKeyV4,
             FlowIpTrieKeyV6,
             Route4LanKey,
+            Route4LanScopeKey,
             Route6LanKey,
             Route4CacheKey,
             Route6CacheKey,

@@ -31,7 +31,7 @@ mod tests {
     use libbpf_rs::{MapCore, MapFlags, MapHandle, MapType, libbpf_sys};
     use zerocopy::{FromBytes, IntoBytes};
 
-    use super::types::{Route6SlotKey, Route6TargetInfo};
+    use super::types::{Route4TargetInfo, Route6SlotKey, Route6TargetInfo};
     use super::*;
 
     fn dummy_v6(ifindex: u32) -> RouteTargetInfo {
@@ -161,6 +161,74 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn lan_scope_pairs_encodes_network_order_and_refuses_wildcards() {
+        use std::net::Ipv4Addr;
+
+        let target = WanRouteTarget::link(9, dummy_v6(21));
+        let entries = [
+            (Ipv4Addr::new(10, 0, 0, 0), 24, target.clone()),
+            (Ipv4Addr::new(10, 0, 0, 0), 24, target.clone()),
+            (Ipv4Addr::new(0, 0, 0, 0), 0, target.clone()),
+            (Ipv4Addr::new(10, 1, 0, 0), 33, target.clone()),
+            (Ipv4Addr::new(10, 2, 0, 0), 16, target.clone()),
+        ];
+        let pairs = lan_scope_pairs(&entries);
+
+        assert_eq!(pairs.len(), 2, "duplicates and wildcard/invalid prefixes collapse");
+        assert_eq!(pairs[0].0.prefixlen, 24);
+        // Network byte order: 10.0.0.0 written big-endian.
+        assert_eq!(pairs[0].0.addr, u32::from(Ipv4Addr::new(10, 0, 0, 0)).to_be());
+        assert_eq!(pairs[1].0.prefixlen, 16);
+        assert_eq!(pairs[1].0.addr, u32::from(Ipv4Addr::new(10, 2, 0, 0)).to_be());
+    }
+
+    #[test]
+    fn lan_scope_map_matches_longest_prefix_and_replaces_whole_table() {
+        use std::net::Ipv4Addr;
+
+        use crate::maps::create_map_handle;
+
+        let map = create_map_handle(&RT4_LAN_SCOPE_MAP_SPEC).unwrap();
+        let wide = WanRouteTarget::link(1, dummy_v6(30));
+        let narrow = WanRouteTarget::link(2, dummy_v6(31));
+        replace_lan_scope_targets_v4_with_map(
+            &map,
+            &[
+                (Ipv4Addr::new(10, 0, 0, 0), 16, wide.clone()),
+                (Ipv4Addr::new(10, 0, 5, 0), 24, narrow),
+            ],
+        );
+
+        // The probe always asks with /32, like the eBPF side.
+        let probe = |ip: Ipv4Addr| {
+            let key = lan_scope_key_v4(ip, 32);
+            map.lookup(key.as_bytes(), MapFlags::ANY).unwrap()
+        };
+
+        let inside_narrow =
+            Route4TargetInfo::read_from_bytes(&probe(Ipv4Addr::new(10, 0, 5, 77)).unwrap())
+                .unwrap();
+        assert_eq!(inside_narrow.ifindex, 31, "most specific prefix wins");
+        let inside_wide =
+            Route4TargetInfo::read_from_bytes(&probe(Ipv4Addr::new(10, 0, 9, 77)).unwrap())
+                .unwrap();
+        assert_eq!(inside_wide.ifindex, 30, "wider prefix still covers the rest");
+        assert!(
+            probe(Ipv4Addr::new(10, 1, 0, 9)).is_none(),
+            "a client outside every scope prefix must miss so flow 0 falls back to the LAN default"
+        );
+
+        // Membership is DB-owned: a replace must not leave the old prefixes.
+        replace_lan_scope_targets_v4_with_map(&map, &[(Ipv4Addr::new(192, 168, 8, 0), 24, wide)]);
+        assert!(probe(Ipv4Addr::new(10, 0, 5, 77)).is_none());
+        assert!(probe(Ipv4Addr::new(10, 0, 9, 77)).is_none());
+        assert!(
+            probe(Ipv4Addr::new(192, 168, 8, 5)).is_some(),
+            "the new membership set is installed"
+        );
     }
 
     #[test]

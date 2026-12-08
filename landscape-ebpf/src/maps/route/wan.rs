@@ -9,7 +9,8 @@ use libbpf_rs::{MapCore, MapFlags};
 use zerocopy::IntoBytes;
 
 use crate::maps::{
-    LandscapeMapPath, Route4SlotKey, Route4TargetInfo, Route6SlotKey, Route6TargetInfo,
+    LandscapeMapPath, Route4LanScopeKey, Route4SlotKey, Route4TargetInfo, Route6SlotKey,
+    Route6TargetInfo,
 };
 const FLOW_TARGET_SLOT_COUNT: usize = 16;
 /// Slot count of the pinned `lan_default_drop_allow_v6` array (see
@@ -53,6 +54,90 @@ pub fn replace_lan_default_slots_v4(paths: &LandscapeMapPath, targets: &[(WanRou
 pub fn del_lan_default_slots_v4(paths: &LandscapeMapPath) {
     let rt_target_map = libbpf_rs::MapHandle::from_pinned_path(&paths.rt4_lan_default_map).unwrap();
     clear_wan_route_slots_v4(&rt_target_map, 0);
+}
+
+/// Install per-scope LAN memberships: which client CIDRs belong to a
+/// non-default scope and where their traffic leaves. Replaces the whole table —
+/// membership is owned by the DB, so a scope removal must not leave a prefix
+/// behind that silently keeps stealing those clients.
+///
+/// `entries` carries `(client_cidr, prefixlen, target)`; the target is the
+/// resolved egress (app TUN or WAN chain) that scope currently points at.
+pub fn replace_lan_scope_targets_v4(
+    paths: &LandscapeMapPath,
+    entries: &[(Ipv4Addr, u8, WanRouteTarget)],
+) {
+    let map = libbpf_rs::MapHandle::from_pinned_path(&paths.rt4_lan_scope_map).unwrap();
+    replace_lan_scope_targets_v4_with_map(&map, entries);
+}
+
+/// LPM key for a client prefix: the trie compares stored prefixes byte-wise
+/// against the lookups' `prefixlen = 32` probe, so the address must be stored
+/// in network order (same wire layout as `rt4_lan_map`).
+pub(crate) fn lan_scope_key_v4(addr: Ipv4Addr, prefixlen: u8) -> Route4LanScopeKey {
+    Route4LanScopeKey {
+        prefixlen: u32::from(prefixlen),
+        addr: addr.to_bits().to_be(),
+    }
+}
+
+pub(crate) fn replace_lan_scope_targets_v4_with_map<T>(
+    map: &T,
+    entries: &[(Ipv4Addr, u8, WanRouteTarget)],
+) where
+    T: MapCore,
+{
+    // Whole-table replace: drop every prefix this panel wrote before, then
+    // insert the current set. Wildcard `/0` is refused — it would make one
+    // scope own the entire LAN, which is the default scope's job.
+    let stale: Vec<Vec<u8>> = map.keys().collect();
+    for key in &stale {
+        if let Err(e) = map.delete(key) {
+            tracing::error!("delete stale lan scope entry error:{e:?}");
+        }
+    }
+
+    let pairs = lan_scope_pairs(entries);
+    if pairs.is_empty() {
+        return;
+    }
+
+    let key_bytes: Vec<u8> = pairs.iter().flat_map(|(k, _)| k.as_bytes().to_vec()).collect();
+    let value_bytes: Vec<u8> = pairs.iter().flat_map(|(_, v)| v.as_bytes().to_vec()).collect();
+    if let Err(e) =
+        map.update_batch(&key_bytes, &value_bytes, pairs.len() as u32, MapFlags::ANY, MapFlags::ANY)
+    {
+        tracing::error!("replace ipv4 lan scope batch error:{e:?}");
+    }
+}
+
+/// Normalise the requested membership set into map pairs: refuse the wildcard
+/// `/0` prefix (that is the default scope's job), refuse a prefixlen outside
+/// `1..=32`, and collapse duplicate prefixes so the batch stays deterministic.
+pub(crate) fn lan_scope_pairs(
+    entries: &[(Ipv4Addr, u8, WanRouteTarget)],
+) -> Vec<(Route4LanScopeKey, Route4TargetInfo)> {
+    let mut pairs: Vec<(Route4LanScopeKey, Route4TargetInfo)> = Vec::new();
+    for (cidr, prefixlen, target) in entries {
+        if *prefixlen == 0 || *prefixlen > 32 {
+            tracing::warn!("skip lan scope entry with invalid prefixlen /{prefixlen} for {cidr}");
+            continue;
+        }
+        let key = lan_scope_key_v4(*cidr, *prefixlen);
+        if pairs.iter().any(|(existing, _)| *existing == key) {
+            continue;
+        }
+        pairs.push((
+            key,
+            Route4TargetInfo {
+                ifindex: target.info.ifindex,
+                has_mac: u8::from(target.info.mac.is_some()),
+                is_docker: u8::from(target.info.is_docker),
+                link_chain_id: target.link_chain_id,
+            },
+        ));
+    }
+    pairs
 }
 
 /// Arm or disarm the deliberate LAN break switch. While armed, every

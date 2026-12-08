@@ -10,6 +10,17 @@ pub(crate) struct Route4LanKey {
     pub addr: u32,
 }
 
+/// `rt4_lan_scope_map` key: LPM trie over the LAN client *source* address, so a
+/// group/device scope can own a CIDR instead of the whole LAN. Lookup side
+/// always passes `prefixlen = 32` and lets the trie return the longest stored
+/// prefix.
+#[repr(C)]
+#[derive(Debug, Default, Clone, Copy, FromBytes, IntoBytes, Immutable, PartialEq, Eq)]
+pub(crate) struct Route4LanScopeKey {
+    pub prefixlen: u32,
+    pub addr: u32,
+}
+
 #[repr(C)]
 #[derive(Debug, Default, Clone, Copy, FromBytes, IntoBytes, Immutable, PartialEq, Eq)]
 pub(crate) struct Route6LanKey {
