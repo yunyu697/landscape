@@ -697,7 +697,15 @@ async fn egress_proxy_ready(egress_id: &str) -> bool {
     let Ok(Some(wiring)) = WiringEntity::find_by_id(egress_id.to_string()).one(&db).await else {
         return false;
     };
-    mixed_proxy_ready(wiring.mixed_port).await
+    let Some(app) = AppId::from_key(&wiring.app_id) else { return false };
+    // 没有节点就等于没有上游：这时 mixed 口仍可能接受 CONNECT（规则把探测地址
+    // 判了直连），切过去就是黑洞（DT-530）。
+    let nodes = crate::apps::insight::ctrl_get(app, "/proxies")
+        .await
+        .as_ref()
+        .map(crate::apps::insight::egress_node_count)
+        .unwrap_or(0);
+    nodes > 0 && mixed_proxy_ready(wiring.mixed_port).await
 }
 
 /// 注入连接池并在后台做一次启动回填。失败只记日志，不能让旧服务起不来。
@@ -1405,6 +1413,32 @@ pub(crate) async fn tun_default_requested(link_id: uuid::Uuid) -> bool {
     wiring.is_some_and(|w| w.state == "active" && w.link_id == link_id.to_string())
 }
 
+/// `proxy_ready` 的门：进程活着、mixed 口在听、隧道里真有字节回来，
+/// 且控制器里至少有 1 个真出口节点。缺一条就落 false——切备目标不能是黑洞（DT-530）。
+fn proxy_ready_decision(
+    running: bool,
+    mixed_port_ok: bool,
+    connect_ok: bool,
+    egress_nodes: usize,
+) -> bool {
+    running && mixed_port_ok && connect_ok && egress_nodes > 0
+}
+
+/// 探「代理真能干活」只能看**隧道里真的有字节回来**。
+///
+/// 两点都是现场教训：①探测目标不能是会被规则判直连的域名——`www.gstatic.com`
+/// 命中 `geosite-cn` → DIRECT，节点全挂、策略组选中 `block` 时 CONNECT 仍然 200；
+/// ②只有 CONNECT 的 200 不够——sing-box 在真正拨号前就回 200，黑洞同样是 200。
+/// 所以用境外 IP 字面量，并在隧道里发一条 HTTP 请求，必须读到响应首行（DT-530）。
+const PROXY_PROBE_IP: &str = "1.1.1.1";
+const PROXY_PROBE_PORT: u16 = 80;
+
+fn tunnel_carried_bytes(connect_line: &str, origin_line: &str) -> bool {
+    connect_line.starts_with("HTTP/1.1 200") && origin_line.starts_with("HTTP/")
+}
+
+/// 一次 CONNECT + 一次 GET。端口开、节点在、但流量过不去时这里会 timeout 或
+/// 连接被 reset，只有真收到响应才算 `proxy_ready`。
 async fn mixed_proxy_ready(port: i32) -> bool {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -1413,13 +1447,30 @@ async fn mixed_proxy_ready(port: i32) -> bool {
     }
     let probe = async {
         let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port as u16)).await.ok()?;
-        stream
-            .write_all(b"CONNECT www.gstatic.com:443 HTTP/1.1\r\nHost: www.gstatic.com:443\r\n\r\n")
-            .await
-            .ok()?;
+        let connect = format!(
+            "CONNECT {ip}:{p} HTTP/1.1\r\nHost: {ip}:{p}\r\n\r\n",
+            ip = PROXY_PROBE_IP,
+            p = PROXY_PROBE_PORT
+        );
+        stream.write_all(connect.as_bytes()).await.ok()?;
         let mut buf = [0u8; 64];
         let n = stream.read(&mut buf).await.ok()?;
-        Some(String::from_utf8_lossy(&buf[..n]).starts_with("HTTP/1.1 200"))
+        let connect_line =
+            String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("").to_string();
+        stream
+            .write_all(
+                format!(
+                    "GET / HTTP/1.1\r\nHost: {}:{}\r\nConnection: close\r\nUser-Agent: landscape-probe\r\n\r\n",
+                    PROXY_PROBE_IP, PROXY_PROBE_PORT
+                )
+                .as_bytes(),
+            )
+            .await
+            .ok()?;
+        let n = stream.read(&mut buf).await.ok()?;
+        let origin_line =
+            String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("").to_string();
+        Some(tunnel_carried_bytes(&connect_line, &origin_line))
     };
     tokio::time::timeout(std::time::Duration::from_secs(4), probe)
         .await
@@ -1492,12 +1543,15 @@ async fn refresh_wiring_health() -> Result<(), String> {
         let mixed_port_ok = listening || port_open(w.mixed_port).await;
         let controller_ok = running && port_open(w.controller_port).await;
         // 控制器只监听回环且要密钥；`ctrl_get` 现读生效配置里的 secret，
-        // 配置重生成换了密钥也不会误报 401。
-        let api_ready =
-            controller_ok && crate::apps::insight::ctrl_get(app, "/proxies").await.is_ok();
+        // 配置重生成换了密钥也不会误报 401。顺便把节点数取出来给 proxy_ready 兜底。
+        let proxies = crate::apps::insight::ctrl_get(app, "/proxies").await;
+        let egress_nodes =
+            proxies.as_ref().map(crate::apps::insight::egress_node_count).unwrap_or(0);
+        let api_ready = controller_ok && proxies.is_ok();
         let dns_port_ok = port_open(w.dns_port).await;
         // 真走一次 CONNECT：端口开但节点全挂时必须落 false，否则切备目标是个黑洞。
-        let proxy_ready = running && mixed_port_ok && mixed_proxy_ready(w.mixed_port).await;
+        let connect_ok = running && mixed_port_ok && mixed_proxy_ready(w.mixed_port).await;
+        let proxy_ready = proxy_ready_decision(running, mixed_port_ok, connect_ok, egress_nodes);
         let probe = HealthProbe {
             process_alive: running,
             mixed_port_ok,
@@ -5412,6 +5466,30 @@ mod tests {
             api_ready: true,
             checked_at: 1_795_000_000,
         }
+    }
+
+    #[test]
+    fn probe_requires_real_node_behind_the_tunnel() {
+        // 进程活着、mixed 在听、CONNECT 也回了 200，但节点表是空的：
+        // 这正是 220 上 sing-box 的实际状态，旧判据把它报成 proxy_ready。
+        assert!(!proxy_ready_decision(true, true, true, 0));
+        assert!(!proxy_ready_decision(false, true, true, 3));
+        assert!(!proxy_ready_decision(true, false, true, 3));
+        assert!(!proxy_ready_decision(true, true, false, 3));
+        assert!(proxy_ready_decision(true, true, true, 1));
+    }
+
+    #[test]
+    fn tunnel_ready_needs_bytes_from_origin() {
+        // 只有 CONNECT 的 200 不算：sing-box 拨号前就回 200，黑洞也是 200。
+        assert!(!tunnel_carried_bytes("HTTP/1.1 200 Connection established", ""));
+        // 直连规则放行的域名会让 CONNECT 和响应都成功，所以在探针侧换成了境外 IP；
+        // 这条用例守住「必须真收到响应首行」。
+        assert!(tunnel_carried_bytes(
+            "HTTP/1.1 200 Connection established",
+            "HTTP/1.1 301 Moved Permanently"
+        ));
+        assert!(!tunnel_carried_bytes("HTTP/1.1 502 Bad Gateway", "HTTP/1.1 502 Bad Gateway"));
     }
 
     #[test]

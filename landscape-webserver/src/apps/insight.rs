@@ -138,6 +138,7 @@ fn is_egress_node(kind: &str) -> bool {
         "" | "Direct"
             | "Reject"
             | "RejectDrop"
+            | "Block"
             | "Compatible"
             | "Pass"
             | "PassRule"
@@ -148,6 +149,22 @@ fn is_egress_node(kind: &str) -> bool {
             | "Relay"
             | "Dns"
     )
+}
+
+/// 控制器里到底有几个真出口节点。健康探针要拿它给 `proxy_ready` 兜底：
+/// 只有 DIRECT/REJECT 的配置照样能让 mixed 口接受 CONNECT，甚至因为
+/// `geosite-cn` 把探测域名判直连而 200，但 LAN 流量送进来就是黑洞（DT-530）。
+pub(crate) fn egress_node_count(proxies: &Value) -> usize {
+    let map = match proxies.get("proxies").and_then(|v| v.as_object()) {
+        Some(map) => map,
+        None => match proxies.as_object() {
+            Some(map) => map,
+            None => return 0,
+        },
+    };
+    map.values()
+        .filter(|v| is_egress_node(v.get("type").and_then(|t| t.as_str()).unwrap_or("")))
+        .count()
 }
 
 /// 顺着策略组往下收集真正的出口节点。sing-box 的组是嵌套的
@@ -525,6 +542,31 @@ mod tests {
             "probe": { "type": "Trojan", "alive": true }
         });
         assert_eq!(resolve_egress(&proxies, "LAND-PROXY"), "probe");
+    }
+
+    /// 健康探针的兜底判据：只有 DIRECT/REJECT 的配置必须算 0 个节点，
+    /// 否则「节点全挂」会被报成可用（DT-530）。
+    #[test]
+    fn egress_node_count_ignores_builtin_outbounds() {
+        let proxies = json!({
+            "LAND-PROXY": { "type": "Selector", "now": "LAND-AUTO" },
+            "LAND-AUTO": { "type": "URLTest", "now": "block" },
+            "direct": { "type": "Direct" },
+            "block": { "type": "Block" },
+            "reject": { "type": "Reject" },
+        });
+        assert_eq!(egress_node_count(&proxies), 0);
+        // 控制器原样回 enveloped 时也要认。
+        assert_eq!(egress_node_count(&json!({ "proxies": proxies })), 0);
+
+        let with_node = json!({
+            "proxies": {
+                "LAND-PROXY": { "type": "Selector", "now": "hk-1" },
+                "hk-1": { "type": "Trojan" },
+                "direct": { "type": "Direct" },
+            }
+        });
+        assert_eq!(egress_node_count(&with_node), 1);
     }
 
     /// 组没有选中项或指向自己时不能死循环，原样返回起点。
