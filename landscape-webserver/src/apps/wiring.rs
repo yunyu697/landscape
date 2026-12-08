@@ -3296,6 +3296,33 @@ fn plan_maintenance_release<'a>(
     }
 }
 
+/// 只改 `last_reason`（顺带 `version`），不切流。
+///
+/// 用在“窗口已结束、方向保持不变”的分支：这类分支不经过 `maintenance_switch`，
+/// 若不动 `last_reason`，界面会一直读到 `kernel_upgrade`，看起来像维护还没收尾。
+/// 与 `set_scope_maintenance` 一样每次重读版本再 CAS：清维护标记本身就会 +1，
+/// 用调用方手里的旧版本写必然 rows_affected=0。
+async fn set_scope_reason(db: &DatabaseConnection, scope_id: &str, reason: &str) {
+    let mut last = String::new();
+    for _ in 0..3 {
+        let Some(scope) =
+            ScopeEntity::find_by_id(scope_id.to_string()).one(db).await.ok().flatten()
+        else {
+            tracing::warn!(scope_id = %scope_id, reason = reason, "failed to record scope reason: scope not found");
+            return;
+        };
+        let mut active: ScopeActive = scope.clone().into();
+        active.last_reason = sea_orm::Set(Some(reason.to_string()));
+        active.version = sea_orm::Set(scope.version.saturating_add(1));
+        active.updated_at = sea_orm::Set(now_secs());
+        match update_scope_cas(db, scope_id, scope.version, active).await {
+            Ok(()) => return,
+            Err(e) => last = e,
+        }
+    }
+    tracing::warn!(scope_id = %scope_id, reason = reason, error = %last, "failed to record scope reason");
+}
+
 /// 作业收口时释放维护接管：成功按维护恢复规则（切备的自动回切原 active、切主保持、
 /// fallback 的按 `restore_active` 回切），失败则把流量还给原 active 并记 `reverted`。
 pub(crate) async fn maintenance_release(
@@ -3372,6 +3399,7 @@ pub(crate) async fn maintenance_release(
                 if let Err(e) = set_scope_maintenance(&db, &scope.scope_id, false).await {
                     tracing::warn!(error = %e, scope_id = %scope_id, "failed to clear maintenance");
                 }
+                set_scope_reason(&db, &scope_id, "maintenance_end").await;
                 write_switch_event(
                     &db,
                     &scope_id,
@@ -3452,6 +3480,9 @@ pub(crate) async fn maintenance_release(
                     if let Err(err) = set_scope_maintenance(&db, &scope.scope_id, false).await {
                         tracing::warn!(error = %err, scope_id = %scope_id, "failed to clear maintenance");
                     }
+                    // 方向仍是备位，但窗口已经结束：`last_reason` 必须说清“回切失败”，
+                    // 否则界面读到 `kernel_upgrade` 会以为维护还在进行。
+                    set_scope_reason(&db, &scope_id, "maintenance_auto_failback_failed").await;
                     write_switch_event(
                         &db,
                         &scope_id,
