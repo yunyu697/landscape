@@ -1,6 +1,6 @@
 # 应用更新与维护接管设计
 
-- 状态：目标契约 v1.1（Phase 3.5 Step 1–8 主体已实现；`update_scope_actions` 未接）
+- 状态：目标契约 v1.2（Phase 3.5 Step 1–8 主体已实现，`update_scope_actions` 已接；释放规则 2026-12-08 起切备成功自动回切原 active）
 - 关联文档：[lifecycle-safety.md](lifecycle-safety.md)、[scope-failover.md](scope-failover.md)
 
 > 本文是目标契约。实现进度见 [README.md](README.md) 的“当前状态”与 [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md)。
@@ -63,7 +63,8 @@
 升级成功且健康检查通过后：
 
 - `maintenance=false`。
-- 如果维护期间切到了 standby：应用保持 standby，不自动 failback。
+- 如果维护期间切到了 standby：作业成功后**自动回切**到被升级的原 active（`switch_to_standby` 的释放目标就是 `before_active`，回切本身也过 `ready_egress`）；回切失败保持备位、事件 `maintenance_end` 记 `auto_failback=false` 与原因，不把这一行记 `failed`。
+- 如果窗口里是 `switch_to_primary`（原 active 是备位、被提主后升级备位）：成功后保持在主位，不自动回切——那是用户在窗口里的选择。
 - 如果维护期间没有 standby、只是 fallback：按 `restore_active_on_success` 决定是否恢复 active。
 - `restore_active_on_success` 是升级作业字段，默认 true；只在“没有 standby 接管”时生效。
 - 如果用户明确选择“升级后保持备用”，则不恢复。
@@ -73,7 +74,7 @@
 - 旧内核恢复并启动。
 - 健康通过后按同一恢复规则处理。
 - 写 `maintenance_end` 事件，`result=partial`。
-- 不自动 failback 到刚升级过的应用。
+- 不自动 failback 到刚升级过的应用（失败回滚场景例外：作业失败一律把流量还给 `before_active` 并记 `reverted`）。
 
 回滚也失败：
 
@@ -84,7 +85,7 @@
 
 > 口径同步（2026-12-08）：`fallback_direct` 在维护接管里写 `state=manual_hold` + `active_egress=NULL` + `system_flow.state=disabled`，`last_reason=maintenance_direct`；`both_down` 的实现（撤 map、主优先恢复）见 [scope-failover.md](scope-failover.md) 5.2，两者共用清路由步骤但不共用状态。
 >
-> `fallback_drop`（2026-12-08 落地）：维护窗口没有健康候选时不再拒绝作业，改为布防 `lan_default_drop` 开关 map，动作行 `fallback_drop` / `fallback_action=drop` / `restore_active=1`，scope 记 `manual_hold` + `active_egress=NULL` + `last_reason=maintenance_drop`，流程 `disabled` + `last_error=maintenance_drop`，事件 `maintenance_fallback`（detail 带 `fallback_action=drop`）。布防先于 DB 写；布防失败立刻撤防并回滚 maintenance。释放时：作业成功→回切 `before_active` 成功后再撤防；回切失败→保持断网并记 `failed`。切备（`switch_to_standby` / `switch_to_primary`）成功后**保持在接管后的方向、不自动 failback**，`maintenance_end` 事件 detail 记 `kept`，要回到原 active 必须显式 `POST /scopes/{id}/failback`。布防同时把路由器自己的 LAN IPv4 地址写入豁免表 `lan_default_drop_allow_v4`，窗口内 LAN 客户端仍可访问面板 / DNS / SSH 撤销 `drop`；IPv6 不豁免。
+> `fallback_drop`（2026-12-08 落地）：维护窗口没有健康候选时不再拒绝作业，改为布防 `lan_default_drop` 开关 map，动作行 `fallback_drop` / `fallback_action=drop` / `restore_active=1`，scope 记 `manual_hold` + `active_egress=NULL` + `last_reason=maintenance_drop`，流程 `disabled` + `last_error=maintenance_drop`，事件 `maintenance_fallback`（detail 带 `fallback_action=drop`）。布防先于 DB 写；布防失败立刻撤防并回滚 maintenance。释放时：作业成功→回切 `before_active` 成功后再撤防；回切失败→保持断网并记 `failed`。切备（`switch_to_standby`）成功后**自动回切**被升级的原 active，回切再走一次 `maintenance_switch`（先过 `ready_egress`）；回切失败保持备位、`maintenance_end` detail 记 `auto_failback=false` 与错误，动作行仍是 `success`。切主（`switch_to_primary`）成功后保持接管方向，`maintenance_end` detail 记 `kept`，要回到原 active 必须显式 `POST /scopes/{id}/failback`。布防同时把路由器自己的 LAN IPv4 地址写入豁免表 `lan_default_drop_allow_v4`，窗口内 LAN 客户端仍可访问面板 / DNS / SSH 撤销 `drop`；IPv6 不豁免。
 
 ## 5. 影响面预览
 
@@ -523,7 +524,7 @@ WHERE job_id = ? AND stage = ?;
 2. API：旧 `kernel-job.json` 里 `channel=rollback/upload` 能回填 `job_kind` 并把 `channel` 置空；`install_latest` 不产生 `update_jobs` 行。
 3. 恢复：`load_job` 能按 `interrupted_stage` 区分 `quiescing` 中止补偿、`rolling_back` 一律失败、`installing/restarting/gating` 按版本判定。
 4. UI：rollback/upload 的完成文案不再走普通升级分支；`done + skipped=1` 显示“未替换”而不是“已升级”。
-5. 非目标：不持久化 `mirrors`；不新增 `install` kind；不改变 `install_latest` 行为；不自动 failback。
+5. 非目标：不持久化 `mirrors`；不新增 `install` kind；不改变 `install_latest` 行为；释放时的回切规则随维护接管一起定义（见 4 节，2026-12-08 改为切备自动回切），本步不单独引入。
 
 以上仍是设计，不改 Rust 代码；下一阶段按 7.4.4 的顺序实现。
 
@@ -563,7 +564,7 @@ WHERE job_id = ? AND stage = ?;
 - 上传同字节：`job_kind=upload`、`done`、`skipped=1`，不替换、不停服。
 - 升级中 stop/uninstall：返回 409。
 - 面板重启：`quiescing` 后中断的作业进入 `reconciling`，不自动续跑；核对通过才 `done`。
-- 升级完成后不自动 failback。
+- 升级完成后：切备成功的自动回切原 active 并收敛 `normal`；切主成功保持、`maintenance_end` 记 `kept`；回切失败保持备位且事件记 `auto_failback=false`。
 
 ## 11. 完成标准
 

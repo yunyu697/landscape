@@ -3235,7 +3235,52 @@ fn restore_state_for(db_state: &str, before: &str, primary: Option<&str>) -> &'s
     }
 }
 
-/// 作业收口时释放维护接管：成功按维护恢复规则（切备的不自动 failback、
+/// 作业收口时对一条 scope 动作的处理方向。
+#[derive(Debug, PartialEq, Eq)]
+enum ReleasePlan<'a> {
+    /// 窗口内切了备、升级的是原 active：把流量还给原 active。
+    AutoFailback(&'a str),
+    /// 窗口内走了 fallback 且 `restore_active=1`：按原 active 回切。
+    Restore(&'a str),
+    /// 作业失败/中止：把流量还给原 active，动作记 `reverted`。
+    Revert(&'a str),
+    /// 保持接管后的方向，等用户手动处理。
+    Keep,
+}
+
+/// 纯判定，便于单测：释放维护窗口时该往哪切。
+///
+/// `switch_to_standby` 成功必须回切被升级的原 active——否则“升级主出口”的
+/// 结果是把全家永久留在备位上。`switch_to_primary` 成功不回切：那是用户在
+/// 窗口里主动提的主，回切等于撤销他的决定。
+fn plan_maintenance_release<'a>(
+    action_kind: &str,
+    success: bool,
+    before_active: Option<&'a str>,
+    current_active: Option<&str>,
+    restore_active: i32,
+) -> ReleasePlan<'a> {
+    if !success {
+        return match before_active {
+            Some(before) => ReleasePlan::Revert(before),
+            None => ReleasePlan::Keep,
+        };
+    }
+    match action_kind {
+        "switch_to_standby" => match before_active {
+            Some(before) if current_active != Some(before) => ReleasePlan::AutoFailback(before),
+            _ => ReleasePlan::Keep,
+        },
+        "switch_to_primary" => ReleasePlan::Keep,
+        "fallback_direct" | "fallback_drop" if restore_active == 1 => match before_active {
+            Some(before) if current_active != Some(before) => ReleasePlan::Restore(before),
+            _ => ReleasePlan::Keep,
+        },
+        _ => ReleasePlan::Keep,
+    }
+}
+
+/// 作业收口时释放维护接管：成功按维护恢复规则（切备的自动回切原 active、切主保持、
 /// fallback 的按 `restore_active` 回切），失败则把流量还给原 active 并记 `reverted`。
 pub(crate) async fn maintenance_release(
     state: &LandscapeApp,
@@ -3288,48 +3333,54 @@ pub(crate) async fn maintenance_release(
             );
             continue;
         };
-        // 切备/切主的结果都不自动 failback 或自动回切：升级完成后保持接管方向，
-        // 等用户显式回切。
-        if success && (action_kind == "switch_to_standby" || action_kind == "switch_to_primary") {
-            if let Err(e) = set_scope_maintenance(&db, &scope.scope_id, false).await {
-                tracing::warn!(error = %e, scope_id = %scope_id, "failed to clear maintenance");
+        // 释放规则分三档，判定抽进 plan_maintenance_release：
+        // - `switch_to_standby` 成功：把流量还给被升级的原 active。早先停在备位
+        //   等于“升级主出口后全家永久跑备位”，用户不点 failback 就一直是备；
+        // - `switch_to_primary` 成功：那是窗口里主动提的主，保持；
+        // - `fallback_*` 成功且 restore_active=1：按 before_active 回切。
+        let plan = plan_maintenance_release(
+            &action_kind,
+            success,
+            before_active.as_deref(),
+            scope.active_egress.as_deref(),
+            restore_active,
+        );
+        let auto_failback = matches!(plan, ReleasePlan::AutoFailback(_));
+        let (target_egress, event) = match plan {
+            ReleasePlan::Keep => {
+                // 没有可回切的出口：drop scope 必须收枪，否则 LAN 会永久断网；
+                // 已回切成功的 drop scope 同样要收枪，流量才能跟着新 Flow 出去。
+                if action_kind == "fallback_drop" {
+                    state.route_service.set_lan_default_drop(false).await;
+                }
+                if let Err(e) = set_scope_maintenance(&db, &scope.scope_id, false).await {
+                    tracing::warn!(error = %e, scope_id = %scope_id, "failed to clear maintenance");
+                }
+                write_switch_event(
+                    &db,
+                    &scope_id,
+                    "maintenance_end",
+                    "maintenance_end",
+                    scope.active_egress.clone(),
+                    scope.active_egress.clone(),
+                    json!({
+                        "job_id": job_id,
+                        "kept": scope.active_egress,
+                        "auto_failback": false,
+                    }),
+                    "system",
+                )
+                .await;
+                report.push(json!({
+                    "scope_id": scope_id,
+                    "action": action_kind,
+                    "result": "kept",
+                }));
+                continue;
             }
-            write_switch_event(
-                &db,
-                &scope_id,
-                "maintenance_end",
-                "maintenance_end",
-                scope.active_egress.clone(),
-                scope.active_egress.clone(),
-                json!({ "job_id": job_id, "kept": scope.active_egress }),
-                "system",
-            )
-            .await;
-            report
-                .push(json!({ "scope_id": scope_id, "action": action_kind, "result": "success" }));
-            continue;
-        }
-        let target = match (success
-            && matches!(action_kind.as_str(), "fallback_direct" | "fallback_drop")
-            && restore_active == 1)
-            .then(|| before_active.clone())
-            .flatten()
-        {
-            Some(before) => Some((before, "maintenance_end")),
-            None if !success => before_active.clone().map(|before| (before, "maintenance_revert")),
-            None => None,
-        };
-        let Some((target_egress, event)) = target else {
-            // 没有可回切的出口：drop scope 必须收枪，否则 LAN 会永久断网；
-            // 已回切成功的 drop scope 同样要收枪，流量才能跟着新 Flow 出去。
-            if action_kind == "fallback_drop" {
-                state.route_service.set_lan_default_drop(false).await;
-            }
-            if let Err(e) = set_scope_maintenance(&db, &scope.scope_id, false).await {
-                tracing::warn!(error = %e, scope_id = %scope_id, "failed to clear maintenance");
-            }
-            report.push(json!({ "scope_id": scope_id, "action": action_kind, "result": "kept" }));
-            continue;
+            ReleasePlan::AutoFailback(before) => (before.to_string(), "maintenance_end"),
+            ReleasePlan::Restore(before) => (before.to_string(), "maintenance_end"),
+            ReleasePlan::Revert(before) => (before.to_string(), "maintenance_revert"),
         };
 
         let next_state = restore_state_for(
@@ -3379,6 +3430,38 @@ pub(crate) async fn maintenance_release(
                 }));
             }
             Err(e) => {
+                // 自动回切失败：动作本身（切备）是成功的，不能把它记成 failed；
+                // 保持备位、清维护标记，把原因写进事件与报告，等人处理。
+                if auto_failback {
+                    if let Err(err) = set_scope_maintenance(&db, &scope.scope_id, false).await {
+                        tracing::warn!(error = %err, scope_id = %scope_id, "failed to clear maintenance");
+                    }
+                    write_switch_event(
+                        &db,
+                        &scope_id,
+                        "maintenance_end",
+                        "maintenance_auto_failback_failed",
+                        scope.active_egress.clone(),
+                        scope.active_egress.clone(),
+                        json!({
+                            "job_id": job_id,
+                            "kept": scope.active_egress,
+                            "auto_failback": false,
+                            "target": target_egress,
+                            "error": e,
+                        }),
+                        "system",
+                    )
+                    .await;
+                    report.push(json!({
+                        "scope_id": scope_id,
+                        "action": action_kind,
+                        "result": "kept",
+                        "auto_failback": false,
+                        "error": e,
+                    }));
+                    continue;
+                }
                 // 回切失败：drop scope 保持断网（宁可断，也不在代理不可用时漏包），
                 // 等下一次发布或用户手动处理。
                 if let Err(err) = set_scope_maintenance(&db, &scope.scope_id, false).await {
@@ -3528,6 +3611,83 @@ mod tests {
             failover_alternative("normal", "mihomo", Some("mihomo"), "box"),
             ("standby", "box")
         );
+    }
+
+    #[test]
+    fn release_plan_reverts_after_failure_and_restores_fallbacks() {
+        // 作业失败：无论窗口里切到哪，都把流量还给原 active 并记 reverted。
+        assert_eq!(
+            plan_maintenance_release(
+                "switch_to_standby",
+                false,
+                Some("mihomo"),
+                Some("sing-box"),
+                0
+            ),
+            ReleasePlan::Revert("mihomo")
+        );
+        assert_eq!(
+            plan_maintenance_release("fallback_drop", false, Some("mihomo"), None, 1),
+            ReleasePlan::Revert("mihomo")
+        );
+        assert_eq!(
+            plan_maintenance_release("switch_to_standby", false, None, Some("sing-box"), 0),
+            ReleasePlan::Keep
+        );
+        // fallback 成功：只有 restore_active=1 才回切。
+        assert_eq!(
+            plan_maintenance_release("fallback_drop", true, Some("mihomo"), None, 1),
+            ReleasePlan::Restore("mihomo")
+        );
+        assert_eq!(
+            plan_maintenance_release("fallback_direct", true, Some("mihomo"), None, 0),
+            ReleasePlan::Keep
+        );
+    }
+
+    #[test]
+    fn release_plan_failbacks_after_standby_window_but_not_after_promotion() {
+        // 升级原 active：窗口切备，成功后必须回切它，不能永久跑备位。
+        assert_eq!(
+            plan_maintenance_release(
+                "switch_to_standby",
+                true,
+                Some("mihomo"),
+                Some("sing-box"),
+                0
+            ),
+            ReleasePlan::AutoFailback("mihomo")
+        );
+        // 窗口里主动提了主：成功后保持，不撤销用户的决定。
+        assert_eq!(
+            plan_maintenance_release(
+                "switch_to_primary",
+                true,
+                Some("sing-box"),
+                Some("mihomo"),
+                0
+            ),
+            ReleasePlan::Keep
+        );
+        // 已经指着原 active（例如面板重启后已回过）或没有原 active：保持。
+        assert_eq!(
+            plan_maintenance_release("switch_to_standby", true, Some("mihomo"), Some("mihomo"), 0),
+            ReleasePlan::Keep
+        );
+        assert_eq!(
+            plan_maintenance_release("switch_to_standby", true, None, Some("sing-box"), 0),
+            ReleasePlan::Keep
+        );
+    }
+
+    #[test]
+    fn restore_state_for_collapses_to_normal_only_on_the_primary() {
+        // 已经是备位接管：回切即收敛成 normal。
+        assert_eq!(restore_state_for("standby_active", "mihomo", Some("mihomo")), "normal");
+        assert_eq!(restore_state_for("standby_active", "sing-box", None), "normal");
+        // 从 normal 出发：回到 preferred primary 才是 normal，别的出口仍是备位接管。
+        assert_eq!(restore_state_for("normal", "mihomo", Some("mihomo")), "normal");
+        assert_eq!(restore_state_for("normal", "sing-box", Some("mihomo")), "standby_active");
     }
 
     #[test]

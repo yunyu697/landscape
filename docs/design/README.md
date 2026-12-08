@@ -1,9 +1,9 @@
 # Landscape 应用接线与故障接管设计
 
-- 状态：v1.11（Phase 1/2 已实现；Phase 3 自动切备与 `both_down`、Phase 5 sing-box TUN 与 Reality 节点、Phase 4 只读页已落地；Phase 3.5 部分（`fallback_drop` 真实断网 + 路由器自身地址白名单已收口）；Phase 6 未开始）
+- 状态：v1.12（Phase 1/2 已实现；Phase 3 自动切备与 `both_down`、Phase 5 sing-box TUN 与 Reality 节点、Phase 4 只读页已落地；Phase 3.5 的 `fallback_drop` 真实断网、路由器自身地址白名单、切备成功自动回切三块已收口；Phase 6 未开始）
 - 最后更新：2026-12-08
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
-- 适用分支：`main`（已含 PR #7 `e66c6f1f`、PR #8 `0b7b2ab3`、PR #9 `61c3290e`、PR #10 `7888f7a6`、PR #11 `00fefbc3`、PR #12 `148852b7` 与文档 `ffa12d22`、`7d5d373b`）
+- 适用分支：`main`（已含 PR #7 `e66c6f1f`、PR #8 `0b7b2ab3`、PR #9 `61c3290e`、PR #10 `7888f7a6`、PR #11 `00fefbc3`、PR #12 `148852b7` 与文档 `ffa12d22`、`7d5d373b`、`0d159722`）
 
 ## 当前状态（唯一状态入口）
 
@@ -14,7 +14,7 @@
 | Phase 1 数据模型与只读观测 | 已实现 | 四表迁移、mihomo 回填、只读 API、旧 Flow 诊断 | 只读影子，不发布真实 SystemFlow；`update_scope_actions` 不写入 | [phase-1-migration.md](phase-1-migration.md)；220 四表 |
 | Phase 2 SystemFlow 与应用 TUN 默认 LAN | 已实现（核心） | preview/publish、`lan_default_redirect`、手动 switch/failback/takeover、重启保持 | `app_stop` / `app_uninstall` 未接 quiesce；非面板 stop 依赖健康循环兜底 | [phase-2-system-flow.md](phase-2-system-flow.md)；220 `3cb84d4b` |
 | Phase 3 Scope 状态机与自动故障转移 | 部分（自动切备、`both_down`、备挂自动回主与 `fallback_action=drop` 真打丢已落地） | 手动 switch / failback / takeover / reset-flapping；`normal`、`standby_active`、`manual_hold`、`flapping`、`both_down`；10 秒硬健康轮询，连续 2 次失败自动切备；`standby_active` 下备挂且主健康时自动回主；`both_down` 按 `fallback_action` 直连或布防 `lan_default_drop`；主优先自动恢复；恢复绕过冷却与 1 小时上限并重置预算；1 小时 3 次上限持久化 `flapping` | 主动探测、每轮 active 的 `proxy_ready` 判定未实现；`drop` 覆盖 flow 0 的 LAN 入口，路由器自身 LAN 地址（面板/DNS/SSH）放行，IPv6 仍整体丢弃 | [scope-failover.md](scope-failover.md)；220 双停 drop 后 `lan_default_drop` 1 元素 + `lan_default_drop_allow_v4` 写入 `192.168.5.1`、trace 同时出现 DROP 与 ALLOW、起主后两张 map 清空；备挂后自动回主 |
-| Phase 3.5 更新维护作业 | 部分（主体已落地） | `update_jobs` 三入口、阶段迁移、`reconcile`、220 作业矩阵；`update_scope_actions` 写路径已接（`switch_to_primary` / `switch_to_standby` / `fallback_direct` / `fallback_drop` 真断网 + 路由器自身地址白名单 / `noop`）；重启按 DB 补布防 | 多 scope 矩阵未做 | [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) Step 1–8、Step 3.5.1–3.5.4；220 场景 A–E + drop + 白名单 |
+| Phase 3.5 更新维护作业 | 部分（主体已落地） | `update_jobs` 三入口、阶段迁移、`reconcile`、220 作业矩阵；`update_scope_actions` 写路径已接（`switch_to_primary` / `switch_to_standby` / `fallback_direct` / `fallback_drop` 真断网 + 路由器自身地址白名单 / `noop`）；释放规则按动作分档：`switch_to_standby` 成功自动回切原 active、`switch_to_primary` 保持、`fallback_*` 按 `restore_active`；重启按 DB 补布防 | 多 scope 矩阵未做；`active + direct` / `active + drop` 两格未实测 | [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) Step 1–8、Step 3.5.1–3.5.5；220 场景 A–E + drop + 白名单 + 自动回切 |
 | Phase 4 UI 只读展示 | 部分（只读页已落地） | `/network/egress`「出口与双活」：当前状态/当前出口/备用/1 小时预算 KPI，Scope 主备与 Flow 事实，应用接线健康，最近 24 条切换事件；15 秒静默轮询；无写入口 | 事件“显示全部”开关、应用 TUN 独立详情页、拓扑图未做 | `landscape-webui/src/views/status/EgressScopes.vue`；220 `961e20c0` 1440/390 明暗四图无横向溢出 |
 | Phase 5 sing-box TUN 双活 | 已实现（核心） | `landscape-tun2` / `198.19.0.1/30` TUN 入站；sing-box wiring 回填与 chain-0；`POST /scopes/{id}/standby` 挂备；健康循环自动切备；`both_down` 直连/drop 兜底与主优先恢复；面板 stop/disable/uninstall 撤销 sing-box 数据面；VLESS/Trojan Reality 节点链接与 TCP 传输编译；220 用真实 Reality 节点跑通 LAN → TUN → 代理出网与切备 | — | `main`（含 PR #6）；220 `2cf03e34` |
 | Phase 6 全应用能力清单 | 未开始 | — | manifest 引擎与新应用接入检查 | 后端能力仍为硬编码 |
@@ -230,4 +230,5 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-08 | PR #11 五项检查全 pass（rust-check 6m15s、config-cli-e2e 4m18s、c-format 16s、frontend-format 44s、rust-format 14s），`fallback_drop` 数据面合并进 `main@00fefbc3`；220 已运行同一份源码编出的 `ddc61ffc`（合并内容与实测二进制只差 rustfmt） |
 | 2026-12-08 | `drop` 期间给路由器自己的 LAN 地址留白名单：新增 `lan_default_drop_allow_v4`（key `__be32` / value `u8` / 16 条），v4 ingress 布防时先查豁免表、命中打 `ALLOW` 并走原路径，未命中才 `TC_ACT_SHOT`；控制面由 `lan_host_ipv4_addrs()` 从 `ipv4_lan_ifaces`（跳过 `WanReachable`）收集地址，`set_lan_default_drop` 改 `async` 并每次布防整表重写、撤防清空；220 数据面四态 A/B 与 `both_down` 端到端（应用自动写入 `192.168.5.1`）通过，两张 map 恢复后均空（Step 3.5.4） |
 | 2026-12-08 | PR #12 五项检查全 pass（rust-check 6m23s、config-cli-e2e 5m3s、c-format 20s、frontend-format 48s、rust-format 15s），`drop` 白名单合并进 `main@148852b7`；220 已运行同一份源码编出的 `3876128d`（合并内容与实测二进制只差 rustfmt 与提交包装） |
-| 2026-12-08 | 220 用产品自带升级把 mihomo 从带 `P35DFIX` 尾标的测试包还原为官方 `Mihomo Meta v1.19.34`（`channel=stable`、镜像 `ghfast.top`、包 22.7 MB、`downtime_ms=2604`、`egress_before/after=true`）；窗口内 scope 切到 `standby_active`/sing-box（`switch_to_standby`、`last_reason=kernel_upgrade`），作业 `done` 后按设计保持在备位，手动 `failback` 回 `normal`/mihomo（version 70）；三个服务 active、`rt4_lan_default_map` 16 条、两张 drop map 均空、7891/7892 实际出网均为节点 `45.32.139.184`（Step 7 `active + standby` 矩阵） |
+| 2026-12-08 | 220 用产品自带升级把 mihomo 从带 `P35DFIX` 尾标的测试包还原为官方 `Mihomo Meta v1.19.34`（`channel=stable`、镜像 `ghfast.top`、包 22.7 MB、`downtime_ms=2604`、`egress_before/after=true`）；窗口内 scope 切到 `standby_active`/sing-box（`switch_to_standby`、`last_reason=kernel_upgrade`），作业 `done` 后按当时规则停在备位，手动 `failback` 回 `normal`/mihomo（version 70）；三个服务 active、`rt4_lan_default_map` 16 条、两张 drop map 均空、7891/7892 实际出网均为节点 `45.32.139.184`（Step 7 `active + standby` 矩阵第一批） |
+| 2026-12-08 | 切备成功改为自动回切：`maintenance_release` 的判定抽成 `plan_maintenance_release`（`AutoFailback` / `Restore` / `Revert` / `Keep`），`switch_to_standby` 成功回切 `before_active`，`switch_to_primary` 保持，回切失败保持备位并记 `auto_failback=false` 而不记 `failed`；220 两次上传窗口（`downtime_ms` 2522 / 2605）都自动收敛回 `normal`/mihomo、version 70→74→78，动作行 `switched_to=mihomo`（Step 3.5.5） |

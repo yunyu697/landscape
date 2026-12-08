@@ -16,7 +16,7 @@
 | # | 漏项 | 证据 | 处理 |
 |---|---|---|---|
 | 1 | 只写了 `stop`/`uninstall`，没写 `disable`/`reenable`/运行中 `enable` | `mod.rs` 已有 `app_disable`、`app_reenable`、`app_enable`；`app_enable` 在应用运行时直接 `runtime::start` 重启 | 补 `lifecycle-safety.md` 第 5 节：三者语义、顺序、与 stop 的区别；运行中 `enable` 必须走维护接管 |
-| 2 | 升级会停服，但没接 scope 维护接管 | `kernel.rs` 已有多镜像测速、sha256、gzip、版本号、出口闸门、回滚；停服/重启阶段没有 scope 协调 | 新增 `update-and-maintenance.md`：升级前 `maintenance=true`，有备切备，无备 direct/drop；升级后不自动 failback |
+| 2 | 升级会停服，但没接 scope 维护接管 | `kernel.rs` 已有多镜像测速、sha256、gzip、版本号、出口闸门、回滚；停服/重启阶段没有 scope 协调 | 新增 `update-and-maintenance.md`：升级前 `maintenance=true`，有备切备，无备 direct/drop；~~升级后不自动 failback~~（2026-12-08 修订：切备成功改为自动回切原 active，切主成功才保持） |
 | 3 | 一个应用可能同时服务多个 scope，quiesce 没有原子性 | `scope_ownership` 允许一个 `app_wiring` 对应多个 scope；原文档按单 scope 描述 | 补 `lifecycle-safety.md` 3.1：按 `scope_id` 排序加锁、全部编译成功再发布、任一失败回滚已发布 scope |
 | 4 | 应用 TUN 子网只做“唯一”，没做包含关系校验 | `app_wiring.subnet UNIQUE` 只能防重复；现有 CIDR 冲突只校验完全相同 | 新增 `addressing-and-ipv6.md`：与 LAN/WAN/用户 TUN/其他应用 TUN 做双向包含校验；冲突 `422 E_SUBNET_OVERLAP` |
 | 5 | IPv6 没有策略，可能“DNS 有 AAAA、数据面静默丢” | 现有 TUN 子网只有 IPv4；原文档未定义 IPv6 | 新增 `addressing-and-ipv6.md`：v1 只代理 IPv4；`ipv6_policy=direct/drop/proxy`，`proxy` v1 返回 422；AAAA 按策略处理 |

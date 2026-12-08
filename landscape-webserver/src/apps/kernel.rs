@@ -2266,7 +2266,7 @@ fn finish_reconcile(
 }
 
 /// 重启核对路径上的维护释放：作业停在 `quiescing` 或核对未通过时，把流量还给
-/// 原 active；核对通过时按成功规则释放（切备的不自动 failback）。
+/// 原 active；核对通过时按成功规则释放（切备的自动回切原 active，切主保持）。
 async fn release_maintenance(state: &LandscapeApp, job_id: Option<&str>, success: bool) {
     if let Some(job_id) = job_id {
         let report = crate::apps::wiring::maintenance_release(state, job_id, success).await;
@@ -2276,9 +2276,9 @@ async fn release_maintenance(state: &LandscapeApp, job_id: Option<&str>, success
     }
 }
 
-/// 面板重启后的核对入口。只读实际状态并落终态：不隐式重装、不隐式回滚、
-/// 不隐式 failback。唯一的破坏性动作是 `installing` 中断时把备份恢复成
-/// 可启动文件并拉起服务，避免目标路径没有可执行文件。
+/// 面板重启后的核对入口。只读实际状态并落终态：不隐式重装、不隐式回滚。释放维护
+/// 窗口时按规则回切（切备的自动回切原 active），唯一的破坏性动作是 `installing`
+/// 中断时把备份恢复成可启动文件并拉起服务，避免目标路径没有可执行文件。
 pub async fn reconcile(id: AppId, state: LandscapeApp) -> Result<Value, String> {
     let h = handle(id);
     let (stage, job_kind, prev, target, from, want_sha, started_at, egress_before, job_id) = {
