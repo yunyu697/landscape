@@ -34,6 +34,17 @@ pub const SB_TUN_ADDR: &str = "198.19.0.1/30";
 /// 控制器端口与 mihomo 的 9095 分开：两个内核可以同时装、同时跑，端口撞了
 /// 后装的那个会起不来，而且面板会把快照读成另一颗内核的。
 pub const SB_CTRL_PORT: u16 = 9096;
+/// 备出口的 DNS 入口。sing-box 1.12 起没有 `dns` 入站类型，对外提供 DNS
+/// 只能用 `direct` 入站把报文改写到上游：这里监听回环 1054，改写到
+/// `dns_upstream`（Landscape 自己的 DNS，`127.0.0.1:53`）。
+///
+/// 只监听回环：LAN 侧的 DNS 仍由 Landscape 的 DNS 服务回答，这条入口是给
+/// 应用内部与接线健康探测用的，不对 LAN 暴露。
+pub const SB_DNS_PORT: u16 = 1054;
+pub const SB_DNS_TAG: &str = "land-dns";
+pub const SB_DNS_TCP_TAG: &str = "land-dns-tcp";
+pub const SB_DNS_UPSTREAM: &str = "127.0.0.1";
+pub const SB_DNS_UPSTREAM_PORT: u16 = 53;
 
 /// 这些 tag 是编译产物自己占用的出口名。用户节点或导入配置如果同名，
 /// 直接拼进 `outbounds` 会让 sing-box 在 decode 阶段报 duplicate tag。
@@ -373,6 +384,10 @@ pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
     // 兜底单独处理（sing-box 用 route.final）
     let final_out = fallback;
 
+    // DNS 入口的报文必须走 direct，不能被用户规则或兜底送进代理：否则本机
+    // 解析域名会绕一圈出口，节点挂掉时连自己的 DNS 都解析不出来。
+    route_rules.insert(0, json!({"inbound": [SB_DNS_TAG, SB_DNS_TCP_TAG], "outbound": "direct"}));
+
     let mut all_outbounds: Vec<Value> = vec![json!({
         "type": "selector",
         "tag": SB_PROXY,
@@ -406,6 +421,23 @@ pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
         "listen": "127.0.0.1",
         "listen_port": SB_MIXED_PORT,
     })];
+    // DNS 入口。`override_address/override_port` 让这个入站的报文改投
+    // `dns_upstream`，等价于一个只对本机开放的 DNS 前置。
+    //
+    // `network` 必须显式写：direct 入站留空时 UDP/TCP 都不监听（220 实测
+    // 1.14.8，`check` 仍然通过，但 `run` 起来端口是空的）。UDP 与 TCP 各建
+    // 一个入站、共用 1054，和 mihomo 的 1053 一样同时支持两种传输。
+    for (tag, network) in [(SB_DNS_TAG, "udp"), (SB_DNS_TCP_TAG, "tcp")] {
+        inbounds.push(json!({
+            "type": "direct",
+            "tag": tag,
+            "listen": "127.0.0.1",
+            "listen_port": SB_DNS_PORT,
+            "network": network,
+            "override_address": SB_DNS_UPSTREAM,
+            "override_port": SB_DNS_UPSTREAM_PORT,
+        }));
+    }
     if profile.tun_enabled {
         // `auto_route=false` 是硬约束：让内核自己接管整机路由会把远程管理
         // 连接一起劫进代理。TUN 只作为 Landscape 流量规则的一个出口。
@@ -509,6 +541,39 @@ mod tests {
         // 字段，写进去会 decode 失败、整个内核起不来。后者属于 route action。
         assert!(tun.get("auto_detect_interface").is_none());
         assert!(tun.get("sniff").is_none());
+    }
+
+    #[test]
+    fn dns_inbound_forwards_to_local_resolver_only() {
+        let out = compile_singbox(&p());
+        let v: Value = serde_json::from_str(&out.json).unwrap();
+        let dns = v["inbounds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["tag"] == SB_DNS_TAG)
+            .expect("必须生成 DNS 入站");
+        assert_eq!(dns["type"], "direct");
+        assert_eq!(dns["listen"], "127.0.0.1");
+        assert_eq!(dns["listen_port"], 1054);
+        assert_eq!(dns["override_address"], "127.0.0.1");
+        assert_eq!(dns["override_port"], 53);
+        // `network` 留空时 direct 入站 UDP/TCP 都不监听（1.14.8 实测），
+        // 所以两种传输必须各自显式声明，并共用 1054。
+        assert_eq!(dns["network"], "udp");
+        let tcp = v["inbounds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["tag"] == SB_DNS_TCP_TAG)
+            .expect("必须生成 TCP DNS 入站");
+        assert_eq!(tcp["type"], "direct");
+        assert_eq!(tcp["listen_port"], 1054);
+        assert_eq!(tcp["network"], "tcp");
+        // DNS 报文不能被用户规则或兜底带进代理；这条规则必须在最前面。
+        let first = &v["route"]["rules"][0];
+        assert_eq!(first["inbound"], json!([SB_DNS_TAG, SB_DNS_TCP_TAG]));
+        assert_eq!(first["outbound"], "direct");
     }
 
     #[test]

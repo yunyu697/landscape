@@ -220,6 +220,7 @@ fn mihomo_dns_enabled(text: &str) -> bool {
 fn dns_state(id: AppId) -> Value {
     if id == AppId::SingBox {
         // sing-box 编译时不写 dns 段：解析与记录都留给 Landscape，避免两套答案。
+        // 1054 只是把报文改投 `127.0.0.1:53` 的前置入站，不是第二套解析器。
         return json!({
             "mihomo_enabled": false,
             "note": "DNS 由 Landscape 统一解析与记录；sing-box 不接管 DNS。",
