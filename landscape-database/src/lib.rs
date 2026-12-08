@@ -6,6 +6,7 @@ pub mod writer;
 
 pub mod app_wiring;
 pub mod failover_event;
+pub mod scope_cidr;
 pub mod scope_ownership;
 pub mod system_flow;
 

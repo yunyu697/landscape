@@ -18,7 +18,7 @@ use landscape_apps::AppId;
 use landscape_common::flow::config::FlowConfig;
 use landscape_common::flow::{FlowEntryMatchMode, FlowEntryRule, FlowTarget, WeightedFlowTarget};
 use landscape_common::service::controller::ConfigStoreController;
-use landscape_common::sys_service::route_service::RouteOwner;
+use landscape_common::sys_service::route_service::{RouteOwner, WanRouteTarget};
 use landscape_common::wan_link::{
     MIHOMO_TUN_IFACE, MIHOMO_TUN_LINK_ID, SINGBOX_TUN_IFACE, SINGBOX_TUN_LINK_ID,
 };
@@ -29,6 +29,10 @@ use landscape_database::failover_event::entity::{
     ActiveModel as EventActive, Column as EventColumn, Entity as EventEntity,
 };
 use landscape_database::flow_rule::entity::{Column as FlowColumn, Entity as FlowEntity};
+use landscape_database::scope_cidr::entity::{
+    ActiveModel as ScopeCidrActive, Column as ScopeCidrColumn, Entity as ScopeCidrEntity,
+    Model as ScopeCidrModel,
+};
 use landscape_database::scope_ownership::entity::{
     ActiveModel as ScopeActive, Column as ScopeColumn, Entity as ScopeEntity, Model as ScopeModel,
 };
@@ -90,6 +94,9 @@ fn db() -> Option<DatabaseConnection> {
 /// 改道。真正的双活要等 sing-box TUN 起来、standby 被显式挂上之后才生效。
 const HEALTH_TICK_SECS: u64 = 10;
 const HEALTH_FAIL_THRESHOLD: u32 = 2;
+/// 启动回填 scope map 的重试上限（tick 数）：60 × 10s ≈ 10 分钟，
+/// 足够等 app TUN 起链路；再等不到就交给成员变更触发，避免无限刷日志。
+const SCOPE_MAP_MAX_ATTEMPTS: u32 = 60;
 
 #[derive(Default)]
 struct HealthStreak {
@@ -139,8 +146,45 @@ pub fn start_health_monitor(state: LandscapeApp) {
         // 开关 map 每次启动都会重建（见 `init_lan_default_drop`），所以重启之后
         // 库里记着"已断网"的 scope 必须重新武装，否则面板重启就等于偷偷放行。
         rearm_lan_default_drop(&state).await;
+        // 多 scope 的成员表同样是 rebuild 型：面板重启后必须先按库重灌，
+        // 否则切片客户端在重启瞬间全部回落到默认 scope（静默行为变化）。
+        //
+        // 启动这一刻 app TUN 往往还没登记进 route_service，直接重灌会「成员在
+        // 库里、出口链路不在数据面」，第一次实测就是 entries=0。改成每个
+        // health tick 重试，直到「库里有成员且全部灌进表」或「库里没有成员」。
+        let mut scope_map_ready = false;
+        let mut scope_map_attempts = 0u32;
         let mut streaks: HashMap<String, HealthStreak> = HashMap::new();
         loop {
+            if !scope_map_ready {
+                scope_map_attempts += 1;
+                match rebuild_lan_scope_map(&state).await {
+                    Ok((0, 0)) => scope_map_ready = true,
+                    Ok((entries, members)) if entries == members => {
+                        scope_map_ready = true;
+                        tracing::info!(entries, members, "lan scope map rebuilt after restart");
+                    }
+                    Ok((entries, members)) => {
+                        if scope_map_attempts >= SCOPE_MAP_MAX_ATTEMPTS {
+                            scope_map_ready = true;
+                            tracing::warn!(
+                                entries,
+                                members,
+                                attempts = scope_map_attempts,
+                                "lan scope map still incomplete; giving up until membership changes"
+                            );
+                        } else {
+                            tracing::info!(
+                                entries,
+                                members,
+                                attempt = scope_map_attempts,
+                                "lan scope map waiting for egress routes"
+                            );
+                        }
+                    }
+                    Err(e) => tracing::warn!("lan scope map rebuild skipped: {e}"),
+                }
+            }
             tokio::time::sleep(std::time::Duration::from_secs(HEALTH_TICK_SECS)).await;
             if let Err(e) = health_tick(&state, &mut streaks).await {
                 tracing::warn!("scope health tick failed: {e}");
@@ -1641,7 +1685,8 @@ async fn scope_switch_result(
         .one(db)
         .await
         .map_err(db_error)?;
-    let mut value = scope_json(&scope, flow.as_ref());
+    let cidrs = scope_cidr_list(db, scope_id).await?;
+    let mut value = scope_json(&scope, flow.as_ref(), &cidrs);
     value["published"] = published;
     value["noop"] = json!(noop);
     Ok(Json(value))
@@ -1932,7 +1977,7 @@ async fn switch_scope(
             "switch 的 to 只能是 standby 或 primary",
         ));
     }
-    apply_scope_switch(
+    let result = apply_scope_switch(
         &state,
         &scope_id,
         &target_kind,
@@ -1943,7 +1988,12 @@ async fn switch_scope(
         false,
         false,
     )
-    .await
+    .await?;
+    // 切过出口之后，该 scope 的成员前缀必须指向新出口；整表重灌一次最省事。
+    if let Err(e) = rebuild_lan_scope_map(&state).await {
+        tracing::warn!("lan scope map rebuild after switch failed: {e}");
+    }
+    Ok(result)
 }
 
 #[utoipa::path(
@@ -1958,7 +2008,7 @@ async fn failback_scope(
     State(state): State<LandscapeApp>,
     Path(scope_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    apply_scope_switch(
+    let result = apply_scope_switch(
         &state,
         &scope_id,
         "primary",
@@ -1969,7 +2019,11 @@ async fn failback_scope(
         false,
         false,
     )
-    .await
+    .await?;
+    if let Err(e) = rebuild_lan_scope_map(&state).await {
+        tracing::warn!("lan scope map rebuild after failback failed: {e}");
+    }
+    Ok(result)
 }
 
 #[utoipa::path(
@@ -2089,11 +2143,13 @@ fn db_state() -> ApiResult<DatabaseConnection> {
 fn scope_json(
     scope: &landscape_database::scope_ownership::entity::Model,
     flow: Option<&landscape_database::system_flow::entity::Model>,
+    cidrs: &[String],
 ) -> Value {
     json!({
         "scope_id": scope.scope_id,
         "scope_kind": scope.scope_kind,
         "scope_ref": scope.scope_ref,
+        "ipv4_cidrs": cidrs,
         "preferred_primary": scope.preferred_primary_egress,
         "standby": scope.standby_egress,
         "active": scope.active_egress,
@@ -2273,6 +2329,7 @@ async fn list_scopes(
     } else {
         None
     };
+    let members = scope_cidr_rows(&db).await?;
     let items: Vec<Value> = rows
         .iter()
         .filter(|s| {
@@ -2285,10 +2342,15 @@ async fn list_scopes(
         })
         .map(|s| {
             let flow = flows.iter().find(|f| f.scope_id == s.scope_id);
-            scope_json(s, flow)
+            let cidrs: Vec<String> = members
+                .iter()
+                .filter(|m| m.scope_id == s.scope_id)
+                .map(|m| m.cidr.clone())
+                .collect();
+            scope_json(s, flow, &cidrs)
         })
         .collect();
-    Ok(Json(json!({ "items": items, "readonly": true })))
+    Ok(Json(json!({ "items": items, "readonly": true, "membership": "source_cidr" })))
 }
 
 #[utoipa::path(
@@ -2330,7 +2392,8 @@ async fn get_scope(
         .await
         .ok()
         .flatten();
-    let mut value = scope_json(&scope, flow.as_ref());
+    let cidrs = scope_cidr_list(&db, &scope.scope_id).await?;
+    let mut value = scope_json(&scope, flow.as_ref(), &cidrs);
     value["last_event"] = json!(last_event);
     Ok(Json(value))
 }
@@ -3573,6 +3636,553 @@ pub(crate) async fn maintenance_release(
     json!({ "scopes": report })
 }
 
+// ---------------------------------------------------------------------------
+// 多 scope 成员（`scope_cidr`）
+//
+// 成员语义固定为「按客户端源地址 CIDR 切片」：数据面 `rt4_lan_scope_map` 用
+// 源地址做 LPM 查询，命中的包直接进该 scope 的当前出口；未命中的仍走默认
+// scope 的 LAN 默认出口。这里只做三件事：落成员、挡住重叠、把成员重灌进 map。
+// ---------------------------------------------------------------------------
+
+const E_SCOPE_OVERLAP: &str = "E_SCOPE_OVERLAP";
+const E_SCOPE_CIDR_INVALID: &str = "E_SCOPE_CIDR_INVALID";
+const E_SCOPE_CIDR_OUTSIDE_LAN: &str = "E_SCOPE_CIDR_OUTSIDE_LAN";
+const E_SCOPE_EGRESS_UNSUPPORTED: &str = "E_SCOPE_EGRESS_UNSUPPORTED";
+const E_SCOPE_READONLY: &str = "E_SCOPE_READONLY";
+const E_SCOPE_NOT_FOUND: &str = "E_SCOPE_NOT_FOUND";
+const E_SCOPE_HAS_ACTIVE_FLOW: &str = "E_SCOPE_HAS_ACTIVE_FLOW";
+
+#[derive(Debug, Deserialize)]
+struct CreateScopeBody {
+    scope_kind: String,
+    #[serde(default)]
+    scope_ref: Option<String>,
+    cidrs: Vec<String>,
+    #[serde(default)]
+    active_egress: Option<String>,
+    #[serde(default)]
+    standby_egress: Option<String>,
+    #[serde(default)]
+    failover_policy: Option<String>,
+    #[serde(default)]
+    ipv6_policy: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ScopeCidrsBody {
+    cidrs: Vec<String>,
+}
+
+fn api_error(
+    code: &str,
+    status: StatusCode,
+    message: impl Into<String>,
+    detail: Value,
+) -> ApiError {
+    (status, Json(json!({"code": code, "message": message.into(), "detail": detail})))
+}
+
+fn ipv4_net_mask(prefixlen: u8) -> u32 {
+    if prefixlen == 0 { 0 } else { u32::MAX << (32 - prefixlen) }
+}
+
+/// 只接受 `a.b.c.d/len`（len 1..=32）且主机位为零的规范化网络地址。
+/// `/0` 会被拒绝：它等于「整个 IPv4 空间」，一旦落进 scope 表就等于把
+/// 默认 scope 整个吞掉，属于配置事故而不是意图。
+fn parse_scope_cidr(text: &str) -> Result<(Ipv4Addr, u8), String> {
+    let text = text.trim();
+    let (addr, len) =
+        text.split_once('/').ok_or_else(|| format!("CIDR `{text}` must be a.b.c.d/len"))?;
+    let addr: Ipv4Addr =
+        addr.parse().map_err(|_| format!("CIDR `{text}` has an invalid IPv4 address"))?;
+    let prefixlen: u8 =
+        len.parse().map_err(|_| format!("CIDR `{text}` has an invalid prefix length"))?;
+    if !(1..=32).contains(&prefixlen) {
+        return Err(format!("CIDR `{text}`: prefix length must be within 1..=32"));
+    }
+    let mask = ipv4_net_mask(prefixlen);
+    if addr.to_bits() & !mask != 0 {
+        let network = Ipv4Addr::from(addr.to_bits() & mask);
+        return Err(format!(
+            "CIDR `{text}`: host bits must be zero (did you mean `{network}/{prefixlen}`?)"
+        ));
+    }
+    Ok((addr, prefixlen))
+}
+
+fn canonical_scope_cidr(text: &str) -> Result<(String, (Ipv4Addr, u8)), String> {
+    let (addr, prefixlen) = parse_scope_cidr(text)?;
+    Ok((format!("{addr}/{prefixlen}"), (addr, prefixlen)))
+}
+
+fn ipv4_in_cidr(network: Ipv4Addr, prefixlen: u8, ip: Ipv4Addr) -> bool {
+    let mask = ipv4_net_mask(prefixlen);
+    ip.to_bits() & mask == network.to_bits() & mask
+}
+
+fn cidrs_overlap(a: (Ipv4Addr, u8), b: (Ipv4Addr, u8)) -> bool {
+    // 前缀更短的那个如果包含另一个的起点，两者就相交。
+    let (shorter, longer) = if a.1 <= b.1 { (a, b) } else { (b, a) };
+    ipv4_in_cidr(shorter.0, shorter.1, longer.0)
+}
+
+/// 候选前缀只要和「别的 scope 已占用的前缀」相交就拒绝。默认 scope 不占
+/// 具体前缀（它就是 LAN 的剩余部分），所以不需要参与比较。
+fn find_scope_overlap(
+    candidate: (Ipv4Addr, u8),
+    taken: &[(String, (Ipv4Addr, u8))],
+) -> Option<String> {
+    taken.iter().find(|(_, other)| cidrs_overlap(candidate, *other)).map(|(cidr, _)| cidr.clone())
+}
+
+async fn scope_cidr_rows(db: &DatabaseConnection) -> Result<Vec<ScopeCidrModel>, ApiError> {
+    ScopeCidrEntity::find().all(db).await.map_err(|e| {
+        api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+    })
+}
+
+async fn scope_cidr_list(db: &DatabaseConnection, scope_id: &str) -> Result<Vec<String>, ApiError> {
+    let rows = ScopeCidrEntity::find()
+        .filter(ScopeCidrColumn::ScopeId.eq(scope_id.to_string()))
+        .all(db)
+        .await
+        .map_err(|e| {
+            api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+        })?;
+    Ok(rows.into_iter().map(|r| r.cidr).collect())
+}
+
+/// 校验一批 CIDR：语法、必须落在某个 LAN 前缀内、彼此不重叠、不与
+/// `exclude_scope` 之外的其它 scope 重叠。返回规范化后的前缀。
+async fn validate_scope_cidrs(
+    state: &LandscapeApp,
+    db: &DatabaseConnection,
+    requested: &[String],
+    exclude_scope: Option<&str>,
+) -> Result<Vec<(String, (Ipv4Addr, u8))>, ApiError> {
+    if requested.is_empty() {
+        return Err(api_error(
+            E_SCOPE_CIDR_INVALID,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "a non-default scope needs at least one CIDR",
+            Value::Null,
+        ));
+    }
+    let mut parsed: Vec<(String, (Ipv4Addr, u8))> = Vec::new();
+    for raw in requested {
+        let canonical = canonical_scope_cidr(raw).map_err(|e| {
+            api_error(E_SCOPE_CIDR_INVALID, StatusCode::UNPROCESSABLE_ENTITY, e, Value::Null)
+        })?;
+        if parsed.iter().any(|(_, existing)| cidrs_overlap(canonical.1, *existing)) {
+            return Err(api_error(
+                E_SCOPE_OVERLAP,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("`{}` overlaps another CIDR in the same request", canonical.0),
+                json!({"offending": canonical.0}),
+            ));
+        }
+        parsed.push(canonical);
+    }
+
+    // 必须整段落在某个 LAN 前缀里：否则 scope 匹配的是路由器根本不接管的
+    // 地址，写进 LPM 表既不会命中，也掩盖了「配错了」这件事。
+    let lan = state.route_service.get_ipv4_lan_cidrs().await;
+    for (cidr, (addr, prefixlen)) in &parsed {
+        let inside = lan.iter().any(|(lan_addr, lan_len)| {
+            *lan_len <= *prefixlen && ipv4_in_cidr(*lan_addr, *lan_len, *addr)
+        });
+        if !inside {
+            return Err(api_error(
+                E_SCOPE_CIDR_OUTSIDE_LAN,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("`{cidr}` is not inside any LAN prefix this router owns"),
+                json!({"offending": cidr}),
+            ));
+        }
+    }
+
+    let rows = scope_cidr_rows(db).await?;
+    let taken: Vec<(String, (Ipv4Addr, u8))> = rows
+        .iter()
+        .filter(|row| Some(row.scope_id.as_str()) != exclude_scope)
+        .filter_map(|row| canonical_scope_cidr(&row.cidr).ok())
+        .collect();
+    for (cidr, prefix) in &parsed {
+        if let Some(other) = find_scope_overlap(*prefix, &taken) {
+            return Err(api_error(
+                E_SCOPE_OVERLAP,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("`{cidr}` overlaps `{other}` owned by another scope"),
+                json!({"offending": cidr, "conflicts_with": other}),
+            ));
+        }
+    }
+    Ok(parsed)
+}
+
+/// scope 的出口必须是已登记的 app TUN 接线：普通链路要用 slot 路径，
+/// 而 scope 表只负责「把源地址送到哪个接口」，两者不能混。
+async fn ensure_scope_egress(db: &DatabaseConnection, wiring_id: &str) -> Result<(), ApiError> {
+    let wiring = WiringEntity::find_by_id(wiring_id.to_string())
+        .one(db)
+        .await
+        .map_err(|e| {
+            api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+        })?
+        .ok_or_else(|| {
+            api_error(
+                E_SCOPE_EGRESS_UNSUPPORTED,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("egress wiring `{wiring_id}` does not exist"),
+                json!({"wiring_id": wiring_id}),
+            )
+        })?;
+    if wiring.app_id != MIHOMO_APP && wiring.app_id != SINGBOX_APP {
+        return Err(api_error(
+            E_SCOPE_EGRESS_UNSUPPORTED,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("egress `{}` is not an app TUN", wiring.app_id),
+            json!({"wiring_id": wiring_id, "app_id": wiring.app_id}),
+        ));
+    }
+    if wiring.state != "active" {
+        return Err(api_error(
+            E_SCOPE_EGRESS_UNSUPPORTED,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("egress `{wiring_id}` is {}, not active", wiring.state),
+            json!({"wiring_id": wiring_id, "state": wiring.state}),
+        ));
+    }
+    Ok(())
+}
+
+/// 从 DB 整表重建 `rt4_lan_scope_map`。map 是 rebuild 型（重启即空），
+/// 所以启动、成员变更、出口切换之后都必须按库重灌一次；只增不减会留下
+/// 已删除 scope 的前缀继续偷流量。
+///
+/// 返回 `(灌进表的条数, 库里的成员条数)`。两者不等说明成员存在但出口链路
+/// 还没在数据面出现（启动阶段 TUN 尚未登记），调用方应重试而不是当成完成。
+pub async fn rebuild_lan_scope_map(state: &LandscapeApp) -> Result<(usize, usize), String> {
+    let Some(db) = db() else { return Err("wiring store unavailable".to_string()) };
+    let map_path = &state.ebpf_paths.rt4_lan_scope_map;
+    if !std::path::Path::new(map_path).exists() {
+        return Err(format!("{} is not pinned yet", map_path.display()));
+    }
+    let members = ScopeCidrEntity::find().all(&db).await.map_err(|e| e.to_string())?;
+    if members.is_empty() {
+        landscape_ebpf::maps::route::replace_lan_scope_targets_v4(&state.ebpf_paths, &[]);
+        return Ok((0, 0));
+    }
+    let scopes = ScopeEntity::find().all(&db).await.map_err(|e| e.to_string())?;
+    let routes = state.route_service.get_all_ipv4_wan_routes().await;
+    let mut entries: Vec<(Ipv4Addr, u8, WanRouteTarget)> = Vec::new();
+    for scope in scopes.iter().filter(|s| s.scope_kind != "default_lan") {
+        let Some(egress) = scope.active_egress.as_deref() else { continue };
+        let Ok(Some(wiring)) = WiringEntity::find_by_id(egress.to_string()).one(&db).await else {
+            continue;
+        };
+        if wiring.state != "active" {
+            continue;
+        }
+        let Ok(link_id) = uuid::Uuid::parse_str(&wiring.link_id) else { continue };
+        let Some(route) = routes.get(&RouteOwner::Link(link_id)) else {
+            tracing::warn!(scope_id = %scope.scope_id, egress, "scope egress not in dataplane; skipped");
+            continue;
+        };
+        let target = WanRouteTarget::link(route.link_chain_id, route.info.clone());
+        for row in members.iter().filter(|m| m.scope_id == scope.scope_id) {
+            match parse_scope_cidr(&row.cidr) {
+                Ok((addr, prefixlen)) => entries.push((addr, prefixlen, target.clone())),
+                Err(e) => tracing::warn!(scope_id = %scope.scope_id, "bad scope cidr: {e}"),
+            }
+        }
+    }
+    let count = entries.len();
+    landscape_ebpf::maps::route::replace_lan_scope_targets_v4(&state.ebpf_paths, &entries);
+    Ok((count, members.len()))
+}
+
+#[utoipa::path(
+    post,
+    path = "/scopes",
+    tag = "AppWiring",
+    operation_id = "create_scope",
+    request_body = Value,
+    responses((status = 201, description = "Created"), (status = 422, description = "Validation failed"))
+)]
+async fn create_scope(
+    State(state): State<LandscapeApp>,
+    Json(body): Json<CreateScopeBody>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let db = db().ok_or_else(|| {
+        api_error("E_DB", StatusCode::SERVICE_UNAVAILABLE, "wiring store unavailable", Value::Null)
+    })?;
+    if !matches!(body.scope_kind.as_str(), "group" | "device") {
+        return Err(api_error(
+            E_SCOPE_READONLY,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "only `group` and `device` scopes can be created; `default_lan` is provisioned at startup",
+            json!({"scope_kind": body.scope_kind}),
+        ));
+    }
+    // 同一 (kind, ref) 只能有一个 scope；唯一索引会兜底，这里先给出明确错误。
+    if ScopeEntity::find()
+        .filter(ScopeColumn::ScopeKind.eq(body.scope_kind.clone()))
+        .filter(ScopeColumn::ScopeRef.eq(body.scope_ref.clone()))
+        .one(&db)
+        .await
+        .map_err(|e| {
+            api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+        })?
+        .is_some()
+    {
+        return Err(api_error(
+            E_SCOPE_OVERLAP,
+            StatusCode::CONFLICT,
+            "a scope with the same kind and ref already exists",
+            json!({"scope_kind": body.scope_kind, "scope_ref": body.scope_ref}),
+        ));
+    }
+    let parsed = validate_scope_cidrs(&state, &db, &body.cidrs, None).await?;
+    let active_egress = match body.active_egress.as_deref() {
+        Some(w) => {
+            ensure_scope_egress(&db, w).await?;
+            Some(w.to_string())
+        }
+        None => None,
+    };
+    let now = now_secs();
+    let scope_id = uuid::Uuid::new_v4().to_string();
+    let scope = ScopeActive {
+        scope_id: sea_orm::Set(scope_id.clone()),
+        scope_kind: sea_orm::Set(body.scope_kind.clone()),
+        scope_ref: sea_orm::Set(body.scope_ref.clone()),
+        preferred_primary_egress: sea_orm::Set(active_egress.clone()),
+        standby_egress: sea_orm::Set(body.standby_egress.clone()),
+        active_egress: sea_orm::Set(active_egress.clone()),
+        failover_policy: sea_orm::Set(body.failover_policy.unwrap_or_else(|| "manual".to_string())),
+        ipv6_policy: sea_orm::Set(body.ipv6_policy.unwrap_or_else(|| "direct".to_string())),
+        state: sea_orm::Set("normal".to_string()),
+        maintenance: sea_orm::Set(0),
+        switch_count_1h: sea_orm::Set(0),
+        health_epoch: sea_orm::Set(0),
+        version: sea_orm::Set(1),
+        created_at: sea_orm::Set(now),
+        updated_at: sea_orm::Set(now),
+        ..Default::default()
+    };
+    scope.insert(&db).await.map_err(|e| {
+        api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+    })?;
+    for (cidr, (_, prefixlen)) in &parsed {
+        ScopeCidrActive {
+            scope_id: sea_orm::Set(scope_id.clone()),
+            cidr: sea_orm::Set(cidr.clone()),
+            prefixlen: sea_orm::Set(*prefixlen as i32),
+            created_at: sea_orm::Set(now),
+        }
+        .insert(&db)
+        .await
+        .map_err(|e| {
+            api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+        })?;
+    }
+    let (applied, members) = rebuild_lan_scope_map(&state)
+        .await
+        .map_err(|e| api_error("E_SCOPE_MAP", StatusCode::INTERNAL_SERVER_ERROR, e, Value::Null))?;
+    if applied < members {
+        tracing::warn!(applied, members, "scope members not fully applied: egress route missing");
+    }
+    let _ = EventActive {
+        event_id: sea_orm::Set(uuid::Uuid::new_v4().to_string()),
+        scope_id: sea_orm::Set(scope_id.clone()),
+        event_type: sea_orm::Set("scope_membership".to_string()),
+        from_egress: sea_orm::Set(None),
+        to_egress: sea_orm::Set(active_egress.clone()),
+        reason: sea_orm::Set("create_scope".to_string()),
+        actor: sea_orm::Set("api".to_string()),
+        result: sea_orm::Set("success".to_string()),
+        occurred_at: sea_orm::Set(now),
+        completed_at: sea_orm::Set(Some(now)),
+        detail_json: sea_orm::Set(json!({
+            "cidrs": parsed.iter().map(|(c, _)| c.clone()).collect::<Vec<_>>(),
+            "map_entries": applied,
+        })),
+        ..Default::default()
+    }
+    .insert(&db)
+    .await;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "scope_id": scope_id,
+            "scope_kind": body.scope_kind,
+            "scope_ref": body.scope_ref,
+            "active_egress": active_egress,
+            "ipv4_cidrs": parsed.iter().map(|(c, _)| c.clone()).collect::<Vec<_>>(),
+            "map_entries": applied,
+        })),
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/scopes/{scope_id}/cidrs",
+    tag = "AppWiring",
+    operation_id = "set_scope_cidrs",
+    params(("scope_id" = String, Path, description = "scope ID")),
+    request_body = Value,
+    responses((status = 200, description = "Success"), (status = 404, description = "Not found"), (status = 422, description = "Validation failed"))
+)]
+async fn set_scope_cidrs(
+    State(state): State<LandscapeApp>,
+    Path(scope_id): Path<String>,
+    Json(body): Json<ScopeCidrsBody>,
+) -> ApiResult<Json<Value>> {
+    let db = db().ok_or_else(|| {
+        api_error("E_DB", StatusCode::SERVICE_UNAVAILABLE, "wiring store unavailable", Value::Null)
+    })?;
+    let scope = ScopeEntity::find_by_id(scope_id.clone())
+        .one(&db)
+        .await
+        .map_err(|e| {
+            api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+        })?
+        .ok_or_else(|| {
+            api_error(E_SCOPE_NOT_FOUND, StatusCode::NOT_FOUND, "scope not found", Value::Null)
+        })?;
+    if scope.scope_kind == "default_lan" {
+        return Err(api_error(
+            E_SCOPE_READONLY,
+            StatusCode::CONFLICT,
+            "the default LAN scope owns everything that is not assigned to another scope",
+            Value::Null,
+        ));
+    }
+    let parsed = validate_scope_cidrs(&state, &db, &body.cidrs, Some(&scope_id)).await?;
+    let now = now_secs();
+    ScopeCidrEntity::delete_many()
+        .filter(ScopeCidrColumn::ScopeId.eq(scope_id.clone()))
+        .exec(&db)
+        .await
+        .map_err(|e| {
+            api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+        })?;
+    for (cidr, (_, prefixlen)) in &parsed {
+        ScopeCidrActive {
+            scope_id: sea_orm::Set(scope_id.clone()),
+            cidr: sea_orm::Set(cidr.clone()),
+            prefixlen: sea_orm::Set(*prefixlen as i32),
+            created_at: sea_orm::Set(now),
+        }
+        .insert(&db)
+        .await
+        .map_err(|e| {
+            api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+        })?;
+    }
+    let (applied, members) = rebuild_lan_scope_map(&state)
+        .await
+        .map_err(|e| api_error("E_SCOPE_MAP", StatusCode::INTERNAL_SERVER_ERROR, e, Value::Null))?;
+    if applied < members {
+        tracing::warn!(applied, members, "scope members not fully applied: egress route missing");
+    }
+    Ok(Json(json!({
+        "scope_id": scope_id,
+        "ipv4_cidrs": parsed.iter().map(|(c, _)| c.clone()).collect::<Vec<_>>(),
+        "map_entries": applied,
+    })))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/scopes/{scope_id}",
+    tag = "AppWiring",
+    operation_id = "delete_scope",
+    params(("scope_id" = String, Path, description = "scope ID")),
+    responses((status = 200, description = "Deleted"), (status = 404, description = "Not found"), (status = 409, description = "Refused"))
+)]
+async fn delete_scope(
+    State(state): State<LandscapeApp>,
+    Path(scope_id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let db = db().ok_or_else(|| {
+        api_error("E_DB", StatusCode::SERVICE_UNAVAILABLE, "wiring store unavailable", Value::Null)
+    })?;
+    let scope = ScopeEntity::find_by_id(scope_id.clone())
+        .one(&db)
+        .await
+        .map_err(|e| {
+            api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+        })?
+        .ok_or_else(|| {
+            api_error(E_SCOPE_NOT_FOUND, StatusCode::NOT_FOUND, "scope not found", Value::Null)
+        })?;
+    if scope.scope_kind == "default_lan" {
+        return Err(api_error(
+            E_SCOPE_READONLY,
+            StatusCode::CONFLICT,
+            "the default LAN scope cannot be deleted",
+            Value::Null,
+        ));
+    }
+    let flows = SystemFlowEntity::find()
+        .filter(SystemFlowColumn::ScopeId.eq(scope_id.clone()))
+        .all(&db)
+        .await
+        .map_err(|e| {
+            api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+        })?;
+    if flows.iter().any(|f| f.flow_config_id.is_some()) {
+        return Err(api_error(
+            E_SCOPE_HAS_ACTIVE_FLOW,
+            StatusCode::CONFLICT,
+            "scope still owns a published flow; roll it back before deleting",
+            json!({"scope_id": scope_id}),
+        ));
+    }
+    ScopeCidrEntity::delete_many()
+        .filter(ScopeCidrColumn::ScopeId.eq(scope_id.clone()))
+        .exec(&db)
+        .await
+        .map_err(|e| {
+            api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+        })?;
+    SystemFlowEntity::delete_many()
+        .filter(SystemFlowColumn::ScopeId.eq(scope_id.clone()))
+        .exec(&db)
+        .await
+        .map_err(|e| {
+            api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+        })?;
+    ScopeEntity::delete_by_id(scope_id.clone()).exec(&db).await.map_err(|e| {
+        api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
+    })?;
+    let (applied, members) = rebuild_lan_scope_map(&state)
+        .await
+        .map_err(|e| api_error("E_SCOPE_MAP", StatusCode::INTERNAL_SERVER_ERROR, e, Value::Null))?;
+    if applied < members {
+        tracing::warn!(applied, members, "scope members not fully applied: egress route missing");
+    }
+    let _ = EventActive {
+        event_id: sea_orm::Set(uuid::Uuid::new_v4().to_string()),
+        scope_id: sea_orm::Set(scope_id.clone()),
+        event_type: sea_orm::Set("scope_membership".to_string()),
+        from_egress: sea_orm::Set(scope.active_egress.clone()),
+        to_egress: sea_orm::Set(None),
+        reason: sea_orm::Set("delete_scope".to_string()),
+        actor: sea_orm::Set("api".to_string()),
+        result: sea_orm::Set("success".to_string()),
+        occurred_at: sea_orm::Set(now_secs()),
+        completed_at: sea_orm::Set(Some(now_secs())),
+        detail_json: sea_orm::Set(json!({"map_entries": applied})),
+        ..Default::default()
+    }
+    .insert(&db)
+    .await;
+    Ok(Json(json!({"scope_id": scope_id, "deleted": true, "map_entries": applied})))
+}
+
 pub fn get_wiring_paths() -> OpenApiRouter<LandscapeApp> {
     OpenApiRouter::new()
         // `routes!` 把同一组里的所有 handler 注册到组内每个 path；列表和详情是
@@ -3580,7 +4190,9 @@ pub fn get_wiring_paths() -> OpenApiRouter<LandscapeApp> {
         .routes(routes!(list_app_wirings))
         .routes(routes!(get_app_wiring, put_app_wiring, delete_app_wiring))
         .routes(routes!(list_scopes))
-        .routes(routes!(get_scope))
+        .routes(routes!(create_scope))
+        .routes(routes!(get_scope, delete_scope))
+        .routes(routes!(set_scope_cidrs))
         .routes(routes!(preview_system_flow))
         .routes(routes!(switch_scope))
         .routes(routes!(failback_scope))
@@ -3949,5 +4561,38 @@ mod tests {
         assert_eq!(row.state, "normal");
         assert_eq!(row.last_reason.as_deref(), Some("maintenance_end"));
         assert_eq!(row.version, 3);
+    }
+
+    #[test]
+    fn scope_cidr_parser_accepts_networks_and_refuses_wildcards() {
+        let (addr, len) = parse_scope_cidr("10.99.7.0/24").unwrap();
+        assert_eq!(addr.to_string(), "10.99.7.0");
+        assert_eq!(len, 24);
+
+        // /0 等于整个 IPv4 空间，落进 scope 表就等于吞掉默认 scope。
+        assert!(parse_scope_cidr("0.0.0.0/0").is_err());
+        assert!(parse_scope_cidr("10.0.0.0/33").is_err());
+        assert!(parse_scope_cidr("10.9.9.9").is_err());
+        // 主机位非零：LPM 表按位比较，写进去的前缀和用户以为的不是一回事。
+        let err = parse_scope_cidr("10.99.7.5/24").unwrap_err();
+        assert!(err.contains("10.99.7.0/24"), "error should suggest the network form: {err}");
+
+        let (canonical, (net, prefix)) = canonical_scope_cidr(" 10.99.7.0/24 ").unwrap();
+        assert_eq!(canonical, "10.99.7.0/24");
+        assert_eq!(net, "10.99.7.0".parse::<Ipv4Addr>().unwrap());
+        assert_eq!(prefix, 24);
+    }
+
+    #[test]
+    fn scope_cidr_overlap_is_range_based_not_string_based() {
+        let lan: (Ipv4Addr, u8) = ("10.99.0.0".parse().unwrap(), 16);
+        let a: (Ipv4Addr, u8) = ("10.99.7.0".parse().unwrap(), 24);
+        let b: (Ipv4Addr, u8) = ("10.99.9.0".parse().unwrap(), 24);
+        assert!(cidrs_overlap(lan, a));
+        assert!(!cidrs_overlap(a, b));
+
+        let taken = vec![("10.99.7.0/24".to_string(), a)];
+        assert_eq!(find_scope_overlap(lan, &taken).as_deref(), Some("10.99.7.0/24"));
+        assert!(find_scope_overlap(b, &taken).is_none());
     }
 }
