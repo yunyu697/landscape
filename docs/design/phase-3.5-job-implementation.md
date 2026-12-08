@@ -1,6 +1,6 @@
 # Phase 3.5 作业模型实施计划
 
-- 状态：实施记录 v1.7（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`、`fallback_drop` 真实断网；`drop` 期间路由器自身 LAN 地址已留白名单；`action_kind` 已补 `switch_to_primary`；释放规则已改成切备成功自动回切（Step 3.5.5）；`active + direct` / `active + drop` 两格与多 scope 矩阵待补，截至 2026-12-08）
+- 状态：实施记录 v1.8（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`、`fallback_drop` 真实断网；`drop` 期间路由器自身 LAN 地址已留白名单；`action_kind` 已补 `switch_to_primary`；释放规则已改成切备成功自动回切（Step 3.5.5）；`active + standby` / `active + direct` / `active + drop` 三格矩阵已全部实机通过，并修掉窗口内应用重启被误判成 `migration` 的缺陷（Step 3.5.6）；多 scope 矩阵仍待补，截至 2026-12-08）
 - 设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
 
 当前 Step 1–8 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通；`upgrade`/`rollback`/`upload` 三条入口现在都会把作业阶段镜像到 `update_jobs`。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）已于 2026-12-06 落地；2026-12-08 补上 scope 级维护接管，`update_scope_actions` 已有唯一写入路径（见 §3 Step 3.5）：`quiescing` 前按 scope 决定 `switch_to_primary` / `switch_to_standby` / `fallback_direct` / `noop`，作业成功或失败时按维护恢复规则释放。`fallback_drop` 的真实 eBPF 丢包目标已于 2026-12-08 实现并在 220 验证（含路由器自身地址白名单，见 Step 3.5.3 / 3.5.4）；释放规则同日改为切备成功自动回切原 active（Step 3.5.5）。仍缺 active + direct / active + drop 两种 scope 的 220 影响面矩阵。
@@ -211,6 +211,28 @@ Step 3.5.1 的释放规则是"切流成功就保持接管方向"，实际语义�
 
 未覆盖：`AutoFailback` 失败分支只有单测，没在 220 造过"原 active 起不来"的真实窗口（要造就得让升级后的应用健康检查通过但 `ready_egress` 不过，代价是先把 220 出口打断）。
 
+#### Step 3.5.6：窗口内应用重启被误判成"未迁移"（2026-12-08）
+
+补 `active + direct` / `active + drop` 两格时暴露的缺陷：窗口在 4–5 秒内自己结束，`last_reason` 从 `maintenance_direct` / `maintenance_drop` 跳成 `migration`，释放落到 `Keep`（`maintenance_end` detail 只有 `kept`，没有 target），`drop` 的撤防也因此走了 `Keep` 分支——表面上"矩阵通过"，`Restore` 路径实际没被验证到。
+
+根因不是释放规则，而是 wiring 回填：mihomo 在 `installing` / `restarting` 阶段被重启，`on_app_started` → backfill → `ensure_default_scope`，后者见 `scope.active_egress.is_none()` 就按"新部署还没迁移"写 `active=next_scope_egress`、`state=normal`、`reason=migration`。而 `manual_hold` 的 active 是维护接管**有意置空**的，于是窗口被判成正常态。
+
+修法：
+
+- 新增 `wiring_reconcile_should_skip(state, maintenance) -> bool`：`maintenance == 1` 或 `state ∈ {manual_hold, both_down}` 即跳过。`ensure_default_scope` 命中时直接 `return Ok(false)`，不动 scope。
+- 单测 `wiring_reconcile_skips_maintenance_and_manual_hold` 覆盖 `normal/0`→false、`normal/1`→true、`manual_hold/0`→true、`both_down/1`→true、`standby_active/0`→false；`cargo test -p landscape-webserver --bins` 72 passed + 1 ignored。
+- 副作用是刻意的：`manual_hold` 失败后 `maintenance` 已清、state 仍是 `manual_hold` 的 scope 不会被 reconcile 自动补回主出口，只能由用户显式 `failback` / `switch` 收口。
+
+守卫上线（二进制 sha `c68752d7…`）后在 220 重跑三格矩阵，`fallback_action` 原值 `drop`，三格都用"官方字节 + N 字节"的 marker 保证每次都是真实安装 + 应用重启（同一 sha 会被 `skipped` 拦掉）：
+
+| 格 | 窗口内接管 | 窗口内重启后 | 作业 | 释放 | 动作行 / 事件 |
+|---|---|---|---|---|---|
+| `active + standby`（备位 sing-box 健康） | `standby_active` / sing-box / `maintenance=1` / `kernel_upgrade`，v 94→96 | 5.74s `restarting`、6.98s `gating` 都仍是 `standby_active`+`maintenance=1` | `done`、`downtime_ms=2584`、`egress_after=true` | `maintenance_end(standby_active→normal)` → `normal` / mihomo / `maintenance=false`，v 98 | `switch_to_standby` / `before_active=mihomo` / `success`；`auto_failback` 生效，无需手动 failback |
+| `active + direct`（先停 sing-box 造无健康候选） | `manual_hold` / active 空 / `maintenance_direct` / `maintenance=1`，v 99→101 | 5.53s `installing`、5.72s `restarting`、6.74s `gating` 全程 `manual_hold`+`maintenance=1`，**没有再出现 `migration`** | `done`、`downtime_ms=2571`、`egress_after=true` | `maintenance_end(manual_hold→normal)` → `normal` / mihomo / `maintenance=false`，v 103 | `fallback_direct` / `fallback_action=direct` / `restore_active=1` / `success`；事件 `maintenance_fallback` + `maintenance_end` |
+| `active + drop` | `manual_hold` / active 空 / `maintenance_drop` / `maintenance=1`，v 103→105 | 5.58s `restarting`、6.62s `gating` 仍是 `manual_hold` / `maintenance_drop` | `done`、`downtime_ms=2689`、`egress_after=true` | 撤防后两张 map 都由 1 元素回到 0 元素；`normal` / mihomo / `maintenance=false`，v 107 | `fallback_drop` / `fallback_action=drop` / `restore_active=1` / `success` |
+
+`drop` 格窗口内（`installing`/`restarting` 期间）实测 `lan_default_drop=1`、`lan_default_drop_allow_v4=1`（LAN 白名单一条，对应 `192.168.5.1`），释放后两张表都归 0。三格共用一条 1.19.34 内核，测完用 `upgrade stable force` 把磁盘还原成官方字节 `5b6644c4…`（`61948030 B`）。
+
 ### Step 4：统一三条入口
 
 - `start_upgrade`、`start_rollback`、`start_upload` 共用一个 `start_job(kind, channel, ...)`；`rollback`/`upload` 传 `channel=None`。
@@ -302,7 +324,7 @@ Step 3.5.1 的释放规则是"切流成功就保持接管方向"，实际语义�
 
 维护窗口互斥实测：作业停在 `checking` 时，`POST /start`、`POST /stop`、`POST /disable` 均返回 409，body 为 `E_APP_MAINTENANCE: upgrade 作业停在 checking，请先完成核对或等待作业结束`。`install`、`uninstall`、`enable`、`reenable` 未逐一真实调用，但代码路径已插入同一个 `ensure_lifecycle_allowed` helper，单测 `maintenance_guard_blocks_running_and_reconcile_only` 覆盖 `running` 与 `reconciling` 两种拦截条件。
 
-仍未做的 Step 7 项：scope 维护接管已于 2026-12-08 接入（见 Step 3.5），`update_scope_actions` 已有写入路径并有单测覆盖判定与释放规则，`fallback_drop` 的真实丢包目标也已实现并在 220 验证；`active + standby` 一格已于 2026-12-08 实机跑过（见下段），`active + direct` / `active + drop` 两种仍待补。上传/回滚失败且服务原本未运行时，`swap_in` 只替换不启动，是否应自动启动仍待拍板。
+仍未做的 Step 7 项：scope 维护接管已于 2026-12-08 接入（见 Step 3.5），`update_scope_actions` 已有写入路径并有单测覆盖判定与释放规则，`fallback_drop` 的真实丢包目标也已实现并在 220 验证；`active + standby` / `active + direct` / `active + drop` 三格已于 2026-12-08 全部实机跑通（见 Step 3.5.6）。上传/回滚失败且服务原本未运行时，`swap_in` 只替换不启动，是否应自动启动仍待拍板。
 
 2026-12-08 `active + standby` 维护矩阵（220，升级活跃 mihomo）：
 
