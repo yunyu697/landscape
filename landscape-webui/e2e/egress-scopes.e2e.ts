@@ -162,6 +162,17 @@ test("shows TUN details on demand and the full event list only when asked", asyn
 
   await page.goto("/network/egress");
 
+  // 拓扑：来源 → 作用域判定 → 当前出口；出口池列出两条 TUN。
+  const topo = page.locator(".topo");
+  await expect(topo).toContainText("All LAN (default)");
+  await expect(topo).toContainText("mihomo-tun");
+  await expect(topo).toContainText("198.18.0.1/30");
+  await expect(topo).toContainText("Proxy port:7890");
+  await expect(page.locator(".topo-chip")).toHaveCount(2);
+  await expect(page.locator(".topo-foot")).toContainText(
+    "When both egresses are down: Direct",
+  );
+
   const wiringCard = page
     .locator(".wiring-row")
     .filter({ hasText: "mihomo-tun" })
