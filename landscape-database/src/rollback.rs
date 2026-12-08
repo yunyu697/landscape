@@ -422,8 +422,9 @@ mod tests {
         // `rollback_targets_stop_at_previous_release`), so demanding head ==
         // boundary would make the suite red for the whole development cycle.
         let newest = all_migrations.last().unwrap();
-        let boundary_index = migration_index(&all_migrations, RELEASE_BOUNDARIES.last().unwrap().terminal_migration)
-            .expect("registered boundary migration must exist in this build");
+        let boundary_index =
+            migration_index(&all_migrations, RELEASE_BOUNDARIES.last().unwrap().terminal_migration)
+                .expect("registered boundary migration must exist in this build");
         assert!(
             migration_index(&all_migrations, newest).unwrap() >= boundary_index,
             "newest migration {newest} is older than the registered boundary"

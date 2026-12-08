@@ -108,8 +108,10 @@ impl MigrationTrait for Migration {
         ))
         .await?;
         db.execute_unprepared("DROP TABLE update_scope_actions").await?;
-        db.execute_unprepared("ALTER TABLE update_scope_actions_new RENAME TO update_scope_actions")
-            .await?;
+        db.execute_unprepared(
+            "ALTER TABLE update_scope_actions_new RENAME TO update_scope_actions",
+        )
+        .await?;
         for sql in CREATE_INDEXES {
             db.execute_unprepared(sql).await?;
         }
@@ -131,8 +133,10 @@ impl MigrationTrait for Migration {
         )
         .await?;
         db.execute_unprepared("DROP TABLE update_scope_actions").await?;
-        db.execute_unprepared("ALTER TABLE update_scope_actions_old RENAME TO update_scope_actions")
-            .await?;
+        db.execute_unprepared(
+            "ALTER TABLE update_scope_actions_old RENAME TO update_scope_actions",
+        )
+        .await?;
         for sql in CREATE_INDEXES {
             db.execute_unprepared(sql).await?;
         }
@@ -143,12 +147,10 @@ impl MigrationTrait for Migration {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sea_orm_migration::sea_orm::{ConnectionTrait, Database};
+    use sea_orm_migration::sea_orm::{ConnectionTrait, Database, DbBackend, Statement};
 
     async fn seed(db: &sea_orm_migration::sea_orm::DatabaseConnection) {
-        db.execute_unprepared("CREATE TABLE update_jobs (job_id TEXT PRIMARY KEY)")
-            .await
-            .unwrap();
+        db.execute_unprepared("CREATE TABLE update_jobs (job_id TEXT PRIMARY KEY)").await.unwrap();
         db.execute_unprepared(
             "CREATE TABLE update_scope_actions (
                 job_id TEXT NOT NULL,
@@ -211,7 +213,10 @@ mod tests {
 
         // 旧行必须原样保留
         let rows = db
-            .query_all_unprepared("SELECT action_kind, switched_to FROM update_scope_actions ORDER BY scope_id")
+            .query_all(Statement::from_string(
+                DbBackend::Sqlite,
+                "SELECT action_kind, switched_to FROM update_scope_actions ORDER BY scope_id",
+            ))
             .await
             .unwrap();
         assert_eq!(rows.len(), 2);
@@ -237,7 +242,10 @@ mod tests {
         Migration.down(&SchemaManager::new(&db)).await.unwrap();
 
         let rows = db
-            .query_all_unprepared("SELECT action_kind FROM update_scope_actions ORDER BY scope_id")
+            .query_all(Statement::from_string(
+                DbBackend::Sqlite,
+                "SELECT action_kind FROM update_scope_actions ORDER BY scope_id",
+            ))
             .await
             .unwrap();
         assert_eq!(rows.len(), 2);
