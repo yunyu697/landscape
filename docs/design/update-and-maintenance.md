@@ -217,7 +217,7 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
 |---|---|---|
 | `job_id` | TEXT | 作业 |
 | `scope_id` | TEXT | scope |
-| `action_kind` | TEXT | `switch_to_standby`/`fallback_direct`/`fallback_drop`/`noop` |
+| `action_kind` | TEXT | `switch_to_primary`/`switch_to_standby`/`fallback_direct`/`fallback_drop`/`noop`（`switch_to_primary` 由 `m20261208_010000` 加入） |
 | `before_active` | TEXT/null | 切换前 active 的 wiring_id |
 | `before_active_app` | TEXT/null | 切换前 active 的应用快照 |
 | `switched_to` | TEXT/null | 切换后的 wiring_id；fallback 行为空 |
@@ -235,9 +235,9 @@ GET /api/v1/apps/{app_id}/update-impact?channel=stable
 - `job_kind=upgrade` 时 `channel` 必须非空且是 `stable`/`preview`；`rollback`/`upload` 时 `channel` 必须为空。SQL 里要写 `channel IS NOT NULL AND channel IN (...)`，只写 `IN` 时 NULL 会让 CHECK 整体变 NULL 而放行。
 - `update_jobs` 不存 `scope_actions_json`；API 的 JSON 由 `update_scope_actions` 拼出。
 - `scope_id`、`before_active`、`switched_to` 不建外键，保留应用卸载后的历史快照。
-- `action_kind=switch_to_standby` 必须有 `switched_to`；fallback/noop 必须为空。
+- `action_kind IN ('switch_to_standby','switch_to_primary')` 必须有 `switched_to`；fallback/noop 必须为空。切到 preferred primary 记 `switch_to_primary`，切到其它备位记 `switch_to_standby`——两者在数据约束上等价，区分只为如实记录“升的是谁”。
 - `action_kind=fallback_direct/drop` 的 `fallback_action` 必须与动作一致。
-- `restore_active=1` 只允许 fallback 行；切备行必须 0。
+- `restore_active=1` 只允许 fallback 行；切备行（含 `switch_to_primary`）必须 0。
 - `result=reverted` 只用于“已执行后被中止补偿恢复”的切备或 fallback 行；`noop` 不能 `reverted`。
 - `result` 的合法迁移见 7.1；`failed`/`skipped`/`reverted` 是终态。
 - 参考脚本已在 SQLite 验证：`reconciling` 阶段可写入，非法 stage/progress、切备行 `restore_active=1`、fallback 动作与 `fallback_action` 不一致、重复 `(job_id, scope_id)` 均被拒绝。

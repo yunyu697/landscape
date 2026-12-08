@@ -127,6 +127,9 @@ jobs:
       - name: Run landscape-common unit tests
         run: cargo test --locked -p landscape-common --lib
 
+      - name: Run landscape-database unit tests
+        run: cargo test --locked -p landscape-database --lib
+
       - name: Build landscape-webserver
         run: cargo build --locked -p landscape-webserver
 

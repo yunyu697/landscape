@@ -1,9 +1,9 @@
 # Phase 3.5 作业模型实施计划
 
-- 状态：实施记录 v1.3（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`；`fallback_drop` 数据面与多 scope 矩阵待补，截至 2026-12-08）
+- 状态：实施记录 v1.4（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`；`action_kind` 已补 `switch_to_primary`；`fallback_drop` 数据面与多 scope 矩阵待补，截至 2026-12-08）
 - 设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
 
-当前 Step 1–8 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通；`upgrade`/`rollback`/`upload` 三条入口现在都会把作业阶段镜像到 `update_jobs`。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）已于 2026-12-06 落地；2026-12-08 补上 scope 级维护接管，`update_scope_actions` 已有唯一写入路径（见 §3 Step 3.5）：`quiescing` 前按 scope 决定 `switch_to_standby` / `fallback_direct` / `noop`，作业成功或失败时按维护恢复规则释放。仍缺 `fallback_drop` 的真实 eBPF 丢包目标，以及 active + standby/direct/drop 三种 scope 的 220 影响面矩阵。
+当前 Step 1–8 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通；`upgrade`/`rollback`/`upload` 三条入口现在都会把作业阶段镜像到 `update_jobs`。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）已于 2026-12-06 落地；2026-12-08 补上 scope 级维护接管，`update_scope_actions` 已有唯一写入路径（见 §3 Step 3.5）：`quiescing` 前按 scope 决定 `switch_to_primary` / `switch_to_standby` / `fallback_direct` / `noop`，作业成功或失败时按维护恢复规则释放。仍缺 `fallback_drop` 的真实 eBPF 丢包目标，以及 active + standby/direct/drop 三种 scope 的 220 影响面矩阵。
 
 ## 1. 边界
 
@@ -65,13 +65,13 @@
 写入顺序（`quiesce_job` → `maintenance_take_over`）：
 
 1. 先扫 `scope_ownership.scope_kind=default_lan` 且 `active_egress` 等于该应用任一 wiring 的 scope。
-2. 每个 scope 判定动作：有健康 standby（`egress_hard_healthy` + `egress_proxy_ready`）且不等于当前 active → `switch_to_standby`；否则读 `system_flow.fallback_action`，`direct` → `fallback_direct`，`drop` → 直接拒绝作业。
+2. 每个 scope 判定动作：有健康 standby（`egress_hard_healthy` + `egress_proxy_ready`）且不等于当前 active → 切到该候选；候选是 scope 的 preferred primary 时记 `switch_to_primary`，否则记 `switch_to_standby`；无健康候选时读 `system_flow.fallback_action`，`direct` → `fallback_direct`，`drop` → 直接拒绝作业。
 3. 先置 `scope.maintenance=1`（健康轮询在窗口内不得自己再切一次），再插 `result=pending` 的动作行，然后切流，成功后改 `success`。
 4. 切流成功才继续 `impact::quiesce`；应用级引用撤不下时，作业记 `failed`，由 `maintenance_release(success=false)` 把 scope 切回原 active。
 
 释放（`maintenance_release`）：
 
-- 成功：`switch_to_standby` 只清 `maintenance`、不自动 failback；`fallback_direct` 且 `restore_active=1` 的按 `restore_active_on_success` 切回 `before_active`。
+- 成功：`switch_to_standby` / `switch_to_primary` 都只清 `maintenance`、不自动 failback（作业结束后停在接管后的出口，避免升级刚结束又立刻切回来）；`fallback_direct` 且 `restore_active=1` 的按 `restore_active_on_success` 切回 `before_active`。
 - 失败：对所有已成功切流的行切回 `before_active` 并置 `reverted`，未执行的行置 `failed`；无论成败都把参与 scope 的 `maintenance` 清 0。
 - 三条入口的成功路径在 `install_plan` 收口，失败路径在 `run_job` 收口；`reconcile` 在 `quiescing` 中止、未知中断阶段、核对未通过三条分支上释放，核对通过时按成功规则释放并保留备位。
 
@@ -90,7 +90,7 @@
 | 场景 | 窗口内 | 作业后 | 结论 |
 | --- | --- | --- | --- |
 | A 升级主用（active=mihomo，standby=sing-box 健康） | `standby_active` / sing-box / `maintenance=1` | `standby_active` / sing-box / `maintenance=0`，行 `switch_to_standby` success | 备位接管成立，`switch_count_1h` 未增 |
-| B 升级备位（active=sing-box，standby=mihomo 健康） | `normal` / mihomo / `maintenance=1` | `normal` / mihomo / `maintenance=0`，行 `switch_to_standby`（`switched_to=mihomo`） | 候选按“备位被升级先看主用”选中 preferred primary |
+| B 升级备位（active=sing-box，standby=mihomo 健康） | `normal` / mihomo / `maintenance=1` | `normal` / mihomo / `maintenance=0`，行 `switch_to_primary`（`before_active=sing-box`、`switched_to=mihomo`） | 首选主用成立，动作类型不再借用 `switch_to_standby`（详见 Step 3.5.2） |
 | C 无健康候选（stop sing-box 后升级 mihomo） | `manual_hold` / `active_egress=NULL` / flow `disabled`，LAN 默认 16 → 0 条 | `normal` / mihomo / flow `active`(`flow_id=0`)，16 条恢复 | `fallback_direct` + `restore_active_on_success` 成立 |
 | D 修复后复跑 C（起始 `maintenance=true` 残留） | 同上 | `normal` / mihomo / `maintenance=0`，version 44 → 48 | 版本 CAS 修复生效，残留标记被清 |
 | E `fallback_action=drop` + 无健康候选 | 不接管：scope 保持 `normal` / mihomo、`maintenance=0`、LAN 默认 16 条不动 | `stage=failed`，`error=维护接管需要 fallback_action=drop，但 drop 数据面尚未实现；拒绝在升级窗口内丢包`，没有动作行 | 拒绝保护在真机成立；测完把 `system_flow.fallback_action` 改回 `direct` |
@@ -101,6 +101,25 @@ C 首跑暴露一个 bug：`maintenance_release` 用进入释放时的旧 `scope
 - `upsert_scope_action` 的 `before` 参数从 `Option<&ScopeModel>` 改成显式的 `before_active: Option<&str>`，释放时回填行里原本的 `before_active`，不再读可能已被切流改写的 scope 行。
 
 修复后单测仍 67 通过 + 1 忽略，`clippy -D warnings` 通过；220 复跑场景 D 通过，`fallback_direct` 行的 `before_active` 保持 `ad0149ea`（mihomo），不再被写成空。
+
+#### Step 3.5.2：`switch_to_primary` 动作枚举与迁移（2026-12-08）
+
+场景 B 之前一直借用 `switch_to_standby` 记录“升级备位时切回主用”，语义上说不通：备位是升级对象，被切过去的却是主用。补第五个枚举值 `switch_to_primary`：
+
+- 迁移 `m20261208_010000_scope_action_switch_to_primary` 按 SQLite 重建表方式做（建新表 → 拷行 → 删旧表 → 改名 → 重建 `ix_update_scope_actions_result` / `ix_update_scope_actions_scope_time`）；CHECK 扩到五值，`switched_to` / `fallback_action` / `restore_active` 的联动条件从 `= 'switch_to_standby'` 改成 `IN ('switch_to_standby','switch_to_primary')`。
+- `down` 把 `switch_to_primary` 折回 `switch_to_standby` 再重建表；不折叠的话旧 CHECK 会拒行，回滚必失败。
+- `wiring.rs` 的 `MaintenanceChoice::Switch` 分支按候选角色取枚举（`primary` → `switch_to_primary`），pending / success / failed 三处 upsert 与事件 `taken` 全用同一个值；`maintenance_release` 的“成功不回切”和 `reverted` 回填 `switched_to` 都改成两个切流枚举都算。
+- 顺带修掉 main 上本来就红的 `release_boundaries_match_current_migrations`：`check.yml` 之前只跑 `landscape-common --lib`，database crate 的单测从没进 CI。`RELEASE_BOUNDARIES` 补到 `0.26.0 → m20261008_240001` 与 `0.29.3 → m20261206_030000`，断言改为“注册边界必须存在且最新迁移不早于它”，`check.yml` 增加 `cargo test --locked -p landscape-database --lib`。
+
+220 复跑场景 B（先把 scope 切到 sing-box 让备位成为 active，再传 sing-box gzip 包）：
+
+1. 切流：`POST /scopes/{id}/switch` → `standby_active`、active = sing-box、version 53、`switch_count_1h=2`、flow 发布 rev 30。
+2. 上传：`sing-box 81,879,269 B` 追加 10 字节尾标后 gzip（`27,700,873 B`，gzip 必须压在追加之后，先 gzip 再追加会让 `gzip -d` 校验失败、作业在 `verifying` 就挂）。
+3. 窗口内：`normal` / mihomo / `maintenance=true` / version 55 / flow rev 31——动作行 `6d66d2eb`，`action_kind=switch_to_primary`、`before_active=695a0f2d…`（sing-box）、`switched_to=ad0149ea…`（mihomo）、`switched_to_app=mihomo`、`success`。
+4. 作业后：`normal` / mihomo / sing-box 备位 / `maintenance=false` / version 56 / rev 31；LAN 默认 map 16 条；新二进制 sha `e7e2d16a…`。
+5. 事件：`maintenance_switch(kernel_upgrade, standby_active→normal)`、`system_flow_publish(rev 31)`、`maintenance_end(kept=mihomo)`。
+
+迁移在 220 重启后自动应用：`seaql_migrations` 末行即 `m20261208_010000_scope_action_switch_to_primary`，`update_scope_actions` 的 CHECK 已含 `switch_to_primary`，原有 5 行数据原样保留。WSL 侧 `cargo test`：`landscape-database` 110 passed、`landscape-webserver` 67 passed + 1 ignored，`clippy -D warnings` 与 fast 构建通过。前端目前没有任何界面读 `update_scope_actions`，所以新增枚举值暂时不会以原始英文 key 暴露。
 
 
 ### Step 4：统一三条入口

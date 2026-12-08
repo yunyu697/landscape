@@ -2891,18 +2891,17 @@ pub(crate) async fn maintenance_take_over(
                 MaintenanceChoice::Switch { egress, primary } => {
                     let target = egress;
                     let target_state = if primary { "normal" } else { "standby_active" };
-                    // `update_scope_actions.action_kind` 的 CHECK 只有
-                    // switch_to_standby / fallback_direct / fallback_drop / noop 四值，
-                    // “切到 preferred primary”也先记 switch_to_standby，用
-                    // switched_to / switched_to_app 区分方向；要单独记
-                    // switch_to_primary 得等一次迁移加枚举值。
+                    // 切到 preferred primary 与切到备位是两条不同的审计动作：
+                    // `switch_to_primary` 由 m20261208_010000 的迁移加进 CHECK。
+                    let action_kind =
+                        if primary { "switch_to_primary" } else { "switch_to_standby" };
                     // 先置 maintenance：健康轮询不得在升级窗口里自己再切一次。
                     set_scope_maintenance(&db, &scope.scope_id, true).await?;
                     upsert_scope_action(
                         &db,
                         job_id,
                         &scope.scope_id,
-                        "switch_to_standby",
+                        action_kind,
                         scope.active_egress.as_deref(),
                         Some(&target),
                         None,
@@ -2927,7 +2926,7 @@ pub(crate) async fn maintenance_take_over(
                                 &db,
                                 job_id,
                                 &scope.scope_id,
-                                "switch_to_standby",
+                                action_kind,
                                 scope.active_egress.as_deref(),
                                 Some(&target),
                                 None,
@@ -2938,7 +2937,7 @@ pub(crate) async fn maintenance_take_over(
                             .await?;
                             taken.push(json!({
                                 "scope_id": scope.scope_id,
-                                "action": "switch_to_standby",
+                                "action": action_kind,
                                 "to": target,
                             }));
                         }
@@ -2948,7 +2947,7 @@ pub(crate) async fn maintenance_take_over(
                                 &db,
                                 job_id,
                                 &scope.scope_id,
-                                "switch_to_standby",
+                                action_kind,
                                 scope.active_egress.as_deref(),
                                 Some(&target),
                                 None,
@@ -3082,8 +3081,9 @@ pub(crate) async fn maintenance_release(
             );
             continue;
         };
-        // 切备结果不自动 failback：升级完成后保持备位接管，等用户显式回切。
-        if success && action_kind == "switch_to_standby" {
+        // 切备/切主的结果都不自动 failback 或自动回切：升级完成后保持接管方向，
+        // 等用户显式回切。
+        if success && (action_kind == "switch_to_standby" || action_kind == "switch_to_primary") {
             if let Err(e) = set_scope_maintenance(&db, &scope.scope_id, false).await {
                 tracing::warn!(error = %e, scope_id = %scope_id, "failed to clear maintenance");
             }
@@ -3141,7 +3141,11 @@ pub(crate) async fn maintenance_release(
                     &scope_id,
                     &action_kind,
                     before_active.as_deref(),
-                    if action_kind == "switch_to_standby" { Some(&target_egress) } else { None },
+                    if matches!(action_kind.as_str(), "switch_to_standby" | "switch_to_primary") {
+                        Some(&target_egress)
+                    } else {
+                        None
+                    },
                     if action_kind == "fallback_direct" { Some("direct") } else { None },
                     restore_active,
                     next_result.as_str(),
