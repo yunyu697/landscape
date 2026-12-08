@@ -511,3 +511,12 @@ UI 必须明确提示：
 - 数据来源只读：`GET /app-wirings`、`GET /scopes`、`GET /failover-events`；页面无写入口，15s 静默轮询。
 - 已知边界：`GET /failover-events` 当前按 scope 过滤后整份返回，忽略 `limit`，也无 `offset`/`total`；事件长期线性增长时的分页与保留策略列在 PROGRESS §3。
 - 弹层与抽屉都不得改变 scope/active/system_flow，只消费快照。
+
+## 12. 出口页分流拓扑契约（v1.34）
+
+- 一条泳道三节点：`来源`（该 scope 的 `ipv4_cidrs`，默认 scope 为空时显示「默认全部 LAN」）→ `作用域判定`（`scope_kind` 标签 · `state` · `last_reason`）→ `当前出口`（`active_egress` 解析成 应用 · 网卡，附 `subnet` 与 `mixed_port`）。
+- 连接线只用 CSS 绘制（线段 + 三角），不使用字符箭头；`state` 不改变节点颜色，避免把「状态色」当装饰。
+- `出口池` 平铺全部 `GET /app-wirings` 项：健康点（`ok/partial/down/unknown` → 绿/黄/红/灰）+ 应用 + 网卡 + 健康文案；只交代「有几个出口、各自是否可用」，不重复详情抽屉里的端口/MTU。
+- 页脚两句固定口径：`fallback_action`（直连 / 维护期断网）与「IPv6 跟随默认作用域直连、不做切片」。
+- 响应式：≥760px 三节点同泳道；<760px 单列堆叠并隐藏连接线；任何宽度不得横向溢出。
+- 拓扑只读，数据与事件卡共用 15s 轮询快照；不新增写入口，不改变 scope 状态。
