@@ -3,7 +3,7 @@
 > **唯一进度入口。** 阶段状态、做完的条目、剩余项、最近流水都只写这里；各设计文档只留契约与结论，不再追加实施过程。
 > 契约与验收标准仍在 [README.md](README.md) 的“当前状态”表与各专题文档。
 
-最后更新：2026-12-09 07:12（`main@4ccc635c`；220 现役二进制 `13854388`，静态页 `index-0oVbfohr.js`）
+最后更新：2026-12-09 07:26（`main@a43c2739`；220 现役二进制 `13854388`，静态页 `index-0oVbfohr.js`）
 
 ## 1. 阶段状态
 
@@ -81,7 +81,7 @@
 
 ## 5. 最近流水（只留最近 5 条，更早的看 §2 与台账）
 
-- 2026-12-09 07:12 修 `proxy_ready` 假阳性：探针改探 `1.1.1.1:80` 并要求隧道里读到响应首行，再叠 `/proxies` 真节点数 > 0；`refresh_wiring_health` 与 `egress_proxy_ready` 共用。门禁 `fmt` 绿、webserver **89 passed / 1 ignored**、`clippy --all-targets -D warnings` 绿；220 换装 `13854388`（63,327,744 B），sing-box `proxy_ready` 由 true 变 false 并与 insight 同源、`state=degraded`，mihomo 仍 true（隧道 301），scope 未动（台账 DT-530）。
+- 2026-12-09 07:12 修 `proxy_ready` 假阳性：探针改探 `1.1.1.1:80` 并要求隧道里读到响应首行，再叠 `/proxies` 真节点数 > 0；`refresh_wiring_health` 与 `egress_proxy_ready` 共用。门禁 `fmt` 绿、webserver **89 passed / 1 ignored**、`clippy --all-targets -D warnings` 绿；220 换装 `13854388`（63,327,744 B），sing-box `proxy_ready` 由 true 变 false 并与 insight 同源、`state=degraded`，mihomo 仍 true（隧道 301），scope 未动（台账 DT-530）；已提交 `4ccc635c` + 文档 `a43c2739` 并推送，`origin/main` 同步。
 - 2026-12-09 06:36 sing-box DNS 入口补齐：sing-box 1.12 起无 `dns` 入站类型，改用 `direct` 入站（`land-dns` udp / `land-dns-tcp` tcp）共用回环 1054、改写到 `127.0.0.1:53`，route 规则固定插 `rules[0]` 走 `direct`；`network` 必须显式写（留空时两协议都不监听）。门禁 `fmt` 绿、`landscape-apps` 63 passed、webserver 86 passed / 1 ignored、`clippy --all-targets -D warnings` 绿；220 换装 `daaee447`（63,322,848 B）并 `PUT profile` 重编译，`ss` 见 1054 UDP+TCP、UDP/TCP 查询各 `rcode=0 ancount=3`，探针 `dns_port_ok=true`，scope 仍 `normal`/`ver=226`（台账 DT-527）。
 - 2026-12-09 06:05 事件分页与保留：`GET /failover-events` 补 `limit`（默认 50、上限 200）/`offset`/`total`，排序补 `event_id DESC`；`health_tick` 6h 闸门清理每 scope 超 2000 条、单轮 ≤5000，按 `event_id` 删。前端弹层 50/页翻页、列表独立滚动。门禁 `fmt` 绿、webserver 86 passed / 1 ignored、`clippy --all-targets -D warnings`、`vue-tsc`/vitest 86 passed/`vite build`/`egress-scopes.e2e` 全绿；220 换装 `4148cb07`（63,320,992 B）并回读 `total=234` 分页、探针 11s 新鲜、scope 未动，静态页 `index-0oVbfohr.js`（台账 DT-525 / DT-526）。
 - 2026-12-09 05:40 Phase 3 主动探测落库：独立 15s 探针把 `controller_ok`/`api_ready`/`proxy_ready`/端口/ifindex 写成 `health_json`，只读更新不动 scope；前端总判定纳入代理/接口两项并加两个标签。门禁 `cargo fmt --check`、webserver 84 passed / 1 ignored、`clippy --all-targets -D warnings`、`vue-tsc`/vitest 86 passed/`vite build`/`egress-scopes.e2e` 全绿；220 换装 `c400d7c0`（63,300,448 B）并回读探针 15s 递增、静态页 `index-BhxntXQS.js`（台账 DT-524）。
