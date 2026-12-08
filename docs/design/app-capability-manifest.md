@@ -1,6 +1,6 @@
 # 闭集应用能力清单（App Capability Manifest）
 
-- 状态：能力清单 v1.4（mihomo 已实现；sing-box TUN、主备、自动切备与 Reality 真实节点已合并到 `main`）
+- 状态：能力清单 v1.5（Phase 6 首片已落地：`landscape-apps/src/manifest.rs` 是资源值的唯一来源，`GET /apps/manifests` 暴露清单与自检；mihomo、sing-box TUN、主备、自动切备与 Reality 真实节点已合并到 `main`）
 - 用途：每个内置应用接入 Landscape 前必须核对的唯一清单
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)
 
@@ -250,3 +250,19 @@ Landscape 的应用是闭集，用户不能添加未实现应用。因此每个�
 - 新应用不能绕过 `AppWiring` 直接操作 TUN。
 - 新应用不能把另一个应用 TUN 当上游。
 - 新应用必须能在 HIG 单皮肤下展示只读接线。
+
+## 7. 代码侧落地（v1.5，Phase 6 首片）
+
+- 唯一来源：`landscape-apps/src/manifest.rs`。§3 的表就是这份代码常量，值从 `compile.rs` /
+  `singbox.rs` 的常量取，不再有第二份手抄。文档与代码不一致时以代码为准，修文档。
+- 自检：`manifest::validate()` 只查能自动判断的项，返回空列表才算自洽。机器码：
+  `E_MANIFEST_EGRESS_FLAG`（出口却声明不提供出口）、`E_MANIFEST_EGRESS_RESOURCE`
+  （出口缺 tun/iface/subnet）、`E_MANIFEST_EGRESS_PROBE`（出口的 `health_checks` 缺 `proxy_ready`）、
+  `E_MANIFEST_NON_EGRESS_FLAG` / `E_MANIFEST_NON_EGRESS_TUN` / `E_MANIFEST_NON_EGRESS_SCOPE`
+  （非出口应用声明出口能力或参与主备）、`E_MANIFEST_DNS_PORT` / `E_MANIFEST_CTRL_PORT`
+  （声明能力但缺端口）、`E_MANIFEST_DUP`（网卡/子网重名）、`E_MANIFEST_PORT_DUP`（端口撞车）。
+- 暴露面：`GET /apps/manifests` 返回 `{ok, issues[], items[]}`；启动时 `get_apps_paths()` 会把每条
+  issue 打成 `error` 日志（`能力清单不自洽：…`），220 上可 `journalctl -u landscape` 直接看到。
+- 影响面联动：`impact::endpoints()` 的端口与网卡改为从 manifest 取（此前 7891/9095/7892/9096/41641
+  分散在四处手抄），manifest 改端口会同时改到停用时的引用扫描。
+- 未做的部分：清单仍不驱动 UI 渲染与配置区校验（前端按字段名判断），接新应用时人工项照 §5 逐条走。
