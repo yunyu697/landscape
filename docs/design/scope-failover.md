@@ -226,11 +226,12 @@ B 启动后选择默认 LAN，而 A 已接管，显示三个选项：
 `fallback_action=drop` 的真实打丢（已实现）：
 
 - 数据面用一个独立的开关 map `lan_default_drop`（`BPF_MAP_TYPE_HASH`，key 恒为 0、value 非 0 即布防），不改动 `rt4_lan_default_map` / `route4_target_info` 的布局，避免 pinned map value size 变更导致复用失败。
-- `tc_lan_ingress_route.bpf.c` 的 v4/v6 ingress 在广播判断之后、LAN cache 查询之前插一段判断：`flow_id == 0` 且开关布防即 `TC_ACT_SHOT`。位置必须在 cache 之前，否则记着旧 WAN slot 的缓存能绕过开关。
+- 白名单 `lan_default_drop_allow_v4`（key `__be32` 目标地址、value `u8`）：布防时由用户态把**路由器自己的 LAN IPv4 地址**（`ipv4_lan_ifaces` 里除 `WanReachable` 之外的 `iface_ip`）整批写入，撤防清空；每次布防先清旧条目，LAN 地址变了不会留过期豁免。
+- `tc_lan_ingress_route.bpf.c` 的 v4 ingress 在广播判断之后、LAN cache 查询之前插一段判断：`flow_id == 0` 且开关布防时，命中白名单打 `ALLOW lan default v4 to router by drop switch` 并继续原路径，未命中才 `TC_ACT_SHOT`。位置必须在 cache 之前，否则记着旧 WAN slot 的缓存能绕过开关。v6 没有白名单，整体照旧丢弃。
 - 布防时机：`both_down` 且 `fallback_action=drop`（`last_error=both_down_drop`）、以及维护窗口没有健康候选且 `fallback_action=drop`（`fallback_drop` 动作行）。两处都**先布防再写 DB**，失败时立刻收枪，不给“库里已断网、数据面还在走物理 WAN”的窗口。
 - 撤防时机：任何一次成功发布（`publish_active_scope_locked` 两条成功返回）都撤枪，幂等；`fallback_drop` 的释放是“先回切成功、再撤枪”，回切失败则保持断网。
 - 面板重启：开关 map 每次启动重建（`recreate_pinned_map`），启动时按 DB 补一次布防（`maintenance=1 + last_reason=maintenance_drop`，或 `system_flow.last_error=both_down_drop`），避免重启等于偷偷放行。
-- 语义边界：丢的是 **flow 0 的 LAN 入口流量**，包括 LAN 客户端到路由器自身的 DNS/管理请求；不是 `FlowTarget::Drop` 那套按规则丢包。`ipv6_policy=drop` 仍走 IPv6 候选规则，不复用这个开关。
+- 语义边界：丢的是 **flow 0 的 LAN 入口流量里目的地不在白名单**的那部分；到路由器自身 LAN 地址（面板 6443 / DNS 53 / SSH 22）的包放行，保证 LAN 侧还能撤销 `drop`。不是 `FlowTarget::Drop` 那套按规则丢包。IPv6 与 `ipv6_policy=drop` 无关，仍整体丢弃。
 
 历史记录（本轮实现前）：`drop` scope 曾只落 `both_down_drop_pending`、不清 map，靠死 TUN ifindex 事实丢包，属未完成语义。
 
@@ -326,7 +327,7 @@ UI 必须明确提示：
 - VLESS Reality 节点链接经面板保存后，mixed 7892 的真实出口 IP 等于节点服务器。
 - LAN 命名空间经 `rt4_lan_default_map` → `landscape-tun2` → Reality 节点出网，trace 的 `ip` 为节点地址。
 - 停 mihomo 后自动切到 sing-box，LAN 命名空间仍能经真实节点出网；主恢复后 failback 回 mihomo。
-- `fallback_action=drop` 双停后：`lan_default_drop` 有 1 个元素（key 0）、LAN ingress 实丢（`bpf_trace_printk` 出现 `DROP lan default v4 by drop switch`），恢复后开关清空。
+- `fallback_action=drop` 双停后：`lan_default_drop` 有 1 个元素（key 0）、`lan_default_drop_allow_v4` 自动写入 `192.168.5.1`；LAN ingress 对非路由器目的实丢（`DROP lan default v4`），对路由器自身地址放行（`ALLOW lan default v4 to router`），恢复后两张 map 均为 0 元素。
 - `fallback_action=drop` 维护窗口无健康候选：`update_scope_actions` 落 `fallback_drop/success/drop/restore_active=1`，scope `manual_hold` + `last_reason=maintenance_drop`，流程 `disabled` + `last_error=maintenance_drop`，窗口内开关布防；作业成功释放后回切 `before_active` 并撤枪。
 - 1 小时超过 3 次切换进入 `flapping`。
 - 维护期间不触发 failover。

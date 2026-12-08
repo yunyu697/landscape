@@ -12,8 +12,12 @@
 // Key 0 present => drop LAN-originated flow-0 traffic on the LAN ingress
 // paths. The map is empty when drop is off, so a missing entry reads as
 // "keep going" and costs one lookup only while the switch is armed.
-// Host-originated traffic (management plane) never goes through the LAN
-// ingress chains, so the panel stays reachable while a scope is dark.
+//
+// Packets addressed to the router itself (panel 6443, DNS 53, SSH 22 on the
+// LAN address) are not "leak to the WAN" and must stay reachable, otherwise
+// the only way to undo a drop scope would be the hypervisor console. Those
+// destinations live in `lan_default_drop_allow_v4` below, written by user
+// space with the current LAN host addresses every time the switch arms.
 struct {
     __uint(type, BPF_MAP_TYPE_HASH);
     __type(key, __u32);
@@ -27,6 +31,23 @@ static __always_inline bool lan_default_drop_enabled(void) {
     u32 key = 0;
     u32 *value = bpf_map_lookup_elem(&lan_default_drop, &key);
     return value != NULL && *value != 0;
+}
+
+// Destinations that must survive the switch: the router's own LAN addresses
+// (IPv4, network byte order). Empty map => nothing is exempt => every LAN
+// flow-0 packet is dropped, which is also what an unwritten map would mean if
+// user space never fills it.
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __type(key, __be32);
+    __type(value, u8);
+    __uint(max_entries, 16);
+    __uint(map_flags, BPF_F_NO_PREALLOC);
+    __uint(pinning, LIBBPF_PIN_BY_NAME);
+} lan_default_drop_allow_v4 SEC(".maps");
+
+static __always_inline bool lan_default_drop_allow_v4_hit(__be32 daddr) {
+    return bpf_map_lookup_elem(&lan_default_drop_allow_v4, &daddr) != NULL;
 }
 
 #endif /* __LD_LAN_DEFAULT_DROP_H__ */

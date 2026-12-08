@@ -141,10 +141,17 @@ int tc_route4_lan_ingress(struct __sk_buff *skb) {
     // Deliberate drop: the scope's `fallback_action=drop` is armed, so LAN
     // traffic must not fall back to the physical WAN. Checked before the LAN
     // cache so a remembered WAN slot cannot leak packets around the switch.
+    // Packets addressed to the router's own LAN address (panel / DNS / SSH)
+    // are exempt: they never touch a WAN, and keeping them alive is the only
+    // way back in once a scope is dark.
     if (get_flow_id(flow_mark) == 0 && lan_default_drop_enabled()) {
-        ld_from_lan_log("DROP lan default v4 by drop switch: %pI4 -> %pI4", &context.saddr,
-                        &context.daddr);
-        return TC_ACT_SHOT;
+        if (lan_default_drop_allow_v4_hit(context.daddr)) {
+            ld_from_lan_log("ALLOW lan default v4 to router by drop switch: %pI4", &context.daddr);
+        } else {
+            ld_from_lan_log("DROP lan default v4 by drop switch: %pI4 -> %pI4", &context.saddr,
+                            &context.daddr);
+            return TC_ACT_SHOT;
+        }
     }
 
     // A LAN-only default (mihomo TUN) must win over the per-destination LAN
@@ -212,6 +219,9 @@ int tc_route6_lan_ingress(struct __sk_buff *skb) {
         return TC_ACT_UNSPEC;
     }
 
+    // IPv6 has no allow list yet: the router's own IPv6 LAN addresses are not
+    // compiled into a map, so a dark scope drops v6 as well. Keep the panel
+    // reachable over IPv4 while `fallback_action=drop` is armed.
     if (get_flow_id(flow_mark) == 0 && lan_default_drop_enabled()) {
         ld_from_lan_log("DROP lan default v6 by drop switch: %pI6 -> %pI6", &context.saddr,
                         &context.daddr);

@@ -811,6 +811,7 @@ enum LanRouteOp {
 struct RecordingRouteDataplane {
     calls: std::sync::Mutex<Vec<Vec<RouteTargetInfo>>>,
     lan_ops: std::sync::Mutex<Vec<LanRouteOp>>,
+    drop_arms: std::sync::Mutex<Vec<(bool, Vec<Ipv4Addr>)>>,
     fail_next: std::sync::atomic::AtomicBool,
 }
 
@@ -821,6 +822,10 @@ impl RecordingRouteDataplane {
 
     fn take_lan_ops(&self) -> Vec<LanRouteOp> {
         std::mem::take(&mut *self.lan_ops.lock().unwrap())
+    }
+
+    fn take_drop_arms(&self) -> Vec<(bool, Vec<Ipv4Addr>)> {
+        std::mem::take(&mut *self.drop_arms.lock().unwrap())
     }
 
     fn set_fail_next(&self) {
@@ -847,6 +852,10 @@ impl landscape_common::sys_service::route_service::dataplane::RouteTableDataplan
     fn del_wan_slots_v4(&self, _flow_id: FlowId) {}
 
     fn del_wan_slots_v6(&self, _flow_id: FlowId) {}
+
+    fn set_lan_default_drop(&self, on: bool, allow_v4: &[Ipv4Addr]) {
+        self.drop_arms.lock().unwrap().push((on, allow_v4.to_vec()));
+    }
 
     async fn sync_kernel_default_ipv4(&self, nexthops: &[RouteTargetInfo]) -> bool {
         self.calls.lock().unwrap().push(nexthops.to_vec());
@@ -1344,6 +1353,50 @@ fn get_ipv4_lan_cidrs_skips_wan_reachable() {
             .await;
 
         assert_eq!(service.get_ipv4_lan_cidrs().await, vec![(Ipv4Addr::new(192, 168, 5, 0), 24)]);
+    });
+}
+
+#[test]
+fn lan_default_drop_arms_with_lan_host_ips_only() {
+    run_async_test(async {
+        let dataplane = std::sync::Arc::new(RecordingRouteDataplane::default());
+        let service = IpRouteService::new(dataplane.clone());
+
+        service
+            .insert_ipv4_lan_route(
+                "br-lan",
+                ipv4_lan_route(
+                    1,
+                    "br-lan",
+                    Ipv4Addr::new(192, 168, 5, 1),
+                    24,
+                    LanRouteMode::Reachable,
+                ),
+            )
+            .await;
+        service
+            .insert_ipv4_lan_route(
+                "ens18",
+                ipv4_lan_route(
+                    2,
+                    "ens18",
+                    Ipv4Addr::new(10, 0, 0, 220),
+                    24,
+                    LanRouteMode::WanReachable,
+                ),
+            )
+            .await;
+
+        service.set_lan_default_drop(true).await;
+        service.set_lan_default_drop(false).await;
+
+        let arms = dataplane.take_drop_arms();
+        assert_eq!(arms.len(), 2);
+        // 布防时把 br-lan 自己的地址交给数据面；管理上行（WanReachable）不算
+        // LAN 入口，不能进白名单。
+        assert_eq!(arms[0], (true, vec![Ipv4Addr::new(192, 168, 5, 1)]));
+        // 撤防同样重建白名单，数据面收到空集合即清空。
+        assert_eq!(arms[1], (false, vec![Ipv4Addr::new(192, 168, 5, 1)]));
     });
 }
 

@@ -169,7 +169,7 @@ async fn rearm_lan_default_drop(state: &LandscapeApp) {
         .flatten()
         .is_some();
     if maintenance_drop || both_down_drop {
-        state.route_service.set_lan_default_drop(true);
+        state.route_service.set_lan_default_drop(true).await;
         tracing::warn!(maintenance_drop, both_down_drop, "re-armed LAN default drop after restart");
     }
 }
@@ -354,7 +354,7 @@ async fn enter_both_down(
     // every LAN packet.
     if direct {
         // 直连之前先撤断网开关，否则清了 map 也照样丢包。
-        state.route_service.set_lan_default_drop(false);
+        state.route_service.set_lan_default_drop(false).await;
         let routes = state.route_service.get_all_ipv4_wan_routes().await;
         for tun_link in [MIHOMO_TUN_LINK_ID, SINGBOX_TUN_LINK_ID] {
             if let Some(tun) = routes.get(&RouteOwner::Link(tun_link)).cloned()
@@ -373,7 +373,7 @@ async fn enter_both_down(
         // `fallback_action=drop`：两个出口都不可用时真断网。开关在 LAN ingress
         // 的 flow-0 判断最前面，写入 DB 之前武装，避免"库里已 both_down、
         // 实际还在走物理 WAN"的漏包窗口。map 保持不动，恢复时按原状态重发。
-        state.route_service.set_lan_default_drop(true);
+        state.route_service.set_lan_default_drop(true).await;
     }
 
     let now = now_secs();
@@ -1318,7 +1318,7 @@ async fn publish_active_scope_locked(
         .map_err(|e| tracing::warn!("failed to write system_flow_publish event: {e}"));
 
         // 发布成功 = flow 0 已有真实出口，撤掉断网开关（幂等，未布防时只查一次 map）。
-        state.route_service.set_lan_default_drop(false);
+        state.route_service.set_lan_default_drop(false).await;
 
         return Ok(json!({
             "scope_id": scope_id,
@@ -1450,7 +1450,7 @@ async fn publish_active_scope_locked(
     .map_err(|e| tracing::warn!("failed to write system_flow_publish event: {e}"));
 
     // 发布成功 = flow 0 已有真实出口，撤掉断网开关（幂等，未布防时只查一次 map）。
-    state.route_service.set_lan_default_drop(false);
+    state.route_service.set_lan_default_drop(false).await;
 
     Ok(json!({
         "scope_id": scope_id,
@@ -2892,7 +2892,7 @@ async fn maintenance_fallback_drop(
         .ok_or_else(|| format!("system_flow for scope {scope_id} not found"))?;
     let old_flow_id = flow.flow_config_id.clone();
 
-    state.route_service.set_lan_default_drop(true);
+    state.route_service.set_lan_default_drop(true).await;
 
     let now = now_secs();
     let next_revision = flow.compiled_revision.saturating_add(1);
@@ -3193,7 +3193,7 @@ pub(crate) async fn maintenance_take_over(
                         Err(e) => {
                             // 武装失败：立刻收枪，不能让 scope 停在"库里断网、
                             // 数据面还在走"的半截状态。
-                            state.route_service.set_lan_default_drop(false);
+                            state.route_service.set_lan_default_drop(false).await;
                             let _ = set_scope_maintenance(&db, &scope.scope_id, false).await;
                             let _ = upsert_scope_action(
                                 &db,
@@ -3323,7 +3323,7 @@ pub(crate) async fn maintenance_release(
             // 没有可回切的出口：drop scope 必须收枪，否则 LAN 会永久断网；
             // 已回切成功的 drop scope 同样要收枪，流量才能跟着新 Flow 出去。
             if action_kind == "fallback_drop" {
-                state.route_service.set_lan_default_drop(false);
+                state.route_service.set_lan_default_drop(false).await;
             }
             if let Err(e) = set_scope_maintenance(&db, &scope.scope_id, false).await {
                 tracing::warn!(error = %e, scope_id = %scope_id, "failed to clear maintenance");
@@ -3344,7 +3344,7 @@ pub(crate) async fn maintenance_release(
                 // 回切成功后才收枪：先发布新 Flow，再撤断网开关，避免中间
                 // 出现"开关已撤、Flow 还指着死 TUN"的漏包/掉包窗口。
                 if action_kind == "fallback_drop" {
-                    state.route_service.set_lan_default_drop(false);
+                    state.route_service.set_lan_default_drop(false).await;
                 }
                 if let Err(e) = set_scope_maintenance(&db, &scope.scope_id, false).await {
                     tracing::warn!(error = %e, scope_id = %scope_id, "failed to clear maintenance");

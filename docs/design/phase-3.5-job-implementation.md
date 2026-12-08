@@ -1,9 +1,9 @@
 # Phase 3.5 作业模型实施计划
 
-- 状态：实施记录 v1.5（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`、`fallback_drop` 真实断网；`action_kind` 已补 `switch_to_primary`；多 scope 矩阵待补，截至 2026-12-08）
+- 状态：实施记录 v1.6（Step 1–8 主体 + scope 维护接管已落地并在 220 跑通主用→备位、备位→主用、`fallback_direct`、`fallback_drop` 真实断网；`drop` 期间路由器自身 LAN 地址已留白名单；`action_kind` 已补 `switch_to_primary`；多 scope 矩阵待补，截至 2026-12-08）
 - 设计基线是 [update-and-maintenance.md](update-and-maintenance.md) 7.5（冻结于 `ea599d19`）。本文件不新增语义；与 7.5 冲突时以 7.5 为准。
 
-当前 Step 1–8 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通；`upgrade`/`rollback`/`upload` 三条入口现在都会把作业阶段镜像到 `update_jobs`。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）已于 2026-12-06 落地；2026-12-08 补上 scope 级维护接管，`update_scope_actions` 已有唯一写入路径（见 §3 Step 3.5）：`quiescing` 前按 scope 决定 `switch_to_primary` / `switch_to_standby` / `fallback_direct` / `noop`，作业成功或失败时按维护恢复规则释放。仍缺 `fallback_drop` 的真实 eBPF 丢包目标，以及 active + standby/direct/drop 三种 scope 的 220 影响面矩阵。
+当前 Step 1–8 已落地：220 基础作业矩阵、应用级 9 条影响面、6 个阶段杀面板与核对均已跑通；`upgrade`/`rollback`/`upload` 三条入口现在都会把作业阶段镜像到 `update_jobs`。Phase 1 的 scope 运行时（`scope_ownership` / `app_wiring` / `system_flow`）已于 2026-12-06 落地；2026-12-08 补上 scope 级维护接管，`update_scope_actions` 已有唯一写入路径（见 §3 Step 3.5）：`quiescing` 前按 scope 决定 `switch_to_primary` / `switch_to_standby` / `fallback_direct` / `noop`，作业成功或失败时按维护恢复规则释放。`fallback_drop` 的真实 eBPF 丢包目标已于 2026-12-08 实现并在 220 验证（含路由器自身地址白名单，见 Step 3.5.3 / 3.5.4）；仍缺 active + standby/direct/drop 三种 scope 的 220 影响面矩阵。
 
 ## 1. 边界
 
@@ -154,7 +154,31 @@ PR #10 五项检查全 pass（rust-check 6m11s、config-cli-e2e 3m58s、c-format
 
 清场：删掉 veth / netns / pinned 探针程序 / `/tmp` 脚本，`bpftool map dump` 回到 `Found 0 elements`，磁盘 74%。
 
-语义边界（未决）：丢的是 flow 0 的 LAN 入口流量，含 LAN 客户端到路由器自身的 DNS/管理请求，因此“断网保护”期间连面板页面从 LAN 也进不来（面板本身走 6443，属 host 出口，不受影响）。是否给 DNS 留白名单仍未定。
+语义边界（2026-12-08 已收口，见 Step 3.5.4）：丢的是 flow 0 的 LAN 入口流量里**目的地不是路由器自身**的那部分；到路由器自身 LAN 地址的包（面板 6443、DNS 53、SSH 22）放行，否则断网保护期间从 LAN 侧连"撤销"都做不到。IPv6 仍整体丢弃。
+
+#### Step 3.5.4：drop 期间保留路由器自身地址（2026-12-08）
+
+Step 3.5.3 的 v4 分支是"flow 0 + 开关布防即丢"，连 LAN 客户端访问 `192.168.5.1` 的面板/DNS 一起丢；面板虽然还有 host 侧出口可用，但 LAN 客户端无法通过网页/SSH 撤销 `drop`，只能回 PVE 控制台。补白名单：
+
+数据面：
+
+- `lan_default_drop.h` 新增 `lan_default_drop_allow_v4`：`BPF_MAP_TYPE_HASH`、key `__be32`（目标地址）、value `u8`、`max_entries=16`、`BPF_F_NO_PREALLOC`、`pinning`；`lan_default_drop_allow_v4_hit(daddr)` 只做一次 lookup。
+- `tc_lan_ingress_route.bpf.c` v4：开关布防时先查白名单，命中打 `ALLOW lan default v4 to router by drop switch` 并继续原路径，未命中才 `TC_ACT_SHOT`；v6 没有白名单，整体照旧丢弃（注释写在 v6 分支上）。
+- Rust：`LAN_DEFAULT_DROP_ALLOW_V4_PIN` / `SPEC` / `init_lan_default_drop_allow_v4()`；`LandscapeMapPath.lan_default_drop_allow_v4`；`maps/mod.rs` 生产/测试两处 init；两个 loader（`tc_lan_route.rs`、`xdp_lan_route.rs`）与 `tests/helper/map.rs` 加 pin；`set_lan_default_drop(paths, on, allow_v4)` 每次布防先清空旧条目再整批写入（LAN 地址变了不会留旧豁免），撤防一律清空。
+
+控制面：
+
+- `RouteTableDataplane::set_lan_default_drop(on, allow_v4)` 增加参数；`IpRouteService::set_lan_default_drop` 改成 `async`，调用时从 `ipv4_lan_ifaces` 收集**路由器自己的** LAN 地址：跳过 `WanReachable`（管理上行不是 LAN 入口，和 `get_ipv4_lan_cidrs` 同一口径）、跳过未指定/回环，去重后交给数据面。`wiring.rs` 9 处调用点补 `.await`（布防、撤防、启动补布防、释放回切全部覆盖）。
+- 单测：`lan_default_drop_arms_with_lan_host_ips_only`（`RecordingRouteDataplane` 记录 `(on, allow)`），断言布防只带 `192.168.5.1`、不带管理上行 `10.0.0.220`。
+
+220 验证（二进制 sha `3876128d…`，启动后 pin 出 `lan_default_drop_allow_v4`）：
+
+1. 数据面 A/B（pinned 探针 + 隔离 veth，程序 id 1202）：开关关闭 `DROP=0 / ALLOW=0`；布防且白名单为空 `DROP=4`；白名单写入 `192.168.5.201` 后 `DROP=0 / ALLOW=4`；删掉白名单条目又回 `DROP=4`；撤防 `DROP=0`。
+2. 控制面写白名单：`fallback_action=drop` 后停两个应用，25 秒内 scope `both_down` / version 64、flow `last_error=both_down_drop` / rev 37，`lan_default_drop` `Found 1 element`，`lan_default_drop_allow_v4` 自动出现 `key: c0 a8 05 01`（`192.168.5.1`）。探针 ping `.201` → `DROP=3`；ping `.1`（先给 netns 补静态邻居，否则 ARP 不出包）→ `DROP=0 / ALLOW=3`，日志 `ALLOW lan default v4 to router by drop switch: 192.168.5.1`。
+3. 恢复：起 sing-box → `standby_active` / version 65 / map 清空、drop 日志停止增长；起 mihomo + `POST /scopes/{id}/failback` → `normal` / version 66 / flow rev 39，两张 map 都是 `Found 0 elements`。
+4. 单测/clippy：`cargo test -p landscape-core --lib` 161 passed（含新用例）、`-p landscape-webserver` 68 passed + 1 ignored，`clippy --all-targets` 仅剩既有 `bool_assert_comparison`（`impact.rs` 的 `was_enabled`）。
+
+清场：删 veth `ta`、netns `probe`、pinned 探针与 `/tmp` 脚本，`Device "ta" does not exist`、两张 map 均 `Found 0 elements`、磁盘 75%。
 
 ### Step 4：统一三条入口
 
@@ -247,7 +271,7 @@ PR #10 五项检查全 pass（rust-check 6m11s、config-cli-e2e 3m58s、c-format
 
 维护窗口互斥实测：作业停在 `checking` 时，`POST /start`、`POST /stop`、`POST /disable` 均返回 409，body 为 `E_APP_MAINTENANCE: upgrade 作业停在 checking，请先完成核对或等待作业结束`。`install`、`uninstall`、`enable`、`reenable` 未逐一真实调用，但代码路径已插入同一个 `ensure_lifecycle_allowed` helper，单测 `maintenance_guard_blocks_running_and_reconcile_only` 覆盖 `running` 与 `reconciling` 两种拦截条件。
 
-仍未做的 Step 7 项：scope 维护接管已于 2026-12-08 接入（见 Step 3.5），`update_scope_actions` 已有写入路径并有单测覆盖判定与释放规则；但 220 上 active + standby/direct/drop 三种 scope 的影响面矩阵仍待补，`fallback_drop` 的真实丢包目标仍未实现。上传/回滚失败且服务原本未运行时，`swap_in` 只替换不启动，是否应自动启动仍待拍板。
+仍未做的 Step 7 项：scope 维护接管已于 2026-12-08 接入（见 Step 3.5），`update_scope_actions` 已有写入路径并有单测覆盖判定与释放规则，`fallback_drop` 的真实丢包目标也已实现并在 220 验证；但 220 上 active + standby/direct/drop 三种 scope 的影响面矩阵仍待补。上传/回滚失败且服务原本未运行时，`swap_in` 只替换不启动，是否应自动启动仍待拍板。
 
 ### Step 8：`update_jobs` 落库
 

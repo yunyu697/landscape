@@ -59,6 +59,8 @@ pub struct LandscapeMapPath {
     pub rt4_lan_default_map: PathBuf,
     /// Deliberate LAN break switch (maintenance window / `fallback_action=drop`).
     pub lan_default_drop: PathBuf,
+    /// Destinations exempt from that switch (the router's own LAN IPv4 addrs).
+    pub lan_default_drop_allow_v4: PathBuf,
     pub flow4_dns_map: PathBuf,
     pub flow4_ip_map: PathBuf,
 
@@ -118,6 +120,7 @@ impl LandscapeMapPath {
             rt4_slot_map: root.join(route::RT4_SLOT_MAP_PIN),
             rt4_lan_default_map: root.join(route::RT4_LAN_DEFAULT_MAP_PIN),
             lan_default_drop: root.join(route::LAN_DEFAULT_DROP_PIN),
+            lan_default_drop_allow_v4: root.join(route::LAN_DEFAULT_DROP_ALLOW_V4_PIN),
             flow4_dns_map: root.join(flow_dns::FLOW4_DNS_MAP_PIN),
             flow4_ip_map: root.join(flow_wanip::FLOW4_IP_MAP_PIN),
 

@@ -1,7 +1,7 @@
 //! Per-flow WAN target-slot maps (`rt4/6_target_slot_map`): weighted-slot
 //! replacement/clear keyed by flow_id.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 
 use landscape_common::config::FlowId;
 use landscape_common::sys_service::route_service::WanRouteTarget;
@@ -56,9 +56,35 @@ pub fn del_lan_default_slots_v4(paths: &LandscapeMapPath) {
 /// LAN-originated flow-0 packet is dropped on the LAN ingress paths, so a
 /// scope with `fallback_action=drop` cannot leak to the physical WAN even
 /// through a remembered LAN cache entry.
-pub fn set_lan_default_drop(paths: &LandscapeMapPath, on: bool) {
+///
+/// `allow_v4` are the router's own LAN addresses (network byte order once
+/// written): those packets never touch a WAN and stay reachable, otherwise a
+/// dark scope would also cut the panel/DNS used to undo it.
+pub fn set_lan_default_drop(paths: &LandscapeMapPath, on: bool, allow_v4: &[Ipv4Addr]) {
     let map = libbpf_rs::MapHandle::from_pinned_path(&paths.lan_default_drop).unwrap();
+    let allow_map =
+        libbpf_rs::MapHandle::from_pinned_path(&paths.lan_default_drop_allow_v4).unwrap();
+    // Disarming always empties the exemption set: a later arm rebuilds it from
+    // the then-current LAN addresses, so nothing stale can survive a hotspot
+    // address change.
+    let allow: &[Ipv4Addr] = if on { allow_v4 } else { &[] };
+    sync_lan_default_drop_allow_v4(&allow_map, allow);
     set_lan_default_drop_with_map(&map, on);
+}
+
+/// Replace the exemption set wholesale so a changed LAN address cannot leave a
+/// stale entry behind (entries only matter while the switch is armed).
+pub(crate) fn sync_lan_default_drop_allow_v4(map: &libbpf_rs::MapHandle, allow_v4: &[Ipv4Addr]) {
+    let stale: Vec<Vec<u8>> = map.keys().collect();
+    for key in stale {
+        let _ = map.delete(key.as_slice());
+    }
+    let value: u8 = 1;
+    for ip in allow_v4 {
+        let key = ip.octets();
+        map.update(key.as_slice(), value.as_bytes(), MapFlags::ANY)
+            .expect("fill lan_default_drop_allow_v4");
+    }
 }
 
 pub(crate) fn set_lan_default_drop_with_map(map: &libbpf_rs::MapHandle, on: bool) {
