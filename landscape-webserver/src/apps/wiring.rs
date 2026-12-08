@@ -852,6 +852,15 @@ fn next_scope_egress(preferred: Option<&str>, active: Option<&str>, wiring_id: &
     active.or(preferred).unwrap_or(wiring_id).to_string()
 }
 
+/// wiring reconcile 是否应跳过这条 scope。
+///
+/// 维护窗口（`maintenance=1`）与手动接管（`manual_hold` / `both_down`）期间
+/// `active_egress` 是有意置空的：健康刷新或应用重启不能把它当作「新部署还没
+/// 迁移」而补回主出口，否则窗口提前结束、释放规则也跟着走错分支。
+fn wiring_reconcile_should_skip(state: &str, maintenance: i32) -> bool {
+    maintenance == 1 || matches!(state, "manual_hold" | "both_down")
+}
+
 async fn ensure_default_scope(db: &DatabaseConnection, wiring_id: &str) -> Result<bool, String> {
     let scope = ScopeEntity::find()
         .filter(ScopeColumn::ScopeKind.eq("default_lan"))
@@ -861,6 +870,13 @@ async fn ensure_default_scope(db: &DatabaseConnection, wiring_id: &str) -> Resul
     let now = now_secs();
 
     if let Some(scope) = scope {
+        // 维护窗口与手动接管期间 `active_egress` 是有意置空的。应用在窗口里重启
+        // 会触发本函数（`on_app_started` → backfill），若这里再把 active 补回主
+        // 出口，窗口会被提前结束：scope 已经变成 `normal`/`migration`，释放的
+        // 判定也就从 Restore 退化成 Keep。
+        if wiring_reconcile_should_skip(scope.state.as_str(), scope.maintenance) {
+            return Ok(false);
+        }
         // Wiring reconciliation runs on every panel start and on every app
         // health refresh.  It must not re-assert "this wiring is primary" on an
         // existing scope: doing so silently cancels a standby takeover and
@@ -3611,6 +3627,17 @@ mod tests {
             failover_alternative("normal", "mihomo", Some("mihomo"), "box"),
             ("standby", "box")
         );
+    }
+
+    #[test]
+    fn wiring_reconcile_skips_maintenance_and_manual_hold() {
+        // 维护窗口里 active 是空的，应用重启触发的 reconcile 不能把主出口补回来。
+        assert!(wiring_reconcile_should_skip("normal", 1));
+        assert!(wiring_reconcile_should_skip("manual_hold", 0));
+        assert!(wiring_reconcile_should_skip("both_down", 1));
+        // 正常态与首次迁移（fresh DB，state=normal、active 为空）仍要补。
+        assert!(!wiring_reconcile_should_skip("normal", 0));
+        assert!(!wiring_reconcile_should_skip("standby_active", 0));
     }
 
     #[test]
