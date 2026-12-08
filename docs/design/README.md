@@ -3,11 +3,11 @@
 - 状态：v1.10（Phase 1/2 已实现；Phase 3 自动切备与 `both_down`、Phase 5 sing-box TUN 与 Reality 节点、Phase 4 只读页已落地；Phase 3.5 部分（`fallback_drop` 真实断网已收口）；Phase 6 未开始）
 - 最后更新：2026-12-08
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
-- 适用分支：`main`（已含 PR #7 `e66c6f1f`、PR #8 `0b7b2ab3`、PR #9 `61c3290e`、PR #10 `7888f7a6` 与文档 `ffa12d22`、`7d5d373b`）
+- 适用分支：`main`（已含 PR #7 `e66c6f1f`、PR #8 `0b7b2ab3`、PR #9 `61c3290e`、PR #10 `7888f7a6`、PR #11 `00fefbc3` 与文档 `ffa12d22`、`7d5d373b`）
 
 ## 当前状态（唯一状态入口）
 
-最后核对：2026-12-08 08:52（`fallback_drop` 断网开关 220 实测后）；`main` 为 `7d5d373b`；220 运行二进制 `ddc61ffc`。
+最后核对：2026-12-08 09:10（PR #11 合并后）；`main` 为 `00fefbc3`；220 运行二进制 `ddc61ffc`。
 
 | 阶段 | 状态 | 已落地 | 缺口 / 边界 | 证据 |
 |---|---|---|---|---|
@@ -226,3 +226,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-08 | 补 `update_scope_actions` 第五个动作类型：迁移 `m20261208_010000_scope_action_switch_to_primary` 用重建表方式扩 CHECK，`down` 把新值折回 `switch_to_standby`；220 复跑“升级备位”场景得到 `switch_to_primary` 行、窗口 `normal`/mihomo/`maintenance=true` → 作业后 `normal`/mihomo/`maintenance=false`；同时修掉 main 上长期红的 rollback 边界单测并把 database 单测纳入 `check.yml` |
 | 2026-12-08 | PR #10 五项检查全 pass（rust-check 6m11s、config-cli-e2e 3m58s、c-format 15s、frontend-format 48s、rust-format 15s），`switch_to_primary` 合并进 `main@7888f7a6`；合并后重编 fast 二进制 sha 仍为 `34da6e6b`（本轮后续只改格式化与测试代码，产物字节不变，220 无需重部署） |
 | 2026-12-08 | `fallback_action=drop` 改成真实打丢：新增独立开关 map `lan_default_drop`（不动 `route4_target_info` 的 8 字节布局，避免 pinned map 复用失败），v4/v6 LAN ingress 在广播判断后、LAN cache 前 `TC_ACT_SHOT`；维护窗口无健康候选、`both_down` + drop、面板重启补布防、发布成功撤防全部接线；220 实测 A/B（未布防 0 条 drop 日志 / 布防 4 条）、双停 drop、窗口 `fallback_drop` 动作行与 `manual_hold`/`maintenance_drop`、释放撤防全部通过，二进制 `ddc61ffc`（Step 3.5.3） |
+| 2026-12-08 | PR #11 五项检查全 pass（rust-check 6m15s、config-cli-e2e 4m18s、c-format 16s、frontend-format 44s、rust-format 14s），`fallback_drop` 数据面合并进 `main@00fefbc3`；220 已运行同一份源码编出的 `ddc61ffc`（合并内容与实测二进制只差 rustfmt） |
