@@ -3,11 +3,11 @@
 - 状态：v1.14（Phase 1/2 已实现；Phase 3 自动切备与 `both_down`、Phase 5 sing-box TUN 与 Reality 节点、Phase 4 只读页已落地；Phase 3.5 的 `fallback_drop` 真实断网、路由器自身地址白名单、切备成功自动回切、窗口内重启不再改写 scope、`AutoFailback` 失败分支实机验证 + `last_reason` 改写 五块已收口；Phase 6 未开始）
 - 最后更新：2026-12-08
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
-- 适用分支：`main`（已含 PR #7 `e66c6f1f`、PR #8 `0b7b2ab3`、PR #9 `61c3290e`、PR #10 `7888f7a6`、PR #11 `00fefbc3`、PR #12 `148852b7`、PR #13 `378fd1ca`、PR #14 `50d63307` 与文档 `ffa12d22`、`7d5d373b`、`0d159722`）
+- 适用分支：`main`（已含 PR #7 `e66c6f1f`、PR #8 `0b7b2ab3`、PR #9 `61c3290e`、PR #10 `7888f7a6`、PR #11 `00fefbc3`、PR #12 `148852b7`、PR #13 `378fd1ca`、PR #14 `50d63307` 与文档 `ffa12d22`、`7d5d373b`、`0d159722`、PR #15 `5b1df51e`）
 
 ## 当前状态（唯一状态入口）
 
-最后核对：2026-12-08 11:50（`AutoFailback` 失败分支补测后）；`main` 为 `50d63307`（本轮改动待提 PR）；220 运行二进制 `2e7cdd66`（`last_reason` 改写版），220 已还原为官方内核 `5b6644c4…` + `normal`/mihomo。
+最后核对：2026-12-08 11:50（`AutoFailback` 失败分支补测后）；`main` 为 `5b1df51e`（PR #15）；220 运行二进制 `2e7cdd66`（`last_reason` 改写版，与合并内容只差 rustfmt），220 已还原为官方内核 `5b6644c4…` + `normal`/mihomo。
 
 | 阶段 | 状态 | 已落地 | 缺口 / 边界 | 证据 |
 |---|---|---|---|---|
@@ -236,3 +236,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-08 | 补 `active + direct` / `active + drop` 两格时暴露真实缺陷：窗口内 mihomo 重启触发 `ensure_default_scope`，把有意置空的 `active_egress=NULL` 当“未迁移”补回主出口，窗口提前结束、`last_reason=migration`、释放退化到 `Keep`。新增 `wiring_reconcile_should_skip(state, maintenance)` 早退守卫与单测，72 passed；220 重跑三格（二进制 `c68752d7`）：`standby` 自动回切 `downtime_ms=2584`、`direct` `Restore` 2571、`drop` 撤防并还原 2689，三格窗口内重启全程保持接管态（Step 3.5.6） |
 | 2026-12-08 | PR #14 五项检查全 pass（rust-check 5m10s、config-cli-e2e 5m2s、c-format 22s、frontend-format 42s、rust-format 15s），reconcile 守卫合并进 `main@50d63307`；220 已运行 `c68752d7`（与合并内容只差 rustfmt 与提交包装），收尾态 `normal` / mihomo active / sing-box standby / `fallback_action=drop` / 磁盘内核官方 `5b6644c4…` / 两张 drop map 空 |
 | 2026-12-08 | `AutoFailback` 失败分支 220 实机验证：作业 `restarting` 后拆掉 `landscape-tun`（进程活着、`state=degraded`），`ready_egress` 失败 → `maintenance_end` 记 `maintenance_auto_failback_failed`、scope 保持 `standby_active`/sing-box、动作行仍 `success`、`downtime_ms=2521`；顺带发现 `last_reason` 仍停在 `kernel_upgrade`，新增 `set_scope_reason`（重读版本再 CAS）在失败与 `Keep` 分支改写 `last_reason`，复测 v 122→124 且值正确（Step 3.5.5） |
+| 2026-12-08 | PR #15 五项检查全 pass（rust-check 5m50s、config-cli-e2e 4m57s、c-format 18s、frontend-format 44s、rust-format 16s），`last_reason` 改写合并进 `main@5b1df51e`；220 运行同一份代码的 fast 构建 `2e7cdd66`，收尾态 `normal`/mihomo、官方内核 `5b6644c4…`、两张 drop map 0 元素 |
