@@ -6,7 +6,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use landscape_common::{
     ddns::IpFamily,
     sys_service::route_service::{
-        RouteOwner, RouteTargetInfo, WanRouteTarget, dataplane::RouteTableDataplane,
+        LanRouteMode, RouteOwner, RouteTargetInfo, WanRouteTarget, dataplane::RouteTableDataplane,
     },
 };
 use tokio::sync::broadcast;
@@ -260,8 +260,37 @@ impl IpRouteService {
 
     /// Arm/disarm the deliberate LAN break switch (`fallback_action=drop`).
     /// Idempotent: safe to call on every successful publish.
-    pub fn set_lan_default_drop(&self, on: bool) {
-        self.dataplane.set_lan_default_drop(on);
+    ///
+    /// The exemption list is rebuilt from the current LAN host addresses on
+    /// every call, so a scope that goes dark still leaves the panel / DNS / SSH
+    /// on the router's own LAN address reachable.
+    pub async fn set_lan_default_drop(&self, on: bool) {
+        let allow = self.lan_host_ipv4_addrs().await;
+        self.dataplane.set_lan_default_drop(on, &allow);
+    }
+
+    /// IPv4 addresses the router itself owns on LAN ingress interfaces. Frames
+    /// addressed here end at the router (panel 6443, DNS 53, SSH 22) and must
+    /// not be treated as a WAN leak. `WanReachable` entries are the management
+    /// uplink published as "lan", not a LAN ingress surface, so they are
+    /// skipped for the same reason `get_ipv4_lan_cidrs` skips them.
+    async fn lan_host_ipv4_addrs(&self) -> Vec<std::net::Ipv4Addr> {
+        let routes = self.ipv4_lan_ifaces.read().await;
+        let mut seen = std::collections::HashSet::new();
+        let mut result = Vec::new();
+        for route in routes.values().flatten() {
+            if route.mode == LanRouteMode::WanReachable {
+                continue;
+            }
+            let IpAddr::V4(ip) = route.iface_ip else { continue };
+            if ip.is_unspecified() || ip.is_loopback() {
+                continue;
+            }
+            if seen.insert(ip) {
+                result.push(ip);
+            }
+        }
+        result
     }
 
     pub async fn refresh_default_router(&self) {

@@ -2,6 +2,8 @@
 //! slots into the eBPF route maps, sync the kernel default route, and
 //! invalidate verdict caches.
 
+use std::net::Ipv4Addr;
+
 use crate::config::FlowId;
 
 use super::{LanRouteInfo, RouteTargetInfo, WanRouteTarget};
@@ -40,7 +42,11 @@ pub trait RouteTableDataplane: Send + Sync {
     /// Arm (`true`) or disarm (`false`) the deliberate LAN break switch: while
     /// armed, LAN-originated flow-0 traffic is dropped instead of following
     /// any WAN target. Used by scopes whose `fallback_action=drop`.
-    fn set_lan_default_drop(&self, _on: bool) {}
+    ///
+    /// `allow_v4` are the router's own LAN IPv4 addresses: those packets never
+    /// reach a WAN and stay reachable while the switch is armed, so the panel
+    /// and DNS remain usable to undo the dark scope.
+    fn set_lan_default_drop(&self, _on: bool, _allow_v4: &[Ipv4Addr]) {}
 
     /// Replace the kernel IPv4 default route with the weighted nexthops
     /// derived from the WAN route state; an empty slice leaves the kernel

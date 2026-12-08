@@ -37,6 +37,8 @@ pub(crate) const RT4_SLOT_MAP_PIN: &str = "rt4_slot_map";
 pub(crate) const RT4_LAN_DEFAULT_MAP_PIN: &str = "rt4_lan_default_map";
 /// 维护窗口内的 LAN 断网开关：key 0 存在即丢包（见 `lan_default_drop.h`）。
 pub(crate) const LAN_DEFAULT_DROP_PIN: &str = "lan_default_drop";
+/// 断网期间仍放行的目的地址（路由器自己的 LAN IPv4 地址）。
+pub(crate) const LAN_DEFAULT_DROP_ALLOW_V4_PIN: &str = "lan_default_drop_allow_v4";
 pub(crate) const RT6_SLOT_MAP_PIN: &str = "rt6_slot_map";
 pub(crate) const RT4_CACHE_MAP_PIN: &str = "rt4_cache_map";
 pub(crate) const RT6_CACHE_MAP_PIN: &str = "rt6_cache_map";
@@ -100,6 +102,20 @@ pub(crate) const LAN_DEFAULT_DROP_SPEC: MapCreateSpec = MapCreateSpec {
     key_size: 4,
     value_size: 4,
     max_entries: 2,
+    map_flags: libbpf_sys::BPF_F_NO_PREALLOC,
+    inner: None,
+};
+
+/// `lan_default_drop_allow_v4`: destinations exempt from the break switch,
+/// `BPF_MAP_TYPE_HASH`, key `__be32` LAN host address, value `u8`. Filled by
+/// user space from the current LAN host addresses every time the switch arms,
+/// so a changed LAN address does not leave a stale exemption behind.
+pub(crate) const LAN_DEFAULT_DROP_ALLOW_V4_SPEC: MapCreateSpec = MapCreateSpec {
+    map_type: MapType::Hash,
+    name: LAN_DEFAULT_DROP_ALLOW_V4_PIN,
+    key_size: 4,
+    value_size: 1,
+    max_entries: 16,
     map_flags: libbpf_sys::BPF_F_NO_PREALLOC,
     inner: None,
 };
@@ -189,6 +205,11 @@ pub fn init_rt4_lan_default_map(path: &Path) -> LdEbpfResult<MapHandle> {
 /// behind by a crash mid-maintenance.
 pub fn init_lan_default_drop(path: &Path) -> LdEbpfResult<MapHandle> {
     recreate_pinned_map(&LAN_DEFAULT_DROP_SPEC, path)
+}
+
+/// Recreate the pinned `lan_default_drop_allow_v4` exemption map at `path`.
+pub fn init_lan_default_drop_allow_v4(path: &Path) -> LdEbpfResult<MapHandle> {
+    recreate_pinned_map(&LAN_DEFAULT_DROP_ALLOW_V4_SPEC, path)
 }
 
 /// Recreate the pinned `rt6_slot_map` at `path` (slots are re-synced

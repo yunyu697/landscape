@@ -271,8 +271,8 @@ impl RouteTableDataplane for EbpfRouteTableDataplane {
         maps::route::del_lan_default_slots_v4(&self.rt.paths);
     }
 
-    fn set_lan_default_drop(&self, on: bool) {
-        maps::route::set_lan_default_drop(&self.rt.paths, on);
+    fn set_lan_default_drop(&self, on: bool, allow_v4: &[std::net::Ipv4Addr]) {
+        maps::route::set_lan_default_drop(&self.rt.paths, on, allow_v4);
     }
 
     fn del_wan_slots_v6(&self, flow_id: u32) {

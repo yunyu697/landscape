@@ -163,6 +163,13 @@ pub fn init_xdp_lan_route(
         "tc_lan_ingress_route pin lan_default_drop"
     )?;
     crate::bpf_ctx!(
+        pin_and_reuse_map(
+            &mut intro_open_skel.maps.lan_default_drop_allow_v4,
+            &paths.lan_default_drop_allow_v4
+        ),
+        "tc_lan_ingress_route pin lan_default_drop_allow_v4"
+    )?;
+    crate::bpf_ctx!(
         pin_and_reuse_map(&mut intro_open_skel.maps.rt6_slot_map, &paths.rt6_slot_map,),
         "tc_lan_ingress_route pin rt6_slot_map"
     )?;
