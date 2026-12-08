@@ -389,7 +389,9 @@ B 启动后选择默认 LAN，而 A 已接管，显示三个选项：
 
 - `app_stop` / `app_disable` / `app_uninstall` 对 mihomo 调 `tun_link::unregister`，对 sing-box 调 `unregister_singbox`，分别撤两条 link route。
 - 撤 active 出口的 route 会触发 `refresh_default_router`：没有 `lan_only_default` 时 `del_lan_default_slots_v4()`，避免面板 stop 留下死 ifindex。
-- 非面板 stop（崩溃、systemd 直接停）仍由健康循环兜底：先切备，主备都不行再进 `both_down` 清 map。
+- 三条入口都在**停之前**调 `impact::quiesce`：先把指着该应用入口（mixed/controller 端口、`mihomo-tun` / `singbox-tun` 网卡）的 FLOW、挂在这些 FLOW 上的目的 IP 规则、转进这些端口的静态 NAT 记快照并置灰，再停进程。`app_disable` 一直如此；`app_stop` 与 `app_uninstall` 此前漏了这一步，导致「停一下再启」把规则留在死端口上、且没有快照可回放。
+- 启动成功（`listening=true`）时 `impact::restore` 按快照回放；随后 `reattach_after_start` 把**因这台应用停掉而被摘空**的 scope 挂回去：只认 `preferred_primary_egress` 等于本接线、`active_egress` 为空、`state=manual_hold` 三种条件同时成立，写 `state=normal` / `last_reason=app_start_reattach` 后重新发布；发布失败逐个 scope 回滚指针，`scope_reattach.failed` 如实返回。用户自己切走过（`standby_active` 或指向别的出口）的 scope 一律不动。
+- 非面板 stop（崩溃、systemd 直接停）仍由健康循环兜底：先切备，主备都不行再进 `both_down` 清 map；面板重启不会自动回挂 scope，需用户手动启动应用（这正是 `reattach_after_start` 的触发点）。
 
 ## 6. SystemFlow 编译器
 

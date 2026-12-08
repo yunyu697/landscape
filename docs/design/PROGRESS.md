@@ -3,14 +3,14 @@
 > **唯一进度入口。** 阶段状态、做完的条目、剩余项、最近流水都只写这里；各设计文档只留契约与结论，不再追加实施过程。
 > 契约与验收标准仍在 [README.md](README.md) 的“当前状态”表与各专题文档。
 
-最后更新：2026-12-09 03:25（`main@8ba8ee98`；220 现役二进制仍 `f329056e`，静态页 `index-A1YXy4pg.js`）
+最后更新：2026-12-09 04:05（`main@c58e5b16`；220 现役二进制 `707bceca`，静态页 `index-A1YXy4pg.js`）
 
 ## 1. 阶段状态
 
 | 阶段 | 状态 | 一句话 | 剩余 |
 |---|---|---|---|
 | Phase 1 数据模型与只读观测 | ✅ 已实现 | 四表迁移、mihomo 回填、只读 API、旧 Flow 诊断 | 无（只读影子，本就不发布真实 Flow） |
-| Phase 2 SystemFlow 与应用 TUN 默认 LAN | ✅ 已实现（核心） | preview/publish、`lan_default_redirect`、手动 switch/failback/takeover、重启保持 | `app_stop` / `app_uninstall` 未接 quiesce |
+| Phase 2 SystemFlow 与应用 TUN 默认 LAN | ✅ 已实现 | preview/publish、`lan_default_redirect`、手动 switch/failback/takeover、重启保持、三条生命周期入口（stop/disable/uninstall）统一 quiesce、启动成功回挂 scope | 无（非面板 stop 仍由健康循环兜底，属设计边界） |
 | Phase 3 Scope 状态机与自动故障转移 | 🟡 部分 | 手动四动作、10s 硬健康自动切备、`both_down` 直连/布防、flapping 锁定、v6 豁免（数据面 + 控制面） | 主动探测、每轮 `proxy_ready` |
 | Phase 3.5 更新维护作业 | 🟡 部分（八块收口 + 多 scope 三步 + 矩阵 + 切片回落） | 三入口 `update_jobs`、阶段迁移、`reconcile`、矩阵 standby/direct/drop、自动回切、`last_reason`、窗口内重启守卫、出口页提示、v6 控制面端到端；多 scope 数据面 + 成员控制面 + 发布收窄 + 按源地址的分流矩阵（group/device）+ 切片 scope 健康巡检/自动回落（默认策略即自动）已验收；出口页只读标签与成员展示已按 API 口径对齐 | v6 对称切片（受 220 IPv6 前置条件阻塞，见 §3） |
 | Phase 4 只读展示页 | 🟡 部分 | `/network/egress` 只读页：KPI、Scope 事实、接线健康、24 条事件、15s 轮询；标题标签改为消费 `GET /scopes` 信封（`membership=source_cidr`），只读标签下放到 `default_lan` 单行，scope 行展示成员地址 | 事件“显示全部”、TUN 详情页、拓扑图 |
@@ -39,25 +39,26 @@
 | 2026-12-09 | 切片 scope 默认策略改为自动：`POST /scopes` 不传 `failover_policy` 时落 `on_unexpected_failure`（`manual` 需显式传），非枚举值在写库前 `422 E_SCOPE_POLICY_INVALID`（避免撞 DB `CHECK` 变 500）；单测 `new_scopes_default_to_automatic_failover`。220 实测：不传策略建 scope → 201 且 `policy=on_unexpected_failure`；发 `drop` → 422；停 sing-box +40s 自动 `both_down_slice_fallback`、map 0、`.209` 回落 mihomo Δ5140；重启 +45s 自动恢复并重发布、map 1、`.209` 回 singbox Δ5140；删除 200、map 0，默认 scope/16 槽未动 | 220 `f329056e`；`scope-failover.md` §1.3 / §1.7；台账 DT-516 |
 | 2026-12-09 | 出口页口径对齐：标题「只读」改为消费信封 `membership` 显示「按源 CIDR 归属」，只读标签下放到 `item.readonly`（仅 `default_lan`）；`standby==active` 统一显示「与当前出口同一」；scope 行补成员地址（`ipv4_cidrs`）。220 静态页换 `index-A1YXy4pg.js`（grep 命中两条新文案、资产 200/3,686,505 B），`GET /scopes` 实测 `readonly=false` / `membership=source_cidr` / `default_lan readonly=true` | `main@8ba8ee98`；台账 DT-517 |
 | 2026-12-09 | v6 对称切片前置核查：220 `mihomo-tun` 只有 `fe80::/64` link-local、`singbox-tun` 无任何 v6 地址、`ip -6 route show default` 为空；在本机写 `rt6_lan_scope_map` 也没有可验证的 v6 出口与默认路由，故本轮不动 v6 数据面，先记为阻塞项 | 本页 §3 #1；§4 |
+| 2026-12-09 | 生命周期收口：`app_stop` / `app_uninstall` 补 `impact::quiesce`（先撤引用再停进程），`app_start` 监听成功后先 `impact::restore` 再 `reattach_after_start`。回挂只认 `preferred_primary_egress`=本接线 + `active_egress` 空 + `state=manual_hold`，写 `normal`/`app_start_reattach` 后重发布，失败逐 scope 回滚。220 造真引用（FLOW 201 指向 `mihomo-tun`，成员 `192.168.5.226/32`）：preview `total=1` → stop `impact disabled=1`、flow `enable=false` → start `restore=1`、`reattach=1`、scope `normal`、flow 回 `true`；LAN 默认槽 stop 0 / start 16；探针 FLOW 已删除、220 回到 0 条 | 220 `707bceca`；`scope-failover.md` §5；台账 DT-518 / WT-106 |
 
 ## 3. 剩余项（按优先级）
 
 | # | 项 | 性质 | 下一步动作 |
 |---|---|---|---|
 | 1 | v6 对称切片 | **阻塞（硬件前置）** | 220 上 `mihomo-tun` 只有 link-local `fe80::/64`、`singbox-tun` 无 v6、无 `ip -6 default`，TUN 也没有 v6 业务地址；先补 TUN 全局 v6 地址与 v6 出网链路（Phase 5 扩展），再复用 `scope_cidr` 的 `family` 列 + `rt6_lan_scope_map`，否则写完无法验收 |
-| 2 | `app_stop` / `app_uninstall` 接 quiesce | 缺口 | 与 Phase 3 主动探测一并排 |
-| 3 | 主动探测 / 每轮 `proxy_ready` | 缺口 | Phase 3 收尾项 |
-| 4 | Phase 4 事件“显示全部”/TUN 详情/拓扑 | 缺口 | UI 轮次 |
-| 5 | Phase 6 manifest 引擎 | 未开始 | — |
-| 6 | 220 历史备份与旧脚本清理 | 卫生 | 矩阵类验收不再依赖后再删（当前留 `bak-v6arr-*` 作退路）；本轮又加 `index.html.bak-20261209-*` |
+| 2 | 主动探测 / 每轮 `proxy_ready` | 缺口 | Phase 3 收尾项 |
+| 3 | Phase 4 事件“显示全部”/TUN 详情/拓扑 | 缺口 | UI 轮次 |
+| 4 | Phase 6 manifest 引擎 | 未开始 | — |
+| 5 | 220 历史备份与旧脚本清理 | 卫生 | 矩阵类验收不再依赖后再删（当前留 `bak-v6arr-*` 作退路，本轮又加 `landscape-webserver.bak-p51-scope-20261209-0348` 与 `index.html.bak-20261209-*`） |
 
-## 4. 220 运行态（最近核对 2026-12-09 03:25）
+## 4. 220 运行态（最近核对 2026-12-09 04:00）
 
 
-- 三个单元全部 active；现役二进制 `f329056e`（63,259,040 B，官方 CLI 打包，远端回读 sha 一致）；本轮**未换二进制**，只换静态页（`static/index.html`，备份 `index.html.bak-20261209-*`）与 `assets/index-A1YXy4pg.js`。
-- 出口网卡：`mihomo-tun`（ifindex 159，`198.18.0.1/30`）、`singbox-tun`（158，`198.19.0.1/30`），旧名已消失；`app_wiring` 两行 `iface_name` 已迁移为新名、`state=active`、`tun_present=true`。
+- 三个单元全部 active；现役二进制 `707bceca`（63,279,872 B，官方 CLI 打包，远端回读 sha 一致）；上一版 `f329056e` 已备份为 `landscape-webserver.bak-p51-scope-20261209-0348`；静态页仍 `index-A1YXy4pg.js`（资产 200）。
+- 出口网卡：`mihomo-tun`（每次启动重建，本轮观测 ifindex 184→185，`198.18.0.1/30`）、`singbox-tun`（`198.19.0.1/30`）；两行 `app_wiring` `state=active`、`tun_present=true`。
 - 迁移记录：`m20261209_010000_app_tun_iface_names`、`m20261208_230000_scope_cidr`、`m20261208_010000_scope_action_switch_to_primary`。
-- 唯一 scope 仍是 `default_lan`：`normal` / active=mihomo / `flow_id=0` / `readonly:true` / `last_reason=both_down_recovered`；`flow_configs` 0 行；LAN 默认 16 槽、`flow_match_map` 0 条、`rt4_lan_scope_map` 0 条。
+- 唯一 scope 仍是 `default_lan`：`normal` / active=mihomo / `flow_id=0` / `flow_state=active` / `readonly:true` / `last_reason=app_start_reattach`；`flow_configs` 0 行；LAN 默认 16 槽、`flow_match_map` 0 条、`rt4_lan_scope_map` 0 条。
+- 生命周期实测（本版）：`POST /apps/mihomo/stop` → scope `manual_hold`/active NULL/`reason=app_stop`、`system_flow=disabled`、LAN 默认槽 0、`mihomo-tun` 消失；`POST /apps/mihomo/start` → `tun_link registered`、`scope_reattach.reattached=1`、scope `normal`/`app_start_reattach`、LAN 默认槽 16。探针 FLOW 201（`192.168.5.226/32` → `mihomo-tun`）验证 quiesce/restore：`preview total=1`、stop 后 `enable=false`、start 后 `restore.restored=1` 且 `enable=true`，随后删除探针，`flow_rules` 回 0 条。
 - 验收事实（本版）：残留 redirect scope `0f89cb23` 直接 `DELETE` 200（`map_entries:0`）；新建 group scope `p53-v5` → 201 + map 1 条 → preview `lan_scope_redirect`/`singbox-tun` → publish `flow_id:null`/`flow_config_id:null`/`map_entries:1` → `PUT cidrs` 变 2 条 → `DELETE` 200 + map 0 条；全程默认 scope/16 槽/`flow_match_map` 未扰动。
 - 升级窗口（`e85a1a15` → `3a989291`）`app_wiring` 未再掉 `degraded`：probe 新旧名兼认生效。
 - 分流矩阵（本版实测）：`group 192.168.5.208/28` 与 `device 192.168.5.224/27` 各建一次，scope 内源地址只打 `singbox-tun`（Δrx 5140 B），域外源地址只打 `mihomo-tun`（Δrx 5140 B）；两次发布 `lan_scope_redirect`/`flow_id=null`，删除后 map 0；测试 netns/veth 全部清掉，`br-lan` 挂载设备回到 1 个。
@@ -67,10 +68,8 @@
 
 ## 5. 最近流水（只留最近 5 条，更早的看 §2 与台账）
 
+- 2026-12-09 04:05 生命周期收口并换装 `707bceca`：`app_stop`/`app_uninstall` 补 quiesce、`app_start` 补 scope 回挂；门禁 `clippy --all-targets -D warnings` 绿、webserver 82 passed / 1 ignored、migration 35 passed。220 stop→start 两个来回（scope 指针、LAN 16 槽、`mihomo-tun` 重建）与探针 FLOW 的 quiesce/restore 全部通过，探针已删除（台账 DT-518 / WT-106）。
 - 2026-12-09 03:25 出口页按 API 口径收口：标题标签改 `membership`、只读下放到 `default_lan`、`standby==active` 合并文案、scope 行补成员地址；`vue-tsc` / vitest 86 passed / vite build 绿，220 静态页换新并回读（bundle 文案命中、资产 200）（台账 DT-517）。
 - 2026-12-09 03:15 v6 切片前置核查：220 两块 TUN 均无全局 v6、无 v6 默认路由，判为阻塞，本轮不写 v6 数据面（见 §3 #1）。
 - 2026-12-09 03:20 220 验证切片 scope 默认自动（不传策略→`on_unexpected_failure`、非法值 422），停/启 sing-box 各一次自动回落与恢复均通过；测试 scope 删除、netns 清理，默认 scope 与 16 槽未动（台账 DT-516）。
 - 2026-12-09 02:50 220 切片回落实测通过（停/启 sing-box 各一次），scope 标签 `both_down_slice_fallback` 生效；删除测试 scope、清 netns，默认 scope 与 16 槽全程未动（台账 DT-514 / DT-515）。
-- 2026-12-09 02:42 220 换装 `e0196b53`（切片回落 + 统一回落标签）；门禁 webserver 81 passed / 1 ignored、migration 35 passed、`clippy --all-targets -D warnings` 绿。
-- 2026-12-09 01:45 220 换装 `e85a1a15` 后暴露两件事：probe 只认新名把 `app_wiring` 打 `degraded`（无数据面故障）、`GET /apps/{kind}/profile` 回写清空导入节点；前者改新旧名兼认、后者用 `profile.json.pre-dns-120351` 复原（台账 DT-505 / DT-506）。
-- 2026-12-09 01:20 应用 TUN 改名（`mihomo-tun` / `singbox-tun`）落地：迁移改写 wiring、`compile.rs`/`singbox.rs` 硬写新名、`tun_link` 新旧兼认、建 scope 命名守卫；220 重写 profile 后真的建出新名网卡。

@@ -1,6 +1,6 @@
 # Landscape 应用接线与故障接管设计
 
-- 状态：v1.31（Phase 1/2/5 已实现；Phase 3 与 3.5 为“部分”，Phase 4 只读页已落地；Phase 6 未开始。多 scope 三步全部落地：源 CIDR 目标表、`scope_cidr` + `/scopes` 成员控制面、非默认 scope 发布收窄 match；按源地址的分流矩阵（group / device 各一组）已在 220 实测通过；切片 scope 的健康巡检与自动回落（回落默认 scope，不动全局 16 槽/断网开关）已实测，且新建 scope 缺省即自动（`on_unexpected_failure`，`manual` 显式选择）；应用 TUN 改名 `mihomo-tun` / `singbox-tun`；出口页标签与成员展示已按 `GET /scopes` 信封对齐，v6 对称切片因 220 无全局 IPv6 出口判为阻塞）
+- 状态：v1.32（Phase 1/2/5 已实现；Phase 3 与 3.5 为“部分”，Phase 4 只读页已落地；Phase 6 未开始。多 scope 三步全部落地：源 CIDR 目标表、`scope_cidr` + `/scopes` 成员控制面、非默认 scope 发布收窄 match；按源地址的分流矩阵（group / device 各一组）已在 220 实测通过；切片 scope 的健康巡检与自动回落（回落默认 scope，不动全局 16 槽/断网开关）已实测，且新建 scope 缺省即自动（`on_unexpected_failure`，`manual` 显式选择）；应用 TUN 改名 `mihomo-tun` / `singbox-tun`；出口页标签与成员展示已按 `GET /scopes` 信封对齐；三条生命周期入口统一 quiesce、启动成功回挂 scope 已实测；v6 对称切片因 220 无全局 IPv6 出口判为阻塞）
 - 总进度：**[PROGRESS.md](PROGRESS.md)**（阶段状态、已完成条目、剩余项、最近流水只写那一页）
 - 最后更新：2026-12-09
 - 范围：设计契约与实施记录；本页“当前状态”是唯一状态入口
@@ -8,12 +8,12 @@
 
 ## 当前状态（唯一状态入口）
 
-最后核对：2026-12-09 02:00（多 scope ③ 与 TUN 改名 220 实测后）；`main@1ec03ca6`；220 运行二进制 `3a989291`（63,252,832 B），出口名 `mihomo-tun` / `singbox-tun`。
+最后核对：2026-12-09 04:00（生命周期 quiesce + 回挂 220 实测后）；`main@c58e5b16`；220 运行二进制 `707bceca`（63,279,872 B），出口名 `mihomo-tun` / `singbox-tun`。
 
 | 阶段 | 状态 | 已落地 | 缺口 / 边界 | 证据 |
 |---|---|---|---|---|
 | Phase 1 数据模型与只读观测 | 已实现 | 四表迁移、mihomo 回填、只读 API、旧 Flow 诊断 | 只读影子，不发布真实 SystemFlow；`update_scope_actions` 不写入 | [phase-1-migration.md](phase-1-migration.md)；220 四表 |
-| Phase 2 SystemFlow 与应用 TUN 默认 LAN | 已实现（核心） | preview/publish、`lan_default_redirect`、手动 switch/failback/takeover、重启保持 | `app_stop` / `app_uninstall` 未接 quiesce；非面板 stop 依赖健康循环兜底 | [phase-2-system-flow.md](phase-2-system-flow.md)；220 `3cb84d4b` |
+| Phase 2 SystemFlow 与应用 TUN 默认 LAN | 已实现 | preview/publish、`lan_default_redirect`、手动 switch/failback/takeover、重启保持；`stop`/`disable`/`uninstall` 统一先 `impact::quiesce` 再停进程，启动成功 `restore` 后按 `preferred_primary` + `manual_hold` 回挂 scope | 非面板 stop 依赖健康循环兜底（设计边界）；v6 出网未做 | [phase-2-system-flow.md](phase-2-system-flow.md)；220 `3cb84d4b`；生命周期实测见 PROGRESS.md §2/§4 |
 | Phase 3 Scope 状态机与自动故障转移 | 部分（自动切备、`both_down`、备挂自动回主与 `fallback_action=drop` 真打丢已落地） | 手动 switch / failback / takeover / reset-flapping；`normal`、`standby_active`、`manual_hold`、`flapping`、`both_down`；10 秒硬健康轮询，连续 2 次失败自动切备；`standby_active` 下备挂且主健康时自动回主；`both_down` 按 `fallback_action` 直连或布防 `lan_default_drop`；主优先自动恢复；恢复绕过冷却与 1 小时上限并重置预算；1 小时 3 次上限持久化 `flapping` | 主动探测、每轮 active 的 `proxy_ready` 判定未实现；`drop` 覆盖 flow 0 的 LAN 入口，路由器自身 LAN 地址（面板/DNS/SSH）v4 与 v6 都放行，v6-only / SLAAC-only 客户端也能撤销 `drop` | [scope-failover.md](scope-failover.md)；220 双停 drop 后 `lan_default_drop` 1 元素 + `lan_default_drop_allow_v4` 写入 `192.168.5.1`、trace 同时出现 DROP 与 ALLOW、起主后两张 map 清空；v6 表见 [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) Step 3.5.4b |
 | Phase 3.5 更新维护作业 | 部分（主体已落地） | `update_jobs` 三入口、阶段迁移、`reconcile`；`update_scope_actions` 四档动作（含 `fallback_drop` 真断网 + 路由器自身地址 v4/v6 白名单）；释放规则按动作分档（切备自动回切、`switch_to_primary` 保持、`fallback_*` 按 `restore_active`）；窗口内重启由 `wiring_reconcile_should_skip` 挡住；`AutoFailback` 失败保持备位并改 `last_reason`；出口页提示块；多 scope 三步（CIDR 目标表 / 成员控制面 / 发布收窄）全部落地，按源地址的分流矩阵（group + device）实测通过；切片 scope 健康巡检与回落（`health_tick` 遍历全部 scope、单出口直接回落、回落只撤自身 LPM 成员）实测通过；出口页只读标签与成员展示已按 `GET /scopes` 信封对齐 | v6 对称切片（220 无全局 IPv6 出口，判阻塞） | [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) Step 1–8、3.5.1–3.5.7；[scope-failover.md](scope-failover.md) §1.2–1.7；220 矩阵与实测见 PROGRESS.md §2 |
 | Phase 4 UI 只读展示 | 部分（只读页已落地） | `/network/egress`「出口与双活」：当前状态/当前出口/备用/1 小时预算 KPI，Scope 主备与 Flow 事实，应用接线健康，最近 24 条切换事件；15 秒静默轮询；无写入口 | 事件“显示全部”开关、应用 TUN 独立详情页、拓扑图未做 | `landscape-webui/src/views/status/EgressScopes.vue`；220 `961e20c0` 1440/390 明暗四图无横向溢出 |
@@ -255,3 +255,4 @@ Landscape 的目标是“应用之外零配置”：
 | 2026-12-09 | 文档 v1.28：按源地址的分流矩阵实测（netns + veth 挂 `br-lan`，判据为两块 TUN 的 `rx_bytes` 增量）：`group 192.168.5.208/28` 与 `device 192.168.5.224/27` 各一组，scope 内源地址只打 `singbox-tun`、域外只打 `mihomo-tun`（各 5140 B），发布/删除/默认 16 槽/`flow_match_map` 全符合契约；`scope-failover.md` 新增 §1.6；见 PROGRESS §2/§4、台账 DT-507 |
 | 2026-12-09 | 文档 v1.29：切片 scope 健康巡检与自动回落落地——`health_tick` 遍历全部 scope、单出口 scope 无备位直接回落、`both_down` 只让默认 scope 动全局 16 槽/断网开关、切片回落改为撤自身 LPM 成员并记 `both_down_slice_fallback`；220 停/启 sing-box 各一次实测（+35s 回落 `/28` 改走 mihomo Δ5140、+45s 自动恢复重发布回 singbox Δ5140，默认 scope/16 槽未动）；`scope-failover.md` 新增 §1.7、§5.2 补切片语义；见 PROGRESS §2/§4、台账 DT-508 |
 | 2026-12-09 | 文档 v1.31：出口页标签与成员展示按 API 口径对齐——标题改消费 `GET /scopes` 信封的 `membership`（`source_cidr` → 「按源 CIDR 归属」），只读标签下放到 `item.readonly`（仅 `default_lan`），`standby_egress == active_egress` 统一显示「与当前出口同一」，scope 行补成员地址；220 静态页换 `index-A1YXy4pg.js` 并回读（文案命中、资产 200）；v6 对称切片因 220 两块 TUN 无全局 IPv6、无 v6 默认路由判为阻塞，本轮不写数据面；见 PROGRESS §2/§3/§4/§5、台账 DT-517 |
+| 2026-12-09 | 文档 v1.32：生命周期收口——`app_stop` / `app_uninstall` 补 `impact::quiesce`（先撤引用再停进程），`app_start` 监听成功后 `impact::restore` + `reattach_after_start`（只回挂 `preferred_primary` 等于本接线、active 为空、`manual_hold` 的 scope，失败逐 scope 回滚）；220 探针 FLOW 201 验证 quiesce/restore 与 stop→start 回挂，LAN 槽 0/16 往返；`scope-failover.md` §5 补契约；见 PROGRESS §2/§3/§4/§5、台账 DT-518 / WT-106 |
