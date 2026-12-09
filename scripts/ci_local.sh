@@ -11,6 +11,7 @@
 # 用法（在仓库根，WSL/Linux）：
 #   bash scripts/ci_local.sh                 # 全跑，缺工具的记为 UNCOVERED
 #   bash scripts/ci_local.sh --only clippy   # 只跑匹配到的门禁
+#   bash scripts/ci_local.sh --only check,clippy,fmt   # 逗号分隔跑多项（pre-push 用它）
 #   bash scripts/ci_local.sh --strict        # 有任何 UNCOVERED 也算失败
 #
 # 对照 check.yml 的六个 job：
@@ -50,10 +51,23 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --only) ONLY="${2:-}"; shift 2 ;;
         --strict) STRICT=1; shift ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
         *) echo "未知参数: $1" >&2; exit 2 ;;
     esac
 done
+
+# --only 支持逗号分隔的多项（pre-push 钩子按改动面挑门禁，一次跑完）。
+# 必须整名字匹配：子串匹配会让 `--only clippy` 顺带跑 `clippy-matrix`（实测过）。
+want() {
+    local name="$1" item
+    [[ -z "${ONLY}" ]] && return 0
+    local IFS=','
+    for item in ${ONLY}; do
+        [[ "${name}" == "${item}" ]] && return 0
+    done
+    return 1
+}
+
 
 LOG="${CI_LOCAL_LOG:-${ROOT}/target/ci-local.log}"
 mkdir -p "$(dirname "${LOG}")"
@@ -66,20 +80,17 @@ fi
 
 FAILED=0
 UNCOVERED=0
+NOTRUN=""
 SUMMARY=""
 
 now() { date +%s; }
-
-want() {
-    [[ -z "${ONLY}" || "$1" == *"${ONLY}"* ]]
-}
 
 mark() { SUMMARY="${SUMMARY}$1"$'\n'; }
 
 # run_gate <名字> <命令...>；缺工具用 skip_gate
 run_gate() {
     local name="$1"; shift
-    if ! want "${name}"; then return 0; fi
+    if ! want "${name}"; then NOTRUN="${NOTRUN} ${name}"; return 0; fi
     local start end rc
     start=$(now)
     {
@@ -103,7 +114,7 @@ run_gate() {
 
 skip_gate() {
     local name="$1" reason="$2"
-    if ! want "${name}"; then return 0; fi
+    if ! want "${name}"; then NOTRUN="${NOTRUN} ${name}"; return 0; fi
     printf 'SKIP  %-16s %s\n' "${name}" "${reason}"
     mark "$(printf 'SKIP|%s|%s' "${name}" "${reason}")"
     UNCOVERED=1
@@ -189,6 +200,8 @@ if [[ "${UNCOVERED}" -ne 0 && "${STRICT}" -eq 1 ]]; then
 fi
 if [[ "${UNCOVERED}" -ne 0 ]]; then
     echo "结论: 已跑门禁全绿；未覆盖项见 SKIP（不算绿）"
+elif [[ -n "${NOTRUN}" ]]; then
+    echo "结论: 已跑门禁全绿；未跑:${NOTRUN}（--only 选择，不等于全绿）"
 else
     echo "结论: 六个 job 全部覆盖且全绿"
 fi

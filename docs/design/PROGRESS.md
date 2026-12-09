@@ -19,7 +19,7 @@
 | Phase 5 sing-box TUN 双活 | ✅ 已实现（核心） | `singbox-tun`（与 mihomo 的 `mihomo-tun` 同规则命名）、wiring 回填、挂备、自动切备、stop 撤数据面、Reality 节点链路 | 无 |
 | Phase 6 全应用能力清单 | ✅ 收口（六片；UI 片记 `pending-baseline`） | `manifest.rs` 唯一资源来源 + `validate()` 自检（含 `E_MANIFEST_CONFIG_FILE`）+ `GET /apps/manifests`；探针按清单采样；`api_ready` 收敛为唯一判据 `api_readable()`；端口/网卡/子网从清单取；规格展示的端口、应用名、出口判据（`provides_egress`）、配置文件名（`config_file`）与配置区能力冲突全由清单给出 | 清单尚未驱动 UI 渲染（前端仍按字段名判断）；UI 片缺定稿设计 HTML，按 DPP-1.0 记 `pending-baseline`，作为版本边界而非未完成项 |
 
-工程门禁：✅ `fmt` + workspace 级 `clippy --all-targets -D warnings` 已进 CI（PR #18）；✅ 单测进 CI（`rust-unit-tests`：apps 74 + webserver 93 / 1 ignored）；✅ C 代码 `clang-format-19 --dry-run --Werror`；✅ 本地 pre-commit（`.githooks/pre-commit`：同版本 clang-format 19.1.7 + `cargo fmt --check`，用 `git config core.hooksPath .githooks` 启用）；✅ 220 跑官方 CLI 产物（当前 `5343f678`，63,371,136 B）。
+工程门禁：✅ `fmt` + workspace 级 `clippy --all-targets -D warnings` 已进 CI（PR #18）；✅ 单测进 CI（`rust-unit-tests`：apps 74 + webserver 93 / 1 ignored）；✅ C 代码 `clang-format-19 --dry-run --Werror`；✅ 本地 pre-commit（`.githooks/pre-commit`：同版本 clang-format 19.1.7 + `cargo fmt --check`，用 `git config core.hooksPath .githooks` 启用，per-clone 生效、不设就没有门禁）；✅ 本地 pre-push（`.githooks/pre-push`：按本次推送的改动面挑 `scripts/ci_local.sh`——`.rs`/`Cargo.*` → check+clippy+fmt+两个单测，`landscape-ebpf/src/bpf/**` → cformat，`landscape-webui/**` → frontend；`PUSH_GATE=full` 跑全部 10 项，`PUSH_GATE=off` 绕过）；✅ 220 跑官方 CLI 产物（当前 `5343f678`，63,371,136 B）。
 
 本地对等门禁：`scripts/ci_local.sh` 把 `check.yml` 六个 job 的可跑部分收成一条命令（含此前只在 CI 跑的 feature-matrix clippy、SQLite-only 依赖校验、`config_cli_test.sh` e2e 与 pinned clang-format 19.1.7 的 C 格式检查）；仓库路径含空格时先搬到 `~/landscape-build` 再跑（DT-568）。2026-12-09 实测 deps 3s / check 97s / clippy 146s / clippy-matrix 355s / fmt 3s / apps **74** / webserver **93 +1 ignored** / e2e 134s / cformat 2s（150 文件）全绿；2026-12-09 13:38 起把 node 22 + pnpm 10.15.1 装进 WSL 用户目录（`~/opt/node/bin`，无 root），`frontend-format-check` 也进本地门禁，六个 job 全覆盖全绿（台账 DT-569 / WT-112）。
 
@@ -29,6 +29,7 @@
 
 | 日期 | 结论 | 证据指向 |
 |---|---|---|
+| 2026-12-09 | pre-push 门禁落地（`.githooks/pre-push`）：按推送改动面挑 `scripts/ci_local.sh` 的门禁，不再只靠"记得手动跑"。同时修两个自己的假绿——`--only` 子串匹配会让 `--only clippy` 顺带跑 `clippy-matrix`（改整名匹配）；只跑一部分时仍打印"六个 job 全部覆盖且全绿"（改为记录未跑项，结论写 `未跑: …（--only 选择，不等于全绿）`）。实测 `PUSH_GATE=full` 10 项全绿、`.rs` 区间快跑只跑 5 项且结论诚实；钩子在 Windows 上的三处坑（单参 `git diff` 比工作区导致"改动面为空"直接放行、`wsl bash -c` 收不了 `C:\` 路径、exec 位要 `update-index --chmod=+x`）记 WT-113 | `main@4abed632`+；台账 WT-113；`/c/temp` 实测日志 |
 | 2026-12-08 | Phase 3.5 维护接管八块收口：`fallback_drop` 真实断网、路由器自身地址 v4/v6 白名单、切备成功自动回切、窗口内重启不再改写 scope、`AutoFailback` 失败分支 + `last_reason`、出口页提示 | 台账 GW-40～47 |
 | 2026-12-08 | v6 豁免端到端：数据面 S0–S4 A/B + 真实 `upload` 窗口控制面（`allow_v6` 写 `fd00:0:0:1::1`、ALLOW/DROP 双向命中） | 台账 GW-47 / DP-99 / DP-100 / DT-476 |
 | 2026-12-08 | CI 升为 workspace 级 `clippy --all-targets`，修 3 处测试 lint，PR #18 → `main@55cc76d3` | 台账 DT-483 / WT-98 |
@@ -105,11 +106,11 @@
 
 ## 5. 最近流水（只留最近 5 条，更早的看 §2 与台账）
 
+- 2026-12-09 13:50 pre-push 门禁落地：`.githooks/pre-push` 按改动面挑 `ci_local.sh` 的门禁（`.rs`→check/clippy/fmt/两单测，C→cformat，webui→frontend），`PUSH_GATE=full` 跑全量、`off` 绕过；`--only` 改整名匹配（原先 `--only clippy` 会顺带跑 `clippy-matrix`），结论行新增"未跑项"不再对少跑的门禁报全绿；Windows 钩子三坑（单参 `git diff` 比工作区、`wslpath`、`update-index --chmod=+x`）记 WT-113；实测 full 10/10 全绿（frontend 15s）、`.rs` 快跑 5 项
 - 2026-12-09 13:38 本地门禁补齐 frontend：node 22（官方 tarball → `~/opt/node/bin`，无 sudo）+ pnpm 10.15.1（corepack 走不通，改 `npm i -g --prefix`，registry 用 npmmirror）；`ci_local.sh` 补 `$HOME/opt/node/bin` PATH 兜底（DT-569），`frontend` = `pnpm install --frozen-lockfile` + `format:check`，实测 16s 通过；全套复跑 deps 2s / check 2s / clippy 2s / clippy-matrix 2s / fmt 3s / apps 74 / webserver 93+1 / e2e 2s / cformat 1s / frontend 16s，结论「六个 job 全部覆盖且全绿」，SKIP 归零（台账 WT-112 / DT-569）
 - 2026-12-09 13:25 CI 根因定案 + 本地对等门禁：`gh workflow run … --repo yunyu697/landscape` 回 `422 Actions has been disabled for this repository`，Actions 页写明「fork 的 Actions 用量规模过大，需维护者重新启用」——此前「排队 / 平台抖动」的判断作废，`enabled:true` 不是能跑的证据（`PUT … -F enabled=true` 回 204 也无效）。落地 `scripts/ci_local.sh`（六 job 对等门禁，含 feature-matrix clippy、SQLite-only 依赖、config-cli e2e、pinned C 格式），路径含空格自动搬到 `~/landscape-build`：deps 3s / check 97s / clippy 146s / clippy-matrix 355s / fmt 3s / apps 74 / webserver 93+1 / e2e 134s / cformat 2s 全绿，frontend 缺 pnpm 记 SKIP；`check.yml` 加 `workflow_dispatch`，探针 workflow 已删（台账 DP-114 / DT-568）
 - 2026-12-09 13:05 Phase 1–6 收口 + `v0.29.3-phase6`：六阶段状态改「已实现/收口」，§3 只剩 v6 阻塞与 CI 平台异常两条真未决；220 备位以「演练占位、天生非候选」收口（`standby_egress=null` + 切换判据要求备位 `proxy_ready`）；打 tag 前重跑门禁（apps 74 / webserver 93 / 1 ignored、fmt+clippy 绿）与 220 全量验收（manifests `ok=true`、两接线健康、scope `normal`/`ver=226`、静态页 200、ERROR 0 条），annotated tag 里记了现役二进制 sha256（台账 DP-113）
 - 2026-12-09 12:45 Phase 6 第六片（无 UI）：`is_proxy_app()` 由 `matches!(Mihomo | SingBox)` 改读清单 `provides_egress`，catalog 的 `config_path` 由 `if id == Mihomo {…}` 改读新增的 `config_file`（`validate()` 配 `E_MANIFEST_CONFIG_FILE`），`spec.rs` 的应用名统一取 `display_name`；单测 `config_file_belongs_to_egress_apps`、`validator_catches_config_file_mismatch`、`app_names_come_from_the_manifest`（apps **74** / webserver 93 / 1 ignored，fmt+clippy 绿）；220 换装 `5343f678`（63,371,136 B），三应用名字、配置路径 basename、端口与 insight 逐项 AGREE（台账 DT-562）
-- 2026-12-09 11:05 Phase 6 第五片（无 UI）：`spec.rs` 的端口第五处抄写点（`proxy_spec(id, …, 7891)`）改读清单；`manifest::profile_conflicts` + `check_profile_capabilities` 让配置区按清单拒「没声明的能力」（`E_PROFILE_TUN_UNDECLARED` / `E_PROFILE_RULES_UNSUPPORTED`），preview 与 save 同判据回 `422`；单测 `probe_label_shows_the_manifest_port`、`profile_conflicts_follow_manifest_capabilities`（apps **71** / webserver 93 / 1 ignored，fmt+clippy 绿）；220 换装 `d3248bd0`（63,366,464 B），catalog 探针文案与清单端口 AGREE、两接线与 insight 逐项不变；顺带给进度页出渲染版 `PROGRESS.html`（台账 DT-553）
 
 
 

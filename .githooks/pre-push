@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+#
+# Local pre-push gate. CI 被平台整仓禁用期间（DP-114），push 是最后一道会被
+# 漏掉的门禁：pre-commit 只看格式，编译 / clippy / 单测 / 前端格式没人拦。
+#
+# 按本次推送的改动面挑门禁，全部在 WSL 里跑 scripts/ci_local.sh（与 CI 同一套命令）：
+#   *.rs / Cargo.*            → check, clippy, fmt, test-apps, test-webserver
+#   landscape-ebpf/src/bpf/** → cformat
+#   landscape-webui/**        → frontend
+# 快跑刻意不含 clippy-matrix 与 e2e（十几分钟，属 tag / 发版前的全量）。
+#
+# 用法：
+#   git config core.hooksPath .githooks      # 每个 clone 一次
+#   PUSH_GATE=full git push                  # 跑全量（含 clippy-matrix / e2e）
+#   PUSH_GATE=off  git push                  # 本次不跑（紧急绕过，慎用）
+#   SKIP_HOOKS=1   git push                  # 与 pre-commit 一致的忽略开关
+set -uo pipefail
+
+[[ "${SKIP_HOOKS:-0}" == "1" ]] && exit 0
+[[ "${PUSH_GATE:-fast}" == "off" ]] && { echo "pre-push: PUSH_GATE=off，跳过门禁"; exit 0; }
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "${ROOT}" || exit 1
+
+REMOTE="${1:-origin}"
+ZERO="0000000000000000000000000000000000000000"
+
+BASE=""
+TIP=""
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [[ "${local_sha}" == "${ZERO}" ]] && continue
+    [[ "${remote_ref}" == "refs/heads/"* || "${remote_ref}" == "refs/tags/"* ]] || continue
+    TIP="${local_sha}"
+    if [[ "${remote_sha}" != "${ZERO}" ]]; then
+        BASE="${remote_sha}"
+    else
+        BASE="$(git merge-base "${local_sha}" "${REMOTE}/main" 2>/dev/null || true)"
+    fi
+done
+
+[[ -z "${TIP}" ]] && { echo "pre-push: 本次没有需要检查的分支/标签更新"; exit 0; }
+
+# 新分支（remote_sha 全 0）时 merge-base 可能拿不到，退化成「只看本次推送的最后一个提交」，
+# 不做 `git diff <sha>` 单参形式——那会跟工作区比，漏掉提交里的改动。
+CHANGED=""
+if [[ -n "${BASE}" ]]; then
+    CHANGED="$(git diff --name-only "${BASE}..${TIP}" 2>/dev/null)"
+fi
+[[ -z "${CHANGED}" ]] && CHANGED="$(git diff-tree --no-commit-id --name-only -r "${TIP}" 2>/dev/null)"
+
+if [[ -z "${CHANGED}" ]]; then
+    echo "pre-push: 改动面为空，跳过门禁"
+    exit 0
+fi
+
+GATES=()
+NEED_WSL=0
+while IFS= read -r f; do
+    case "${f}" in
+        landscape-ebpf/src/bpf/*)
+            [[ "${f}" == *vmlinux.h ]] && continue
+            [[ " ${GATES[*]} " == *" cformat "* ]] || GATES+=(cformat)
+            NEED_WSL=1
+            ;;
+        *.rs|Cargo.toml|Cargo.lock|rust-toolchain*|**/build.rs)
+            for g in check clippy fmt test-apps test-webserver; do
+                [[ " ${GATES[*]} " == *" ${g} "* ]] || GATES+=("${g}")
+            done
+            NEED_WSL=1
+            ;;
+        landscape-webui/*)
+            [[ " ${GATES[*]} " == *" frontend "* ]] || GATES+=(frontend)
+            NEED_WSL=1
+            ;;
+    esac
+done <<< "${CHANGED}"
+
+if [[ "${PUSH_GATE:-fast}" == "full" ]]; then
+    GATES=(deps check clippy clippy-matrix fmt test-apps test-webserver e2e cformat frontend)
+    echo "pre-push: PUSH_GATE=full，跑全部 10 项（clippy-matrix / e2e 很慢）"
+fi
+
+if [[ ${#GATES[@]} -eq 0 ]]; then
+    echo "pre-push: 改动只在文档/脚本，未触发门禁（仍建议 bash scripts/ci_local.sh）"
+    exit 0
+fi
+
+if [[ "${PUSH_GATE:-fast}" == "fast" ]]; then
+    echo "pre-push: 本次改动触发 $(IFS=,; echo "${GATES[*]}")（不含 clippy-matrix / e2e，发版前请跑全量）"
+fi
+
+if ! command -v wsl >/dev/null 2>&1; then
+    echo "pre-push: ✗ 找不到 wsl，无法跑门禁（PUSH_GATE=off 可绕过）" >&2
+    exit 1
+fi
+
+WSLROOT="$(wsl wslpath -a "${ROOT}" 2>/dev/null)"
+if [[ -z "${WSLROOT}" ]]; then
+    echo "pre-push: ✗ wslpath 转换仓库路径失败" >&2
+    exit 1
+fi
+
+ONLY="$(IFS=,; echo "${GATES[*]}")"
+if wsl bash -lc "cd '${WSLROOT}' && bash scripts/ci_local.sh --only '${ONLY}'"; then
+    echo "pre-push: ✓ 门禁通过（$(echo "${ONLY}" | tr ',' ' ')）"
+    exit 0
+fi
+
+echo "" >&2
+echo "pre-push: ✗ 门禁未通过，已中止 push。修完再推，或 PUSH_GATE=off / SKIP_HOOKS=1 显式绕过。" >&2
+exit 1
