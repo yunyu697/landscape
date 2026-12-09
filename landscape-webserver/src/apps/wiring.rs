@@ -1508,6 +1508,29 @@ fn probe_json(p: HealthProbe) -> Value {
     })
 }
 
+/// 清单声明了哪些能力，就只采哪些信号（Phase 6 第二片）。
+///
+/// 为什么不能一律采：给没有控制器的应用连 9095、给没有 DNS 的应用连 1053，
+/// 结果永远是 false，界面上就变成一堆「异常」，而这类应用（Tailscale）本来
+/// 就没有这些入口。这里按 `AppManifest` 的 `tun`/`dns`/`controller`/
+/// `provides_egress` 收口，`false` 的语义是「不适用」，不是「检查失败」。
+fn apply_manifest_capabilities(
+    m: &landscape_apps::manifest::AppManifest,
+    raw: HealthProbe,
+) -> HealthProbe {
+    HealthProbe {
+        process_alive: raw.process_alive,
+        mixed_port_ok: m.provides_egress && raw.mixed_port_ok,
+        controller_ok: m.controller && raw.controller_ok,
+        tun_present: m.tun && raw.tun_present,
+        ifindex: if m.tun { raw.ifindex } else { None },
+        dns_port_ok: m.dns && raw.dns_port_ok,
+        proxy_ready: m.provides_egress && raw.proxy_ready,
+        api_ready: m.controller && raw.api_ready,
+        checked_at: raw.checked_at,
+    }
+}
+
 /// 端口能不能连：只判 TCP 可达，不判对方是不是真能干活（那是 proxy/api 的事）。
 async fn port_open(port: i32) -> bool {
     if !(1..=65535).contains(&port) {
@@ -1533,26 +1556,41 @@ async fn refresh_wiring_health() -> Result<(), String> {
         let status = runtime::status(app).await;
         let running = status["active"].as_bool().unwrap_or(false);
         let listening = status["listening"].as_bool().unwrap_or(false);
-        let iface = match get_iface_by_name(&w.iface_name).await {
-            Some(iface) => Some(iface),
-            None => match legacy_app_tun_iface(&w.app_id) {
-                Some(legacy) => get_iface_by_name(legacy).await,
-                None => None,
-            },
+        // 清单是能力与资源的唯一来源：没声明的能力连都不连，别把「没有这个
+        // 入口」记成「入口挂了」。
+        let m = landscape_apps::manifest::manifest(app);
+        let iface = if m.tun {
+            match get_iface_by_name(&w.iface_name).await {
+                Some(iface) => Some(iface),
+                None => match legacy_app_tun_iface(&w.app_id) {
+                    Some(legacy) => get_iface_by_name(legacy).await,
+                    None => None,
+                },
+            }
+        } else {
+            None
         };
-        let mixed_port_ok = listening || port_open(w.mixed_port).await;
-        let controller_ok = running && port_open(w.controller_port).await;
+        let mixed_port_ok = m.provides_egress && (listening || port_open(w.mixed_port).await);
+        let controller_ok = m.controller && running && port_open(w.controller_port).await;
         // 控制器只监听回环且要密钥；`ctrl_get` 现读生效配置里的 secret，
         // 配置重生成换了密钥也不会误报 401。顺便把节点数取出来给 proxy_ready 兜底。
-        let proxies = crate::apps::insight::ctrl_get(app, "/proxies").await;
-        let egress_nodes =
-            proxies.as_ref().map(crate::apps::insight::egress_node_count).unwrap_or(0);
+        let proxies = if m.controller {
+            crate::apps::insight::ctrl_get(app, "/proxies").await
+        } else {
+            Err("manifest: app 没有控制器".to_string())
+        };
+        let egress_nodes = if m.provides_egress {
+            proxies.as_ref().map(crate::apps::insight::egress_node_count).unwrap_or(0)
+        } else {
+            0
+        };
         let api_ready = controller_ok && proxies.is_ok();
-        let dns_port_ok = port_open(w.dns_port).await;
+        let dns_port_ok = m.dns && port_open(w.dns_port).await;
         // 真走一次 CONNECT：端口开但节点全挂时必须落 false，否则切备目标是个黑洞。
-        let connect_ok = running && mixed_port_ok && mixed_proxy_ready(w.mixed_port).await;
+        let connect_ok =
+            m.provides_egress && running && mixed_port_ok && mixed_proxy_ready(w.mixed_port).await;
         let proxy_ready = proxy_ready_decision(running, mixed_port_ok, connect_ok, egress_nodes);
-        let probe = HealthProbe {
+        let raw = HealthProbe {
             process_alive: running,
             mixed_port_ok,
             controller_ok,
@@ -1563,6 +1601,7 @@ async fn refresh_wiring_health() -> Result<(), String> {
             api_ready,
             checked_at: now,
         };
+        let probe = apply_manifest_capabilities(m, raw);
         let active = WiringActive {
             wiring_id: sea_orm::Set(w.wiring_id.clone()),
             health_json: sea_orm::Set(probe_json(probe)),
@@ -5466,6 +5505,32 @@ mod tests {
             api_ready: true,
             checked_at: 1_795_000_000,
         }
+    }
+
+    #[test]
+    fn probe_only_collects_signals_the_manifest_declares() {
+        let raw = probe_fixture();
+        let mihomo = apply_manifest_capabilities(
+            landscape_apps::manifest::manifest(landscape_apps::AppId::Mihomo),
+            raw,
+        );
+        assert!(mihomo.process_alive && mihomo.tun_present);
+        assert!(mihomo.mixed_port_ok && mihomo.controller_ok && mihomo.dns_port_ok);
+        assert!(mihomo.proxy_ready && mihomo.api_ready);
+        assert_eq!(mihomo.ifindex, Some(186));
+
+        // Tailscale 没有 TUN / 控制器 / DNS / 出口：未声明的能力必须落 false，
+        // 这是「不适用」，不是「入口挂了」。否则界面上全是假异常。
+        let ts = apply_manifest_capabilities(
+            landscape_apps::manifest::manifest(landscape_apps::AppId::Tailscale),
+            raw,
+        );
+        assert!(ts.process_alive);
+        assert!(!ts.mixed_port_ok && !ts.controller_ok && !ts.proxy_ready && !ts.api_ready);
+        assert!(!ts.dns_port_ok);
+        assert!(!ts.tun_present);
+        assert_eq!(ts.ifindex, None);
+        assert_eq!(ts.checked_at, raw.checked_at);
     }
 
     #[test]
