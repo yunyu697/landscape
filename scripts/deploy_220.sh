@@ -71,9 +71,17 @@ else
         echo "[ci] 拒绝部署：章上只跑了 ${STAMP_GATES:-?} 项门禁，不是全量 11 项" >&2; exit 1
     fi
     if [[ "${STAMP_SHA}" != "${GIT_SHA}"* ]]; then
-        echo "[ci] 拒绝部署：章对应提交 ${STAMP_SHA:0:9}、期望 ${GIT_SHA}——门禁过的不是这份代码" >&2
-        echo "     先重跑 bash scripts/ci_local.sh --strict，或改成正确的 --git" >&2
-        exit 1
+        # 章可以是较早提交：只要之后只动过文档/纯文本（与 CI 的 paths-ignore 同口径），代码面就没变。
+        # 否则每次文档提交都会让章失效，逼着为一份没变的代码重跑十分钟门禁。
+        AFTER_DOCS="$(git -C "${ROOT}" diff --name-only "${STAMP_SHA:0:9}..${GIT_SHA}" 2>/dev/null || true)"
+        if [[ -n "${AFTER_DOCS}" ]] && ! printf '%s\n' "${AFTER_DOCS}" | grep -qvE '^(docs/|.*\.md$)'; then
+            echo "[ci] 章对应 ${STAMP_SHA:0:9}，之后仅文档变更（$(printf '%s\n' "${AFTER_DOCS}" | wc -l) 个文件），代码面相同，接受"
+        else
+            echo "[ci] 拒绝部署：章对应提交 ${STAMP_SHA:0:9}、期望 ${GIT_SHA}——门禁过的不是这份代码" >&2
+            printf '     %s\n' ${AFTER_DOCS:+"${AFTER_DOCS}"} >&2
+            echo "     先重跑 bash scripts/ci_local.sh --strict，或改成正确的 --git" >&2
+            exit 1
+        fi
     fi
     echo "[ci] 门禁章 OK：sha=${STAMP_SHA:0:9} gates=${STAMP_GATES} time=${STAMP_TIME}"
     CI_LINE="ci=pass sha=${STAMP_SHA:0:9} gates=${STAMP_GATES} time=${STAMP_TIME}"

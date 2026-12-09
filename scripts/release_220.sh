@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# 220 发布入口：一条命令做完「门禁章 → release 构建 → 部署」。
+#
+# 为什么要有这层：构建和部署是两条独立脚本，中间靠人记着"先跑门禁、再跑构建、
+# 构建要 release profile、产物路径是 output/landscape-webserver-x86_64"。任何一步
+# 靠人记，就会出现"门禁过了但上机的是另一份"。这里把三步串成一条，任一步失败即停。
+#
+# 关键约束（踩过的坑，别改）：
+#   * libbpf-sys 的 build.rs 会调 make，仓库路径带空格（"Tyler Zhang"）必炸，
+#     所以 release 构建只能在无空格副本 $CI_LOCAL_TREE（默认 ~/landscape-build）里做；
+#   * 该副本没有 .git，提交号必须显式注入 LANDSCAPE_GIT_SHA，否则 /api/version 报 unknown；
+#   * 门禁章与原仓库 HEAD 绑定，构建也用同一个 HEAD 提交号，两边才对得上。
+#
+# 用法（在 WSL 里跑）：
+#   bash scripts/release_220.sh                      # 门禁 + release 构建 + 部署
+#   bash scripts/release_220.sh --skip-ci            # 跳过门禁（会留痕，慎用）
+#   bash scripts/release_220.sh --skip-build --bin <已有二进制>   # 只部署
+#   bash scripts/release_220.sh --dry-run            # 只打印计划（透传给 deploy）
+#   其余参数原样透传给 scripts/deploy_220.sh（--host / --password / --web / --check-only …）
+set -uo pipefail
+
+# 非交互 wsl/bash 不读 .bashrc，cargo/pnpm 都得自己补进 PATH（门禁脚本里也这么做）。
+export PATH="${HOME}/.cargo/bin:${HOME}/opt/node/bin:${PATH}"
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TREE="${CI_LOCAL_TREE:-$HOME/landscape-build}"
+# 日志写进仓库 target/ 而不是 /tmp：WSL 自行重启会把 /tmp 清空（DT-597），结论必须随仓库存活。
+LOG="${ROOT}/target/release-220.log"
+GATE_LOG="${ROOT}/target/release-220-gate.log"
+mkdir -p "${ROOT}/target"
+log_step() { printf '[%s] %s\n' "$(date -u +%H:%M:%SZ)" "$*" >> "${LOG}"; }
+HEAD_SHA="$(git -C "${ROOT}" rev-parse --short=9 HEAD 2>/dev/null || echo unknown)"
+SKIP_CI=0
+SKIP_BUILD=0
+BIN=""
+PASSTHRU=()
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --skip-ci) SKIP_CI=1; shift ;;
+        --skip-build) SKIP_BUILD=1; shift ;;
+        --bin) BIN="${2:-}"; shift 2 ;;
+        -h|--help) sed -n '/^#!/d; /^#/p' "$0"; exit 0 ;;
+        *) PASSTHRU+=("$1"); shift ;;
+    esac
+done
+
+echo "[release] 仓库 ${ROOT}"
+echo "[release] 提交 ${HEAD_SHA}；构建副本 ${TREE}"
+log_step "start repo=${ROOT} head=${HEAD_SHA} tree=${TREE} skip_ci=${SKIP_CI} skip_build=${SKIP_BUILD}"
+
+# ---------- 1/3 门禁章 ----------
+if [[ "${SKIP_CI}" -eq 1 ]]; then
+    echo "[1/3] 跳过门禁（--skip-ci，部署日志会记 ci=skipped）"
+    # 副本没有 .git，跳门禁时仍要保证副本源码 == 当前工作区，否则构建的可能是旧代码。
+    echo "[1/3] 同步源码到副本（不跑门禁）"
+    ( cd "${ROOT}" && tar -cf - --exclude=target --exclude=.git --exclude=node_modules --exclude=dist --exclude=.cache . ) \
+        | ( cd "${TREE}" && tar -xf - ) || { echo "[release] 同步失败" >&2; exit 1; }
+else
+    echo "[1/3] 本地对等门禁（11 项，全量全绿才盖章）"
+    bash "${ROOT}/scripts/ci_local.sh" --strict >"${GATE_LOG}" 2>&1
+    rc=$?
+    tail -3 "${GATE_LOG}"
+    [[ ${rc} -eq 0 ]] || { echo "[release] 门禁未通过，停止（日志 ${GATE_LOG}）" >&2; log_step "gate FAIL rc=${rc}"; exit 1; }
+    STAMP="${ROOT}/target/ci-local-stamp"
+    [[ -f "${STAMP}" ]] || { echo "[release] 没有生成门禁章" >&2; exit 1; }
+    STAMP_SHA="$(sed -n 's/^sha=//p' "${STAMP}")"
+    [[ "${STAMP_SHA}" == "${HEAD_SHA}"* ]] || { echo "[release] 章上提交 ${STAMP_SHA:0:9} 与 HEAD ${HEAD_SHA} 不一致" >&2; log_step "stamp_mismatch stamp=${STAMP_SHA:0:9}"; exit 1; }
+    log_step "gate PASS sha=${STAMP_SHA:0:9}"
+fi
+
+# ---------- 2/3 release 构建 ----------
+if [[ ${SKIP_BUILD} -eq 1 && -n "${BIN}" ]]; then
+    echo "[2/3] 跳过构建，用给定二进制 ${BIN}"
+elif [[ ${SKIP_BUILD} -eq 1 ]]; then
+    echo "[2/3] --skip-build 但没给 --bin，拒绝继续" >&2; exit 2
+else
+    [[ -d "${TREE}" ]] || { echo "[release] 构建副本不存在：${TREE}（先跑一次 scripts/ci_local.sh）" >&2; exit 1; }
+    echo "[2/3] cargo build --profile release（副本内，源码已同步到 ${HEAD_SHA}）"
+    log_step "build start profile=release sha=${HEAD_SHA}"
+    ( cd "${TREE}" \
+      && export SCRIPT_DIR="${TREE}" TARGET=x86_64 TARGET_ARCH=x86_64-unknown-linux-gnu \
+         BUILD_PROFILE=release LANDSCAPE_GIT_SHA="${HEAD_SHA}" \
+      && bash scripts/build_server.sh ) || { echo "[release] 构建失败" >&2; log_step "build FAIL"; exit 1; }
+    BIN="${TREE}/output/landscape-webserver-x86_64"
+    log_step "build ok bin=${BIN}"
+fi
+
+[[ -f "${BIN}" ]] || { echo "[release] 产物不存在：${BIN}" >&2; log_step "bin_missing ${BIN}"; exit 1; }
+echo "[2/3] 产物 ${BIN}"
+ls -l "${BIN}"
+sha256sum "${BIN}"
+log_step "bin $(ls -l "${BIN}" | awk '{print $5}') bytes sha=$(sha256sum "${BIN}" | awk '{print $1}')"
+
+# ---------- 3/3 部署 ----------
+echo "[3/3] 委托 scripts/deploy_220.sh（门禁章 → 上传 → 备份 → 重启 → 复核）"
+bash "${ROOT}/scripts/deploy_220.sh" --bin "${BIN}" --git "${HEAD_SHA}" "${PASSTHRU[@]+"${PASSTHRU[@]}"}"
+rc=$?
+echo "[release] 部署返回码 ${rc}"
+log_step "deploy rc=${rc}"
+exit ${rc}
