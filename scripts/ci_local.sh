@@ -15,13 +15,14 @@
 #   bash scripts/ci_local.sh --changed       # 只跑 origin/main..HEAD 改动面相关的门禁
 #   bash scripts/ci_local.sh --changed <ref> # 相对指定 ref（自动取 merge-base）
 #   bash scripts/ci_local.sh --range A..B    # 显式区间（pre-push 钩子用它）
+#   bash scripts/ci_local.sh --changed --plan # 只打印改动面会选哪些门禁，不执行
 #   bash scripts/ci_local.sh --strict        # 未覆盖（SKIP）或未跑（少跑）都算失败
 #
 # 对照 check.yml 的六个 job：
 #   rust-check            → deps / check / clippy / clippy-matrix
 #   rust-format-check     → fmt
 #   rust-unit-tests       → test-apps / test-webserver
-#   config-cli-e2e        → e2e
+#   config-cli-e2e        → test-core / e2e  （该 job 先跑 common、database 的 lib 测试）
 #   c-format-check        → cformat   （自带 pinned clang-format，无需系统安装）
 #   frontend-format-check → frontend  （pnpm 装在 ~/opt/node/bin 时会自动补 PATH，缺则 SKIP）
 set -uo pipefail
@@ -34,10 +35,12 @@ STRICT=0
 NOSYNC=0
 RANGE=""
 CHREF=""
+PLAN=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --only) ONLY="${2:-}"; shift 2 ;;
         --strict) STRICT=1; shift ;;
+        --plan) PLAN=1; shift ;;
         --no-sync) NOSYNC=1; shift ;;
         --range) RANGE="${2:-}"; shift 2 ;;
         --changed)
@@ -67,7 +70,7 @@ gates_for_range() {
             landscape-webui/*) want_fe=1 ;;
         esac
     done < <(git diff --name-only "${range}" 2>/dev/null)
-    if [[ "${want_rust}" -eq 1 ]]; then out="check,clippy,fmt,test-apps,test-webserver"; fi
+    if [[ "${want_rust}" -eq 1 ]]; then out="check,clippy,fmt,test-core,test-apps,test-webserver"; fi
     if [[ "${want_c}" -eq 1 ]]; then out="${out:+${out},}cformat"; fi
     if [[ "${want_fe}" -eq 1 ]]; then out="${out:+${out},}frontend"; fi
     printf '%s' "${out}"
@@ -84,6 +87,7 @@ if [[ -n "${RANGE}" || -n "${CHREF}" ]]; then
         exit 0
     fi
     echo "改动面 ${RANGE} → 门禁: ${SEL}"
+    if [[ "${PLAN}" -eq 1 ]]; then exit 0; fi
     ONLY="${SEL}"
 fi
 
@@ -196,6 +200,12 @@ clippy_matrix() {
 test_apps() { cargo test --locked -p landscape-apps --lib; }
 test_webserver() { cargo test --locked -p landscape-webserver; }
 # ---------- config-cli-e2e ----------
+# CI 这个 job 先跑 landscape-common 与 landscape-database 的 lib 测试，再跑 CLI 端到端。
+# 前半段原来在本地没有对等门禁（只有 test-apps / test-webserver 两支），交叉验证时补上。
+test_core() {
+    cargo test --locked -p landscape-common --lib && \
+    cargo test --locked -p landscape-database --lib
+}
 e2e() {
     cargo build --locked -p landscape-webserver && \
     bash scripts/config_cli_test.sh target/debug/landscape-webserver
@@ -214,11 +224,12 @@ if command -v cargo >/dev/null 2>&1; then
     run_gate clippy      cargo clippy --locked --workspace --all-targets --features metric-persistent -- -D warnings
     run_gate clippy-matrix clippy_matrix
     run_gate fmt         cargo fmt -- --check
+    run_gate test-core   test_core
     run_gate test-apps   test_apps
     run_gate test-webserver test_webserver
     run_gate e2e         e2e
 else
-    for name in deps check clippy clippy-matrix fmt test-apps test-webserver e2e; do
+    for name in deps check clippy clippy-matrix fmt test-core test-apps test-webserver e2e; do
         skip_gate "${name}" "没有 cargo（.cargo/env 未加载）"
     done
 fi
