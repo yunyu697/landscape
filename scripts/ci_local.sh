@@ -19,7 +19,7 @@
 #   rust-unit-tests       → test-apps / test-webserver
 #   config-cli-e2e        → e2e
 #   c-format-check        → cformat   （自带 pinned clang-format，无需系统安装）
-#   frontend-format-check → frontend  （需要 pnpm，缺则 SKIP）
+#   frontend-format-check → frontend  （pnpm 装在 ~/opt/node/bin 时会自动补 PATH，缺则 SKIP）
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -137,6 +137,13 @@ e2e() {
     cargo build --locked -p landscape-webserver && \
     bash scripts/config_cli_test.sh target/debug/landscape-webserver
 }
+# ---------- frontend-format-check ----------
+# CI 是两步：先 pnpm install --frozen-lockfile，再按 workspace 过滤跑 format:check。
+# 这里合成一个门禁，冷树也能一次跑过；warm 时 install 只做锁文件校验，几秒。
+frontend() {
+    pnpm install --frozen-lockfile && \
+    pnpm --filter landscape-webui run format:check
+}
 
 if command -v cargo >/dev/null 2>&1; then
     run_gate deps        deps_sqlite
@@ -155,10 +162,16 @@ fi
 
 run_gate cformat bash scripts/check_c_format.sh
 
+# node/pnpm 装在用户目录时要手动补 PATH：`wsl bash -c` 不走 .bashrc，
+# 否则「明明装了 pnpm」仍会落到 SKIP（DT-569）。
+if ! command -v node >/dev/null 2>&1 && [[ -x "${HOME}/opt/node/bin/node" ]]; then
+    export PATH="${HOME}/opt/node/bin:${PATH}"
+fi
+
 if command -v pnpm >/dev/null 2>&1; then
-    run_gate frontend pnpm --filter landscape-webui run format:check
+    run_gate frontend frontend
 else
-    skip_gate frontend "没有 pnpm / node（本机只跑 Rust 与 eBPF C 门禁）"
+    skip_gate frontend "没有 pnpm / node（${HOME}/opt/node/bin 也没装）"
 fi
 
 echo
