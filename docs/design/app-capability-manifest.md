@@ -288,3 +288,26 @@ mihomo / sing-box 恰好都有这些入口，所以看不出问题；接 Tailsca
 
 验收口径：mihomo / sing-box 两条接线行的 `health_json` 与换装前**逐键相同**（两应用四项能力全开，
 门控不改变其取值）；Tailscale 无接线行，故 220 上行为等价。清单再扩应用时，探针无需再加 `match app_id`。
+
+## 9. 清单成为端口与网卡的唯一来源（v1.7，Phase 6 第四片）
+
+问题：`wiring.rs` 曾为两个出口各抄一份 `7891/9095/1053`、`7892/9096/1054` 与两个子网；
+`insight.rs::ctrl_addr` 写死 `127.0.0.1:9095`；`kernel.rs::controller_port` 又 `match` 返回
+`9095/9096`。清单里本来就有这些值，于是改端口要改四处，漏一处就出现「面板连 9095、内核听 9096」
+的静默误判——面板把它读成「内核挂了」，而不是「我自己连错口了」（DT-536）。
+
+做法：
+
+- `wiring.rs`：删掉六份端口常量与两份子网常量，改由 `manifest_ports(id)`（读 `mixed_port` /
+  `controller_port` / `dns_port`）与 `manifest_subnet(id)`（读 `subnet`）提供；
+  `mihomo_desc()` / `singbox_desc()` 内部取值，字段形状不变。
+- `insight.rs`：`ctrl_addr(id)` 取 `manifest::manifest(id).controller_port`，不再 `match`。
+- `kernel.rs`：`controller_port(id)` 直接返回清单值（与 `impact::endpoints` 同源）。
+- 缺项兜底：清单 `validate()` 已强制透明出口必须声明 `tun` / `iface_name` / `subnet` 与三个端口，
+  所以运行时用 `unwrap_or(0)` / `unwrap_or("")` 把「清单写错」变成显式失败（端口 0 必探不通），
+  而不是让路由器进程为一个常量 panic。
+- 单测 `wiring_descriptors_come_from_manifest`：两条接线的端口/子网/网卡逐字等于清单，且三项端口 > 0。
+
+验收口径：220 上 `GET /app-wirings` 的 `subnet/mixed_port/controller_port/dns_port` 与换装前完全相同
+（7891/9095/1053、7892/9096/1054、两个 `198.x` 子网），`insight.api_ready` 两应用仍为 true——
+说明控制器地址确实来自清单且指向同一个口。
