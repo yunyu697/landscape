@@ -217,11 +217,25 @@ impl IpRouteService {
         let routes = self.ipv6_lan_ifaces.read().await;
         let mut result = Vec::new();
         let mut seen = std::collections::HashSet::new();
+        // A host `/128` key describes the router's own address, not the block
+        // the clients on that link come from. Widen it to the prefix the
+        // kernel actually assigned to that address (`ip -6 addr` shows the
+        // static WAN v6 as `::220/64`), otherwise every real client CIDR is
+        // refused as "outside LAN" and v6 slicing is untestable on a host that
+        // only has path A configured.
+        let iface_prefixes = kernel_ipv6_prefix_lengths();
 
         for key in routes.keys() {
-            let prefix = key.prefix_len;
+            let mut prefix = key.prefix_len;
             if prefix > 128 {
                 continue;
+            }
+            if prefix == 128
+                && let Some(kernel_len) = iface_prefixes.get(&u128::from(key.subnet)).copied()
+                && kernel_len > 0
+                && kernel_len < 128
+            {
+                prefix = kernel_len;
             }
             let mask = if prefix == 0 { 0u128 } else { u128::MAX << (128 - prefix) };
             let network = Ipv6Addr::from(u128::from(key.subnet) & mask);
@@ -344,5 +358,51 @@ impl IpRouteService {
             let lock = self.ipv6_lan_ifaces.read().await;
             tracing::info!("ipv6 lan ifaces: {:?}", lock)
         }
+    }
+}
+
+/// Address → prefix length as assigned by the kernel, read from
+/// `/proc/net/if_inet6` (one line: `addr plen scope flags ifindex iface`, addr
+/// in network byte order hex). A `/128` route key only tells the router's own
+/// host address; this is the only place that knows the block behind it.
+fn kernel_ipv6_prefix_lengths() -> std::collections::HashMap<u128, u8> {
+    match std::fs::read_to_string("/proc/net/if_inet6") {
+        Ok(text) => parse_if_inet6(&text),
+        Err(_) => std::collections::HashMap::new(),
+    }
+}
+
+fn parse_if_inet6(text: &str) -> std::collections::HashMap<u128, u8> {
+    let mut map = std::collections::HashMap::new();
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(addr), Some(plen)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        if addr.len() != 32 {
+            continue;
+        }
+        let (Ok(parsed), Ok(plen)) = (u128::from_str_radix(addr, 16), plen.parse::<u8>()) else {
+            continue;
+        };
+        map.insert(parsed, plen);
+    }
+    map
+}
+
+#[cfg(test)]
+mod kernel_iface_prefix_tests {
+    use super::parse_if_inet6;
+
+    #[test]
+    fn host_keys_can_be_widened_to_the_kernel_prefix() {
+        // 2408:8256:1475:5ee4::220/64 as the kernel prints it, plus a /128 host.
+        let text = "2408825614755ee4000000000000000220 40 00 00 02 656e733138\n\
+                   00000000000000000000000000000001 80 00 00 01 6c6f\n";
+        let map = parse_if_inet6(text);
+        let widened = map.get(&0x2408_8256_1475_5ee4_0000_0000_0000_0220u128).copied();
+        assert_eq!(widened, Some(64), "static WAN v6 host is widened to its /64");
+        assert_eq!(map.get(&1u128).copied(), Some(128));
+        assert!(parse_if_inet6("garbage\n").is_empty());
     }
 }
