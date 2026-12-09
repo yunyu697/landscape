@@ -194,7 +194,7 @@ GitHub Actions 曾对本 fork 整仓禁用（判据见 §10 变更记录、台�
 
 - 一条命令：`bash scripts/release_220.sh [--dry-run] [--skip-ci] [--skip-build --bin <已有二进制>]` = 门禁章 → release 构建 → 部署。构建在无空格副本 `${CI_LOCAL_TREE:-$HOME/landscape-build}` 内跑（`LIBBPF` 的 `build.rs` 调 `make`，仓库路径含空格必炸），构建与部署都用同一个 `HEAD` 提交号，章 sha 对不上 HEAD 就停。
 - 单段入口：`bash scripts/deploy_220.sh --bin <landscape-webserver> [--web <dist>]`。顺序是门禁章 → scp → 备份旧二进制（`bak-deploy-<sha>-<时间>`）→ `systemctl restart landscape` → 核对远端 sha256 与 `/api/version`，任一步失败自动回滚并退出。
-- 门禁章：只有 `bash scripts/ci_local.sh --strict` 全量 11 项全绿才会写 `target/ci-local-stamp`（`result/sha/gates/time`）。部署脚本要求 `sha` 以 `--git`（默认当前 HEAD）开头、`gates=11`、`result=pass`，否则直接拒绝上传——这就是"改了没跑门禁不许上机"那道机械关卡。
+- 门禁章：只有 `bash scripts/ci_local.sh --strict` 全量 11 项全绿才会写 `target/ci-local-stamp`（`result/sha/gates/time`）。部署脚本要求 `sha` 以 `--git`（默认当前 HEAD）开头、`gates=11`、`result=pass`，否则直接拒绝上传——这就是"改了没跑门禁不许上机"那道机械关卡。章的有效范围按代码面算：章之后若只提交过 `docs/**` 或 `*.md`（与 CI `paths-ignore` 同口径），仍算有效并打印"之后仅文档变更"；只要有代码/脚本改动就必须重跑门禁。
 - 只读前置：`--check-only` 不写远端，只验 sshpass 通道、现役二进制 sha256、服务状态与 `/api/version`；`--dry-run` 打计划不执行；`--skip-ci` 显式跳过门禁章（写进日志，正常不要用）。
 - 构建注入：`build_env.sh` 会把 `git rev-parse --short=9 HEAD` 存成 `LANDSCAPE_GIT_SHA`，二进制 `/api/version.git` 才不是 `unknown`；显式给定该变量时不被覆盖。
 - 日志：`release_220.sh` 每段结论即时追加到 `target/release-220.log`（门禁明细在 `target/release-220-gate.log`）。非交互 `wsl bash` 不读 `.bashrc`，脚本自己把 `~/.cargo/bin`、`~/opt/node/bin` 补进 PATH；WSL 会自行重启并清空 `/tmp`，所以不要指望 `/tmp` 里的日志还能读（DT-597）。
