@@ -30,6 +30,11 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
 
+# 盖章用：搬去无空格副本前先记住原仓库路径与提交号（副本里没有 .git，事后算不出来）。
+ORIG_ROOT="${CI_LOCAL_ORIG_ROOT:-${ROOT}}"
+ORIG_SHA="${CI_LOCAL_ORIG_SHA:-$(git -C "${ROOT}" rev-parse HEAD 2>/dev/null || echo unknown)}"
+export CI_LOCAL_ORIG_ROOT="${ORIG_ROOT}" CI_LOCAL_ORIG_SHA="${ORIG_SHA}"
+
 ONLY=""
 STRICT=0
 NOSYNC=0
@@ -263,6 +268,16 @@ echo "---- 汇总 ----"
 echo "${SUMMARY}"
 echo "日志: ${LOG}"
 
+# 全量全绿才盖章：deploy_remote.py 只认这枚章，用来挡住「改了没跑门禁就上机」。
+# 章落在原仓库的 target/ 下（副本跑完也要写回原仓库），内容是 sha + 门禁数 + 时间。
+stamp_pass() {
+    local dir="${ORIG_ROOT}/target"
+    mkdir -p "${dir}" || return 0
+    printf 'result=pass\nsha=%s\ngates=11\ntime=%s\n' \
+        "${ORIG_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${dir}/ci-local-stamp"
+    echo "盖章: ${dir}/ci-local-stamp（sha=${ORIG_SHA:0:9}, 11 项全绿）"
+}
+
 if [[ "${FAILED}" -ne 0 ]]; then
     echo "结论: 有门禁失败"
     exit 1
@@ -277,4 +292,5 @@ elif [[ -n "${NOTRUN}" ]]; then
     echo "结论: 已跑门禁全绿；未跑:${NOTRUN}（按改动面/--only 少跑，不等于全绿）"
 else
     echo "结论: 六个 job 全部覆盖且全绿"
+    stamp_pass
 fi
