@@ -1,6 +1,6 @@
 # 闭集应用能力清单（App Capability Manifest）
 
-- 状态：能力清单 v1.6（Phase 6 两片已落地：`landscape-apps/src/manifest.rs` 是资源值与能力开关的唯一来源，`GET /apps/manifests` 暴露清单与自检；接线健康探针已改为按清单声明的能力采样）
+- 状态：能力清单 v1.8（Phase 6 四片能力落地 + 第五片把规格展示与配置区校验接回清单：端口/网卡/子网、健康探针、`api_ready`、`tun`/规则集能力护栏都只认清单）
 - 用途：每个内置应用接入 Landscape 前必须核对的唯一清单
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)
 
@@ -311,3 +311,36 @@ mihomo / sing-box 恰好都有这些入口，所以看不出问题；接 Tailsca
 验收口径：220 上 `GET /app-wirings` 的 `subnet/mixed_port/controller_port/dns_port` 与换装前完全相同
 （7891/9095/1053、7892/9096/1054、两个 `198.x` 子网），`insight.api_ready` 两应用仍为 true——
 说明控制器地址确实来自清单且指向同一个口。
+
+## 10. 清单驱动规格展示与配置区校验（v1.8，Phase 6 第五片）
+
+上一片收的是「后端怎么读端口」，这一片收两个口子：**规格里给界面看的那行文案**，和
+**配置区提交上来的表单**。两者过去都不问清单。
+
+### 10.1 规格展示（`spec.rs`）
+
+`proxy_spec(id, name, port)` 的端口是位置参数，原来在两行调用里各写一次
+`proxy_spec(id, "mihomo", 7891)` / `proxy_spec(id, "sing-box", 7892)`，随后
+`ProbeSpec { label: format!("出口可用（127.0.0.1:{port}）") }` 直接把它贴到面板上。
+收口后加 `mixed_port_of(id)`（读 `manifest.mixed_port`），两行改用它；单测
+`probe_label_shows_the_manifest_port` 断言那行文案里出现清单端口，而不是断言等于 7891——
+清单改端口时测试跟着走，不会变成第二份真值（DT-553）。
+
+### 10.2 配置区校验（`manifest::profile_conflicts` + `check_profile_capabilities`）
+
+| 机器码 | 触发条件 | 含义 |
+|---|---|---|
+| `E_PROFILE_TUN_UNDECLARED` | 表单 `tun_enabled=true`，但清单 `tun=false` | 清单没承诺 TUN，配置区不能开 |
+| `E_PROFILE_RULES_UNSUPPORTED` | 表单带 `rule_sets` 或 `fixes`，但清单 `provides_egress=false` | 不提供出口，规则没有作用对象 |
+
+- 判据是纯函数 `manifest::profile_conflicts(m, wants_tun, wants_rules)`，只回机器码 + 中文 detail；
+  与 `validate()` 分工：`validate()` 查「清单自己写得对不对」，这里查「表单要不要清单没承诺的东西」。
+- `preview` 与 `save` 共用 `check_profile_capabilities`，冲突时 `422` + `机器码: detail`。
+  两处各判一套会退化成「预览通过、保存被拒」的互否结论。
+- 只拒「清单没声明的能力」，**不拒真实配置**：两个出口应用 `tun=true` / `provides_egress=true`，
+  正常表单必须放行（单测 `profile_conflicts_follow_manifest_capabilities` 双向断言）。
+- 当前 Tailscale 走 `TailscaleProfile`（无 `tun_enabled` 字段），所以这两条实际上**只在清单被改窄时才会
+  触发**——它是一道护栏，不是新交互；界面无需为它加控件。
+
+验收口径：220 换装后 `GET /apps/{id}/catalog` 的 `spec.probes[0].label` 与清单端口 AGREE
+（7891 / 7892），`GET /app-wirings` 与 `insight` 逐项不变，`GET /apps/manifests` 仍 `ok=true`。
