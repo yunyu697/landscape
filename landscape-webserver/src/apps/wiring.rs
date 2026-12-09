@@ -71,16 +71,25 @@ static SCOPE_PUBLISH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_ne
 const UNSUPPORTED_TARGET_PREFIX: &str = "unsupported system flow target";
 
 const MIHOMO_APP: &str = "mihomo";
-const MIHOMO_SUBNET: &str = "198.18.0.1/30";
-const MIHOMO_MIXED_PORT: i32 = 7891;
-const MIHOMO_CONTROLLER_PORT: i32 = 9095;
-const MIHOMO_DNS_PORT: i32 = 1053;
 
 const SINGBOX_APP: &str = "sing-box";
-const SINGBOX_SUBNET: &str = "198.19.0.1/30";
-const SINGBOX_MIXED_PORT: i32 = 7892;
-const SINGBOX_CONTROLLER_PORT: i32 = 9096;
-const SINGBOX_DNS_PORT: i32 = 1054;
+
+/// 端口与子网只从能力清单取。这里曾经各抄一份 `7891/9095/1053`、`198.18.0.1/30`，
+/// 改端口时清单和探针不会同时变——面板于是连不上内核、还会被读成「内核挂了」（DT-535 同族）。
+/// 清单 `validate()` 已保证透明出口必须声明 tun/iface/subnet 与三个端口，所以缺项只可能是
+/// 本人写错清单，用 0/"" 落成显式失败而不是 panic（路由器进程不该为一个常量崩掉）。
+fn manifest_ports(id: AppId) -> (i32, i32, i32) {
+    let m = landscape_apps::manifest::manifest(id);
+    (
+        m.mixed_port.map(i32::from).unwrap_or(0),
+        m.controller_port.map(i32::from).unwrap_or(0),
+        m.dns_port.map(i32::from).unwrap_or(0),
+    )
+}
+
+fn manifest_subnet(id: AppId) -> &'static str {
+    landscape_apps::manifest::manifest(id).subnet.unwrap_or("")
+}
 
 fn now_secs() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
@@ -738,29 +747,31 @@ struct TransparentApp {
 }
 
 fn mihomo_desc() -> TransparentApp {
+    let (mixed_port, controller_port, dns_port) = manifest_ports(AppId::Mihomo);
     TransparentApp {
         id: AppId::Mihomo,
         key: MIHOMO_APP,
         iface: MIHOMO_TUN_IFACE,
         link_id: MIHOMO_TUN_LINK_ID,
-        subnet: MIHOMO_SUBNET,
-        mixed_port: MIHOMO_MIXED_PORT,
-        controller_port: MIHOMO_CONTROLLER_PORT,
-        dns_port: MIHOMO_DNS_PORT,
+        subnet: manifest_subnet(AppId::Mihomo),
+        mixed_port,
+        controller_port,
+        dns_port,
         joins_default_scope: true,
     }
 }
 
 fn singbox_desc() -> TransparentApp {
+    let (mixed_port, controller_port, dns_port) = manifest_ports(AppId::SingBox);
     TransparentApp {
         id: AppId::SingBox,
         key: SINGBOX_APP,
         iface: SINGBOX_TUN_IFACE,
         link_id: SINGBOX_TUN_LINK_ID,
-        subnet: SINGBOX_SUBNET,
-        mixed_port: SINGBOX_MIXED_PORT,
-        controller_port: SINGBOX_CONTROLLER_PORT,
-        dns_port: SINGBOX_DNS_PORT,
+        subnet: manifest_subnet(AppId::SingBox),
+        mixed_port,
+        controller_port,
+        dns_port,
         joins_default_scope: false,
     }
 }
@@ -5072,6 +5083,24 @@ mod tests {
         assert_eq!(SINGBOX_TUN_IFACE, landscape_apps::singbox::SB_TUN_IFACE);
         assert_eq!(expected_app_tun_iface("ens18"), None);
         assert_ne!(MIHOMO_TUN_LINK_ID, SINGBOX_TUN_LINK_ID);
+    }
+
+    /// 接线描述里的端口/子网必须逐字等于能力清单。这条断言存在的意义是：
+    /// 以前这里是六份手抄的常量，改端口时清单改了、接线没改，面板就会连错口
+    /// 并把「连不上」读成「内核挂了」（DT-535 同族）。
+    #[test]
+    fn wiring_descriptors_come_from_manifest() {
+        for (desc, id) in [(mihomo_desc(), AppId::Mihomo), (singbox_desc(), AppId::SingBox)] {
+            let m = landscape_apps::manifest::manifest(id);
+            assert_eq!(Some(desc.mixed_port as u16), m.mixed_port);
+            assert_eq!(Some(desc.controller_port as u16), m.controller_port);
+            assert_eq!(Some(desc.dns_port as u16), m.dns_port);
+            assert_eq!(Some(desc.subnet), m.subnet);
+            assert_eq!(Some(desc.iface), m.iface_name);
+            // unwrap_or(0) 的兜底绝不能真的落到 0：清单 validate() 必须保证三项齐全。
+            assert!(desc.mixed_port > 0 && desc.controller_port > 0 && desc.dns_port > 0);
+            assert!(!desc.subnet.is_empty());
+        }
     }
 
     #[test]

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use landscape_apps::AppId;
-use landscape_apps::singbox::{SB_CTRL_PORT, SB_MIXED_PORT};
+use landscape_apps::singbox::SB_MIXED_PORT;
 use serde_json::{Value, json};
 use tokio::process::Command;
 
@@ -17,10 +17,10 @@ use super::runtime;
 /// 两个内核的控制器都只听本机回环，但端口必须分开：同时装、同时跑时撞端口，
 /// 后起的那个起不来，面板还会把快照读成另一颗内核的。
 fn ctrl_addr(id: AppId) -> String {
-    match id {
-        AppId::SingBox => format!("127.0.0.1:{SB_CTRL_PORT}"),
-        _ => "127.0.0.1:9095".to_string(),
-    }
+    // 端口只从能力清单取：这里曾经写死 `9095`，而清单里是 9095/9096 两个值，
+    // 一旦换端口就会出现「清单说 9096、面板连 9095」的静默误判（DT-535 同族）。
+    let port = landscape_apps::manifest::manifest(id).controller_port.unwrap_or(0);
+    format!("127.0.0.1:{port}")
 }
 /// 只关心这三层出口：默认、流媒体、AI。其余组（如自动测速）不单独展示。
 const GROUPS: [&str; 3] = ["LAND-PROXY", "LAND-MEDIA", "LAND-AI"];

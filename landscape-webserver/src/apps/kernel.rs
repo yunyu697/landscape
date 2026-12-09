@@ -2153,12 +2153,8 @@ fn finish(id: AppId, h: Arc<Mutex<JobState>>, r: Result<Value, String>, started:
 // ---------------------------------------------------------------- 对外：重启核对
 
 fn controller_port(id: AppId) -> Option<u16> {
-    match id {
-        // external-controller / clash-api 的默认回环端口（与 impact::endpoints 同源）
-        AppId::Mihomo => Some(9095),
-        AppId::SingBox => Some(9096),
-        _ => None,
-    }
+    // 与 impact::endpoints、insight、wiring 共用清单里的同一个值，别再抄一遍。
+    landscape_apps::manifest::manifest(id).controller_port
 }
 
 /// 核对“服务真的可用”的硬检查。这里不重复探测业务域名（那属于 insight），
