@@ -177,7 +177,11 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
     echo "  2) ssh ${HOST}: cp -a ${REMOTE_BIN} ${BACKUP} 2>/dev/null; mv ${REMOTE_BIN}.new ${REMOTE_BIN}"
     echo "  3) ssh ${HOST}: systemctl restart landscape（随后 3s 间隔重连轮询 is-active，最多 ${WAIT_TRIES} 次）"
     echo "  4) ssh ${HOST}: sha256sum ${REMOTE_BIN}（期望 ${BIN_SHA:-?}）；不一致则 stop → cp 回 ${BACKUP} → start → 轮询"
-    echo "  5) ssh ${HOST}: curl -sk https://127.0.0.1:6443/api/version（期望 git 含 ${GIT_SHA}）"
+    if [[ "${GIT_EXPLICIT:-0}" -eq 1 ]]; then
+        echo "  5) ssh ${HOST}: curl -sk https://127.0.0.1:6443/api/version（显式 --git：git 字段必须含 ${GIT_SHA}）"
+    else
+        echo "  5) ssh ${HOST}: curl -sk https://127.0.0.1:6443/api/version（git 字段只作溯源，不同仅告警；身份以 sha256 认定）"
+    fi
     [[ -n "${WEB}" ]] && echo "  6) sshpass scp -r ${WEB} → root@${HOST}:${HOME_DIR}/static"
     [[ "${ROLLBACK_TEST}" -eq 1 ]] && echo "  7) 核对通过后按 --rollback-test 主动回滚一次（退出码 3）"
     exit 0
