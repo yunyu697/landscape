@@ -1,6 +1,6 @@
 # v6 对称切片：解阻塞清单与验收矩阵
 
-> 状态：**前置已打通（2026-12-09 21:5x）**——RouterOS 已 `bound` 并拿到 `2408:8256:1475:5ee4::/64`，主路由自身 `ping6` 出网成立。**220 侧 2026-12-09 22:10 复核：地址与默认路由已落，但 v6 仍不通，卡点是 Landscape 自家 eBPF 双向吞 v6（§1.3），不是路由器**；故路径 A 的收口前置是 §2 路径 C 第 1–3 项。
+> 状态：**路径 A 已收口（2026-12-10 00:50）**——RouterOS 已 `bound` 拿到 `2408:8256:1475:5ee4::/64`；220 上静态 v6 改由面板配置（`WanLinkV4Model::Static` 新增三个 v6 字段）驱动发布，`install_static_v6` 一次落齐三件事（`ip -6 addr`、WAN trie v6 root、`rt6_slot_map` 默认流 target、`rt6_lan_map` 的 `::220/128`），实测 `ping6` 主路由 3/3、公网 3/3、`curl -6 https://www.baidu.com` 200，v4 全程 0 % 丢包；服务重启后 v6 自动重装。§1.3 的双向吞包已不再出现。**剩下的是给不给整个 LAN（路径 B），以及 v6 对称切片本体**。
 > 本文回答三件事：卡在哪、需要谁动什么、解阻塞后按什么顺序做与怎么算通过。
 > 归口进度仍在 [PROGRESS.md](PROGRESS.md) §3 #1，本文不复制进度。
 
@@ -79,6 +79,35 @@ ip -6 addr show（全部接口，筛 2xxx/3xxx）      → 无全局 v6
 
 这三条正是 §2 路径 C 的第 2 条，也就是说 **C 已不是"可并行"，而是 A 的前置**。
 
+### 1.4 静态 v6 控制面补齐后的实机结果（2026-12-10 00:50，220 实测）
+
+上一节的三件事不需要改 eBPF C 代码，Rust 侧接口（`bind_wan_ipv6` / `insert_ipv6_link_route` / `insert_ipv6_lan_route`）早就在。缺的只是"没人去发布"：`run_static_v4` 的 match 写着 `ipv6: _`，把 `WanLinkV4Model::Static.ipv6` 直接丢掉了。本轮把这个洞补上，其余全走既有接口。
+
+**代码（提交 `286c1346`）**
+
+| 面 | 改动 |
+|---|---|
+| 模型 | `WanLinkV4Model::Static` 增 `ipv6_prefix_len: Option<u8>`（None/0 → 64）、`ipv6_default_router: bool`、`ipv6_default_router_ip: Option<Ipv6Addr>`，全部 `#[serde(default)]`；`v4` 是 JSON 列，无迁移 |
+| CLI | `--wan-ipv6-prefix-len` / `--wan-ipv6-gateway` 透传；`config_cli_flags_are_locked` 白名单同步补两项 |
+| 发布 | `v4.rs` 新增 `StaticV6Plan` / `static_v6_plan`（拒 unspecified / loopback / multicast / link-local 地址，网关保留 `fe80::/10`）与 `install_static_v6`：`ip -6 addr replace` → `bind_wan_ipv6`（WAN trie v6 root）→ `insert_ipv6_lan_route(/128, WanReachable)` → 有网关且要默认路由时 `ip -6 route replace default` + `insert_ipv6_link_route(chain, new_gateway_v6(default=true))`（写 `rt6_slot_map` 默认流）；地址装不上只降级 v4-only；`uninstall_static_v6` 逆序拆；8 条单测 |
+| 前端 | `wan_link.ts` 的 `apply_ip_form` 静态分支改为展开既有 model——否则用 UI 保存一次就把这三个只有 API 能写的字段整段抹掉 |
+
+**实机结果（PUT `/api/v1/services/wan-links/{id}` 写入 `ipv6=2408:8256:1475:5ee4::220` / `plen=64` / `default_router=true` / `gateway=fe80::be24:11ff:fef3:e5b0`）**
+
+| # | 判据 | 实测 |
+|---|---|---|
+| 1 | 地址与默认路由由面板装出（先手工清空：`addr=0 route=0`、两表 0 条） | `inet6 2408:8256:1475:5ee4::220/64 scope global`、`default via fe80::be24:11ff:fef3:e5b0 dev ens18 metric 1024`；`ip -6 route get 2400:3200::1` → `src 2408:8256:1475:5ee4::220` |
+| 2 | WAN trie v6 root + 默认流 target | `rt6_slot_map` **16 条**（flow 0–15 全为 `value: 02 00 00 00 01 00 01 00` = `ROUTE_TYPE_WAN` / chain 1 / weight 1），此前为 0 条 |
+| 3 | LAN 主机 `/128` 入表 | `rt6_lan_map` **1 条**：`prefixlen=128`、`2408:8256:1475:5ee4::220`、`has_mac=true`、`BC:24:11:8D:5B:0F`、`route_type=2`、`ifindex=2` |
+| 4 | 出网 | `ping6 ::1` 3/3（0.46 ms）、`ping6 2400:3200::1` 3/3（28.9 ms）、`curl -6 https://www.baidu.com` **200**（0.056 s，解析到 AAAA 走 v6 并完成 TLS） |
+| 5 | v4 不受影响 | `ping 10.0.0.1` / `ping 223.5.5.5` 均 3/3（39 ms）；`ip route show default` 仍 `via 10.0.0.1 dev ens18` |
+| 6 | 重启自愈 | `systemctl restart landscape`(00:43:51 起) 后 v6 地址、默认路由、两表（16 条 / 1 条）全部自动重装，三项 ping 仍通 |
+| 7 | 持久化位置 | `/etc/network/interfaces` 的 `# [landscape-hostnet]` 块**没有** v6 行（v6 只由服务启动时 `install_static_v6` 装，配置在 DB 的 `v4` JSON 列），所以不会被 hostnet 重写冲掉 |
+
+**保留的观察项（与 v6 无关，未处理）**：220 自身 `curl https://www.baidu.com`（v4）与 `https://www.aliyun.com` 均 8 s 超时（`000`），但 `http://www.baidu.com` 200、`https://mirrors.aliyun.com` 301、`https://223.5.5.5` 404——是 v4 出 HTTPS 的既有路径问题（区别于 v6 侧同域名 0.056 s 200），不在本轮改动面内，已记作观察项。
+
+**前缀租期**：`2408:8256:1475:5ee4::/64` 约 3 天。续租若换前缀，需 PUT 新地址 + 主路由 `/ipv6/address` 同步改（两处手工跟），这是路径 A 的固有代价。
+
 
 ## 2. 剩下的两条路（前缀已在手上，问题只剩"给谁"）
 
@@ -91,6 +120,8 @@ ip -6 addr show（全部接口，筛 2xxx/3xxx）      → 无全局 v6
 - 判定口径：220 上 `ping6 2001:4860:4860::8888` 通、`ip -6 route get 2400:3200::1` 命中默认路由。
 
 **2026-12-09 22:10 实测状态**：前两条已落（地址 `2408:8256:1475:5ee4::220/64`、默认路由 `via fe80::be24:11ff:fef3:e5b0`），但 `ping6` 仍 100 % 丢。真因不在路由器、不在邻居，而在 220 自己的 eBPF（§1.3）。所以本路径要能收口，必须先做 §2 路径 C 的第 1–3 项。
+
+**2026-12-10 00:50 收口**：上述两条不再手工敲，改为写进 WAN link 的静态配置（面板 PUT），由 `install_static_v6` 一并发布数据面三件套，实测已通（§1.4）。手工步骤保留作排障口径。
 
 影响面：只有 220；Sluice 与其它 LAN 主机仍然没有 v6，代理选路不受影响。代价：前缀变更（租期 3 天）时要跟着改这两个值。
 
