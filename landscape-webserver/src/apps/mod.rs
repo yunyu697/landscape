@@ -220,8 +220,11 @@ fn resolve(kind: &str) -> Result<AppId, (StatusCode, String)> {
     AppId::from_key(kind).ok_or_else(|| bad_req(format!("未知的应用：{kind}")))
 }
 
+/// 「这个应用是不是代理形态」不再按 id 写死：清单的 `provides_egress` 就是判据。
+/// 过去这里是 `matches!(id, Mihomo | SingBox)`，和清单各存一份，接第四个应用时
+/// 一定会漏改其中一处。
 fn is_proxy_app(id: AppId) -> bool {
-    matches!(id, AppId::Mihomo | AppId::SingBox)
+    landscape_apps::manifest::manifest(id).provides_egress
 }
 
 /// 三个应用的总览：状态由 profile 是否存在 + 是否具备最小条件推导。
@@ -332,10 +335,9 @@ async fn get_app_catalog(Path(kind): Path<String>) -> ApiResult {
         "spec": s,
         "rule_sets": rule_sets,
         "fixes": fixes,
-        "config_path": if is_proxy_app(id) {
-            serde_json::json!(app_dir(kind.as_str()).join(if id == AppId::Mihomo { "config.yaml" } else { "config.json" }))
-        } else {
-            serde_json::Value::Null
+        "config_path": match landscape_apps::manifest::manifest(id).config_file {
+            Some(f) => serde_json::json!(app_dir(kind.as_str()).join(f)),
+            None => serde_json::Value::Null,
         },
     })))
 }

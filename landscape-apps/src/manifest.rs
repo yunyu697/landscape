@@ -52,6 +52,9 @@ pub struct AppManifest {
     pub display_name: &'static str,
     pub wiring_kind: WiringKind,
     pub provides_egress: bool,
+    /// 提供出口的应用，内核要写哪一份配置文件（目录内的文件名）。
+    /// 只有出口应用有：界面上 `config_path` 与「导入配置」都以它为准，不再按 id 分支写死。
+    pub config_file: Option<&'static str>,
     pub tun: bool,
     pub dns: bool,
     pub controller: bool,
@@ -80,6 +83,7 @@ const MIHOMO: AppManifest = AppManifest {
     display_name: "mihomo",
     wiring_kind: WiringKind::TransparentEgress,
     provides_egress: true,
+    config_file: Some("config.yaml"),
     tun: true,
     dns: true,
     controller: true,
@@ -111,6 +115,7 @@ const SING_BOX: AppManifest = AppManifest {
     display_name: "sing-box",
     wiring_kind: WiringKind::TransparentEgress,
     provides_egress: true,
+    config_file: Some("config.json"),
     tun: true,
     dns: true,
     controller: true,
@@ -142,6 +147,7 @@ const TAILSCALE: AppManifest = AppManifest {
     display_name: "Tailscale",
     wiring_kind: WiringKind::None,
     provides_egress: false,
+    config_file: None,
     tun: false,
     dns: false,
     controller: false,
@@ -314,6 +320,9 @@ pub fn validate() -> Vec<ManifestIssue> {
                 "controller=true 但没写 controller_port",
             ));
         }
+        if let Some(i) = config_file_issue(m) {
+            issues.push(i);
+        }
     }
 
     check_unique(&mut issues, "iface_name", |m| m.iface_name.map(|v| v.to_string()));
@@ -353,6 +362,25 @@ pub fn validate() -> Vec<ManifestIssue> {
         }
     }
     issues
+}
+
+/// 出口应用与配置文件的归属必须一致：有出口就必须有配置文件（否则面板上的
+/// `config_path` 与「导入配置」无处落），没有出口就不能有（否则会有人以为
+/// 它也在写配置）。这条以前是 `apps/mod.rs` 里按 id 分支写死的 `match`。
+fn config_file_issue(m: &AppManifest) -> Option<ManifestIssue> {
+    match (m.provides_egress, m.config_file) {
+        (true, None) => Some(ManifestIssue::new(
+            "E_MANIFEST_CONFIG_FILE",
+            m.app_id.key(),
+            "provides_egress=true 但没写 config_file，面板无法定位要写哪份配置",
+        )),
+        (false, Some(f)) => Some(ManifestIssue::new(
+            "E_MANIFEST_CONFIG_FILE",
+            m.app_id.key(),
+            format!("provides_egress=false 却声明了 config_file `{f}`"),
+        )),
+        _ => None,
+    }
 }
 
 fn check_unique(
@@ -451,5 +479,40 @@ mod tests {
 
         // 关掉 TUN、不用规则集的表单在哪种应用上都合法
         assert!(profile_conflicts(ts, false, false).is_empty());
+    }
+
+    /// 配置文件名只挂在出口应用上：多一个就说明有应用在冒充出口，
+    /// 少一个说明面板的 `config_path` 会退化成空的。
+    #[test]
+    fn config_file_belongs_to_egress_apps() {
+        for id in [AppId::Mihomo, AppId::SingBox] {
+            let m = manifest(id);
+            assert!(m.provides_egress);
+            assert!(m.config_file.is_some(), "{id:?} 提供出口却没声明 config_file");
+        }
+        assert!(manifest(AppId::Tailscale).config_file.is_none());
+        assert_eq!(manifest(AppId::Mihomo).config_file, Some("config.yaml"));
+        assert_eq!(manifest(AppId::SingBox).config_file, Some("config.json"));
+    }
+
+    /// 自检要能抓到「出口应用漏了配置文件名」——这正是改造前 `apps/mod.rs`
+    /// 用 `if id == AppId::Mihomo { "config.yaml" } else { "config.json" }` 手抄的那份。
+    #[test]
+    fn validator_catches_config_file_mismatch() {
+        let mut m = *manifest(AppId::Mihomo);
+        m.config_file = None;
+        let i = config_file_issue(&m).expect("出口应用缺 config_file 必须被自检抓到");
+        assert_eq!(i.code, "E_MANIFEST_CONFIG_FILE");
+        assert_eq!(i.app_id, "mihomo");
+
+        let mut ts = *manifest(AppId::Tailscale);
+        ts.config_file = Some("leak.json");
+        assert_eq!(
+            config_file_issue(&ts).map(|i| i.code),
+            Some("E_MANIFEST_CONFIG_FILE"),
+            "非出口应用声明 config_file 也必须被抓到"
+        );
+
+        assert!(config_file_issue(manifest(AppId::Mihomo)).is_none());
     }
 }

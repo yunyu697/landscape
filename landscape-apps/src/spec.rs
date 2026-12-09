@@ -95,11 +95,11 @@ pub fn spec(id: AppId) -> AppSpec {
     match id {
         // 端口从能力清单取：规格里那一行「出口可用（127.0.0.1:port）」是界面上
         // 唯一展示端口的地方，写死一份就会和探针实际连的口对不上（DT-536）。
-        AppId::Mihomo => proxy_spec(id, "mihomo", mixed_port_of(id)),
-        AppId::SingBox => proxy_spec(id, "sing-box", mixed_port_of(id)),
+        AppId::Mihomo => proxy_spec(id, mixed_port_of(id)),
+        AppId::SingBox => proxy_spec(id, mixed_port_of(id)),
         AppId::Tailscale => AppSpec {
             id,
-            name: "Tailscale",
+            name: crate::manifest::manifest(id).display_name,
             summary: "把设备连成一张私有网，不需要公网 IP，也不需要配端口映射。",
             // Tailscale 的「必填」只有一个决定：怎么登录
             minimal: vec![
@@ -152,10 +152,12 @@ pub fn spec(id: AppId) -> AppSpec {
     }
 }
 
-fn proxy_spec(id: AppId, name: &'static str, port: u16) -> AppSpec {
+fn proxy_spec(id: AppId, port: u16) -> AppSpec {
     AppSpec {
         id,
-        name,
+        // 应用名也从清单取：`name` 曾经在 spec 里各写一份，和清单 `display_name`
+        // 改一处忘一处就会出现「列表叫 X、清单叫 Y」（DT-553 同族）。
+        name: crate::manifest::manifest(id).display_name,
         summary: "接管需要走代理的流量。Landscape 负责把流量送进来，你只需要给它一个出口。",
         minimal: vec![MinimalField {
             key: "subscription",
@@ -247,6 +249,18 @@ mod tests {
         let s = spec(AppId::SingBox);
         assert_eq!(m.scenes.len(), s.scenes.len());
         assert_eq!(m.scenes.len(), 6);
+    }
+
+    /// 界面显示的应用名必须就是清单里的 `display_name`，不能另抄一份。
+    #[test]
+    fn app_names_come_from_the_manifest() {
+        for id in [AppId::Mihomo, AppId::SingBox, AppId::Tailscale] {
+            assert_eq!(
+                spec(id).name,
+                crate::manifest::manifest(id).display_name,
+                "{id:?} 的显示名与清单不一致"
+            );
+        }
     }
 
     /// 界面唯一展示端口的那行文案必须来自清单，不能另抄一份。
