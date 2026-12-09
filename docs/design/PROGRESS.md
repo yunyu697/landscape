@@ -3,7 +3,7 @@
 > **唯一进度入口。** 阶段状态、做完的条目、剩余项、最近流水都只写这里；各设计文档只留契约与结论，不再追加实施过程。
 > 契约与验收标准仍在 [README.md](README.md) 的“当前状态”表与各专题文档。
 
-最后更新：2026-12-09 15:58（CI 额度收敛：`push` 加 `paths-ignore` 让文档提交不再触发 6 个 job，`concurrency` 同 ref 新运行顶掉旧的（实测第一 run 被取消）；Actions 已恢复、本地 11 项与 CI 逐 job 对等全绿；`main@c96f9765`；220 现役二进制仍是 `5343f678`，63,371,136 B。部署入口 `scripts/deploy_220.sh` 已落地：只认 `ci_local.sh --strict` 写下的门禁章（sha + 11 项 + 时间），章对不上就拒绝上传；`--check-only` 只读体检 ssh 通道与现役 sha。顺带发现 `/api/version` 的 `git` 字段一直是 `unknown`——构建链从未注入 `LANDSCAPE_GIT_SHA`，现已在 `build_env.sh` 注入）
+最后更新：2026-12-09 16:05（CI 额度收敛：`push` 加 `paths-ignore` 让文档提交不再触发 6 个 job，`concurrency` 同 ref 新运行顶掉旧的（实测第一 run 被取消）；Actions 已恢复、本地 11 项与 CI 逐 job 对等全绿；`main@17b4f7e2`；220 现役二进制仍是 `5343f678`，63,371,136 B。部署入口 `scripts/deploy_220.sh` 已落地：只认 `ci_local.sh --strict` 写下的门禁章（sha + 11 项 + 时间），章对不上就拒绝上传；`--check-only` 只读体检 ssh 通道与现役 sha。顺带发现 `/api/version` 的 `git` 字段一直是 `unknown`——构建链从未注入 `LANDSCAPE_GIT_SHA`，现已在 `build_env.sh` 注入）
 
 > 阅读版：本文件是唯一源，纯文本视图看表格会折行。渲染版在 [PROGRESS.html](PROGRESS.html)，由 `scripts/render_progress.py` 生成（`--check` 比对 md 指纹），不要手改 HTML。
 
@@ -112,11 +112,11 @@
 
 ## 5. 最近流水（只留最近 5 条，更早的看 §2 与台账）
 
+- 2026-12-09 16:05 部署关卡入库并 CI 复验：`c96f9765` 推送触发 run `48256416363`，六个 job 全绿（rust-check / rust-unit-tests / config-cli-e2e / c-format-check / frontend-format-check / rust-format-check），`config-cli-e2e` 内含 common（353）与 database（110）的 lib 回归，等于替本地 `test-core` 做了第二意见；`deploy_220.sh` 以 100755 入库（`git ls-files -s` 核过 `100755`），`ci_local.sh` 盖章与 `build_env.sh` 注入随包生效；文档-only 的 `17b4f7e2` 确认零 run
 - 2026-12-09 15:55 部署前置关卡：`scripts/deploy_220.sh` 只认 `ci_local.sh --strict` 的门禁章（sha/11 项/时间），再 scp→备份→重启→核对远端 sha256 与 `/api/version`，失败回滚并写 `target/deploy-history.log`；实测六条分支（无章/错 sha/gates=5/正常章 dry-run/--skip-ci/--check-only 对 220 只读体检）；顺带修 `/api/version` 的 `git=unknown`（`build_env.sh` 补注入 `LANDSCAPE_GIT_SHA`）
 - 2026-12-09 15:47 CI 额度收敛：`push` 加 `paths-ignore`（`docs/**`、`**.md`）让文档提交不触发 CI；`concurrency` 同 ref `cancel-in-progress`，实测连发两次 dispatch 时前一 run `48253603749` 变 `cancelled`、后一 run `48253775644` 六 job全绿；文档-only 提交确认零 run
 - 2026-12-09 15:14 CI 恢复并交叉验证：Actions 启用后 `workflow_dispatch` 跑出 run `48248731874`（`0f182ae9`），rust-check 329s / rust-unit-tests 332s / config-cli-e2e 267s / frontend 31s / c-format 16s / rust-format 14s 全绿；逐 job 反查发现本地缺 common（353）、database（110）的 lib 测试，补 `test-core` 门禁后本地 11 项 strict 全绿；新增 `--plan` 只打印映射不执行
 - 2026-12-09 14:10 门禁规则去重：`pre-push` 只算区间（`remote_sha..tip`，缺失退 merge-base，annotated tag 先解 commit），映射收进 `ci_local.sh --range`；手动另有 `--changed [ref]`。实测 `--changed` 空改动面 exit 0、`--range 712149ef..e04923b7` 五门禁全绿、含 webui 的区间追加 frontend、钩子端到端委托成功、tag 路径不跑门禁
-- 2026-12-09 13:25 CI 根因定案 + 本地对等门禁：`gh workflow run … --repo yunyu697/landscape` 回 `422 Actions has been disabled for this repository`，Actions 页写明「fork 的 Actions 用量规模过大，需维护者重新启用」——此前「排队 / 平台抖动」的判断作废，`enabled:true` 不是能跑的证据（`PUT … -F enabled=true` 回 204 也无效）。落地 `scripts/ci_local.sh`（六 job 对等门禁，含 feature-matrix clippy、SQLite-only 依赖、config-cli e2e、pinned C 格式），路径含空格自动搬到 `~/landscape-build`：deps 3s / check 97s / clippy 146s / clippy-matrix 355s / fmt 3s / apps 74 / webserver 93+1 / e2e 134s / cformat 2s 全绿，frontend 缺 pnpm 记 SKIP；`check.yml` 加 `workflow_dispatch`，探针 workflow 已删（台账 DP-114 / DT-568）
 
 
 
