@@ -12,7 +12,7 @@
 #   bash scripts/ci_local.sh                 # 全跑，缺工具的记为 UNCOVERED
 #   bash scripts/ci_local.sh --only clippy   # 只跑匹配到的门禁
 #   bash scripts/ci_local.sh --only check,clippy,fmt   # 逗号分隔跑多项（pre-push 用它）
-#   bash scripts/ci_local.sh --strict        # 有任何 UNCOVERED 也算失败
+#   bash scripts/ci_local.sh --strict        # 未覆盖（SKIP）或未跑（--only 少跑）都算失败
 #
 # 对照 check.yml 的六个 job：
 #   rust-check            → deps / check / clippy / clippy-matrix
@@ -204,8 +204,8 @@ if [[ "${FAILED}" -ne 0 ]]; then
     echo "结论: 有门禁失败"
     exit 1
 fi
-if [[ "${UNCOVERED}" -ne 0 && "${STRICT}" -eq 1 ]]; then
-    echo "结论: 全绿但有门禁未覆盖（--strict 视为失败）"
+if [[ "${STRICT}" -eq 1 && ( "${UNCOVERED}" -ne 0 || -n "${NOTRUN}" ) ]]; then
+    echo "结论: --strict：有门禁未覆盖或未跑（SKIP:${UNCOVERED} 未跑:${NOTRUN:-无}）"
     exit 1
 fi
 if [[ "${UNCOVERED}" -ne 0 ]]; then
