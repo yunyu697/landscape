@@ -106,8 +106,8 @@ def deploy_bin(rem, args):
     rem.sh(f"cp -a {remote_bin} {remote_bin}.bak-{stamp}")
     print("[bin] 原子替换并补可执行位")
     rem.sh(f"chmod +x {remote_bin}.new && mv -f {remote_bin}.new {remote_bin} && chmod +x {remote_bin}")
-    # 只留最近两份备份，别把磁盘塞满
-    rem.sh(f"ls -t {remote_bin}.bak-* 2>/dev/null | tail -n +3 | xargs -r rm -f")
+    # 回滚点固定保留最近 3 份（`tail -n +4`）；与线上运维脚本同一口径，别改成别的数字
+    rem.sh(f"ls -t {remote_bin}.bak-* 2>/dev/null | tail -n +4 | xargs -r rm -f")
     print("[bin] 重启 landscape")
     try:
         rem.sh("systemctl restart landscape", timeout=30)
