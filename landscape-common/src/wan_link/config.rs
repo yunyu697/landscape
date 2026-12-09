@@ -168,6 +168,22 @@ pub enum WanLinkV4Model {
             schema(required = true, nullable = true, value_type = Option<String>)
         )]
         ipv6: Option<Ipv6Addr>,
+        /// Prefix length of the static IPv6 address. `None` means `/64`,
+        /// the only length a LAN-side upstream actually hands out.
+        #[serde(default)]
+        ipv6_prefix_len: Option<u8>,
+        /// Take the IPv6 default route from `ipv6_default_router_ip`.
+        /// Publishing the WAN trie root and the host `/128` does not depend
+        /// on this flag; only the kernel default route does.
+        #[serde(default)]
+        ipv6_default_router: bool,
+        /// IPv6 next hop (usually the upstream's link-local address).
+        #[serde(default)]
+        #[cfg_attr(
+            feature = "openapi",
+            schema(required = true, nullable = true, value_type = Option<String>)
+        )]
+        ipv6_default_router_ip: Option<Ipv6Addr>,
         #[serde(default)]
         default_router: bool,
         #[serde(default)]

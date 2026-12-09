@@ -405,9 +405,14 @@ export function apply_ip_form(link: WanLink, form: IpConfigForm): void {
       link.kind = { t: "ethernet" };
       link.v4.model = { t: "nothing" };
       break;
-    case "static":
+    case "static": {
       link.kind = { t: "ethernet" };
+      // 表单只渲染 v4 字段。v6 字段（ipv6_prefix_len / ipv6_default_router /
+      // ipv6_default_router_ip）目前只能通过 API 写入，整对象替换会把它们抹掉，
+      // 因此先把旧模型里表单没覆盖的键原样带上。
+      const prev = link.v4.model.t === "static" ? link.v4.model : undefined;
       link.v4.model = {
+        ...prev,
         t: "static",
         ipv4: form.ip_model.ipv4,
         ipv4_mask: form.ip_model.ipv4_mask,
@@ -416,6 +421,7 @@ export function apply_ip_form(link: WanLink, form: IpConfigForm): void {
         default_router_ip: form.ip_model.default_router_ip,
       };
       break;
+    }
     case "dhcpclient":
       link.kind = { t: "ethernet" };
       link.v4.model = {

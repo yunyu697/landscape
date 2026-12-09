@@ -118,6 +118,8 @@ mod tests {
             "wan-ip",
             "wan-gateway",
             "wan-ipv6",
+            "wan-ipv6-prefix-len",
+            "wan-ipv6-gateway",
             "no-wan-default-route",
             "pppoe-username",
             "pppoe-password",

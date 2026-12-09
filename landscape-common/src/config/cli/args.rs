@@ -100,6 +100,15 @@ pub struct ConfigCliArgs {
     #[arg(long, value_name = "ADDR")]
     pub wan_ipv6: Option<Ipv6Addr>,
 
+    /// Prefix length of `--wan-ipv6` (default: 64)
+    #[arg(long, value_name = "LEN")]
+    pub wan_ipv6_prefix_len: Option<u8>,
+
+    /// Static WAN IPv6 next hop (upstream link-local, e.g.
+    /// fe80::be24:11ff:fef3:e5b0). Only used with `--wan-ipv6`.
+    #[arg(long, value_name = "ADDR")]
+    pub wan_ipv6_gateway: Option<Ipv6Addr>,
+
     /// Do not install a default route for the WAN interface
     #[arg(long)]
     pub no_wan_default_route: bool,
@@ -184,6 +193,8 @@ impl Default for ConfigCliArgs {
             wan_ip: None,
             wan_gateway: None,
             wan_ipv6: None,
+            wan_ipv6_prefix_len: None,
+            wan_ipv6_gateway: None,
             no_wan_default_route: false,
             pppoe_username: None,
             pppoe_password: None,
