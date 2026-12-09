@@ -10,6 +10,11 @@
 #   bash scripts/deploy_220.sh --bin <bin> --web ~/landscape-build/landscape-webui/dist
 #   可选：--host 10.0.0.220（默认）、--password 123456（默认，走 SSHPASS 环境变量）
 #         --git <短 sha>（默认取当前 HEAD）、--skip-ci（跳过门禁章，日志留痕）、--dry-run
+#         --check-only（只读体检通道与现役版本）、--rollback-test（部署成功后走一次真回滚再退出 3）
+#
+# 重启即断网：landscape 是路由器本体，`systemctl restart` 会重置接口，ssh 一定掉线一次。
+# 所以"重启后检查"不能是一次同步 ssh，必须按 3s 间隔重连轮询（默认 20 次）；回滚也不能
+# 直接覆盖正在运行的文件（会 ETXTBSY），必须 stop → cp → start。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,6 +26,9 @@ GIT_SHA=""
 SKIP_CI=0
 DRY_RUN=0
 CHECK_ONLY=0
+ROLLBACK_TEST=0
+WAIT_TRIES="${WAIT_TRIES:-12}"
+API_TRIES="${API_TRIES:-1}"  # 保留变量仅为日志兼容
 HOME_DIR="/root/.landscape-router"
 STAMP="${ROOT}/target/ci-local-stamp"
 DEPLOY_LOG="${ROOT}/target/deploy-history.log"
@@ -35,7 +43,8 @@ while [[ $# -gt 0 ]]; do
         --skip-ci) SKIP_CI=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         --check-only) CHECK_ONLY=1; shift ;;
-        -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+        --rollback-test) ROLLBACK_TEST=1; shift ;;
+        -h|--help) sed -n '/^#!/d; /^#/p' "$0"; exit 0 ;;
         *) echo "未知参数: $1" >&2; exit 2 ;;
     esac
 done
@@ -79,19 +88,62 @@ BIN_BYTES="$(stat -c %s "${BIN}" 2>/dev/null || echo '?')"
 REMOTE_BIN="${HOME_DIR}/landscape-webserver"
 TS="$(date +%Y%m%d-%H%M%S)"
 BACKUP="${HOME_DIR}/bak-deploy-${GIT_SHA}-${TS}"
-SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8"
+SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o ConnectionAttempts=1"
+REMOTE_TIMEOUT="${REMOTE_TIMEOUT:-20}"
 
-remote() { sshpass -e ssh ${SSH_OPTS} "root@${HOST}" "$@" </dev/null; }
+# 每条远端命令都套 timeout：路由重启期间建立的 TCP 会"连上但不回包"，
+# ConnectTimeout 只管握手，读阶段能静默挂死几分钟（实测挂 6 分钟没动静）。
+remote() { timeout -k 5 "${REMOTE_TIMEOUT}" sshpass -e ssh ${SSH_OPTS} "root@${HOST}" "$@" </dev/null; }
+
+# 远端单行输出：先收进变量再删 CR。不要写成 `remote ... | tr`——timeout 打死 sshpass 后
+# 残留的 ssh 子进程仍握着管道，tr 等不到 EOF，整段会静默挂死（实测挂 5 分钟以上）。
+rout() {
+    local out
+    out="$(remote "$1" 2>/dev/null)" || out=""
+    out="${out//$'\r'/}"
+    printf '%s' "${out}"
+}
+
+# /api/version 只读一次（短超时）。它不是身份判据（sha256 才是），读不到就如实标注
+# "unreadable"，不再多轮重连——重启后的建连抖动会让多轮重试把整条部署拖成十几分钟。
+
+# 重启后按 3s 间隔重连轮询：重启会重置网络，第一次 ssh 必然被 reset。
+wait_active() {
+    local i
+    for ((i = 1; i <= WAIT_TRIES; i++)); do
+        if [[ "$(rout 'systemctl is-active landscape')" == "active" ]]; then
+            [[ ${i} -gt 1 ]] && echo "[wait] 第 ${i} 次探测恢复（约 $(( (i - 1) * 3 ))s）"
+            return 0
+        fi
+        sleep 3
+    done
+    return 1
+}
+
+# 回滚：正在运行的二进制不能被 cp 覆盖（ETXTBSY），必须 stop → cp → start → 等 active。
+rollback() {
+    local reason="$1" sha
+    echo "[rollback] ${reason}；回滚到 ${BACKUP}" >&2
+    remote "systemctl stop landscape" >/dev/null 2>&1 || true
+    sleep 1
+    remote "cp -a ${BACKUP} ${REMOTE_BIN} && chmod +x ${REMOTE_BIN}" >&2 \
+        || { echo "[rollback] 复制回滚文件失败，需要人工介入" >&2; return 1; }
+    remote "systemctl start landscape" >/dev/null 2>&1 || true
+    wait_active || { echo "[rollback] 回滚后服务仍未起来，需要人工介入" >&2; return 1; }
+    sha="$(rout "sha256sum ${REMOTE_BIN} | cut -d' ' -f1")"
+    echo "[rollback] 已回滚，现役 sha256=${sha:0:16}…" >&2
+    return 0
+}
 
 # 只读体检：不写远端任何文件，只读 ssh 通道 + 现役二进制 sha + /api/version。
 # 用途：部署前确认"这条 sshpass 通道现在真的能用"，避免闸门过了、传输才炸。
 if [[ "${CHECK_ONLY}" -eq 1 ]]; then
     export SSHPASS="${PASS}"
-    LIVE_SHA="$(remote "sha256sum ${REMOTE_BIN} | cut -d' ' -f1" | tr -d '\r')"
+    LIVE_SHA="$(rout "sha256sum ${REMOTE_BIN} | cut -d' ' -f1")"
     echo "[check] 现役二进制 sha256=${LIVE_SHA:-<读不到>}"
-    ACTIVE="$(remote "systemctl is-active landscape" | tr -d '\r')"
+    ACTIVE="$(rout "systemctl is-active landscape")"
     echo "[check] 服务状态=${ACTIVE:-<读不到>}"
-    VJ="$(remote "curl -sk https://127.0.0.1:6443/api/version" | tr -d '\r')"
+    VJ="$(rout "curl -sk --max-time 5 https://127.0.0.1:6443/api/version")"
     echo "[check] /api/version = ${VJ:-<读不到>}"
     [[ -n "${LIVE_SHA}" && "${ACTIVE}" == "active" ]] || { echo "[check] 通道或服务异常" >&2; exit 1; }
     echo "[check] 通道可用"
@@ -103,44 +155,60 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
     echo "[plan] （dry-run，不执行以下命令）"
     [[ -n "${BIN}" ]] && echo "  1) sshpass scp ${BIN} → root@${HOST}:${REMOTE_BIN}.new"
     echo "  2) ssh ${HOST}: cp -a ${REMOTE_BIN} ${BACKUP} 2>/dev/null; mv ${REMOTE_BIN}.new ${REMOTE_BIN}"
-    echo "  3) ssh ${HOST}: systemctl restart landscape && sleep 3"
-    echo "  4) ssh ${HOST}: sha256sum ${REMOTE_BIN}（期望 ${BIN_SHA:-?}）"
+    echo "  3) ssh ${HOST}: systemctl restart landscape（随后 3s 间隔重连轮询 is-active，最多 ${WAIT_TRIES} 次）"
+    echo "  4) ssh ${HOST}: sha256sum ${REMOTE_BIN}（期望 ${BIN_SHA:-?}）；不一致则 stop → cp 回 ${BACKUP} → start → 轮询"
     echo "  5) ssh ${HOST}: curl -sk https://127.0.0.1:6443/api/version（期望 git 含 ${GIT_SHA}）"
     [[ -n "${WEB}" ]] && echo "  6) sshpass scp -r ${WEB} → root@${HOST}:${HOME_DIR}/static"
+    [[ "${ROLLBACK_TEST}" -eq 1 ]] && echo "  7) 核对通过后按 --rollback-test 主动回滚一次（退出码 3）"
     exit 0
 fi
 
 export SSHPASS="${PASS}"
 echo "[deploy] 上传二进制 ${BIN_BYTES} B → ${HOST}:${REMOTE_BIN}"
-sshpass -e scp ${SSH_OPTS} "${BIN}" "root@${HOST}:${REMOTE_BIN}.new" || { echo "[deploy] scp 失败" >&2; exit 1; }
+timeout 180 sshpass -e scp ${SSH_OPTS} "${BIN}" "root@${HOST}:${REMOTE_BIN}.new" || { echo "[deploy] scp 失败" >&2; exit 1; }
 
 echo "[deploy] 备份旧二进制到 ${BACKUP} 并替换"
 remote "set -e; cp -a ${REMOTE_BIN} ${BACKUP} 2>/dev/null || true; mv ${REMOTE_BIN}.new ${REMOTE_BIN}; chmod +x ${REMOTE_BIN}" \
     || { echo "[deploy] 替换失败（旧文件已备份：${BACKUP}）" >&2; exit 1; }
 
-echo "[deploy] 重启服务"
-remote "systemctl restart landscape && sleep 3 && systemctl is-active landscape" \
-    || { echo "[deploy] 服务没起来，回滚：cp -a ${BACKUP} ${REMOTE_BIN} && systemctl restart landscape" >&2
-         remote "cp -a ${BACKUP} ${REMOTE_BIN} && systemctl restart landscape" >&2; exit 1; }
+echo "[deploy] 重启服务（重启会重置网络，ssh 必然掉一次，改为 3s 间隔重连轮询最多 ${WAIT_TRIES} 次）"
+remote "systemctl restart landscape" >/dev/null 2>&1 || true
+wait_active || { rollback "重启后 ${WAIT_TRIES} 次探测都没等到 active"; exit 1; }
 
-RUNNING_SHA="$(remote "sha256sum ${REMOTE_BIN} | cut -d' ' -f1" | tr -d '\r')"
+RUNNING_SHA="$(rout "sha256sum ${REMOTE_BIN} | cut -d' ' -f1")"
 echo "[verify] 远端 sha256=${RUNNING_SHA:0:16}… 本地=${BIN_SHA:0:16}…"
 if [[ "${RUNNING_SHA}" != "${BIN_SHA}" ]]; then
-    echo "[verify] sha256 不一致，回滚" >&2
-    remote "cp -a ${BACKUP} ${REMOTE_BIN} && systemctl restart landscape" >&2
-    exit 1
+    rollback "远端 sha256 与本地不一致"; exit 1
 fi
 
-VERSION_JSON="$(remote "curl -sk https://127.0.0.1:6443/api/version" | tr -d '\r')"
-REMOTE_GIT="$(printf '%s' "${VERSION_JSON}" | sed -n 's/.*"git":"\([^"]*\)".*/\1/p')"
-echo "[verify] /api/version git=${REMOTE_GIT:-?} version=$(printf '%s' "${VERSION_JSON}" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
-if [[ -z "${REMOTE_GIT}" ]]; then
-    echo "[verify] 读不到 /api/version 的 git 字段，只靠 sha256 认定身份" >&2
-elif [[ "${REMOTE_GIT}" == "unknown" ]]; then
-    echo "[verify] 二进制自报 git=unknown（构建时未注入 LANDSCAPE_GIT_SHA），本次只靠 sha256 认定身份" >&2
-elif [[ "${REMOTE_GIT}" != "${GIT_SHA}"* ]]; then
-    echo "[verify] 二进制自报 git=${REMOTE_GIT} 与期望 ${GIT_SHA} 不一致" >&2
-    exit 1
+VERIFY_API="unreadable"
+# TLS 监听刚起时先给 5s 静默期；仍读不到再补一次，两次都不行才记 unreadable。
+sleep 5
+VERSION_JSON="$(rout "curl -sk --max-time 5 https://127.0.0.1:6443/api/version")"
+[[ -n "${VERSION_JSON}" ]] || { sleep 5; VERSION_JSON="$(rout "curl -sk --max-time 5 https://127.0.0.1:6443/api/version")"; }
+if [[ -n "${VERSION_JSON}" ]]; then
+    REMOTE_GIT="$(printf '%s' "${VERSION_JSON}" | sed -n 's/.*"git":"\([^"]*\)".*/\1/p')"
+    echo "[verify] /api/version git=${REMOTE_GIT:-?} version=$(printf '%s' "${VERSION_JSON}" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
+    if [[ -z "${REMOTE_GIT}" ]]; then
+        VERIFY_API="no-git-field"
+        echo "[verify] /api/version 里没有 git 字段，只靠 sha256 认定身份" >&2
+    elif [[ "${REMOTE_GIT}" == "unknown" ]]; then
+        VERIFY_API="unknown"
+        echo "[verify] 二进制自报 git=unknown（构建时未注入 LANDSCAPE_GIT_SHA），只靠 sha256 认定身份" >&2
+    elif [[ "${REMOTE_GIT}" != "${GIT_SHA}"* ]]; then
+        rollback "二进制自报 git=${REMOTE_GIT}、期望 ${GIT_SHA}"; exit 1
+    else
+        VERIFY_API="ok"
+    fi
+else
+    echo "[verify] 读不到 /api/version（ssh 传输或端口未 ready），只靠 sha256 认定身份" >&2
+fi
+
+if [[ "${ROLLBACK_TEST}" -eq 1 ]]; then
+    echo "[rollback-test] 部署已确认成功，改用真回滚路径把 ${BACKUP} 换回（验证 stop→cp→start 这一段）" >&2
+    rollback "按 --rollback-test 主动触发"
+    echo "[rollback-test] 回滚路径验证完成；现役已回到旧版，需重新执行一次部署换回新版" >&2
+    exit 3
 fi
 
 WEB_SHA="-"
@@ -148,12 +216,12 @@ if [[ -n "${WEB}" ]]; then
     echo "[deploy] 上传前端 ${WEB}"
     TMP_TGZ="$(mktemp -t webXXXX.tgz)"
     ( cd "${WEB}" && tar -czf "${TMP_TGZ}" . ) || exit 1
-    sshpass -e scp ${SSH_OPTS} "${TMP_TGZ}" "root@${HOST}:/tmp/landscape-web.tgz" || exit 1
+    timeout 180 sshpass -e scp ${SSH_OPTS} "${TMP_TGZ}" "root@${HOST}:/tmp/landscape-web.tgz" || exit 1
     remote "set -e; rm -rf ${HOME_DIR}/static.prev; cp -a ${HOME_DIR}/static ${HOME_DIR}/static.prev 2>/dev/null || true; \
             rm -rf ${HOME_DIR}/static && mkdir -p ${HOME_DIR}/static && \
             tar -xzf /tmp/landscape-web.tgz -C ${HOME_DIR}/static && rm -f /tmp/landscape-web.tgz" || exit 1
     WEB_SHA="$(sha256sum "${WEB}/index.html" | cut -d' ' -f1)"
-    REPORTED_WEB="$(printf '%s' "$(remote "curl -sk https://127.0.0.1:6443/api/version" | tr -d '\r')" | sed -n 's/.*"web_index_sha256":"\([^"]*\)".*/\1/p')"
+    REPORTED_WEB="$(printf '%s' "$(rout "curl -sk --max-time 5 https://127.0.0.1:6443/api/version")" | sed -n 's/.*"web_index_sha256":"\([^"]*\)".*/\1/p')"
     echo "[verify] web index=${WEB_SHA:0:16}… 远端=${REPORTED_WEB:0:16}…"
     if [[ "${REPORTED_WEB}" != "${WEB_SHA}" ]]; then
         echo "[verify] 前端校验失败，回滚 static" >&2
@@ -165,9 +233,13 @@ if [[ -n "${WEB}" ]]; then
 fi
 
 mkdir -p "$(dirname "${DEPLOY_LOG}")"
-printf 'time=%s host=%s git=%s bin_bytes=%s bin_sha256=%s web_index_sha256=%s backup=%s %s\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${HOST}" "${GIT_SHA}" "${BIN_BYTES}" "${BIN_SHA}" "${WEB_SHA}" "${BACKUP}" "${CI_LINE}" \
+printf 'time=%s host=%s git=%s bin_bytes=%s bin_sha256=%s web_index_sha256=%s api_verify=%s backup=%s %s\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${HOST}" "${GIT_SHA}" "${BIN_BYTES}" "${BIN_SHA}" "${WEB_SHA}" "${VERIFY_API}" "${BACKUP}" "${CI_LINE}" \
     >> "${DEPLOY_LOG}"
 
-echo "[done] 部署完成：远端 sha256 与 /api/version 都核对过；回滚点 ${BACKUP}"
+if [[ "${VERIFY_API}" == "ok" ]]; then
+    echo "[done] 部署完成：远端 sha256 一致、/api/version git=${GIT_SHA} 一致；回滚点 ${BACKUP}"
+else
+    echo "[done] 部署完成（仅 sha256 核对，/api/version=${VERIFY_API}）：远端 sha256=${BIN_SHA:0:12}…；回滚点 ${BACKUP}"
+fi
 echo "[done] 部署记录：${DEPLOY_LOG}"
