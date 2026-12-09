@@ -5030,9 +5030,22 @@ async fn set_scope_cidrs(
         .update(&db)
         .await;
     }
+    // 回显按家族分列：v6 成员放进 `ipv4_cidrs` 会被前端当成 v4 前缀塞回表单，
+    // 保存一次就变成 `E_SCOPE_CIDR_INVALID`（220 实测 PUT 两条 v6 成员即如此）。
+    let v4: Vec<String> = parsed
+        .iter()
+        .filter(|(_, p)| matches!(p, ScopePrefix::V4(..)))
+        .map(|(c, _)| c.clone())
+        .collect();
+    let v6: Vec<String> = parsed
+        .iter()
+        .filter(|(_, p)| matches!(p, ScopePrefix::V6(..)))
+        .map(|(c, _)| c.clone())
+        .collect();
     Ok(Json(json!({
         "scope_id": scope_id,
-        "ipv4_cidrs": parsed.iter().map(|(c, _)| c.clone()).collect::<Vec<_>>(),
+        "ipv4_cidrs": v4,
+        "ipv6_cidrs": v6,
         "map_entries": applied,
     })))
 }
