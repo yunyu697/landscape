@@ -39,7 +39,7 @@ while [[ $# -gt 0 ]]; do
         --web) WEB="${2:-}"; shift 2 ;;
         --host) HOST="${2:-}"; shift 2 ;;
         --password) PASS="${2:-}"; shift 2 ;;
-        --git) GIT_SHA="${2:-}"; shift 2 ;;
+        --git) GIT_SHA="${2:-}"; GIT_EXPLICIT=1; shift 2 ;;
         --skip-ci) SKIP_CI=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         --check-only) CHECK_ONLY=1; shift ;;
@@ -128,6 +128,18 @@ wait_active() {
     return 1
 }
 
+# 重启后 ssh 通道往往比服务晚几秒恢复：读 sha256 要有界重试，别把"读不到"直接当成"不一致"
+# （2026-12-09 实测：is-active 已 active，但随后一次 sha256sum 拿到空串，脚本据此误判并回滚，白滚一轮）。
+read_remote_sha() {
+    local i out
+    for ((i = 1; i <= 6; i++)); do
+        out="$(rout "sha256sum ${REMOTE_BIN} | cut -d' ' -f1")"
+        [[ -n "${out}" ]] && { printf '%s' "${out}"; return 0; }
+        sleep 3
+    done
+    return 1
+}
+
 # 回滚：正在运行的二进制不能被 cp 覆盖（ETXTBSY），必须 stop → cp → start → 等 active。
 rollback() {
     local reason="$1" sha
@@ -138,7 +150,7 @@ rollback() {
         || { echo "[rollback] 复制回滚文件失败，需要人工介入" >&2; return 1; }
     remote "systemctl start landscape" >/dev/null 2>&1 || true
     wait_active || { echo "[rollback] 回滚后服务仍未起来，需要人工介入" >&2; return 1; }
-    sha="$(rout "sha256sum ${REMOTE_BIN} | cut -d' ' -f1")"
+    sha="$(read_remote_sha || true)"
     echo "[rollback] 已回滚，现役 sha256=${sha:0:16}…" >&2
     return 0
 }
@@ -183,7 +195,10 @@ echo "[deploy] 重启服务（重启会重置网络，ssh 必然掉一次，改�
 remote "systemctl restart landscape" >/dev/null 2>&1 || true
 wait_active || { rollback "重启后 ${WAIT_TRIES} 次探测都没等到 active"; exit 1; }
 
-RUNNING_SHA="$(rout "sha256sum ${REMOTE_BIN} | cut -d' ' -f1")"
+RUNNING_SHA="$(read_remote_sha)" || {
+    echo "[verify] 重试 6 次（3s 间隔）仍读不到远端 sha256；不判定为一致，按失败回滚" >&2
+    rollback "读不到远端 sha256"; exit 1
+}
 echo "[verify] 远端 sha256=${RUNNING_SHA:0:16}… 本地=${BIN_SHA:0:16}…"
 if [[ "${RUNNING_SHA}" != "${BIN_SHA}" ]]; then
     rollback "远端 sha256 与本地不一致"; exit 1
@@ -204,7 +219,13 @@ if [[ -n "${VERSION_JSON}" ]]; then
         VERIFY_API="unknown"
         echo "[verify] 二进制自报 git=unknown（构建时未注入 LANDSCAPE_GIT_SHA），只靠 sha256 认定身份" >&2
     elif [[ "${REMOTE_GIT}" != "${GIT_SHA}"* ]]; then
-        rollback "二进制自报 git=${REMOTE_GIT}、期望 ${GIT_SHA}"; exit 1
+        # 二进制身份由 sha256 认定；git 字段是"由哪个提交构建"的溯源信息。
+        # 部署预编译产物时 HEAD 早已前进，两者不同是正常的；只有调用方显式 --git 声称"就是这个提交"才算不一致。
+        if [[ "${GIT_EXPLICIT:-0}" -eq 1 ]]; then
+            rollback "二进制自报 git=${REMOTE_GIT}、显式 --git 要求 ${GIT_SHA}"; exit 1
+        fi
+        VERIFY_API="git-differs"
+        echo "[verify] 二进制由 git=${REMOTE_GIT} 构建，当前 HEAD=${GIT_SHA}；sha256 已一致，按预编译产物接受" >&2
     else
         VERIFY_API="ok"
     fi
@@ -229,16 +250,55 @@ if [[ -n "${WEB}" ]]; then
             rm -rf ${HOME_DIR}/static && mkdir -p ${HOME_DIR}/static && \
             tar -xzf /tmp/landscape-web.tgz -C ${HOME_DIR}/static && rm -f /tmp/landscape-web.tgz" || exit 1
     WEB_SHA="$(sha256sum "${WEB}/index.html" | cut -d' ' -f1)"
-    REPORTED_WEB="$(printf '%s' "$(rout "curl -sk --max-time 5 https://127.0.0.1:6443/api/version")" | sed -n 's/.*"web_index_sha256":"\([^"]*\)".*/\1/p')"
-    echo "[verify] web index=${WEB_SHA:0:16}… 远端=${REPORTED_WEB:0:16}…"
-    if [[ "${REPORTED_WEB}" != "${WEB_SHA}" ]]; then
-        echo "[verify] 前端校验失败，回滚 static" >&2
+    # 旧写法是拿 /api/version 的 web_index_sha256 比对——那个字段由服务端对"当前 static/index.html"
+    # 现算（version.rs:63 index_sha256(&ctx.web_root.join("index.html"))），等于拿刚写进去的文件跟自己比，
+    # 恒等、守卫是空的（2026-12-09 实测：往 index.html 末行塞一句注释，旧写法照样判"通过"）。
+    # 现在只认真实可观测的两件事：① 线上 /ui/index.html 的字节 sha == 本地；② 页面引用的资产逐个 200。
+    SERVED_SHA="$(rout "curl -sk --max-time 8 https://127.0.0.1:6443/ui/index.html | sha256sum | cut -d' ' -f1")"
+    echo "[verify] web index 本地=${WEB_SHA:0:16}… 线上=${SERVED_SHA:0:16}…"
+    if [[ "${SERVED_SHA}" != "${WEB_SHA}" ]]; then
+        echo "[verify] 线上 /ui/index.html 与本地不一致（或读不到），回滚 static" >&2
         remote "rm -rf ${HOME_DIR}/static && mv ${HOME_DIR}/static.prev ${HOME_DIR}/static" >&2
         exit 1
     fi
+    ASSETS="$(grep -oE '(src|href)="[^"]+"' "${WEB}/index.html" \
+        | sed -E 's/^(src|href)="//; s/"$//' \
+        | grep -vE '^(https?:)?//|^data:' \
+        | sed -E 's#^\./##; s#^/ui/##; s#^/##' | sort -u)"
+    BAD_ASSET=""
+    # 资产不能用 HTTP 判：服务端对 /ui/<未知路径> 会回 SPA 兜底页（200 + index.html），
+    # 于是"删掉 js 仍全 200"（2026-12-09 实测踩到）。改为比磁盘字节：逐个 sha256 对齐。
+    for asset in ${ASSETS}; do
+        lsha="$(sha256sum "${WEB}/${asset}" 2>/dev/null | cut -d' ' -f1)"
+        rsha="$(rout "sha256sum ${HOME_DIR}/static/${asset} 2>/dev/null | cut -d' ' -f1")"
+        if [[ -z "${lsha}" || -z "${rsha}" || "${rsha}" != "${lsha}" ]]; then
+            BAD_ASSET="${asset}（本地 ${lsha:0:8}… 线上 ${rsha:0:8}…）"; break
+        fi
+    done
+    if [[ -n "${BAD_ASSET}" ]]; then
+        echo "[verify] 页面引用的资产不完整或不一致：${BAD_ASSET}，回滚 static" >&2
+        remote "rm -rf ${HOME_DIR}/static && mv ${HOME_DIR}/static.prev ${HOME_DIR}/static" >&2
+        exit 1
+    fi
+    echo "[verify] web 资产自检通过（$(printf '%s\n' ${ASSETS} | wc -l) 个引用逐个 sha256 对齐）"
     remote "rm -rf ${HOME_DIR}/static.prev" >/dev/null 2>&1
     rm -f "${TMP_TGZ}"
 fi
+
+# 备份是无界增长的：冒烟几轮就堆出 16 份 × 61M（220 根分区 72%）。收敛规则：
+# 与现役同 sha 的只留最近 3 份；sha 不同的（真旧版回滚点）最多留 2 份。备份是文件不是目录。
+rotate_backups() {
+    local out
+    out="$(remote "set -u; same=0; alt=0; for f in \$(ls -1t ${HOME_DIR}/bak-deploy-* 2>/dev/null); do \
+            s=\$(sha256sum \"\$f\" | cut -d' ' -f1); \
+            if [ \"\$s\" = \"${BIN_SHA}\" ]; then same=\$((same+1)); \
+                if [ \$same -gt 3 ]; then rm -f \"\$f\"; fi; \
+            else alt=\$((alt+1)); \
+                if [ \$alt -gt 2 ]; then rm -f \"\$f\"; fi; \
+            fi; done; ls -1 ${HOME_DIR}/bak-deploy-* 2>/dev/null | wc -l")"
+    out="${out//$'\r'/}"
+    echo "[rotate] 备份保留 ${out:-?} 份（同版≤3 + 旧版≤2）"
+}
 
 mkdir -p "$(dirname "${DEPLOY_LOG}")"
 printf 'time=%s host=%s git=%s bin_bytes=%s bin_sha256=%s web_index_sha256=%s api_verify=%s backup=%s %s\n' \
@@ -250,4 +310,5 @@ if [[ "${VERIFY_API}" == "ok" ]]; then
 else
     echo "[done] 部署完成（仅 sha256 核对，/api/version=${VERIFY_API}）：远端 sha256=${BIN_SHA:0:12}…；回滚点 ${BACKUP}"
 fi
+rotate_backups
 echo "[done] 部署记录：${DEPLOY_LOG}"
