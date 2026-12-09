@@ -1,6 +1,6 @@
 # v6 对称切片：解阻塞清单与验收矩阵
 
-> 状态：**前置已打通（2026-12-09 21:5x）**——RouterOS 已 `bound` 并拿到 `2408:8256:1475:5ee4::/64`，主路由自身 `ping6` 出网成立；**220 侧 v6 出口尚未配**（等 LAN 发不发 RA 的决定）。
+> 状态：**前置已打通（2026-12-09 21:5x）**——RouterOS 已 `bound` 并拿到 `2408:8256:1475:5ee4::/64`，主路由自身 `ping6` 出网成立。**220 侧 2026-12-09 22:10 复核：地址与默认路由已落，但 v6 仍不通，卡点是 Landscape 自家 eBPF 双向吞 v6（§1.3），不是路由器**；故路径 A 的收口前置是 §2 路径 C 第 1–3 项。
 > 本文回答三件事：卡在哪、需要谁动什么、解阻塞后按什么顺序做与怎么算通过。
 > 归口进度仍在 [PROGRESS.md](PROGRESS.md) §3 #1，本文不复制进度。
 
@@ -59,6 +59,27 @@ ip -6 addr show（全部接口，筛 2xxx/3xxx）      → 无全局 v6
 **未变项**：v4 全程零影响，改动前后 `ping 223.5.5.5` 都是 0 % 丢包；Sluice 与 220 的 v4 出口、mihomo/sing-box 运行态未动。
 
 
+### 1.3 220 侧全局 v6 不通的真因（2026-12-09 22:05，220 侧实测）
+
+前面几轮把"220 的 `ping6` 打不出去"记成"路由器收不到包"，是**错的**：在主路由 br-lan 上抓 ICMPv6，能看到成对的 echo request / echo reply（`BC:24:11:8D:5B:0F ↔ BC:24:11:F3:E5:B0`，三个往返）。链路与邻居解析都没问题。真正的拦截在 220 自己身上，是 Landscape 自己的 eBPF：
+
+| # | 事实 | 证据 |
+|---|---|---|
+| 1 | 出向：220 的 3 个 echo 全被 `tc_route6_pick_wan_in_wan_egress` 丢弃，理由 `DROP default flow v6, no target` | `trace_pipe` 抓到 3 行同名 printk，PID 与 ping 进程一致 |
+| 2 | 原因：`rt6_slot_map` 里没有 v6 默认流 target（该表 0 条），v4 有 target 所以 v4 一切正常 | `bpftool map dump pinned /sys/fs/bpf/landscape/default/rt6_slot_map`；`rt6_lan_map` 同为 0 条 |
+| 3 | 入向：主路由回的 echo reply 到 220 后，`tc_wan_ingress_intro` 查不到 WAN 分派 trie 的 v6 root，直接 `return TC_ACT_SHOT` | ping 前后 `Icmp6InMsgs` / `Icmp6InEchoReplies` 计数一动不动（回包根本没进协议栈） |
+| 4 | link-local 为什么"看起来正常"：`is_broadcast_ip6` 把 `fe80::/10` 当广播，进 intro/route 之前就早退 | `route_common.h` / `base/landscape.h`；实测 LL 双向 0 % 丢 |
+| 5 | 反证：把主路由 LAN 的 `/64` 以 `ROUTE_TYPE_LAN, ifindex=ens18` 临时注入 `rt6_lan_map`，出向立刻放行、br-lan 上看到成对 echo/reply；但入向仍被 trie 挡死，`ping` 依旧 100 % 丢 | 注入前后 `bpftool map dump`（0 条 → 1 条）＋ br-lan 抓包；测完已删回 0 条 |
+
+所以路径 A 不是"配个静态地址"就能达成的。要让 220 的全局 v6 真可用，最小是三件事，全部属控制面／loader：
+
+1. `rt6_slot_map` 给默认流（flow 0）发布 v6 target，指向 ens18 这条链；
+2. WAN 分派 trie 发布 v6 root（`::/0` 或至少 `2408:8256:1475:5ee4::/64`），否则任何回包在 intro 阶段就被 SHOT；
+3. `rt6_lan_map` 把 LAN 的 `/64` 与 220 自己的 `::220/128` 作为 LAN 作用域落盘，让"dst 落在本接口"走 UNSPEC 放行。
+
+这三条正是 §2 路径 C 的第 2 条，也就是说 **C 已不是"可并行"，而是 A 的前置**。
+
+
 ## 2. 剩下的两条路（前缀已在手上，问题只剩"给谁"）
 
 ### 路径 A：只给 220 静态 v6（推荐，不动 Sluice）
@@ -68,6 +89,8 @@ ip -6 addr show（全部接口，筛 2xxx/3xxx）      → 无全局 v6
 - `ip -6 addr add 2408:8256:1475:5ee4::220/64 dev ens18`
 - `ip -6 route add default via fe80::be24:11ff:fef3:e5b0 dev ens18`（主路由 br-lan 的 link-local）
 - 判定口径：220 上 `ping6 2001:4860:4860::8888` 通、`ip -6 route get 2400:3200::1` 命中默认路由。
+
+**2026-12-09 22:10 实测状态**：前两条已落（地址 `2408:8256:1475:5ee4::220/64`、默认路由 `via fe80::be24:11ff:fef3:e5b0`），但 `ping6` 仍 100 % 丢。真因不在路由器、不在邻居，而在 220 自己的 eBPF（§1.3）。所以本路径要能收口，必须先做 §2 路径 C 的第 1–3 项。
 
 影响面：只有 220；Sluice 与其它 LAN 主机仍然没有 v6，代理选路不受影响。代价：前缀变更（租期 3 天）时要跟着改这两个值。
 
@@ -82,7 +105,7 @@ ip -6 addr show（全部接口，筛 2xxx/3xxx）      → 无全局 v6
 不依赖 220 的 v6 条件，可立即做：
 
 1. `scope_cidr` 复用现有 `family` 列，补 v6 成员写入/回灌的存储层与单测（不碰数据面）。
-2. `rt6_lan_scope_map` 的 loader/编译路径按 v4 同名结构补齐，单测覆盖"表项增删、scope 归属、回滚撤成员"。
+2. **v6 数据面自身成立（A 的前置，见 §1.3）**：`rt6_lan_map` 的 loader/编译路径按 v4 同名结构补齐（LAN `/64` 与主机的 `::/128` 作 `ROUTE_TYPE_LAN` 入表），`rt6_slot_map` 给默认流发布 v6 target，WAN 分派 trie 发布 v6 root；单测覆盖"表项增删、scope 归属、回滚撤成员"。
 3. 发布侧按 `family` 收窄 match：v6 scope 只注入 v6 规则，v4 现役行为不变（回归测试必须证明 v4 未受影响）。
 4. 文档与契约先行（本文件 + `scope-failover.md` 增补）。
 5. 实机矩阵整段标注 `pending-v6-egress`，等 A 或 B 具备再补，**不接受**用回环/dummy 地址充当"已验证"。
