@@ -8,7 +8,7 @@
 
 ## 当前状态（唯一状态入口）
 
-最后核对：2026-12-09 13:55（CI 根因定案：fork 被平台按用量规模整仓禁用，`enabled:true` 不代表能跑；本地对等门禁 `scripts/ci_local.sh` 六个 job 全覆盖全绿、SKIP 归零）；`main@95092ed0`；220 运行二进制仍是 `5343f678`（63,371,136 B），出口名 `mihomo-tun` / `singbox-tun`。
+最后核对：2026-12-09 13:55（CI 根因定案：fork 被平台按用量规模整仓禁用，`enabled:true` 不代表能跑；本地对等门禁 `scripts/ci_local.sh` 六个 job 全覆盖全绿、SKIP 归零）；`main@c9aec1b1`；220 运行二进制仍是 `5343f678`（63,371,136 B），出口名 `mihomo-tun` / `singbox-tun`。
 
 | 阶段 | 状态 | 已落地 | 缺口 / 边界 | 证据 |
 |---|---|---|---|---|
