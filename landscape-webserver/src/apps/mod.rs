@@ -418,6 +418,23 @@ fn compile_proxy(id: AppId, profile: &MihomoProfile) -> serde_json::Value {
     }
 }
 
+/// 配置区校验：表单要求的能力必须在清单里声明过。
+///
+/// 保存与预览走同一个判据，否则会出现「预览通过、保存被拒」或者反过来的两套结论。
+/// 返回 422 并带上机器码，界面才能定位到具体那栏，而不是只看到一句「保存失败」。
+fn check_profile_capabilities(id: AppId, p: &MihomoProfile) -> Result<(), (StatusCode, String)> {
+    let wants_rules = !p.rule_sets.is_empty() || !p.fixes.is_empty();
+    let issues = landscape_apps::manifest::profile_conflicts(
+        landscape_apps::manifest::manifest(id),
+        p.tun_enabled,
+        wants_rules,
+    );
+    match issues.into_iter().next() {
+        Some(i) => Err((StatusCode::UNPROCESSABLE_ENTITY, format!("{}: {}", i.code, i.detail))),
+        None => Ok(()),
+    }
+}
+
 /// 只编译不落盘，界面用来做实时预览。
 #[utoipa::path(
     post,
@@ -442,6 +459,7 @@ async fn preview_app_profile(
         _ => {
             let p: MihomoProfile =
                 serde_json::from_value(body).map_err(|e| bad_req(e.to_string()))?;
+            check_profile_capabilities(id, &p)?;
             Ok(Json(compile_proxy(id, &p)))
         }
     }
@@ -709,6 +727,7 @@ async fn apply_profile(
         _ => {
             let mut p: MihomoProfile =
                 serde_json::from_value(body).map_err(|e| bad_req(e.to_string()))?;
+            check_profile_capabilities(id, &p)?;
             if matches!(id, AppId::Mihomo | AppId::SingBox) && p.controller_secret.trim().is_empty()
             {
                 // 这个字段不进表单，界面保存时不会带回来。照空值生成新的，会在每次保存后

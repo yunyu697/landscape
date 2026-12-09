@@ -217,6 +217,35 @@ impl ManifestIssue {
     }
 }
 
+/// 配置区校验：表单要求的能力，清单必须声明过。
+///
+/// 与 `validate()` 分工不同——`validate()` 查「清单本身写得对不对」，这里查
+/// 「这份表单要不要清单没承诺的东西」。清单说 `tun=false` 的应用，配置区却提交
+/// `tun_enabled=true`，过去会被照单写成产物，内核起不来才在日志里发现（DT-536 同族）。
+pub fn profile_conflicts(
+    m: &AppManifest,
+    wants_tun: bool,
+    wants_rules: bool,
+) -> Vec<ManifestIssue> {
+    let mut issues = Vec::new();
+    let id = m.app_id.key();
+    if wants_tun && !m.tun {
+        issues.push(ManifestIssue::new(
+            "E_PROFILE_TUN_UNDECLARED",
+            id,
+            format!("{} 的清单没有声明 TUN 能力，配置区不能开 TUN", m.display_name),
+        ));
+    }
+    if wants_rules && !m.provides_egress {
+        issues.push(ManifestIssue::new(
+            "E_PROFILE_RULES_UNSUPPORTED",
+            id,
+            format!("{} 不提供出口，规则集与问题修复没有可作用的对象", m.display_name),
+        ));
+    }
+    issues
+}
+
 /// 新应用接入检查表（§5.1/§5.2/§5.4/§5.5）的机器版本。
 ///
 /// 返回空 `Vec` 表示清单自洽。检查项刻意只做「能自动判断」的那部分：
@@ -399,5 +428,28 @@ mod tests {
     #[test]
     fn unknown_key_does_not_fall_back() {
         assert!(AppId::from_key("adguard").is_none());
+    }
+
+    /// 配置区校验只对「清单没声明的能力」开火：出口应用的正常表单必须放行，
+    /// 否则真实配置会被自己的校验挡住，比不校验更糟。
+    #[test]
+    fn profile_conflicts_follow_manifest_capabilities() {
+        for id in [AppId::Mihomo, AppId::SingBox] {
+            let m = manifest(id);
+            assert!(profile_conflicts(m, true, true).is_empty(), "{id:?} 的正常表单被误判");
+        }
+
+        let ts = manifest(AppId::Tailscale);
+        let tun = profile_conflicts(ts, true, false);
+        assert_eq!(tun.len(), 1);
+        assert_eq!(tun[0].code, "E_PROFILE_TUN_UNDECLARED");
+        assert_eq!(tun[0].app_id, "tailscale");
+
+        let rules = profile_conflicts(ts, false, true);
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].code, "E_PROFILE_RULES_UNSUPPORTED");
+
+        // 关掉 TUN、不用规则集的表单在哪种应用上都合法
+        assert!(profile_conflicts(ts, false, false).is_empty());
     }
 }

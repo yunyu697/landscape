@@ -86,10 +86,17 @@ pub struct AppSpec {
     pub probes: Vec<ProbeSpec>,
 }
 
+/// 清单声明的混合端口；清单写错时回 0，让展示层显式暴露「没配端口」而不是悄悄用旧数字。
+fn mixed_port_of(id: AppId) -> u16 {
+    crate::manifest::manifest(id).mixed_port.unwrap_or(0)
+}
+
 pub fn spec(id: AppId) -> AppSpec {
     match id {
-        AppId::Mihomo => proxy_spec(id, "mihomo", 7891),
-        AppId::SingBox => proxy_spec(id, "sing-box", 7892),
+        // 端口从能力清单取：规格里那一行「出口可用（127.0.0.1:port）」是界面上
+        // 唯一展示端口的地方，写死一份就会和探针实际连的口对不上（DT-536）。
+        AppId::Mihomo => proxy_spec(id, "mihomo", mixed_port_of(id)),
+        AppId::SingBox => proxy_spec(id, "sing-box", mixed_port_of(id)),
         AppId::Tailscale => AppSpec {
             id,
             name: "Tailscale",
@@ -240,5 +247,20 @@ mod tests {
         let s = spec(AppId::SingBox);
         assert_eq!(m.scenes.len(), s.scenes.len());
         assert_eq!(m.scenes.len(), 6);
+    }
+
+    /// 界面唯一展示端口的那行文案必须来自清单，不能另抄一份。
+    #[test]
+    fn probe_label_shows_the_manifest_port() {
+        for id in [AppId::Mihomo, AppId::SingBox] {
+            let port = crate::manifest::manifest(id).mixed_port.unwrap();
+            let s = spec(id);
+            let label = &s.probes[0].label;
+            assert!(
+                label.contains(&format!("127.0.0.1:{port}")),
+                "{:?} 的出口探针文案 {label} 没带清单端口 {port}",
+                id
+            );
+        }
     }
 }
