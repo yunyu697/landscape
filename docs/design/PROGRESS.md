@@ -3,7 +3,7 @@
 > **唯一进度入口。** 阶段状态、做完的条目、剩余项、最近流水都只写这里；各设计文档只留契约与结论，不再追加实施过程。
 > 契约与验收标准仍在 [README.md](README.md) 的“当前状态”表与各专题文档。
 
-最后更新：2026-12-09 17:20（CI 额度收敛：`push` 加 `paths-ignore` 让文档提交不再触发 6 个 job，`concurrency` 同 ref 新运行顶掉旧的（实测第一 run 被取消）；Actions 已恢复、本地 11 项与 CI 逐 job 对等全绿；`main@6c1f9a3c`；220 现役二进制已换成 `89ca5bbd`（63,371,136 B，release profile，构建时 `LANDSCAPE_GIT_SHA=4b2bf7416`，`/api/version.git` 首次不再是 unknown）。部署入口 `scripts/deploy_220.sh` 已落地：只认 `ci_local.sh --strict` 写下的门禁章（sha + 11 项 + 时间），章对不上就拒绝上传；`--check-only` 只读体检 ssh 通道与现役 sha。顺带发现 `/api/version` 的 `git` 字段一直是 `unknown`——构建链从未注入 `LANDSCAPE_GIT_SHA`，现已在 `build_env.sh` 注入）
+最后更新：2026-12-09 17:48（CI 额度收敛：`push` 加 `paths-ignore` 让文档提交不再触发 6 个 job，`concurrency` 同 ref 新运行顶掉旧的（实测第一 run 被取消）；Actions 已恢复、本地 11 项与 CI 逐 job 对等全绿；`main@6715a272`；220 现役二进制已换成 `89ca5bbd`（63,371,136 B，release profile，构建时 `LANDSCAPE_GIT_SHA=4b2bf7416`，`/api/version.git` 首次不再是 unknown）。部署入口 `scripts/deploy_220.sh` 已落地：只认 `ci_local.sh --strict` 写下的门禁章（sha + 11 项 + 时间），章对不上就拒绝上传；`--check-only` 只读体检 ssh 通道与现役 sha。顺带发现 `/api/version` 的 `git` 字段一直是 `unknown`——构建链从未注入 `LANDSCAPE_GIT_SHA`，现已在 `build_env.sh` 注入）
 
 > 阅读版：本文件是唯一源，纯文本视图看表格会折行。渲染版在 [PROGRESS.html](PROGRESS.html)，由 `scripts/render_progress.py` 生成（`--check` 比对 md 指纹），不要手改 HTML。
 
@@ -113,7 +113,7 @@
 
 ## 5. 最近流水（只留最近 5 条，更早的看 §2 与台账）
 
-- 2026-12-09 17:20 部署关卡第一次真跑（`deploy_220.sh`）：门禁章 → scp 63,371,136 B → 备份 `bak-deploy-4b2bf7416-20261209-170128`（旧版 `5343f678…`）→ 替换 → 重启 → 轮询 `is-active` → 远端 sha256 `89ca5bbd…` 与本地一致 → `/api/version` 报 `git=4b2bf7416`/`version=0.29.3`，与期望一致后写 `target/deploy-history.log`。首跑暴露三个真问题并已修：重启即断网不能同步检查（改有界轮询 + `timeout -k` + `ServerAliveInterval`）、回滚不能覆盖运行中的文件（改 `stop→cp→start`）、`remote | tr` 会在 `timeout` 杀掉 sshpass 后永久挂住（改 `rout()` 变量收口去 CR）；`/api/version` 读不到时不再谎称"都核对过"，改为显式 `api_verify=unreadable`。备份清掉 7 份同版重复（释放 423 MB），只留旧版回滚点与最新一份。
+- 2026-12-09 17:20 部署关卡第一次真跑（`deploy_220.sh`）：门禁章 → scp 63,371,136 B → 备份 `bak-deploy-4b2bf7416-20261209-170128`（旧版 `5343f678…`）→ 替换 → 重启 → 轮询 `is-active` → 远端 sha256 `89ca5bbd…` 与本地一致 → `/api/version` 报 `git=4b2bf7416`/`version=0.29.3`，与期望一致后写 `target/deploy-history.log`。首跑暴露三个真问题并已修：重启即断网不能同步检查（改有界轮询 + `timeout -k` + `ServerAliveInterval`）、回滚不能覆盖运行中的文件（改 `stop→cp→start`）、`remote | tr` 会在 `timeout` 杀掉 sshpass 后永久挂住（改 `rout()` 变量收口去 CR）；`/api/version` 读不到时不再谎称"都核对过"，改为显式 `api_verify=unreadable`。备份清掉 7 份同版重复（释放 423 MB），只留旧版回滚点与最新一份。该提交 `6715a272` 的 CI run `48272109852` 六 job 全绿。
 - 2026-12-09 16:05 部署关卡入库并 CI 复验：`c96f9765` 推送触发 run `48256416363`，六个 job 全绿（rust-check / rust-unit-tests / config-cli-e2e / c-format-check / frontend-format-check / rust-format-check），`config-cli-e2e` 内含 common（353）与 database（110）的 lib 回归，等于替本地 `test-core` 做了第二意见；`deploy_220.sh` 以 100755 入库（`git ls-files -s` 核过 `100755`），`ci_local.sh` 盖章与 `build_env.sh` 注入随包生效；文档-only 的 `17b4f7e2` 确认零 run
 - 2026-12-09 15:55 部署前置关卡：`scripts/deploy_220.sh` 只认 `ci_local.sh --strict` 的门禁章（sha/11 项/时间），再 scp→备份→重启→核对远端 sha256 与 `/api/version`，失败回滚并写 `target/deploy-history.log`；实测六条分支（无章/错 sha/gates=5/正常章 dry-run/--skip-ci/--check-only 对 220 只读体检）；顺带修 `/api/version` 的 `git=unknown`（`build_env.sh` 补注入 `LANDSCAPE_GIT_SHA`）
 - 2026-12-09 15:47 CI 额度收敛：`push` 加 `paths-ignore`（`docs/**`、`**.md`）让文档提交不触发 CI；`concurrency` 同 ref `cancel-in-progress`，实测连发两次 dispatch 时前一 run `48253603749` 变 `cancelled`、后一 run `48253775644` 六 job全绿；文档-only 提交确认零 run
