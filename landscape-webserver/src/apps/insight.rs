@@ -73,6 +73,15 @@ fn controller_secret(id: AppId) -> Option<String> {
     })
 }
 
+/// 「控制器能不能读」的唯一判据：`GET /proxies` 成功。
+///
+/// 面板快照（insight）与 15s 接线探针（wiring）都必须调这一个函数。历史上 insight 用
+/// 「`/configs` 或 `/connections` 有一个通」兜底，探针只看 `/proxies`，于是同一个进程
+/// 在两个接口上给出相反结论——用户看到的是「应用页说正常、出口页说异常」。
+pub(crate) fn api_readable(proxies: &Result<Value, String>) -> bool {
+    proxies.is_ok()
+}
+
 /// 控制器是 HTTP，但只走回环，用 curl 比引一个客户端库省事，也便于设短超时。
 pub(crate) async fn ctrl_get(id: AppId, path: &str) -> Result<Value, String> {
     let url = format!("http://{}{path}", ctrl_addr(id));
@@ -453,7 +462,10 @@ pub async fn snapshot(id: AppId) -> Value {
 
     // `ready` 历史上被两个问题共用：编译侧问“有没有代理节点”，这里问“控制器能不能读”。
     // 保留 `ready` 兼容旧调用，新增两个字段把语义拆开，避免空节点时同一进程给出相反结论。
-    let api_ready = !groups.is_empty() || !items.is_empty() || cfg.is_ok();
+    // `api_ready` 只认 `/proxies`：这是面板与 15s 探针唯一共用的判据。曾经用
+    // 「/configs 或 /connections 有一个通」兜底，结果同一个进程里 insight 说 true、
+    // 探针说 false——两处结论互否比报错更难查。
+    let api_ready = api_readable(&px);
     // 只表示“配置里有没有代理出口”，不代表节点健康。
     let proxy_ready = !nodes.is_empty();
 
@@ -531,6 +543,17 @@ pub async fn speedtest(id: AppId) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `api_ready` 的唯一判据：只有 `/proxies` 成功才算控制器可读。
+    /// 空节点表（`proxies: {}`）也是「可读」——能不能读和有没有节点是两件事。
+    #[test]
+    fn api_readiness_only_counts_proxies() {
+        assert!(api_readable(&Ok(json!({ "proxies": {} }))));
+        assert!(api_readable(&Ok(json!({ "proxies": { "LAND-AUTO": {} } }))));
+        // `/configs`、`/connections` 通而 `/proxies` 失败时，必须说“读不到”，
+        // 否则面板与探针会互否。
+        assert!(!api_readable(&Err("/proxies 返回 401".to_string())));
+    }
 
     /// sing-box 的组可以嵌套两层：出口解析必须落到真正承载流量的叶子，
     /// 而不是停在中间那层 urltest 组名上。

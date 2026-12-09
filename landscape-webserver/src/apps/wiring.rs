@@ -1584,7 +1584,8 @@ async fn refresh_wiring_health() -> Result<(), String> {
         } else {
             0
         };
-        let api_ready = controller_ok && proxies.is_ok();
+        // 与 insight 共用同一个判据函数：两处各写一套 `OR` 一定会哪天互否。
+        let api_ready = controller_ok && crate::apps::insight::api_readable(&proxies);
         let dns_port_ok = m.dns && port_open(w.dns_port).await;
         // 真走一次 CONNECT：端口开但节点全挂时必须落 false，否则切备目标是个黑洞。
         let connect_ok =
