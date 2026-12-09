@@ -3,7 +3,7 @@
 > **唯一进度入口。** 阶段状态、做完的条目、剩余项、最近流水都只写这里；各设计文档只留契约与结论，不再追加实施过程。
 > 契约与验收标准仍在 [README.md](README.md) 的“当前状态”表与各专题文档。
 
-最后更新：2026-12-09 18:26（发布入口收成一条命令：`scripts/release_220.sh` 把「门禁章 → release 构建 → 部署」串起来，门禁章 sha 必须等于当前 HEAD，构建与部署用同一个提交号，中间任何一步失败就地停住；实跑中修掉两个真问题——非交互 `wsl bash` 不读 `.bashrc` 导致 `cargo: command not found`（脚本顶部自补 PATH），WSL 在长构建里自行重启会把 `/tmp` 日志清空（日志改落 `target/release-220.log`，每段结论立即写盘）。220 现役已换成 `794d7278`（63,371,136 B，`LANDSCAPE_GIT_SHA=e1dff48fe`，`/api/version.git=e1dff48fe`）；`main@e1dff48f`）
+最后更新：2026-12-09 18:26（发布入口收成一条命令：`scripts/release_220.sh` 把「门禁章 → release 构建 → 部署」串起来，门禁章 sha 必须等于当前 HEAD，构建与部署用同一个提交号，中间任何一步失败就地停住；实跑中修掉两个真问题——非交互 `wsl bash` 不读 `.bashrc` 导致 `cargo: command not found`（脚本顶部自补 PATH），WSL 在长构建里自行重启会把 `/tmp` 日志清空（日志改落 `target/release-220.log`，每段结论立即写盘）。220 现役已换成 `794d7278`（63,371,136 B，`LANDSCAPE_GIT_SHA=e1dff48fe`，`/api/version.git=e1dff48fe`）；`main@8579a310`）
 
 > 阅读版：本文件是唯一源，纯文本视图看表格会折行。渲染版在 [PROGRESS.html](PROGRESS.html)，由 `scripts/render_progress.py` 生成（`--check` 比对 md 指纹），不要手改 HTML。
 
