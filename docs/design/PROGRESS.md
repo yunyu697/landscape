@@ -3,7 +3,7 @@
 > **唯一进度入口。** 阶段状态、做完的条目、剩余项、最近流水都只写这里；各设计文档只留契约与结论，不再追加实施过程。
 > 契约与验收标准仍在 [README.md](README.md) 的“当前状态”表与各专题文档。
 
-最后更新：2026-12-09 15:47（CI 额度收敛：`push` 加 `paths-ignore` 让文档提交不再触发 6 个 job，`concurrency` 同 ref 新运行顶掉旧的（实测第一 run 被取消）；Actions 已恢复、本地 11 项与 CI 逐 job 对等全绿；`main@aa836de0`；220 现役二进制仍是 `5343f678`，63,371,136 B。部署入口 `scripts/deploy_220.sh` 已落地：只认 `ci_local.sh --strict` 写下的门禁章（sha + 11 项 + 时间），章对不上就拒绝上传；`--check-only` 只读体检 ssh 通道与现役 sha。顺带发现 `/api/version` 的 `git` 字段一直是 `unknown`——构建链从未注入 `LANDSCAPE_GIT_SHA`，现已在 `build_env.sh` 注入）
+最后更新：2026-12-09 15:58（CI 额度收敛：`push` 加 `paths-ignore` 让文档提交不再触发 6 个 job，`concurrency` 同 ref 新运行顶掉旧的（实测第一 run 被取消）；Actions 已恢复、本地 11 项与 CI 逐 job 对等全绿；`main@c96f9765`；220 现役二进制仍是 `5343f678`，63,371,136 B。部署入口 `scripts/deploy_220.sh` 已落地：只认 `ci_local.sh --strict` 写下的门禁章（sha + 11 项 + 时间），章对不上就拒绝上传；`--check-only` 只读体检 ssh 通道与现役 sha。顺带发现 `/api/version` 的 `git` 字段一直是 `unknown`——构建链从未注入 `LANDSCAPE_GIT_SHA`，现已在 `build_env.sh` 注入）
 
 > 阅读版：本文件是唯一源，纯文本视图看表格会折行。渲染版在 [PROGRESS.html](PROGRESS.html)，由 `scripts/render_progress.py` 生成（`--check` 比对 md 指纹），不要手改 HTML。
 
