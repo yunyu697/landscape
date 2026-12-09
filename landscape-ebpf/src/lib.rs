@@ -59,6 +59,8 @@ pub struct LandscapeMapPath {
     pub rt4_lan_default_map: PathBuf,
     /// Per-scope LAN egress keyed by the client source address (LPM trie).
     pub rt4_lan_scope_map: PathBuf,
+    /// IPv6 mirror: per-scope LAN egress keyed by the client source address.
+    pub rt6_lan_scope_map: PathBuf,
     /// Deliberate LAN break switch (maintenance window / `fallback_action=drop`).
     pub lan_default_drop: PathBuf,
     /// Destinations exempt from that switch (the router's own LAN IPv4 addrs).
@@ -124,6 +126,7 @@ impl LandscapeMapPath {
             rt4_slot_map: root.join(route::RT4_SLOT_MAP_PIN),
             rt4_lan_default_map: root.join(route::RT4_LAN_DEFAULT_MAP_PIN),
             rt4_lan_scope_map: root.join(route::RT4_LAN_SCOPE_MAP_PIN),
+            rt6_lan_scope_map: root.join(route::RT6_LAN_SCOPE_MAP_PIN),
             lan_default_drop: root.join(route::LAN_DEFAULT_DROP_PIN),
             lan_default_drop_allow_v4: root.join(route::LAN_DEFAULT_DROP_ALLOW_V4_PIN),
             lan_default_drop_allow_v6: root.join(route::LAN_DEFAULT_DROP_ALLOW_V6_PIN),

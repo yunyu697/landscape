@@ -22,7 +22,7 @@ use super::cache;
 use super::types::{
     Route4CacheKey, Route4CacheValue, Route4LanInfo, Route4LanKey, Route4LanScopeKey,
     Route4SlotKey, Route4TargetInfo, Route6CacheKey, Route6CacheValue, Route6LanInfo, Route6LanKey,
-    Route6SlotKey, Route6TargetInfo,
+    Route6LanScopeKey, Route6SlotKey, Route6TargetInfo,
 };
 
 const LAN_ROUTE_MAX_ENTRIES: u32 = 1024;
@@ -38,6 +38,8 @@ pub(crate) const RT4_SLOT_MAP_PIN: &str = "rt4_slot_map";
 pub(crate) const RT4_LAN_DEFAULT_MAP_PIN: &str = "rt4_lan_default_map";
 /// 按源地址划分 scope 的 LAN 出口表（LPM trie，见 `route4_lan_scope.h`）。
 pub(crate) const RT4_LAN_SCOPE_MAP_PIN: &str = "rt4_lan_scope_map";
+/// IPv6 对称表：按源地址划分 scope 的 LAN v6 出口（见 `route6_lan_scope.h`）。
+pub(crate) const RT6_LAN_SCOPE_MAP_PIN: &str = "rt6_lan_scope_map";
 /// 维护窗口内的 LAN 断网开关：key 0 存在即丢包（见 `lan_default_drop.h`）。
 pub(crate) const LAN_DEFAULT_DROP_PIN: &str = "lan_default_drop";
 /// 断网期间仍放行的目的地址（路由器自己的 LAN IPv4 地址）。
@@ -107,6 +109,19 @@ pub(crate) const RT4_LAN_SCOPE_MAP_SPEC: MapCreateSpec = MapCreateSpec {
     name: RT4_LAN_SCOPE_MAP_PIN,
     key_size: size_of::<Route4LanScopeKey>() as u32,
     value_size: size_of::<Route4TargetInfo>() as u32,
+    max_entries: 256,
+    map_flags: libbpf_sys::BPF_F_NO_PREALLOC,
+    inner: None,
+};
+
+/// `rt6_lan_scope_map`: IPv6 mirror of `rt4_lan_scope_map`, same LPM shape and
+/// same `route6_target_info` value as the v6 slot table so the redirect path is
+/// identical. Membership is DB-owned and rebuilt at boot and on every change.
+pub(crate) const RT6_LAN_SCOPE_MAP_SPEC: MapCreateSpec = MapCreateSpec {
+    map_type: MapType::LpmTrie,
+    name: RT6_LAN_SCOPE_MAP_PIN,
+    key_size: size_of::<Route6LanScopeKey>() as u32,
+    value_size: size_of::<Route6TargetInfo>() as u32,
     max_entries: 256,
     map_flags: libbpf_sys::BPF_F_NO_PREALLOC,
     inner: None,
@@ -243,6 +258,12 @@ pub fn init_rt4_lan_scope_map(path: &Path) -> LdEbpfResult<MapHandle> {
     recreate_pinned_map(&RT4_LAN_SCOPE_MAP_SPEC, path)
 }
 
+/// Recreate the pinned `rt6_lan_scope_map` at `path`, for the same reason as
+/// the v4 table: v6 membership is re-synced from the DB on every boot.
+pub fn init_rt6_lan_scope_map(path: &Path) -> LdEbpfResult<MapHandle> {
+    recreate_pinned_map(&RT6_LAN_SCOPE_MAP_SPEC, path)
+}
+
 /// Recreate the pinned `lan_default_drop` switch at `path`. Recreating (not
 /// reusing) guarantees a panel restart never inherits a stale "drop" arm left
 /// behind by a crash mid-maintenance.
@@ -337,6 +358,7 @@ mod tests {
             .open(&mut obj)
             .expect("open tc_lan_ingress_route skel");
         crate::maps::assert_skel_map_matches(&open.maps.rt4_lan_scope_map, &RT4_LAN_SCOPE_MAP_SPEC);
+        crate::maps::assert_skel_map_matches(&open.maps.rt6_lan_scope_map, &RT6_LAN_SCOPE_MAP_SPEC);
         crate::maps::assert_skel_map_matches(
             &open.maps.rt4_lan_default_map,
             &RT4_LAN_DEFAULT_MAP_SPEC,

@@ -10,6 +10,7 @@
 #include "route/route4_lan_default.h"
 #include "route/route4_lan_scope.h"
 #include "route/lan_default_drop.h"
+#include "route/route6_lan_scope.h"
 #include "route/route6_path.h"
 #include "route/route4_context.h"
 #include "route/route6_context.h"
@@ -89,7 +90,15 @@ static __always_inline int tc_route6_pick_wan_in_lan(struct __sk_buff *skb, u32 
         .flow_id = resolved_flow_id,
         .slot = route6_target_slot(&context->daddr),
     };
-    struct route6_target_info *target_info = bpf_map_lookup_elem(&rt6_slot_map, &slot_key);
+    struct route6_target_info *target_info = NULL;
+    // IPv6 mirror of the v4 rule: a scope claims its own source CIDR slice first,
+    // so a client inside a scope never follows the physical WAN slot table.
+    if (resolved_flow_id == 0) {
+        target_info = route6_lan_scope_target(&context->saddr);
+    }
+    if (target_info == NULL) {
+        target_info = bpf_map_lookup_elem(&rt6_slot_map, &slot_key);
+    }
 
     if (target_info == NULL) {
         if (resolved_flow_id == 0) {
@@ -250,10 +259,21 @@ int tc_route6_lan_ingress(struct __sk_buff *skb) {
         }
     }
 
-    ret = route6_search_cache_in_lan(skb, current_l3_offset, &context, &flow_mark);
-    if (ret != TC_ACT_OK) {
-        skb_set_mark(skb, flow_mark);
-        return ret;
+    // A per-scope target must win over the per-destination LAN cache: the cache
+    // remembers the physical WAN slot from before the switch and would otherwise
+    // send the packet straight to `ens18` without ever reaching
+    // `tc_route6_pick_wan_in_lan`. The cache cannot know which client belongs to
+    // which scope, so any scope owning this source must bypass it.
+    bool has_scope_target = false;
+    if (get_flow_id(flow_mark) == 0) {
+        has_scope_target = route6_lan_scope_target(&context.saddr) != NULL;
+    }
+    if (!has_scope_target) {
+        ret = route6_search_cache_in_lan(skb, current_l3_offset, &context, &flow_mark);
+        if (ret != TC_ACT_OK) {
+            skb_set_mark(skb, flow_mark);
+            return ret;
+        }
     }
 
     learn_src_ip_mac_v6_tc(skb, &context, current_l3_offset);

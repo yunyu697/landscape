@@ -14,6 +14,9 @@ pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub cidr: String,
     pub prefixlen: i32,
+    /// `v4` / `v6`：成员前缀的地址家族。v6 成员只进 `rt6_lan_scope_map`，
+    /// v4 成员只进 `rt4_lan_scope_map`，两张表互不覆盖。
+    pub family: String,
     pub created_at: i64,
 }
 

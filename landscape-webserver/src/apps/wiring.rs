@@ -6,7 +6,7 @@
 //! 现有流量路径；写接口一律 409。
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -1338,10 +1338,19 @@ fn flow_match_rules(cidrs: &[(std::net::Ipv4Addr, u8)]) -> Vec<FlowEntryRule> {
         .collect()
 }
 
-fn match_summary(scope_kind: &str, cidrs: &[(std::net::Ipv4Addr, u8)]) -> Value {
+fn match_summary(scope_kind: &str, prefixes: &[ScopePrefix]) -> Value {
+    let mut ipv4_cidrs = Vec::new();
+    let mut ipv6_cidrs = Vec::new();
+    for prefix in prefixes {
+        match prefix {
+            ScopePrefix::V4(..) => ipv4_cidrs.push(prefix.canonical()),
+            ScopePrefix::V6(..) => ipv6_cidrs.push(prefix.canonical()),
+        }
+    }
     json!({
         "scope_kind": scope_kind,
-        "ipv4_cidrs": cidrs.iter().map(|(ip, p)| format!("{ip}/{p}")).collect::<Vec<_>>(),
+        "ipv4_cidrs": ipv4_cidrs,
+        "ipv6_cidrs": ipv6_cidrs,
     })
 }
 
@@ -1667,11 +1676,11 @@ fn publish_mode(
 
 /// 发布时该用的 match：默认 scope 是整张 LAN，其余 scope 只匹配自己的成员。
 /// 拿全 LAN 的 match 去编译第二个 scope 等于把整张 LAN 拽到它的出口上。
-async fn scope_publish_cidrs(
+async fn scope_publish_prefixes(
     state: &LandscapeApp,
     db: &DatabaseConnection,
     scope: &ScopeModel,
-) -> Result<Vec<(Ipv4Addr, u8)>, String> {
+) -> Result<Vec<ScopePrefix>, String> {
     if scope.scope_kind == "default_lan" {
         let cidrs = state.route_service.get_ipv4_lan_cidrs().await;
         if cidrs.is_empty() {
@@ -1679,7 +1688,7 @@ async fn scope_publish_cidrs(
                 "no IPv4 LAN CIDR is registered; refusing to compile an empty match".to_string()
             );
         }
-        return Ok(cidrs);
+        return Ok(cidrs.into_iter().map(|(addr, len)| ScopePrefix::V4(addr, len)).collect());
     }
     let members = ScopeCidrEntity::find()
         .filter(ScopeCidrColumn::ScopeId.eq(scope.scope_id.clone()))
@@ -1692,13 +1701,25 @@ async fn scope_publish_cidrs(
             scope.scope_id
         ));
     }
-    let mut cidrs = Vec::with_capacity(members.len());
+    let mut prefixes = Vec::with_capacity(members.len());
     for row in members {
-        let (addr, prefixlen) = parse_scope_cidr(&row.cidr)
+        let prefix = parse_scope_prefix(&row.cidr)
             .map_err(|e| format!("scope {} has an invalid member CIDR: {e}", scope.scope_id))?;
-        cidrs.push((addr, prefixlen));
+        prefixes.push(prefix);
     }
-    Ok(cidrs)
+    Ok(prefixes)
+}
+
+/// v4 成员前缀（通用 flow 编译与 WAN 重叠守卫只认 v4：`flow_match_map` 的
+/// 匹配规则是 v4 的，v6 成员靠 `rt6_lan_scope_map` 生效，不需要也不该进 flow）。
+fn v4_members(prefixes: &[ScopePrefix]) -> Vec<(Ipv4Addr, u8)> {
+    prefixes
+        .iter()
+        .filter_map(|prefix| match prefix {
+            ScopePrefix::V4(addr, len) => Some((*addr, *len)),
+            ScopePrefix::V6(..) => None,
+        })
+        .collect()
 }
 
 /// mihomo TUN 只有在「配置里有节点」且「至少一个节点延迟可用、或 mixed 口真能
@@ -1774,9 +1795,10 @@ async fn publish_active_scope_locked(
         publish_mode(&scope.scope_kind, &wiring.app_id, &wiring.iface_name, route.link_chain_id)?;
 
     // match 按 scope 收窄：默认 scope 是全 LAN，其余 scope 只是自己的成员前缀。
-    let cidrs = scope_publish_cidrs(state, &db, &scope).await?;
+    let prefixes = scope_publish_prefixes(state, &db, &scope).await?;
+    let cidrs = v4_members(&prefixes);
     reject_wan_overlap(state, &cidrs).await?;
-    tracing::info!(scope_id = %scope_id, ?cidrs, ?mode, "publishing SystemFlow after CIDR guard");
+    tracing::info!(scope_id = %scope_id, ?prefixes, ?mode, "publishing SystemFlow after CIDR guard");
 
     let system_flow = SystemFlowEntity::find()
         .filter(SystemFlowColumn::ScopeId.eq(scope_id.to_string()))
@@ -1792,7 +1814,7 @@ async fn publish_active_scope_locked(
         None => None,
     };
 
-    let summary = match_summary(&scope.scope_kind, &cidrs);
+    let summary = match_summary(&scope.scope_kind, &prefixes);
     let hash = match_hash(&summary);
     let next_revision = system_flow.compiled_revision.saturating_add(1);
 
@@ -2493,7 +2515,7 @@ async fn preview_system_flow(
         conflict("E_SYSTEM_FLOW_PUBLISH_FAILED", &format!("wiring link_id is not a uuid: {e}"))
     })?;
 
-    let cidrs = scope_publish_cidrs(&state, &db, &scope).await.map_err(|e| {
+    let prefixes = scope_publish_prefixes(&state, &db, &scope).await.map_err(|e| {
         let code = if e.contains("no member CIDR") {
             "E_SCOPE_CIDR_INVALID"
         } else {
@@ -2501,6 +2523,7 @@ async fn preview_system_flow(
         };
         conflict(code, &e)
     })?;
+    let cidrs = v4_members(&prefixes);
     reject_wan_overlap(&state, &cidrs)
         .await
         .map_err(|e| conflict("E_MANAGEMENT_CIDR_OVERLAP", &e))?;
@@ -2542,6 +2565,7 @@ async fn preview_system_flow(
         "target_iface": wiring.iface_name,
         "target_chain_id": target_chain_id,
         "ipv4_cidrs": cidrs.iter().map(|(ip, p)| format!("{ip}/{p}")).collect::<Vec<_>>(),
+        "ipv6_cidrs": prefixes.iter().filter(|p| matches!(p, ScopePrefix::V6(..))).map(|p| p.canonical()).collect::<Vec<_>>(),
         "publishable": publishable,
         "reason": reason,
         "mode": mode,
@@ -2737,6 +2761,17 @@ fn scope_json(
     flow: Option<&landscape_database::system_flow::entity::Model>,
     cidrs: &[String],
 ) -> Value {
+    // 成员按家族分两列回：面板的成员行是「按源 CIDR 归属」的，v6 前缀放进
+    // ipv4 列表会被前端当成同一条地址去显示/校验。
+    let mut ipv4_cidrs: Vec<String> = Vec::with_capacity(cidrs.len());
+    let mut ipv6_cidrs: Vec<String> = Vec::new();
+    for cidr in cidrs {
+        if matches!(parse_scope_prefix(cidr), Ok(ScopePrefix::V6(..))) {
+            ipv6_cidrs.push(cidr.clone());
+        } else {
+            ipv4_cidrs.push(cidr.clone());
+        }
+    }
     json!({
         "scope_id": scope.scope_id,
         "scope_kind": scope.scope_kind,
@@ -2745,7 +2780,8 @@ fn scope_json(
         // 冻结常量（`CHECK (readonly = 1)`）。scope 能不能写由种类决定：
         // `default_lan` 由启动回填创建，改成员/删除一律拒写；其余 scope 可写。
         "readonly": scope.scope_kind == "default_lan",
-        "ipv4_cidrs": cidrs,
+        "ipv4_cidrs": ipv4_cidrs,
+        "ipv6_cidrs": ipv6_cidrs,
         "preferred_primary": scope.preferred_primary_egress,
         "standby": scope.standby_egress,
         "active": scope.active_egress,
@@ -4362,38 +4398,103 @@ fn ipv4_net_mask(prefixlen: u8) -> u32 {
     if prefixlen == 0 { 0 } else { u32::MAX << (32 - prefixlen) }
 }
 
-/// 只接受 `a.b.c.d/len`（len 1..=32）且主机位为零的规范化网络地址。
-/// `/0` 会被拒绝：它等于「整个 IPv4 空间」，一旦落进 scope 表就等于把
-/// 默认 scope 整个吞掉，属于配置事故而不是意图。
-fn parse_scope_cidr(text: &str) -> Result<(Ipv4Addr, u8), String> {
+fn ipv6_net_mask(prefixlen: u8) -> u128 {
+    if prefixlen == 0 { 0 } else { u128::MAX << (128 - prefixlen) }
+}
+
+/// 一个 scope 成员前缀。v4 与 v6 走同一套语法/主机位/重叠/LAN 归属规则，但
+/// 存储列（`family`）、LPM 表、「落在哪个 LAN 前缀内」的判据都按家族分开：
+/// v6 前缀写不进 v4 trie，拿 v4 LAN 网段校验 v6 也永远不成立。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ScopePrefix {
+    V4(Ipv4Addr, u8),
+    V6(Ipv6Addr, u8),
+}
+
+impl ScopePrefix {
+    fn family(self) -> &'static str {
+        match self {
+            Self::V4(..) => "v4",
+            Self::V6(..) => "v6",
+        }
+    }
+
+    fn prefixlen(self) -> u8 {
+        match self {
+            Self::V4(_, len) | Self::V6(_, len) => len,
+        }
+    }
+
+    fn canonical(self) -> String {
+        match self {
+            Self::V4(addr, len) => format!("{addr}/{len}"),
+            Self::V6(addr, len) => format!("{addr}/{len}"),
+        }
+    }
+
+    /// 同家族才谈得上重叠：v4 与 v6 前缀在数据面是两张互不覆盖的表。
+    fn overlaps(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::V4(a, la), Self::V4(b, lb)) => cidrs_overlap((a, la), (b, lb)),
+            (Self::V6(a, la), Self::V6(b, lb)) => cidrs_overlap_v6((a, la), (b, lb)),
+            _ => false,
+        }
+    }
+}
+
+/// 只接受 `a.b.c.d/len`（len 1..=32）或 `x:x::x/len`（len 1..=128），且主机位
+/// 为零的规范化网络地址。`/0` 两种家族都拒绝：它等于「整个地址空间」，一旦
+/// 落进 scope 表就等于把默认 scope 整个吞掉，属于配置事故而不是意图。
+fn parse_scope_prefix(text: &str) -> Result<ScopePrefix, String> {
     let text = text.trim();
-    let (addr, len) =
-        text.split_once('/').ok_or_else(|| format!("CIDR `{text}` must be a.b.c.d/len"))?;
-    let addr: Ipv4Addr =
-        addr.parse().map_err(|_| format!("CIDR `{text}` has an invalid IPv4 address"))?;
+    let (addr, len) = text
+        .split_once('/')
+        .ok_or_else(|| format!("CIDR `{text}` must be <address>/<prefixlen>"))?;
     let prefixlen: u8 =
         len.parse().map_err(|_| format!("CIDR `{text}` has an invalid prefix length"))?;
-    if !(1..=32).contains(&prefixlen) {
-        return Err(format!("CIDR `{text}`: prefix length must be within 1..=32"));
+
+    if let Ok(addr) = addr.parse::<Ipv4Addr>() {
+        if !(1..=32).contains(&prefixlen) {
+            return Err(format!("CIDR `{text}`: prefix length must be within 1..=32"));
+        }
+        let mask = ipv4_net_mask(prefixlen);
+        if addr.to_bits() & !mask != 0 {
+            let network = Ipv4Addr::from(addr.to_bits() & mask);
+            return Err(format!(
+                "CIDR `{text}`: host bits must be zero (did you mean `{network}/{prefixlen}`?)"
+            ));
+        }
+        return Ok(ScopePrefix::V4(addr, prefixlen));
     }
-    let mask = ipv4_net_mask(prefixlen);
-    if addr.to_bits() & !mask != 0 {
-        let network = Ipv4Addr::from(addr.to_bits() & mask);
+
+    let addr: Ipv6Addr =
+        addr.parse().map_err(|_| format!("CIDR `{text}` has an invalid IPv4/IPv6 address"))?;
+    if !(1..=128).contains(&prefixlen) {
+        return Err(format!("CIDR `{text}`: prefix length must be within 1..=128"));
+    }
+    let mask = ipv6_net_mask(prefixlen);
+    if u128::from(addr) & !mask != 0 {
+        let network = Ipv6Addr::from(u128::from(addr) & mask);
         return Err(format!(
             "CIDR `{text}`: host bits must be zero (did you mean `{network}/{prefixlen}`?)"
         ));
     }
-    Ok((addr, prefixlen))
+    Ok(ScopePrefix::V6(addr, prefixlen))
 }
 
-fn canonical_scope_cidr(text: &str) -> Result<(String, (Ipv4Addr, u8)), String> {
-    let (addr, prefixlen) = parse_scope_cidr(text)?;
-    Ok((format!("{addr}/{prefixlen}"), (addr, prefixlen)))
+fn canonical_scope_prefix(text: &str) -> Result<(String, ScopePrefix), String> {
+    let prefix = parse_scope_prefix(text)?;
+    Ok((prefix.canonical(), prefix))
 }
 
 fn ipv4_in_cidr(network: Ipv4Addr, prefixlen: u8, ip: Ipv4Addr) -> bool {
     let mask = ipv4_net_mask(prefixlen);
     ip.to_bits() & mask == network.to_bits() & mask
+}
+
+fn ipv6_in_cidr(network: Ipv6Addr, prefixlen: u8, ip: Ipv6Addr) -> bool {
+    let mask = ipv6_net_mask(prefixlen);
+    u128::from(ip) & mask == u128::from(network) & mask
 }
 
 fn cidrs_overlap(a: (Ipv4Addr, u8), b: (Ipv4Addr, u8)) -> bool {
@@ -4402,13 +4503,15 @@ fn cidrs_overlap(a: (Ipv4Addr, u8), b: (Ipv4Addr, u8)) -> bool {
     ipv4_in_cidr(shorter.0, shorter.1, longer.0)
 }
 
-/// 候选前缀只要和「别的 scope 已占用的前缀」相交就拒绝。默认 scope 不占
+fn cidrs_overlap_v6(a: (Ipv6Addr, u8), b: (Ipv6Addr, u8)) -> bool {
+    let (shorter, longer) = if a.1 <= b.1 { (a, b) } else { (b, a) };
+    ipv6_in_cidr(shorter.0, shorter.1, longer.0)
+}
+
+/// 候选前缀只要和「别的 scope 已占用的同家族前缀」相交就拒绝。默认 scope 不占
 /// 具体前缀（它就是 LAN 的剩余部分），所以不需要参与比较。
-fn find_scope_overlap(
-    candidate: (Ipv4Addr, u8),
-    taken: &[(String, (Ipv4Addr, u8))],
-) -> Option<String> {
-    taken.iter().find(|(_, other)| cidrs_overlap(candidate, *other)).map(|(cidr, _)| cidr.clone())
+fn find_scope_overlap(candidate: ScopePrefix, taken: &[(String, ScopePrefix)]) -> Option<String> {
+    taken.iter().find(|(_, other)| candidate.overlaps(*other)).map(|(cidr, _)| cidr.clone())
 }
 
 async fn scope_cidr_rows(db: &DatabaseConnection) -> Result<Vec<ScopeCidrModel>, ApiError> {
@@ -4428,14 +4531,15 @@ async fn scope_cidr_list(db: &DatabaseConnection, scope_id: &str) -> Result<Vec<
     Ok(rows.into_iter().map(|r| r.cidr).collect())
 }
 
-/// 校验一批 CIDR：语法、必须落在某个 LAN 前缀内、彼此不重叠、不与
-/// `exclude_scope` 之外的其它 scope 重叠。返回规范化后的前缀。
-async fn validate_scope_cidrs(
+/// 校验一批成员前缀：语法、必须落在某个 LAN 前缀内（v4 对 v4 LAN、v6 对 v6
+/// LAN）、同家族内彼此不重叠、不与 `exclude_scope` 之外的其它 scope 重叠。
+/// 返回规范化后的前缀，顺序与请求一致。
+async fn validate_scope_prefixes(
     state: &LandscapeApp,
     db: &DatabaseConnection,
     requested: &[String],
     exclude_scope: Option<&str>,
-) -> Result<Vec<(String, (Ipv4Addr, u8))>, ApiError> {
+) -> Result<Vec<(String, ScopePrefix)>, ApiError> {
     if requested.is_empty() {
         return Err(api_error(
             E_SCOPE_CIDR_INVALID,
@@ -4444,12 +4548,12 @@ async fn validate_scope_cidrs(
             Value::Null,
         ));
     }
-    let mut parsed: Vec<(String, (Ipv4Addr, u8))> = Vec::new();
+    let mut parsed: Vec<(String, ScopePrefix)> = Vec::new();
     for raw in requested {
-        let canonical = canonical_scope_cidr(raw).map_err(|e| {
+        let canonical = canonical_scope_prefix(raw).map_err(|e| {
             api_error(E_SCOPE_CIDR_INVALID, StatusCode::UNPROCESSABLE_ENTITY, e, Value::Null)
         })?;
-        if parsed.iter().any(|(_, existing)| cidrs_overlap(canonical.1, *existing)) {
+        if parsed.iter().any(|(_, existing)| canonical.1.overlaps(*existing)) {
             return Err(api_error(
                 E_SCOPE_OVERLAP,
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -4461,27 +4565,35 @@ async fn validate_scope_cidrs(
     }
 
     // 必须整段落在某个 LAN 前缀里：否则 scope 匹配的是路由器根本不接管的
-    // 地址，写进 LPM 表既不会命中，也掩盖了「配错了」这件事。
-    let lan = state.route_service.get_ipv4_lan_cidrs().await;
-    for (cidr, (addr, prefixlen)) in &parsed {
-        let inside = lan.iter().any(|(lan_addr, lan_len)| {
-            *lan_len <= *prefixlen && ipv4_in_cidr(*lan_addr, *lan_len, *addr)
-        });
+    // 地址，写进 LPM 表既不会命中，也掩盖了「配错了」这件事。v6 成员对 v6
+    // LAN 前缀集合（`get_ipv6_lan_cidrs` 含静态 WAN v6 的自有 host /128，
+    // 因为路径 A 下这是路由器唯一登记的 v6 前缀）。
+    let lan_v4 = state.route_service.get_ipv4_lan_cidrs().await;
+    let lan_v6 = state.route_service.get_ipv6_lan_cidrs().await;
+    for (cidr, prefix) in &parsed {
+        let inside = match *prefix {
+            ScopePrefix::V4(addr, len) => lan_v4.iter().any(|(lan_addr, lan_len)| {
+                *lan_len <= len && ipv4_in_cidr(*lan_addr, *lan_len, addr)
+            }),
+            ScopePrefix::V6(addr, len) => lan_v6.iter().any(|(lan_addr, lan_len)| {
+                *lan_len <= len && ipv6_in_cidr(*lan_addr, *lan_len, addr)
+            }),
+        };
         if !inside {
             return Err(api_error(
                 E_SCOPE_CIDR_OUTSIDE_LAN,
                 StatusCode::UNPROCESSABLE_ENTITY,
                 format!("`{cidr}` is not inside any LAN prefix this router owns"),
-                json!({"offending": cidr}),
+                json!({"offending": cidr, "family": prefix.family()}),
             ));
         }
     }
 
     let rows = scope_cidr_rows(db).await?;
-    let taken: Vec<(String, (Ipv4Addr, u8))> = rows
+    let taken: Vec<(String, ScopePrefix)> = rows
         .iter()
         .filter(|row| Some(row.scope_id.as_str()) != exclude_scope)
-        .filter_map(|row| canonical_scope_cidr(&row.cidr).ok())
+        .filter_map(|row| canonical_scope_prefix(&row.cidr).ok())
         .collect();
     for (cidr, prefix) in &parsed {
         if let Some(other) = find_scope_overlap(*prefix, &taken) {
@@ -4595,11 +4707,14 @@ async fn ensure_scope_egress(
     Ok(())
 }
 
-/// 从 DB 整表重建 `rt4_lan_scope_map`。map 是 rebuild 型（重启即空），
-/// 所以启动、成员变更、出口切换之后都必须按库重灌一次；只增不减会留下
-/// 已删除 scope 的前缀继续偷流量。
+/// 从 DB 整表重建 `rt4_lan_scope_map` 与 `rt6_lan_scope_map`。两张表都是
+/// rebuild 型（重启即空），所以启动、成员变更、出口切换之后都必须按库重灌
+/// 一次；只增不减会留下已删除 scope 的前缀继续偷流量。
 ///
-/// 返回 `(灌进表的条数, 库里的成员条数)`。两者不等说明成员存在但出口链路
+/// 每个家族各自整表替换：v4 成员写不进 v6 trie，反之亦然，所以两边条数相加
+/// 才是「灌进表的条数」。
+///
+/// 返回 `(灌进两张表的条数, 库里的成员条数)`。两者不等说明成员存在但出口链路
 /// 还没在数据面出现（启动阶段 TUN 尚未登记），调用方应重试而不是当成完成。
 pub async fn rebuild_lan_scope_map(state: &LandscapeApp) -> Result<(usize, usize), String> {
     let Some(db) = db() else { return Err("wiring store unavailable".to_string()) };
@@ -4607,14 +4722,20 @@ pub async fn rebuild_lan_scope_map(state: &LandscapeApp) -> Result<(usize, usize
     if !std::path::Path::new(map_path).exists() {
         return Err(format!("{} is not pinned yet", map_path.display()));
     }
+    let map6_path = &state.ebpf_paths.rt6_lan_scope_map;
+    if !std::path::Path::new(map6_path).exists() {
+        return Err(format!("{} is not pinned yet", map6_path.display()));
+    }
     let members = ScopeCidrEntity::find().all(&db).await.map_err(|e| e.to_string())?;
     if members.is_empty() {
         landscape_ebpf::maps::route::replace_lan_scope_targets_v4(&state.ebpf_paths, &[]);
+        landscape_ebpf::maps::route::replace_lan_scope_targets_v6(&state.ebpf_paths, &[]);
         return Ok((0, 0));
     }
     let scopes = ScopeEntity::find().all(&db).await.map_err(|e| e.to_string())?;
     let routes = state.route_service.get_all_ipv4_wan_routes().await;
     let mut entries: Vec<(Ipv4Addr, u8, WanRouteTarget)> = Vec::new();
+    let mut entries_v6: Vec<(Ipv6Addr, u8, WanRouteTarget)> = Vec::new();
     for scope in scopes.iter().filter(|s| s.scope_kind != "default_lan") {
         let Some(egress) = scope.active_egress.as_deref() else { continue };
         let Ok(Some(wiring)) = WiringEntity::find_by_id(egress.to_string()).one(&db).await else {
@@ -4630,14 +4751,20 @@ pub async fn rebuild_lan_scope_map(state: &LandscapeApp) -> Result<(usize, usize
         };
         let target = WanRouteTarget::link(route.link_chain_id, route.info.clone());
         for row in members.iter().filter(|m| m.scope_id == scope.scope_id) {
-            match parse_scope_cidr(&row.cidr) {
-                Ok((addr, prefixlen)) => entries.push((addr, prefixlen, target.clone())),
+            match parse_scope_prefix(&row.cidr) {
+                Ok(ScopePrefix::V4(addr, prefixlen)) => {
+                    entries.push((addr, prefixlen, target.clone()))
+                }
+                Ok(ScopePrefix::V6(addr, prefixlen)) => {
+                    entries_v6.push((addr, prefixlen, target.clone()))
+                }
                 Err(e) => tracing::warn!(scope_id = %scope.scope_id, "bad scope cidr: {e}"),
             }
         }
     }
-    let count = entries.len();
+    let count = entries.len() + entries_v6.len();
     landscape_ebpf::maps::route::replace_lan_scope_targets_v4(&state.ebpf_paths, &entries);
+    landscape_ebpf::maps::route::replace_lan_scope_targets_v6(&state.ebpf_paths, &entries_v6);
     Ok((count, members.len()))
 }
 
@@ -4682,7 +4809,7 @@ async fn create_scope(
             json!({"scope_kind": body.scope_kind, "scope_ref": body.scope_ref}),
         ));
     }
-    let parsed = validate_scope_cidrs(&state, &db, &body.cidrs, None).await?;
+    let parsed = validate_scope_prefixes(&state, &db, &body.cidrs, None).await?;
     // `scope_ownership.failover_policy` has a DB CHECK (`manual` /
     // `on_unexpected_failure`); reject anything else here so a bad body gets
     // a 422 instead of a 500 from the insert.
@@ -4731,11 +4858,12 @@ async fn create_scope(
     scope.insert(&txn).await.map_err(|e| {
         api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
     })?;
-    for (cidr, (_, prefixlen)) in &parsed {
+    for (cidr, prefix) in &parsed {
         ScopeCidrActive {
             scope_id: sea_orm::Set(scope_id.clone()),
             cidr: sea_orm::Set(cidr.clone()),
-            prefixlen: sea_orm::Set(*prefixlen as i32),
+            prefixlen: sea_orm::Set(prefix.prefixlen() as i32),
+            family: sea_orm::Set(prefix.family().to_string()),
             created_at: sea_orm::Set(now),
         }
         .insert(&txn)
@@ -4750,7 +4878,7 @@ async fn create_scope(
     // 「不占 flow、按源 CIDR 分流」，见 `publish_mode`。
     // `readonly` 在这张表上是冻结常量（`CHECK (readonly = 1)`），scope 是否
     // 可写由 API 按 `scope_kind` 说出来，不靠这一列。
-    let prefixes: Vec<(Ipv4Addr, u8)> = parsed.iter().map(|(_, p)| *p).collect();
+    let prefixes: Vec<ScopePrefix> = parsed.iter().map(|(_, p)| *p).collect();
     let summary = match_summary(&body.scope_kind, &prefixes);
     let hash = match_hash(&summary);
     SystemFlowActive {
@@ -4809,7 +4937,8 @@ async fn create_scope(
             "scope_kind": body.scope_kind,
             "scope_ref": body.scope_ref,
             "active_egress": active_egress,
-            "ipv4_cidrs": parsed.iter().map(|(c, _)| c.clone()).collect::<Vec<_>>(),
+            "ipv4_cidrs": parsed.iter().filter(|(_, p)| matches!(p, ScopePrefix::V4(..))).map(|(c, _)| c.clone()).collect::<Vec<_>>(),
+            "ipv6_cidrs": parsed.iter().filter(|(_, p)| matches!(p, ScopePrefix::V6(..))).map(|(c, _)| c.clone()).collect::<Vec<_>>(),
             "map_entries": applied,
         })),
     ))
@@ -4849,7 +4978,7 @@ async fn set_scope_cidrs(
             Value::Null,
         ));
     }
-    let parsed = validate_scope_cidrs(&state, &db, &body.cidrs, Some(&scope_id)).await?;
+    let parsed = validate_scope_prefixes(&state, &db, &body.cidrs, Some(&scope_id)).await?;
     let now = now_secs();
     ScopeCidrEntity::delete_many()
         .filter(ScopeCidrColumn::ScopeId.eq(scope_id.clone()))
@@ -4858,11 +4987,12 @@ async fn set_scope_cidrs(
         .map_err(|e| {
             api_error("E_DB", StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), Value::Null)
         })?;
-    for (cidr, (_, prefixlen)) in &parsed {
+    for (cidr, prefix) in &parsed {
         ScopeCidrActive {
             scope_id: sea_orm::Set(scope_id.clone()),
             cidr: sea_orm::Set(cidr.clone()),
-            prefixlen: sea_orm::Set(*prefixlen as i32),
+            prefixlen: sea_orm::Set(prefix.prefixlen() as i32),
+            family: sea_orm::Set(prefix.family().to_string()),
             created_at: sea_orm::Set(now),
         }
         .insert(&db)
@@ -4879,7 +5009,7 @@ async fn set_scope_cidrs(
     }
     // 成员换了，match 摘要也要跟着换：摘要就是发布契约里的「这个 scope 匹配谁」，
     // 留着旧前缀等于让审计看到一个已经不存在的匹配。
-    let prefixes: Vec<(Ipv4Addr, u8)> = parsed.iter().map(|(_, p)| *p).collect();
+    let prefixes: Vec<ScopePrefix> = parsed.iter().map(|(_, p)| *p).collect();
     let summary = match_summary(&scope.scope_kind, &prefixes);
     let hash = match_hash(&summary);
     if let Some(flow) = SystemFlowEntity::find()
@@ -5492,35 +5622,67 @@ mod tests {
 
     #[test]
     fn scope_cidr_parser_accepts_networks_and_refuses_wildcards() {
-        let (addr, len) = parse_scope_cidr("10.99.7.0/24").unwrap();
-        assert_eq!(addr.to_string(), "10.99.7.0");
-        assert_eq!(len, 24);
+        match parse_scope_prefix("10.99.7.0/24").unwrap() {
+            ScopePrefix::V4(addr, len) => {
+                assert_eq!(addr.to_string(), "10.99.7.0");
+                assert_eq!(len, 24);
+            }
+            other => panic!("expected IPv4, got {other:?}"),
+        }
 
         // /0 等于整个 IPv4 空间，落进 scope 表就等于吞掉默认 scope。
-        assert!(parse_scope_cidr("0.0.0.0/0").is_err());
-        assert!(parse_scope_cidr("10.0.0.0/33").is_err());
-        assert!(parse_scope_cidr("10.9.9.9").is_err());
+        assert!(parse_scope_prefix("0.0.0.0/0").is_err());
+        assert!(parse_scope_prefix("10.0.0.0/33").is_err());
+        assert!(parse_scope_prefix("10.9.9.9").is_err());
         // 主机位非零：LPM 表按位比较，写进去的前缀和用户以为的不是一回事。
-        let err = parse_scope_cidr("10.99.7.5/24").unwrap_err();
+        let err = parse_scope_prefix("10.99.7.5/24").unwrap_err();
         assert!(err.contains("10.99.7.0/24"), "error should suggest the network form: {err}");
 
-        let (canonical, (net, prefix)) = canonical_scope_cidr(" 10.99.7.0/24 ").unwrap();
+        let (canonical, prefix) = canonical_scope_prefix(" 10.99.7.0/24 ").unwrap();
         assert_eq!(canonical, "10.99.7.0/24");
-        assert_eq!(net, "10.99.7.0".parse::<Ipv4Addr>().unwrap());
-        assert_eq!(prefix, 24);
+        match prefix {
+            ScopePrefix::V4(addr, len) => {
+                assert_eq!(addr, "10.99.7.0".parse::<Ipv4Addr>().unwrap());
+                assert_eq!(len, 24);
+            }
+            other => panic!("expected IPv4, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn scope_cidr_parser_accepts_ipv6_members() {
+        // 同一套规则搬到 v6：主机位必须为零、`/0` 拒绝、前缀长度放到 128。
+        let err = parse_scope_prefix("fd00:0:0:1::5/64").unwrap_err();
+        assert!(err.contains("fd00:0:0:1::/64"), "suggest the network form: {err}");
+        let prefix = parse_scope_prefix("fd00:0:0:1::/64").unwrap();
+        assert_eq!(prefix.canonical(), "fd00:0:0:1::/64");
+        assert_eq!(prefix.prefixlen(), 64);
+        assert_eq!(prefix.family(), "v6");
+        assert!(parse_scope_prefix("::/0").is_err());
+        assert!(parse_scope_prefix("fd00::/129").is_err());
+        // 单主机成员：路径 A 里路由器只登记自己的 host /128，实测就写成这种形态。
+        let host = parse_scope_prefix("2408:8256:1475:5ee4::220/128").unwrap();
+        assert!(matches!(host, ScopePrefix::V6(_, 128)));
     }
 
     #[test]
     fn scope_cidr_overlap_is_range_based_not_string_based() {
-        let lan: (Ipv4Addr, u8) = ("10.99.0.0".parse().unwrap(), 16);
-        let a: (Ipv4Addr, u8) = ("10.99.7.0".parse().unwrap(), 24);
-        let b: (Ipv4Addr, u8) = ("10.99.9.0".parse().unwrap(), 24);
-        assert!(cidrs_overlap(lan, a));
-        assert!(!cidrs_overlap(a, b));
+        let lan = ScopePrefix::V4("10.99.0.0".parse().unwrap(), 16);
+        let a = ScopePrefix::V4("10.99.7.0".parse().unwrap(), 24);
+        let b = ScopePrefix::V4("10.99.9.0".parse().unwrap(), 24);
+        assert!(lan.overlaps(a));
+        assert!(!a.overlaps(b));
 
         let taken = vec![("10.99.7.0/24".to_string(), a)];
         assert_eq!(find_scope_overlap(lan, &taken).as_deref(), Some("10.99.7.0/24"));
         assert!(find_scope_overlap(b, &taken).is_none());
+
+        // 跨家族永不重叠：v4 前缀和 v6 前缀在数据面是两张互不覆盖的表，
+        // 把它们判成冲突等于「建 v6 scope 时被 v4 的 192.168.5.0/24 拦住」。
+        let v6 = ScopePrefix::V6("fd00:0:0:1::".parse().unwrap(), 64);
+        assert!(!v6.overlaps(a));
+        assert!(!a.overlaps(v6));
+        assert!(v6.overlaps(ScopePrefix::V6("fd00:0:0:1::5".parse().unwrap(), 128)));
     }
 
     fn probe_fixture() -> HealthProbe {

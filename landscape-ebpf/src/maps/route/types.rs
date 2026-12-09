@@ -28,6 +28,16 @@ pub(crate) struct Route6LanKey {
     pub addr: [u8; 16],
 }
 
+/// `rt6_lan_scope_map` key: LPM trie over the LAN client *source* IPv6 address.
+/// Lookup side always passes `prefixlen = 128` and lets the trie return the
+/// longest stored prefix.
+#[repr(C)]
+#[derive(Debug, Default, Clone, Copy, FromBytes, IntoBytes, Immutable, PartialEq, Eq)]
+pub(crate) struct Route6LanScopeKey {
+    pub prefixlen: u32,
+    pub addr: [u8; 16],
+}
+
 /// `has_mac` is `_Bool` on the C side; it only appears on the encode path,
 /// so only `IntoBytes` is derived.
 #[repr(C)]

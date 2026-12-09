@@ -1,7 +1,7 @@
 //! LAN route state: per-owner IPv4 route buckets (same-subnet routes replace
 //! each other) and per-key IPv6 routes, synced into the eBPF LAN route map.
 
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use landscape_common::sys_service::route_service::{LanIPv6RouteKey, LanRouteInfo, LanRouteMode};
 
@@ -196,6 +196,41 @@ impl IpRouteService {
         }
 
         result.sort_unstable_by_key(|(ip, prefix)| (u32::from(*ip), *prefix));
+        result
+    }
+
+    /// Collect the IPv6 prefixes this router has registered on the LAN side.
+    ///
+    /// v6 scope membership needs the same "is this prefix something this router
+    /// actually owns" guard the v4 path has, otherwise a typo'd member silently
+    /// never matches. Two differences from the v4 collector:
+    ///
+    /// * every registered key is included, whatever its `mode`. A static WAN v6
+    ///   address registers its own host `/128` as `WanReachable` (path A on 220
+    ///   does exactly this), and there is no separate LAN-side record for it; a
+    ///   `WanReachable` LAN subnet still identifies the same /64 the clients are
+    ///   on, so excluding it would make v6 scopes unusable without RA.
+    /// * the prefix comes from the route key, not from `iface_ip`, because a
+    ///   `NextHop` entry's `iface_ip` is the neighbour prefix while the key is
+    ///   the served subnet.
+    pub async fn get_ipv6_lan_cidrs(&self) -> Vec<(Ipv6Addr, u8)> {
+        let routes = self.ipv6_lan_ifaces.read().await;
+        let mut result = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+
+        for key in routes.keys() {
+            let prefix = key.prefix_len;
+            if prefix > 128 {
+                continue;
+            }
+            let mask = if prefix == 0 { 0u128 } else { u128::MAX << (128 - prefix) };
+            let network = Ipv6Addr::from(u128::from(key.subnet) & mask);
+            if seen.insert((network, prefix)) {
+                result.push((network, prefix));
+            }
+        }
+
+        result.sort_unstable_by_key(|(ip, prefix)| (u128::from(*ip), *prefix));
         result
     }
 

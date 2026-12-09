@@ -9,8 +9,8 @@ use libbpf_rs::{MapCore, MapFlags};
 use zerocopy::IntoBytes;
 
 use crate::maps::{
-    LandscapeMapPath, Route4LanScopeKey, Route4SlotKey, Route4TargetInfo, Route6SlotKey,
-    Route6TargetInfo,
+    LandscapeMapPath, Route4LanScopeKey, Route4SlotKey, Route4TargetInfo, Route6LanScopeKey,
+    Route6SlotKey, Route6TargetInfo,
 };
 const FLOW_TARGET_SLOT_COUNT: usize = 16;
 /// Slot count of the pinned `lan_default_drop_allow_v6` array (see
@@ -130,6 +130,85 @@ pub(crate) fn lan_scope_pairs(
         pairs.push((
             key,
             Route4TargetInfo {
+                ifindex: target.info.ifindex,
+                has_mac: u8::from(target.info.mac.is_some()),
+                is_docker: u8::from(target.info.is_docker),
+                link_chain_id: target.link_chain_id,
+            },
+        ));
+    }
+    pairs
+}
+
+/// IPv6 half of [`replace_lan_scope_targets_v4`]: same whole-table replace
+/// semantics, same target value shape, only the client prefix family differs.
+/// A v4 change does not touch this table and vice versa, so each family keeps
+/// its own rebuild call and a v6 scope can go live while v4 membership is
+/// untouched.
+pub fn replace_lan_scope_targets_v6(
+    paths: &LandscapeMapPath,
+    entries: &[(Ipv6Addr, u8, WanRouteTarget)],
+) {
+    let map = libbpf_rs::MapHandle::from_pinned_path(&paths.rt6_lan_scope_map).unwrap();
+    replace_lan_scope_targets_v6_with_map(&map, entries);
+}
+
+/// LPM key for an IPv6 client prefix: `prefixlen` is the stored prefix length,
+/// the address is kept in network byte order (same layout as `rt6_lan_map`).
+pub(crate) fn lan_scope_key_v6(addr: Ipv6Addr, prefixlen: u8) -> Route6LanScopeKey {
+    Route6LanScopeKey {
+        prefixlen: u32::from(prefixlen),
+        addr: addr.octets(),
+    }
+}
+
+pub(crate) fn replace_lan_scope_targets_v6_with_map<T>(
+    map: &T,
+    entries: &[(Ipv6Addr, u8, WanRouteTarget)],
+) where
+    T: MapCore,
+{
+    let stale: Vec<Vec<u8>> = map.keys().collect();
+    for key in &stale {
+        if let Err(e) = map.delete(key) {
+            tracing::error!("delete stale lan scope v6 entry error:{e:?}");
+        }
+    }
+
+    let pairs = lan_scope_pairs_v6(entries);
+    if pairs.is_empty() {
+        return;
+    }
+
+    let key_bytes: Vec<u8> = pairs.iter().flat_map(|(k, _)| k.as_bytes().to_vec()).collect();
+    let value_bytes: Vec<u8> = pairs.iter().flat_map(|(_, v)| v.as_bytes().to_vec()).collect();
+    if let Err(e) =
+        map.update_batch(&key_bytes, &value_bytes, pairs.len() as u32, MapFlags::ANY, MapFlags::ANY)
+    {
+        tracing::error!("replace ipv6 lan scope batch error:{e:?}");
+    }
+}
+
+/// IPv6 mirror of [`lan_scope_pairs`]: refuse `/0` and anything beyond `/128`,
+/// collapse duplicates so the batch stays deterministic.
+pub(crate) fn lan_scope_pairs_v6(
+    entries: &[(Ipv6Addr, u8, WanRouteTarget)],
+) -> Vec<(Route6LanScopeKey, Route6TargetInfo)> {
+    let mut pairs: Vec<(Route6LanScopeKey, Route6TargetInfo)> = Vec::new();
+    for (cidr, prefixlen, target) in entries {
+        if *prefixlen == 0 || *prefixlen > 128 {
+            tracing::warn!(
+                "skip lan scope v6 entry with invalid prefixlen /{prefixlen} for {cidr}"
+            );
+            continue;
+        }
+        let key = lan_scope_key_v6(*cidr, *prefixlen);
+        if pairs.iter().any(|(existing, _)| *existing == key) {
+            continue;
+        }
+        pairs.push((
+            key,
+            Route6TargetInfo {
                 ifindex: target.info.ifindex,
                 has_mac: u8::from(target.info.mac.is_some()),
                 is_docker: u8::from(target.info.is_docker),
