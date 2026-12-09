@@ -450,7 +450,7 @@ scope_ownership 1 ── N failover_event
 ### 7.5 `api_ready` 的唯一判据（2026-12-09 收敛）
 
 - 唯一判据函数：`insight::api_readable(&Result<Value, String>)` → 只看 `GET /proxies` 是否成功。`refresh_wiring_health()` 的 `api_ready = controller_ok && api_readable(&proxies)`，`insight::snapshot()` 的 `api_ready` 直接调同一个函数。
-- 禁用「有一路通就算可读」：历史上 insight 用 `/configs` 或 `/connections` 任一成功兜底，探针只看 `/proxies`。`/proxies` 401（secret 不匹配、控制器换了鉴权）而 `/configs` 仍通的场景下，应用页说正常、出口页说异常，用户无法判断信谁（DT-536）。
+- 禁用「有一路通就算可读」：历史上 insight 用 `/configs` 或 `/connections` 任一成功兜底，探针只看 `/proxies`。`/proxies` 401（secret 不匹配、控制器换了鉴权）而 `/configs` 仍通的场景下，应用页说正常、出口页说异常，用户无法判断信谁（DT-535）。
 - 判定语义分离：`api_ready` = **控制器 API 读得到**（空 `proxies:{}` 也算可读）；`proxy_ready` = **真能代理出网**（节点数 > 0 且隧道通）。两者不可互相顶替。
 - 无控制器的应用（清单 `controller:false`，如 tailscale）：insight 落 `false`，`/app-wirings` 无对应行（`wiring_kind=none`），因此不存在“两处互否”的观测面。
 - 回归网：单测 `api_readiness_only_counts_proxies` 锁「空节点表仍可读、`Err` 必不可读」；220 上对比 `insight.api_ready` 与 `app-wirings.health_json.api_ready` 两应用必须同值。
