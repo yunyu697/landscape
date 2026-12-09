@@ -10,8 +10,8 @@
 #   bash scripts/deploy_220.sh --bin <bin> --web ~/landscape-build/landscape-webui/dist
 #   可选：--host 10.0.0.220（默认）、--password 123456（默认，走 SSHPASS 环境变量）
 #         --git <短 sha>（默认取当前 HEAD）、--skip-ci（跳过门禁章，日志留痕）、--dry-run
+#         --prune-static（默认开；配合 --web 按引用闭包删孤儿）、--keep-orphans（关掉自动清理）
 #         --check-only（只读体检通道与现役版本）、--rollback-test（部署成功后走一次真回滚再退出 3）
-#         --prune-static（配合 --web：传完按引用闭包删孤儿，删前逐个打印、删后复查引用仍齐）
 #
 # 重启即断网：landscape 是路由器本体，`systemctl restart` 会重置接口，ssh 一定掉线一次。
 # 所以"重启后检查"不能是一次同步 ssh，必须按 3s 间隔重连轮询（默认 20 次）；回滚也不能
@@ -28,7 +28,8 @@ SKIP_CI=0
 DRY_RUN=0
 CHECK_ONLY=0
 ROLLBACK_TEST=0
-PRUNE_STATIC=0
+PRUNE_STATIC=1
+SELFCHECK_CLASSIFY=""
 WAIT_TRIES="${WAIT_TRIES:-12}"
 API_TRIES="${API_TRIES:-1}"  # 保留变量仅为日志兼容
 HOME_DIR="/root/.landscape-router"
@@ -47,12 +48,50 @@ while [[ $# -gt 0 ]]; do
         --check-only) CHECK_ONLY=1; shift ;;
         --rollback-test) ROLLBACK_TEST=1; shift ;;
         --prune-static) PRUNE_STATIC=1; shift ;;
+        --keep-orphans) PRUNE_STATIC=0; shift ;;
+        --selfcheck-classify) SELFCHECK_CLASSIFY="${2:-}"; shift 2 ;;
         -h|--help) sed -n '/^#!/d; /^#/p' "$0"; exit 0 ;;
         *) echo "未知参数: $1" >&2; exit 2 ;;
     esac
 done
 
 [[ -n "${GIT_SHA}" ]] || GIT_SHA="$(git -C "${ROOT}" rev-parse --short=9 HEAD 2>/dev/null || echo unknown)"
+
+# ---------- 静态页自检判定器 ----------
+# 真实部署时喂远端体检输出；--selfcheck-classify <file> 时喂构造样本。
+# 单独抽出来是为了让「引用缺失 → STATIC_BAD=1 → 退出码 1」这条接线有可复现证据，
+# 不用靠肉眼读代码（此前分母统计写错过一次，见 DT-63x）。
+STATIC_CHECK="skip"
+STATIC_BAD=0
+classify_static_output() {
+    local out="${1//$'\r'/}"
+    if [[ -z "${out}" ]]; then
+        STATIC_CHECK="unreadable"
+        echo "[selfcheck] 静态页体检读不到输出，记 unreadable" >&2
+        return 1
+    fi
+    local miss orph
+    miss="$(printf '%s\n' "${out}" | grep -c '^REF missing' || true)"
+    orph="$(printf '%s\n' "${out}" | grep -c '^ORPHAN' || true)"
+    STATIC_CHECK="missing:${miss} orphan:${orph}"
+    echo "[selfcheck] 静态页：引用缺失 ${miss} 项 / 孤儿 ${orph} 项"
+    if [[ "${miss:-1}" -ne 0 ]]; then
+        echo "[selfcheck] 线上静态页有引用缺失，页面会坏（部署记录会写 static_check=${STATIC_CHECK}）" >&2
+        STATIC_BAD=1
+        return 1
+    fi
+    return 0
+}
+
+if [[ -n "${SELFCHECK_CLASSIFY}" ]]; then
+    classify_static_output "$(cat "${SELFCHECK_CLASSIFY}")" || true
+    if [[ "${STATIC_BAD}" -eq 0 ]]; then
+        echo "[selfcheck] 判定结果 static_check=${STATIC_CHECK} exit=0"
+        exit 0
+    fi
+    echo "[selfcheck] 判定结果 static_check=${STATIC_CHECK} exit=1" >&2
+    exit 1
+fi
 
 # ---------- 关卡：门禁章 ----------
 if [[ "${SKIP_CI}" -eq 1 ]]; then
@@ -93,7 +132,8 @@ fi
 [[ -n "${BIN}" || "${DRY_RUN}" -eq 1 || "${CHECK_ONLY}" -eq 1 ]] || { echo "必须给 --bin（或用 --dry-run 只看计划 / --check-only 只体检）" >&2; exit 2; }
 if [[ -n "${BIN}" && ! -f "${BIN}" ]]; then echo "二进制不存在：${BIN}" >&2; exit 2; fi
 if [[ -n "${WEB}" && ! -d "${WEB}" ]]; then echo "前端目录不存在：${WEB}" >&2; exit 2; fi
-if [[ "${PRUNE_STATIC}" -eq 1 && -z "${WEB}" ]]; then echo "--prune-static 必须配合 --web（它删的是前端目录里的孤儿）" >&2; exit 2; fi
+# 自动清理孤儿默认开，但只作用于 --web：没有前端目录就没有孤儿可删，不算错。
+if [[ "${PRUNE_STATIC}" -eq 1 && -z "${WEB}" ]]; then PRUNE_STATIC=0; fi
 
 BIN_SHA="$(sha256sum "${BIN}" 2>/dev/null | cut -d' ' -f1)"
 BIN_BYTES="$(stat -c %s "${BIN}" 2>/dev/null || echo '?')"
@@ -290,7 +330,8 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
     fi
     [[ -n "${WEB}" ]] && echo "  6) sshpass scp -r ${WEB} → root@${HOST}:${HOME_DIR}/static"
     [[ "${PRUNE_STATIC}" -eq 1 ]] && echo "  7) ssh ${HOST}: 按引用闭包删 static 里的孤儿（逐个打印，删后复查引用仍齐；失败则回滚 static）"
-    [[ "${ROLLBACK_TEST}" -eq 1 ]] && echo "  8) 核对通过后按 --rollback-test 主动回滚一次（退出码 3）"
+    echo "  8) ssh ${HOST}: 部署后自检静态页（引用缺失/孤儿计数，写入 deploy-history.log 的 static_check 字段）"
+    [[ "${ROLLBACK_TEST}" -eq 1 ]] && echo "  9) 核对通过后按 --rollback-test 主动回滚一次（退出码 3）"
     exit 0
 fi
 
@@ -418,23 +459,56 @@ if [[ -n "${WEB}" ]]; then
 fi
 
 # 备份是无界增长的：冒烟几轮就堆出 16 份 × 61M（220 根分区 72%）。收敛规则：
-# 与现役同 sha 的只留最近 3 份；sha 不同的（真旧版回滚点）最多留 2 份。备份是文件不是目录。
+# 与现役同 sha 的只留最近 2 份；sha 不同的（真旧版回滚点）最多留 2 份（至少 1 份不做清理）。
+# 备份是文件不是目录。收尾把留下来的清单打出来，并在「一份异版都没有」时明说——
+# 那种情况下换版失败只能重建，不能假装有回滚点（DT-611 的教训）。
 rotate_backups() {
-    local out
+    local out kept alt_count
     out="$(remote "set -u; same=0; alt=0; for f in \$(ls -1t ${HOME_DIR}/bak-deploy-* 2>/dev/null); do \
             s=\$(sha256sum \"\$f\" | cut -d' ' -f1); \
             if [ \"\$s\" = \"${BIN_SHA}\" ]; then same=\$((same+1)); \
-                if [ \$same -gt 3 ]; then rm -f \"\$f\"; fi; \
+                if [ \$same -gt 2 ]; then rm -f \"\$f\"; fi; \
             else alt=\$((alt+1)); \
                 if [ \$alt -gt 2 ]; then rm -f \"\$f\"; fi; \
-            fi; done; ls -1 ${HOME_DIR}/bak-deploy-* 2>/dev/null | wc -l")"
+            fi; done; echo KEPT; for f in \$(ls -1t ${HOME_DIR}/bak-deploy-* 2>/dev/null); do \
+            s=\$(sha256sum \"\$f\" | cut -d' ' -f1 | cut -c1-9); echo \" \$f \$s\"; done")"
     out="${out//$'\r'/}"
-    echo "[rotate] 备份保留 ${out:-?} 份（同版≤3 + 旧版≤2）"
+    # 解析远端清单：远端每行是 " <绝对路径> <sha9>"。不要用带前导空格的 grep 模式匹配
+    # （路径前缀是 /root/...，" bak-deploy-" 那个前导空格根本对不上，会静默解析出 0 份）；
+    # 这里先用 sed 裁掉路径前缀，再用 bash 字段比较，避免模式与文本脱节。
+    local lines line p s kept_n alt_count
+    lines="$(printf '%s\n' "${out}" | sed -n 's#.*/bak-deploy-#bak-deploy-#p')"
+    kept_n=0; alt_count=0
+    while IFS= read -r line; do
+        [[ -n "${line}" ]] || continue
+        s="${line##* }"
+        p="${line% *}"
+        kept_n=$((kept_n + 1))
+        [[ "${s}" == "${BIN_SHA:0:9}" ]] || alt_count=$((alt_count + 1))
+        printf '  - %s (sha %s)\n' "${p}" "${s}"
+    done <<< "${lines}"
+    echo "[rotate] 备份保留 ${kept_n} 份（同版≤2 + 异版≤2）"
+    if [[ "${kept_n}" -eq 0 ]]; then
+        echo "[rotate] 注意：一份备份都没留下（回滚点缺失）；换版失败只能按提交号重建"
+    elif [[ "${alt_count}" -eq 0 ]]; then
+        echo "[rotate] 注意：没有异版回滚点（留下的都是现役同版 ${BIN_SHA:0:9}）；换版失败只能按提交号重建"
+    fi
 }
 
+# 部署后自检：把「线上静态页是否自洽」变成每次部署都留痕的一行事实，
+# 不再靠人事后想起来跑 --check-only。只读，不删不改；引用缺失才算失败（孤儿只报数）。
+STATIC_CHECK="skip"
+STATIC_BAD=0
+
+SCTMP="$(mktemp -t selfcheckXXXX.sh)"
+static_audit_body > "${SCTMP}"
+SC_OUT="$(rscript "${SCTMP}" check 2>/dev/null)"; SC_RC=$?
+rm -f "${SCTMP}"
+classify_static_output "${SC_OUT}" || true
+
 mkdir -p "$(dirname "${DEPLOY_LOG}")"
-printf 'time=%s host=%s git=%s bin_bytes=%s bin_sha256=%s web_index_sha256=%s api_verify=%s backup=%s %s\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${HOST}" "${GIT_SHA}" "${BIN_BYTES}" "${BIN_SHA}" "${WEB_SHA}" "${VERIFY_API}" "${BACKUP}" "${CI_LINE}" \
+printf 'time=%s host=%s git=%s bin_bytes=%s bin_sha256=%s web_index_sha256=%s api_verify=%s static_check=%s backup=%s %s\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${HOST}" "${GIT_SHA}" "${BIN_BYTES}" "${BIN_SHA}" "${WEB_SHA}" "${VERIFY_API}" "${STATIC_CHECK}" "${BACKUP}" "${CI_LINE}" \
     >> "${DEPLOY_LOG}"
 
 if [[ "${VERIFY_API}" == "ok" ]]; then
@@ -444,3 +518,5 @@ else
 fi
 rotate_backups
 echo "[done] 部署记录：${DEPLOY_LOG}"
+[[ "${STATIC_BAD}" -eq 0 ]] || { echo "[done] 部署本身成功，但静态页自检不过（static_check=${STATIC_CHECK}）" >&2; exit 1; }
+exit 0
