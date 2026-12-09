@@ -3,11 +3,9 @@
 # Local pre-push gate. CI 被平台整仓禁用期间（DP-114），push 是最后一道会被
 # 漏掉的门禁：pre-commit 只看格式，编译 / clippy / 单测 / 前端格式没人拦。
 #
-# 按本次推送的改动面挑门禁，全部在 WSL 里跑 scripts/ci_local.sh（与 CI 同一套命令）：
-#   *.rs / Cargo.*            → check, clippy, fmt, test-apps, test-webserver
-#   landscape-ebpf/src/bpf/** → cformat
-#   landscape-webui/**        → frontend
-# 快跑刻意不含 clippy-matrix 与 e2e（十几分钟，属 tag / 发版前的全量）。
+# 本钩子只做一件事：把「本次推送的改动区间」算出来，交给
+# `scripts/ci_local.sh --range A..B`。改动面 → 门禁的映射只写在 ci_local.sh 里
+# （两处各写一份规则迟早跑偏）。
 #
 # 用法：
 #   git config core.hooksPath .githooks      # 每个 clone 一次
@@ -33,70 +31,35 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     TIP="${local_sha}"
     if [[ "${remote_sha}" != "${ZERO}" ]]; then
         BASE="${remote_sha}"
-    else
-        BASE="$(git merge-base "${local_sha}" "${REMOTE}/main" 2>/dev/null || true)"
     fi
 done
 
 [[ -z "${TIP}" ]] && { echo "pre-push: 本次没有需要检查的分支/标签更新"; exit 0; }
 
-# 改动面 = `remote_sha..tip` 与 `merge-base(`${REMOTE}/main`, tip)..tip` 的并集。
-# 只用 remote_sha 会在 rebase / force-push 后失效：远端 sha 与本地已无共同祖先，
-# 区间里看不出改了哪些文件，钩子就会「干净」放行。并集最多是多选门禁，不会少选。
-# 也不做 `git diff <sha>` 单参形式——那比的是工作区，不是提交（WT-113）。
-CHANGED=""
+# annotated tag 的 local_sha 是 tag 对象，要解到 commit 才能 diff。
+TIP="$(git rev-parse --verify "${TIP}^{}" 2>/dev/null || echo "${TIP}")"
+
+# 区间取 `remote_sha..tip`；远程还没有这个分支（remote_sha 全 0，例如新分支/新
+# tag，或 --force 后被拒）时退到 `merge-base(origin/main, tip)..tip`。
+# 不做 `git diff <sha>` 单参形式——那比的是工作区，不是提交（WT-113）。
+RANGE=""
 if [[ -n "${BASE}" ]]; then
-    CHANGED="$(git diff --name-only "${BASE}..${TIP}" 2>/dev/null)"
+    RANGE="${BASE}..${TIP}"
 fi
-if git rev-parse --verify --quiet "refs/remotes/${REMOTE}/main" >/dev/null 2>&1; then
+if [[ -z "${RANGE}" ]]; then
     MB="$(git merge-base "${REMOTE}/main" "${TIP}" 2>/dev/null || true)"
-    if [[ -n "${MB}" ]]; then
-        CHANGED="${CHANGED}"$'\n'"$(git diff --name-only "${MB}..${TIP}" 2>/dev/null)"
-    fi
+    [[ -n "${MB}" ]] && RANGE="${MB}..${TIP}"
 fi
-if [[ -z "${CHANGED//[[:space:]]/}" ]]; then
-    CHANGED="$(git diff-tree --no-commit-id --name-only -r "${TIP}" 2>/dev/null)"
+if [[ -z "${RANGE}" ]]; then
+    RANGE="${TIP}^..${TIP}"
 fi
-
-if [[ -z "${CHANGED}" ]]; then
-    echo "pre-push: 改动面为空，跳过门禁"
-    exit 0
-fi
-
-GATES=()
-NEED_WSL=0
-while IFS= read -r f; do
-    case "${f}" in
-        landscape-ebpf/src/bpf/*)
-            [[ "${f}" == *vmlinux.h ]] && continue
-            [[ " ${GATES[*]} " == *" cformat "* ]] || GATES+=(cformat)
-            NEED_WSL=1
-            ;;
-        *.rs|Cargo.toml|Cargo.lock|rust-toolchain*|**/build.rs)
-            for g in check clippy fmt test-apps test-webserver; do
-                [[ " ${GATES[*]} " == *" ${g} "* ]] || GATES+=("${g}")
-            done
-            NEED_WSL=1
-            ;;
-        landscape-webui/*)
-            [[ " ${GATES[*]} " == *" frontend "* ]] || GATES+=(frontend)
-            NEED_WSL=1
-            ;;
-    esac
-done <<< "${CHANGED}"
 
 if [[ "${PUSH_GATE:-fast}" == "full" ]]; then
-    GATES=(deps check clippy clippy-matrix fmt test-apps test-webserver e2e cformat frontend)
     echo "pre-push: PUSH_GATE=full，跑全部 10 项（clippy-matrix / e2e 很慢）"
-fi
-
-if [[ ${#GATES[@]} -eq 0 ]]; then
-    echo "pre-push: 改动只在文档/脚本，未触发门禁（仍建议 bash scripts/ci_local.sh）"
-    exit 0
-fi
-
-if [[ "${PUSH_GATE:-fast}" == "fast" ]]; then
-    echo "pre-push: 本次改动触发 $(IFS=,; echo "${GATES[*]}")（不含 clippy-matrix / e2e，发版前请跑全量）"
+    RANGE_ARG=""
+else
+    echo "pre-push: 改动区间 ${RANGE}，由 scripts/ci_local.sh 按改动面挑门禁（不含 clippy-matrix / e2e）"
+    RANGE_ARG="--range ${RANGE}"
 fi
 
 if ! command -v wsl >/dev/null 2>&1; then
@@ -110,9 +73,8 @@ if [[ -z "${WSLROOT}" ]]; then
     exit 1
 fi
 
-ONLY="$(IFS=,; echo "${GATES[*]}")"
-if wsl bash -lc "cd '${WSLROOT}' && bash scripts/ci_local.sh --only '${ONLY}'"; then
-    echo "pre-push: ✓ 门禁通过（$(echo "${ONLY}" | tr ',' ' ')）"
+if wsl bash -lc "cd '${WSLROOT}' && bash scripts/ci_local.sh ${RANGE_ARG}"; then
+    echo "pre-push: ✓ 通过"
     exit 0
 fi
 

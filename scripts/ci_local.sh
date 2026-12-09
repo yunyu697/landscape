@@ -11,8 +11,11 @@
 # 用法（在仓库根，WSL/Linux）：
 #   bash scripts/ci_local.sh                 # 全跑，缺工具的记为 UNCOVERED
 #   bash scripts/ci_local.sh --only clippy   # 只跑匹配到的门禁
-#   bash scripts/ci_local.sh --only check,clippy,fmt   # 逗号分隔跑多项（pre-push 用它）
-#   bash scripts/ci_local.sh --strict        # 未覆盖（SKIP）或未跑（--only 少跑）都算失败
+#   bash scripts/ci_local.sh --only check,clippy,fmt   # 逗号分隔跑多项
+#   bash scripts/ci_local.sh --changed       # 只跑 origin/main..HEAD 改动面相关的门禁
+#   bash scripts/ci_local.sh --changed <ref> # 相对指定 ref（自动取 merge-base）
+#   bash scripts/ci_local.sh --range A..B    # 显式区间（pre-push 钩子用它）
+#   bash scripts/ci_local.sh --strict        # 未覆盖（SKIP）或未跑（少跑）都算失败
 #
 # 对照 check.yml 的六个 job：
 #   rust-check            → deps / check / clippy / clippy-matrix
@@ -24,12 +27,71 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "${ROOT}"
+
+ONLY=""
+STRICT=0
+NOSYNC=0
+RANGE=""
+CHREF=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --only) ONLY="${2:-}"; shift 2 ;;
+        --strict) STRICT=1; shift ;;
+        --no-sync) NOSYNC=1; shift ;;
+        --range) RANGE="${2:-}"; shift 2 ;;
+        --changed)
+            if [[ $# -ge 2 && "${2}" != -* ]]; then
+                CHREF="$2"; shift 2
+            else
+                CHREF="origin/main"; shift
+            fi
+            ;;
+        -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+        *) echo "未知参数: $1" >&2; exit 2 ;;
+    esac
+done
+
+if [[ -n "${ONLY}" && ( -n "${RANGE}" || -n "${CHREF}" ) ]]; then
+    echo "不要同时给 --only 和 --changed/--range（一个是手选、一个是按改动面选）" >&2
+    exit 2
+fi
+
+# 改动面 → 门禁的映射只写在这里；pre-push 钩子不再自带一份规则（两处规则会各自跑偏）。
+gates_for_range() {
+    local range="$1" f out="" want_rust=0 want_c=0 want_fe=0
+    while IFS= read -r f; do
+        case "${f}" in
+            landscape-ebpf/src/bpf/*) [[ "${f}" == *vmlinux.h ]] && continue; want_c=1 ;;
+            *.rs|Cargo.toml|Cargo.lock|rust-toolchain*|*/build.rs) want_rust=1 ;;
+            landscape-webui/*) want_fe=1 ;;
+        esac
+    done < <(git diff --name-only "${range}" 2>/dev/null)
+    if [[ "${want_rust}" -eq 1 ]]; then out="check,clippy,fmt,test-apps,test-webserver"; fi
+    if [[ "${want_c}" -eq 1 ]]; then out="${out:+${out},}cformat"; fi
+    if [[ "${want_fe}" -eq 1 ]]; then out="${out:+${out},}frontend"; fi
+    printf '%s' "${out}"
+}
+
+if [[ -n "${RANGE}" || -n "${CHREF}" ]]; then
+    if [[ -z "${RANGE}" ]]; then
+        BASE_REF="$(git merge-base "${CHREF}" HEAD 2>/dev/null || echo "${CHREF}")"
+        RANGE="${BASE_REF}..HEAD"
+    fi
+    SEL="$(gates_for_range "${RANGE}")"
+    if [[ -z "${SEL}" ]]; then
+        echo "改动面 ${RANGE} 为空或只在文档/脚本，没有需要跑的门禁"
+        exit 0
+    fi
+    echo "改动面 ${RANGE} → 门禁: ${SEL}"
+    ONLY="${SEL}"
+fi
 
 # 路径带空格时先在 WSL 原生副本上重跑一遍本脚本（DT-568 同族：仓库在 Windows 的
 # `/mnt/c/Users/Tyler Zhang/...` 下，libbpf-sys 的 Makefile 会把首行拆成
 # `make: *** No rule to make target '%.c', needed by '/mnt/c/Users/Tyler'.`）。
-# `--no-sync` 可跳过，仅当仓库本就在无空格路径时才有意义。
-if [[ "${ROOT}" == *" "* && "${1:-}" != "--no-sync" ]]; then
+# 改动面已经在原仓库算完，只把 --only/--strict 带过去（副本里没有 .git）。
+if [[ "${ROOT}" == *" "* && "${NOSYNC}" -eq 0 ]]; then
     TREE="${CI_LOCAL_TREE:-${HOME}/landscape-build}"
     echo "仓库路径含空格，先同步源码到 ${TREE} 再跑（target/ 与 .git 不同步）"
     mkdir -p "${TREE}"
@@ -39,22 +101,12 @@ if [[ "${ROOT}" == *" "* && "${1:-}" != "--no-sync" ]]; then
         --exclude=./target --exclude=./.git \
         --exclude=./landscape-webui/node_modules --exclude=./landscape-webui/dist \
         --exclude=./.cache . ) | ( cd "${TREE}" && tar -xf - )
+    RELOC=(--no-sync)
+    [[ -n "${ONLY}" ]] && RELOC+=(--only "${ONLY}")
+    [[ "${STRICT}" -eq 1 ]] && RELOC+=(--strict)
     cd "${TREE}"
-    exec bash "${TREE}/scripts/ci_local.sh" "${@}"
+    exec bash "${TREE}/scripts/ci_local.sh" "${RELOC[@]}"
 fi
-
-cd "${ROOT}"
-
-ONLY=""
-STRICT=0
-while [[ $# -gt 0 ]]; do
-    case "$1" in
-        --only) ONLY="${2:-}"; shift 2 ;;
-        --strict) STRICT=1; shift ;;
-        -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
-        *) echo "未知参数: $1" >&2; exit 2 ;;
-    esac
-done
 
 # --only 支持逗号分隔的多项（pre-push 钩子按改动面挑门禁，一次跑完）。
 # 必须整名字匹配：子串匹配会让 `--only clippy` 顺带跑 `clippy-matrix`（实测过）。
@@ -211,7 +263,7 @@ fi
 if [[ "${UNCOVERED}" -ne 0 ]]; then
     echo "结论: 已跑门禁全绿；未覆盖项见 SKIP（不算绿）"
 elif [[ -n "${NOTRUN}" ]]; then
-    echo "结论: 已跑门禁全绿；未跑:${NOTRUN}（--only 选择，不等于全绿）"
+    echo "结论: 已跑门禁全绿；未跑:${NOTRUN}（按改动面/--only 少跑，不等于全绿）"
 else
     echo "结论: 六个 job 全部覆盖且全绿"
 fi
