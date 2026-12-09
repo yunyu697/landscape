@@ -3,7 +3,7 @@
 > **唯一进度入口。** 阶段状态、做完的条目、剩余项、最近流水都只写这里；各设计文档只留契约与结论，不再追加实施过程。
 > 契约与验收标准仍在 [README.md](README.md) 的“当前状态”表与各专题文档。
 
-最后更新：2026-12-09 08:40（`main@c95a5d1e`；`1a7c590b` 的 CI 六个 job 全绿，纯文档提交的 run 排队中；220 现役二进制 `829fd432`，静态页 `index-0oVbfohr.js`）
+最后更新：2026-12-09 09:00（`main@a8bcbe05`；CI 只验证到 `1a7c590b`（六 job 全绿），其后提交 GitHub Actions 不再生成 run，见 §3 #5 与台账 DT-533；220 现役二进制 `829fd432`，静态页 `index-0oVbfohr.js`）
 
 ## 1. 阶段状态
 
@@ -17,7 +17,7 @@
 | Phase 5 sing-box TUN 双活 | ✅ 已实现（核心） | `singbox-tun`（与 mihomo 的 `mihomo-tun` 同规则命名）、wiring 回填、挂备、自动切备、stop 撤数据面、Reality 节点链路 | 无 |
 | Phase 6 全应用能力清单 | 🟨 首片已实现 | — | `manifest.rs` 唯一资源来源 + `validate()` 自检 + `GET /apps/manifests`；清单尚未驱动 UI 与配置区校验 |
 
-工程门禁：✅ `fmt` + workspace 级 `clippy --all-targets -D warnings` 已进 CI（PR #18）；✅ 单测进 CI（`rust-unit-tests`：apps 69 + webserver 90 / 1 ignored）；✅ C 代码 `clang-format-19 --dry-run --Werror`；✅ 220 跑官方 CLI 产物（当前 `829fd432`，63,364,800 B）。
+工程门禁：✅ `fmt` + workspace 级 `clippy --all-targets -D warnings` 已进 CI（PR #18）；✅ 单测进 CI（`rust-unit-tests`：apps 69 + webserver 90 / 1 ignored）；✅ C 代码 `clang-format-19 --dry-run --Werror`；✅ 本地 pre-commit（`.githooks/pre-commit`：同版本 clang-format 19.1.7 + `cargo fmt --check`，用 `git config core.hooksPath .githooks` 启用）；✅ 220 跑官方 CLI 产物（当前 `829fd432`，63,364,800 B）。
 
 ## 2. 已完成（按轮次，只记结论）
 
@@ -57,6 +57,7 @@
 | 2 | Phase 6 manifest 引擎 | 未开始 | — |
 | 3 | 220 历史备份清理 | 已完成 07:30 | 31 份 `landscape-webserver.bak-*` 占 3.5G、根分区 88%（剩 2.2G），已删 28 份、只留 `bak-main-20261207-181927` / `bak-p67-dns-*` / `bak-p68-proxy-*` 三个回滚点；区间落到 174M，根分区 69%（剩 5.5G）。`/tmp` 的 `landscape-webserver-p68` 与 `p68_*` 一并删净。旧静态页 `index-*.js` 七份仍在 `static/assets`，等下一轮换页时一起清 |
 | 4 | 220 备出口（sing-box）当前不可用 | **待用户口径** | 订阅被清空（`profile.subscription.kind=none`、`nodes=0`、`LAND-AUTO` 只剩 `block`），且 `tun_enabled=false`、`singbox-tun` 不存在；新探针已如实报 `proxy_ready=false` / `state=degraded`。备位不恢复就没有可切的目标：要么在面板重新导入订阅并打开 TUN（产品内可做），要么确认「备位仅作演练占位」并把该接线标为非候选。`imports-backup-1206.json` 已不在 `/root/.landscape-router/apps/sing-box/`，恢复靠用户手里的订阅链接 |
+| 5 | GitHub Actions 不再为新提交生成 run | **平台侧异常，待恢复/换 runner** | `c95a5d1e` 的 run 停在 `queued` 且 `jobs.total_count=0`，其后 `692ea04b`、`a8bcbe05` 的 `check-runs.total_count=0`；状态页全绿、`actions/permissions.enabled=true`、workflow 无 concurrency。最后被真实验证的是 `1a7c590b`（六 job success）。建议：CI 恢复前用 WSL 本地门禁（fmt/clippy/两包单测/`check_c_format.sh`）兜底并在报告里标“未经 CI”；一周不恢复就换 self-hosted runner |
 
 ## 4. 220 运行态（最近核对 2026-12-09 07:45）
 
@@ -83,10 +84,10 @@
 
 ## 5. 最近流水（只留最近 5 条，更早的看 §2 与台账）
 
+- 2026-12-09 09:00 本地门禁落地：`.githooks/pre-commit`（C 文件走 `scripts/check_c_format.sh`，固定 clang-format 19.1.7，缺二进制自动从 PyPI 拉 wheel；Windows 的 Git Bash 无 python3，脚本转交 WSL；Rust 文件走 `cargo fmt --check`）；实测负例（单空格尾注释）被拦、正例 150 文件通过，已 `git config core.hooksPath .githooks` 启用。同期发现 GitHub Actions 不再生成新 run（`a8bcbe05`/`692ea04b` 的 `check-runs.total_count=0`，`c95a5d1e` 的 run `queued` 且 jobs=0），记 §3 #5 与台账 DT-533
 - 2026-12-09 08:05 CI 真绿：新增 `rust-unit-tests` job（apps `--lib` 69 条、webserver 不带 `--lib` 90 条 / 1 ignored），并修掉 `c-format-check` 从 `758c434f` 起的历史红（`route4_lan_scope.h` 尾注释按 `SpacesBeforeTrailingComments: 2` 补空格）；`1a7c590b` 的 run 六 job 全绿，`c-format-check` 本地用同版本 `clang-format 19.1.7` 预检过（台账 DT-532）
 - 2026-12-09 07:44 Phase 6 首片：`landscape-apps/src/manifest.rs` 成为资源值唯一来源，`validate()` 查撞 + `GET /apps/manifests` 自检，`impact::endpoints()` 改从清单取；门禁 fmt 绿、apps **69 passed**、webserver **90 passed / 1 ignored**、clippy 绿；220 换装 `829fd432`（63,364,800 B），`ok=true`/3 items/`dup_ports={}`，启动日志 0 条不自洽，wiring 健康与换装前一致（台账 DT-531）
 - 2026-12-09 07:30 收尾：`4ccc635c` + 文档已推送（`origin/main` 同步）；220 复核 `mihomo proxy_ready=true`、`sing-box proxy_ready=false`/`state=degraded`，三个单元 `active`；清理 `bak-*` 28 份（3.5G → 174M，根分区 88% → 69%）与 `/tmp` 的 `landscape-webserver-p68`、`p68_*`。
 - 2026-12-09 07:12 修 `proxy_ready` 假阳性：探针改探 `1.1.1.1:80` 并要求隧道里读到响应首行，再叠 `/proxies` 真节点数 > 0；`refresh_wiring_health` 与 `egress_proxy_ready` 共用。门禁 `fmt` 绿、webserver **89 passed / 1 ignored**、`clippy --all-targets -D warnings` 绿；220 换装 `13854388`（63,327,744 B），sing-box `proxy_ready` 由 true 变 false 并与 insight 同源、`state=degraded`，mihomo 仍 true（隧道 301），scope 未动（台账 DT-530）；已提交 `4ccc635c` + 文档 `a43c2739` 并推送，`origin/main` 同步。
-- 2026-12-09 06:36 sing-box DNS 入口补齐：sing-box 1.12 起无 `dns` 入站类型，改用 `direct` 入站（`land-dns` udp / `land-dns-tcp` tcp）共用回环 1054、改写到 `127.0.0.1:53`，route 规则固定插 `rules[0]` 走 `direct`；`network` 必须显式写（留空时两协议都不监听）。门禁 `fmt` 绿、`landscape-apps` 63 passed、webserver 86 passed / 1 ignored、`clippy --all-targets -D warnings` 绿；220 换装 `daaee447`（63,322,848 B）并 `PUT profile` 重编译，`ss` 见 1054 UDP+TCP、UDP/TCP 查询各 `rcode=0 ancount=3`，探针 `dns_port_ok=true`，scope 仍 `normal`/`ver=226`（台账 DT-527）。
 
 
