@@ -94,7 +94,12 @@ log_step "bin $(ls -l "${BIN}" | awk '{print $5}') bytes sha=$(sha256sum "${BIN}
 
 # ---------- 3/3 部署 ----------
 echo "[3/3] 委托 scripts/deploy_220.sh（门禁章 → 上传 → 备份 → 重启 → 复核）"
-bash "${ROOT}/scripts/deploy_220.sh" --bin "${BIN}" --git "${HEAD_SHA}" "${PASSTHRU[@]+"${PASSTHRU[@]}"}"
+# --git 只在"这次真的按 HEAD 构建过"时才给：它表示"二进制必须由这个提交产出"。
+# --skip-build 用的是别人给的二进制，它的来历未必是 HEAD，显式断言会把部署直接拦停
+# （2026-12-09 实测：--skip-build 部署 e1dff48fe 的产物，显式 --git=HEAD 必然回滚）。
+DEPLOY_ARGS=(--bin "${BIN}")
+[[ ${SKIP_BUILD} -eq 0 ]] && DEPLOY_ARGS+=(--git "${HEAD_SHA}")
+bash "${ROOT}/scripts/deploy_220.sh" "${DEPLOY_ARGS[@]}" "${PASSTHRU[@]+"${PASSTHRU[@]}"}"
 rc=$?
 echo "[release] 部署返回码 ${rc}"
 log_step "deploy rc=${rc}"

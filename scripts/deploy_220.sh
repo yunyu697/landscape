@@ -11,6 +11,7 @@
 #   可选：--host 10.0.0.220（默认）、--password 123456（默认，走 SSHPASS 环境变量）
 #         --git <短 sha>（默认取当前 HEAD）、--skip-ci（跳过门禁章，日志留痕）、--dry-run
 #         --check-only（只读体检通道与现役版本）、--rollback-test（部署成功后走一次真回滚再退出 3）
+#         --prune-static（配合 --web：传完按引用闭包删孤儿，删前逐个打印、删后复查引用仍齐）
 #
 # 重启即断网：landscape 是路由器本体，`systemctl restart` 会重置接口，ssh 一定掉线一次。
 # 所以"重启后检查"不能是一次同步 ssh，必须按 3s 间隔重连轮询（默认 20 次）；回滚也不能
@@ -27,6 +28,7 @@ SKIP_CI=0
 DRY_RUN=0
 CHECK_ONLY=0
 ROLLBACK_TEST=0
+PRUNE_STATIC=0
 WAIT_TRIES="${WAIT_TRIES:-12}"
 API_TRIES="${API_TRIES:-1}"  # 保留变量仅为日志兼容
 HOME_DIR="/root/.landscape-router"
@@ -44,6 +46,7 @@ while [[ $# -gt 0 ]]; do
         --dry-run) DRY_RUN=1; shift ;;
         --check-only) CHECK_ONLY=1; shift ;;
         --rollback-test) ROLLBACK_TEST=1; shift ;;
+        --prune-static) PRUNE_STATIC=1; shift ;;
         -h|--help) sed -n '/^#!/d; /^#/p' "$0"; exit 0 ;;
         *) echo "未知参数: $1" >&2; exit 2 ;;
     esac
@@ -90,6 +93,7 @@ fi
 [[ -n "${BIN}" || "${DRY_RUN}" -eq 1 || "${CHECK_ONLY}" -eq 1 ]] || { echo "必须给 --bin（或用 --dry-run 只看计划 / --check-only 只体检）" >&2; exit 2; }
 if [[ -n "${BIN}" && ! -f "${BIN}" ]]; then echo "二进制不存在：${BIN}" >&2; exit 2; fi
 if [[ -n "${WEB}" && ! -d "${WEB}" ]]; then echo "前端目录不存在：${WEB}" >&2; exit 2; fi
+if [[ "${PRUNE_STATIC}" -eq 1 && -z "${WEB}" ]]; then echo "--prune-static 必须配合 --web（它删的是前端目录里的孤儿）" >&2; exit 2; fi
 
 BIN_SHA="$(sha256sum "${BIN}" 2>/dev/null | cut -d' ' -f1)"
 BIN_BYTES="$(stat -c %s "${BIN}" 2>/dev/null || echo '?')"
@@ -110,6 +114,14 @@ rout() {
     out="$(remote "$1" 2>/dev/null)" || out=""
     out="${out//$'\r'/}"
     printf '%s' "${out}"
+}
+
+# 把本地脚本文件直接喂给远端 bash -s，绕开 PowerShell→wsl→ssh 三层的引号折叠
+# （多加一层就要重写一遍转义，DT-611 那次留名单只认第一个值就出在这类多层拼接上）。
+# 可选参数（如 check / prune）跟在 `bash -s` 后作为 $1 传给远端脚本。
+rscript() {
+    local f="$1"; shift || true
+    timeout -k 5 "${REMOTE_TIMEOUT}" sshpass -e ssh ${SSH_OPTS} "root@${HOST}" "bash -s $*" < "$f"
 }
 
 # /api/version 只读一次（短超时）。它不是身份判据（sha256 才是），读不到就如实标注
@@ -156,6 +168,84 @@ rollback() {
 }
 
 # 只读体检：不写远端任何文件，只读 ssh 通道 + 现役二进制 sha + /api/version。
+# 静态页体检脚本（远端执行）：先算引用闭包，再判定"缺引用 / 孤儿"。
+# 闭包两跳：index.html 的 src/href → CSS 里的 url(...)（字体）→ webmanifest 的 "src"（图标）。
+# 首版只追一跳，把 3 个 woff2 和 icon-512.png 全报成孤儿（12 项里 11 项是假的）。
+# 模式：check（只报）/ prune（删孤儿，删前逐个打印，再复查引用仍齐）。
+static_audit_body() {
+    cat <<'REMOTE_CHECK'
+set -u
+MODE="${1:-check}"
+D=/root/.landscape-router/static
+if [ ! -f "$D/index.html" ]; then echo "INDEX missing"; exit 0; fi
+echo "INDEX_SHA $(sha256sum "$D/index.html" | cut -d' ' -f1)"
+grep -oE '(src|href)="[^"]+"' "$D/index.html" | sed -E 's/^(src|href)="//; s/"$//' \
+    | grep -vE '^(https?:)?//|^data:' | sed -E 's#^\./##; s#^/ui/##; s#^/##' | sort -u > /tmp/refs.txt
+: > /tmp/refs2.txt
+while IFS= read -r a; do
+    dir="${a%/*}"; [ "$dir" = "$a" ] && dir="."
+    case "$a" in
+        *.css)
+            [ -f "$D/$a" ] || continue
+            grep -oE 'url\([^)]*\)' "$D/$a" 2>/dev/null \
+                | sed -E "s/^url\((.*)\)$/\1/" | tr -d "\"'" \
+                | sed -E 's#[?#][^)]*$##' | while IFS= read -r u; do
+                    case "$u" in
+                        ""|http*|//*|data:*) continue;;
+                        ../*) printf '%s\n' "${dir%/*}/${u#../}";;
+                        /*)   printf '%s\n' "${u#/}";;
+                        *)    printf '%s\n' "${dir}/${u}";;
+                    esac
+                done ;;
+        *.webmanifest|*.json)
+            [ -f "$D/$a" ] || continue
+            grep -oE '"src"\s*:\s*"[^"]+"' "$D/$a" 2>/dev/null \
+                | sed -E 's/.*"([^"]+)"$/\1/' | while IFS= read -r u; do
+                    case "$u" in
+                        ""|http*|//*|data:*) continue;;
+                        /*) printf '%s\n' "${u#/}";;
+                        *)  printf '%s\n' "${dir}/${u}";;
+                    esac
+                done ;;
+    esac
+done < /tmp/refs.txt >> /tmp/refs2.txt
+cat /tmp/refs2.txt >> /tmp/refs.txt
+sort -u /tmp/refs.txt -o /tmp/refs.txt
+rm -f /tmp/refs2.txt
+while IFS= read -r a; do
+    [ -n "$a" ] || continue
+    if [ -f "$D/$a" ]; then echo "REF ok $a"; else echo "REF missing $a"; fi
+done < /tmp/refs.txt
+cd "$D" || exit 0
+if [ "$MODE" = "prune" ]; then
+    # 闭包为空说明 index.html 里没有本地引用（解析失败也走这条）：此时绝不能删，否则整目录清空。
+    if [ ! -s /tmp/refs.txt ]; then echo "PRUNE abort：引用闭包为空"; exit 2; fi
+    N=0
+    while IFS= read -r f; do
+        grep -qxF "$f" /tmp/refs.txt && continue
+        case "$f" in index.html|sw.js) continue;; esac
+        rm -f -- "$f" && echo "PRUNE $f"; N=$((N+1))
+    done < <(find . -type f | sed 's|^\./||' | sort)
+    echo "PRUNED $N"
+    MISS=0
+    while IFS= read -r a; do
+        [ -n "$a" ] || continue
+        [ -f "$D/$a" ] || { echo "REF missing $a"; MISS=$((MISS+1)); }
+    done < /tmp/refs.txt
+    echo "PRUNE_MISSING $MISS"
+    rm -f /tmp/refs.txt
+    [ "$MISS" -eq 0 ] || exit 1
+    exit 0
+fi
+find . -type f | sed 's|^\./||' | sort | while IFS= read -r f; do
+    grep -qxF "$f" /tmp/refs.txt && continue
+    case "$f" in index.html|sw.js) continue;; esac
+    echo "ORPHAN $f"
+done
+rm -f /tmp/refs.txt
+REMOTE_CHECK
+}
+
 # 用途：部署前确认"这条 sshpass 通道现在真的能用"，避免闸门过了、传输才炸。
 if [[ "${CHECK_ONLY}" -eq 1 ]]; then
     export SSHPASS="${PASS}"
@@ -167,6 +257,22 @@ if [[ "${CHECK_ONLY}" -eq 1 ]]; then
     echo "[check] /api/version = ${VJ:-<读不到>}"
     [[ -n "${LIVE_SHA}" && "${ACTIVE}" == "active" ]] || { echo "[check] 通道或服务异常" >&2; exit 1; }
     echo "[check] 通道可用"
+
+    # 静态页只读体检：index 引用是否有缺、有没有 index 根本不用的孤儿文件。
+    # 孤儿不是错误，但会误导"删一个被引用资产"的反向实验（同名旧 bundle 仍在时 tar 覆盖后照样 200）。
+    CTMP="$(mktemp -t checkXXXX.sh)"
+    static_audit_body > "${CTMP}"
+    CHK_OUT="$(rscript "${CTMP}" 2>/dev/null)"; CHK_OUT="${CHK_OUT//$'\r'/}"
+    rm -f "${CTMP}"
+    if [[ -n "${CHK_OUT}" ]]; then
+        printf '%s\n' "${CHK_OUT}" | sed -E 's/^/[check] static /'
+        MISSING="$(printf '%s\n' "${CHK_OUT}" | grep -c '^REF missing' || true)"
+        ORPHAN="$(printf '%s\n' "${CHK_OUT}" | grep -c '^ORPHAN' || true)"
+        echo "[check] 静态页：引用缺失 ${MISSING:-0} 项，孤儿文件 ${ORPHAN:-0} 项"
+        [[ "${MISSING:-0}" -eq 0 ]] || { echo "[check] static 引用的资产有缺失，页面会坏" >&2; exit 1; }
+    else
+        echo "[check] 静态页体检读不到输出（跳过，不影响通道结论）"
+    fi
     exit 0
 fi
 
@@ -183,7 +289,8 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
         echo "  5) ssh ${HOST}: curl -sk https://127.0.0.1:6443/api/version（git 字段只作溯源，不同仅告警；身份以 sha256 认定）"
     fi
     [[ -n "${WEB}" ]] && echo "  6) sshpass scp -r ${WEB} → root@${HOST}:${HOME_DIR}/static"
-    [[ "${ROLLBACK_TEST}" -eq 1 ]] && echo "  7) 核对通过后按 --rollback-test 主动回滚一次（退出码 3）"
+    [[ "${PRUNE_STATIC}" -eq 1 ]] && echo "  7) ssh ${HOST}: 按引用闭包删 static 里的孤儿（逐个打印，删后复查引用仍齐；失败则回滚 static）"
+    [[ "${ROLLBACK_TEST}" -eq 1 ]] && echo "  8) 核对通过后按 --rollback-test 主动回滚一次（退出码 3）"
     exit 0
 fi
 
@@ -285,6 +392,27 @@ if [[ -n "${WEB}" ]]; then
         exit 1
     fi
     echo "[verify] web 资产自检通过（$(printf '%s\n' ${ASSETS} | wc -l) 个引用逐个 sha256 对齐）"
+    if [[ "${PRUNE_STATIC}" -eq 1 ]]; then
+        # 静态目录是"每次 tar 整包覆盖"，历史 bundle 会一次次堆进去（220 现已堆过 8 个无人引用的 css）。
+        # 这里按同一套闭包删孤儿：只删闭包外的文件，index.html / sw.js 永不删；删后复查引用仍齐，
+        # 不齐就整目录回滚到 static.prev。
+        PTMP="$(mktemp -t pruneXXXX.sh)"
+        static_audit_body > "${PTMP}"
+        PRUNE_BEFORE="$(rout "du -sk ${HOME_DIR}/static | cut -f1")"
+        PRUNE_OUT="$(rscript "${PTMP}" prune 2>/dev/null)"; PRUNE_RC=$?
+        PRUNE_OUT="${PRUNE_OUT//$'\r'/}"
+        rm -f "${PTMP}"
+        printf '%s\n' "${PRUNE_OUT}" | grep -E '^(PRUNE|REF missing|PRUNE abort)' | sed -E 's/^/[prune] /' || true
+        PRUNED="$(printf '%s\n' "${PRUNE_OUT}" | sed -n 's/^PRUNED //p')"
+        PRUNE_MISS="$(printf '%s\n' "${PRUNE_OUT}" | sed -n 's/^PRUNE_MISSING //p')"
+        PRUNE_AFTER="$(rout "du -sk ${HOME_DIR}/static | cut -f1")"
+        echo "[prune] 删除 ${PRUNED:-?} 个孤儿，目录 ${PRUNE_BEFORE:-?}K → ${PRUNE_AFTER:-?}K，剩余引用缺失 ${PRUNE_MISS:-?}"
+        if [[ "${PRUNE_RC}" -ne 0 || "${PRUNE_MISS:-1}" != "0" ]]; then
+            echo "[prune] 失败（rc=${PRUNE_RC} missing=${PRUNE_MISS:-?}），回滚 static" >&2
+            remote "rm -rf ${HOME_DIR}/static && mv ${HOME_DIR}/static.prev ${HOME_DIR}/static" >&2
+            exit 1
+        fi
+    fi
     remote "rm -rf ${HOME_DIR}/static.prev" >/dev/null 2>&1
     rm -f "${TMP_TGZ}"
 fi
