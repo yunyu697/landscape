@@ -173,16 +173,26 @@ fi
 
 run_gate cformat bash scripts/check_c_format.sh
 
-# node/pnpm 装在用户目录时要手动补 PATH：`wsl bash -c` 不走 .bashrc，
-# 否则「明明装了 pnpm」仍会落到 SKIP（DT-569）。
-if ! command -v node >/dev/null 2>&1 && [[ -x "${HOME}/opt/node/bin/node" ]]; then
-    export PATH="${HOME}/opt/node/bin:${PATH}"
-fi
+# node/pnpm：装在用户目录时要补 PATH——`wsl bash -c` 不走 .bashrc，否则
+# 「明明装了 pnpm」仍落 SKIP（DT-569）。两处都没有时自动装（无 root、幂等，
+# 见 WT-112）；不想让它下载就 CI_LOCAL_AUTO_NODE=0。
+ensure_pnpm() {
+    [[ -x "${HOME}/opt/node/bin/node" ]] && export PATH="${HOME}/opt/node/bin:${PATH}"
+    if command -v node >/dev/null 2>&1 && command -v pnpm >/dev/null 2>&1; then
+        return 0
+    fi
+    [[ "${CI_LOCAL_AUTO_NODE:-1}" == "1" ]] || return 1
+    [[ -f scripts/setup_node_pnpm.sh ]] || return 1
+    echo "没找到 node/pnpm，自动执行 scripts/setup_node_pnpm.sh（WT-112）"
+    bash scripts/setup_node_pnpm.sh >>"${LOG}" 2>&1 || return 1
+    [[ -x "${HOME}/opt/node/bin/node" ]] && export PATH="${HOME}/opt/node/bin:${PATH}"
+    command -v pnpm >/dev/null 2>&1
+}
 
-if command -v pnpm >/dev/null 2>&1; then
+if ensure_pnpm; then
     run_gate frontend frontend
 else
-    skip_gate frontend "没有 pnpm / node（${HOME}/opt/node/bin 也没装）"
+    skip_gate frontend "没有 pnpm / node，自动安装也没成（详见日志；CI_LOCAL_AUTO_NODE=0 可禁用自动安装）"
 fi
 
 echo

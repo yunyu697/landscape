@@ -78,6 +78,13 @@ fi
 
 "${CLANG_BIN}" --version | head -n1
 
+# 前端格式检查（frontend-format-check）要 node + pnpm。CI runner 自带 node，
+# 这里只是让「一台新机器跑完整门禁」也能一条命令搞定：装到 ~/opt/node，无 root。
+if [[ "${SETUP_NODE:-auto}" != "0" ]] && ! command -v pnpm >/dev/null 2>&1; then
+    SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    bash "${SELF_DIR}/setup_node_pnpm.sh"
+fi
+
 if [[ -n "${GITHUB_ENV:-}" ]]; then
     echo "CLANG=${CLANG_BIN}" >> "${GITHUB_ENV}"
 fi
