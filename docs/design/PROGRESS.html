@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Landscape 总进度</title>
-<!-- progress-md-sha256:bc00ba2a44b521061234961a0e4b083b824eb96e3f78d213c33009a4d5f7dafc -->
+<!-- progress-md-sha256:9fe540597b8b1bfb4be691851092f5f70309e325bcba54a56dfc6cbef95ecc38 -->
 <style>
 :root {
   --bg: #ffffff;
@@ -78,13 +78,13 @@ table.pd td:first-child, table.pd th:first-child { white-space: nowrap; }
   <strong>Landscape 总进度</strong>
   <span>渲染自 docs/design/PROGRESS.md</span>
   <span class="spacer"></span>
-  <span>生成于 2026-12-09 15:45 · 源 md 指纹 bc00ba2a44</span>
+  <span>生成于 2026-12-09 15:46 · 源 md 指纹 9fe540597b</span>
 </div>
 <div class="page">
 <div class="toc"><b>目录</b><a href="#1-阶段状态">1. 阶段状态</a><a href="#2-已完成-按轮次-只记结论">2. 已完成（按轮次，只记结论）</a><a href="#3-剩余项-按优先级">3. 剩余项（按优先级）</a><a href="#4-220-运行态-最近核对-2026-12-09-12-45">4. 220 运行态（最近核对 2026-12-09 12:45）</a><a href="#5-最近流水-只留最近-5-条-更早的看-2-与台账">5. 最近流水（只留最近 5 条，更早的看 §2 与台账）</a></div>
 <h1 id="landscape-总进度">Landscape 总进度</h1>
 <blockquote><p><strong>唯一进度入口。</strong> 阶段状态、做完的条目、剩余项、最近流水都只写这里；各设计文档只留契约与结论，不再追加实施过程。</p><p>契约与验收标准仍在 <a href="README.md">README.md</a> 的“当前状态”表与各专题文档。</p></blockquote>
-<p>最后更新：2026-12-09 15:47（CI 额度收敛：<code>push</code> 加 <code>paths-ignore</code> 让文档提交不再触发 6 个 job，<code>concurrency</code> 同 ref 新运行顶掉旧的（实测第一 run 被取消）；Actions 已恢复、本地 11 项与 CI 逐 job 对等全绿；<code>main@3efb0c1b</code>；220 现役二进制仍是 <code>5343f678</code>，63,371,136 B）</p>
+<p>最后更新：2026-12-09 15:47（CI 额度收敛：<code>push</code> 加 <code>paths-ignore</code> 让文档提交不再触发 6 个 job，<code>concurrency</code> 同 ref 新运行顶掉旧的（实测第一 run 被取消）；Actions 已恢复、本地 11 项与 CI 逐 job 对等全绿；<code>main@aa836de0</code>；220 现役二进制仍是 <code>5343f678</code>，63,371,136 B）</p>
 <blockquote><p>阅读版：本文件是唯一源，纯文本视图看表格会折行。渲染版在 <a href="PROGRESS.html">PROGRESS.html</a>，由 <code>scripts/render_progress.py</code> 生成（<code>--check</code> 比对 md 指纹），不要手改 HTML。</p></blockquote>
 <h2 id="1-阶段状态">1. 阶段状态</h2>
 <div class="table-wrap"><table class="pd"><thead><tr><th>阶段</th><th>状态</th><th>一句话</th><th>剩余</th></tr></thead><tbody><tr><td>Phase 1 数据模型与只读观测</td><td>✅ 已实现</td><td>四表迁移、mihomo 回填、只读 API、旧 Flow 诊断</td><td>无（只读影子，本就不发布真实 Flow）</td></tr><tr><td>Phase 2 SystemFlow 与应用 TUN 默认 LAN</td><td>✅ 已实现</td><td>preview/publish、<code>lan_default_redirect</code>、手动 switch/failback/takeover、重启保持、三条生命周期入口（stop/disable/uninstall）统一 quiesce、启动成功回挂 scope</td><td>无（非面板 stop 仍由健康循环兜底，属设计边界）</td></tr><tr><td>Phase 3 Scope 状态机与自动故障转移</td><td>✅ 已实现</td><td>手动四动作、10s 硬健康自动切备、<code>both_down</code> 直连/布防、flapping 锁定、v6 豁免（数据面 + 控制面）、15s 主动探测（<code>proxy_ready</code>/<code>api_ready</code>/<code>controller_ok</code> 每轮落库）</td><td>无（v6 对称切片见 Phase 3.5）</td></tr><tr><td>Phase 3.5 更新维护作业</td><td>✅ 收口（v6 切片为设计边界）</td><td>三入口 <code>update_jobs</code>、阶段迁移、<code>reconcile</code>、矩阵 standby/direct/drop、自动回切、<code>last_reason</code>、窗口内重启守卫、出口页提示、v6 控制面端到端；多 scope 数据面 + 成员控制面 + 发布收窄 + 按源地址的分流矩阵（group/device）+ 切片 scope 健康巡检/自动回落（默认策略即自动）已验收；出口页只读标签与成员展示已按 API 口径对齐</td><td>v6 对称切片（受 220 IPv6 前置条件阻塞，见 §3 #1；已作为边界记入版本说明，不再是未完成项）</td></tr><tr><td>Phase 4 只读展示页</td><td>✅ 已实现</td><td><code>/network/egress</code> 只读页：KPI、分流拓扑、Scope 事实、接线健康、24 条事件、15s 轮询；标题标签消费 <code>GET /scopes</code> 信封，只读标签下放到 <code>default_lan</code>；切换记录「显示全部」弹层（含例行 Flow 发布，内容区独立滚动、按页拉取）；接线行「详情」抽屉（TUN 子网/ifindex/端口/MTU/接线与链路 ID/健康项）；分流拓扑卡（来源 → 作用域判定 → 当前出口 + 出口池 + 兜底与 v6 口径）</td><td>无</td></tr><tr><td>Phase 5 sing-box TUN 双活</td><td>✅ 已实现（核心）</td><td><code>singbox-tun</code>（与 mihomo 的 <code>mihomo-tun</code> 同规则命名）、wiring 回填、挂备、自动切备、stop 撤数据面、Reality 节点链路</td><td>无</td></tr><tr><td>Phase 6 全应用能力清单</td><td>✅ 收口（六片；UI 片记 <code>pending-baseline</code>）</td><td><code>manifest.rs</code> 唯一资源来源 + <code>validate()</code> 自检（含 <code>E_MANIFEST_CONFIG_FILE</code>）+ <code>GET /apps/manifests</code>；探针按清单采样；<code>api_ready</code> 收敛为唯一判据 <code>api_readable()</code>；端口/网卡/子网从清单取；规格展示的端口、应用名、出口判据（<code>provides_egress</code>）、配置文件名（<code>config_file</code>）与配置区能力冲突全由清单给出</td><td>清单尚未驱动 UI 渲染（前端仍按字段名判断）；UI 片缺定稿设计 HTML，按 DPP-1.0 记 <code>pending-baseline</code>，作为版本边界而非未完成项</td></tr></tbody></table></div>
