@@ -109,6 +109,55 @@ ip -6 addr show（全部接口，筛 2xxx/3xxx）      → 无全局 v6
 **前缀租期**：`2408:8256:1475:5ee4::/64` 约 3 天。续租若换前缀，需 PUT 新地址 + 主路由 `/ipv6/address` 同步改（两处手工跟），这是路径 A 的固有代价。
 
 
+### 1.5 v6 对称切片落地（2026-12-10 · `322f2e9c` + `c240f356` + `086d229a`）
+
+v4 的 `rt4_lan_scope_map` 有了 IPv6 镜像。文档里写了很久的 `rt6_lan_scope_map`，在 eBPF C 与 Rust 里原本**都不存在**（全仓 grep 只命中 docs），本轮把它补成真的。
+
+**代码**
+
+| 面 | 改动 |
+|---|---|
+| eBPF | 新 `bpf/route/route6_lan_scope.h`：`route6_lan_scope_key{u32 prefixlen; in6_addr addr}`、`rt6_lan_scope_map`（LPM_TRIE、value `route6_target_info`、256、`NO_PREALLOC`、`LIBBPF_PIN_BY_NAME`）、`route6_lan_scope_target()` 以 `prefixlen=128` 查 |
+| eBPF 路径 | `tc_route6_pick_wan_in_lan` 的 flow 0 先查 scope target，miss 才回落 `rt6_slot_map`；`tc_route6_lan_ingress` 命中 scope 时跳过 `route6_search_cache_in_lan`（否则缓存的 ens18 slot 会绕过 scope，对齐 v4 的 `has_lan_default` 旁路） |
+| Rust 地图层 | `init.rs` 的 `RT6_LAN_SCOPE_MAP_SPEC` + `init_rt6_lan_scope_map`、`lib.rs` 的 `LandscapeMapPath` 字段、`tc_lan_route` 的 `pin_and_reuse_map`、`wan.rs` 的 `replace_lan_scope_targets_v6` / `lan_scope_pairs_v6`（拒 `/0`、`>/128`、去重） |
+| DB | 迁移 `m20261210_120000_scope_cidr_family`：重建 `scope_cidr` 加 `family TEXT NOT NULL DEFAULT 'v4'`，CHECK 放宽到 `1..=128` 并限定 `v4/v6`，老行回填 `'v4'`；down 只搬回 v4 行（v6 行会撞 CHECK） |
+| 控制面 | `wiring.rs` 引入 `ScopePrefix{V4,V6}` 双家族抽象：`parse/canonical/overlaps` 跨家族永不重叠；LAN 归属按家族分别对 `get_ipv4_lan_cidrs()` / `get_ipv6_lan_cidrs()`；发布时 v6 成员不再让整条 scope 失败；`rebuild_lan_scope_map` 同时灌两张 pinned 表；`scope_json` 与 PUT 回显都分列 `ipv4_cidrs` / `ipv6_cidrs` |
+| core | `get_ipv6_lan_cidrs()`：取 `ipv6_lan_ifaces` 的 key 前缀、不按 mode 过滤；**`/128` 键若在 `/proc/net/if_inet6` 里带更大 plen，则按该 plen 归网段** |
+
+**220 实测（二进制 `sha256=e1331294…`、`/api/version.git=c240f3568`）**
+
+| # | 判据 | 实测 |
+|---|---|---|
+| 1 | pinned 表与参数 | `lpm_trie key 20B value 8B max 256 flags 0x1`；`tc_route6_lan_ingress` 的 `map_ids` 含该 map id（15674/15838），不是「建表没人用」 |
+| 2 | 建 scope（带 `active_egress`）→ 成员入表 | `map_entries=1`；dump `key 80 00 00 00 + 2408:8256:1475:5ee4::d0`（prefixlen=128）、`value ba 00 00 00 …`（ifindex 186 = `mihomo-tun`，真出口而非 dummy） |
+| 3 | PUT 改两条 v6 成员 | `map_entries=2`、dump 2 条（`…::d0` / `…::d1`）；**此版回包仍把 v6 塞进 `ipv4_cidrs`**，即缺陷 2 |
+| 4 | 删 scope | 两张表都回 0；`rt4_lan_scope_map` 全程 0 条，v4 未受影响 |
+| 5 | 校验 | `::/0` → 422 `E_SCOPE_CIDR_INVALID`（1..=128）；`fd00::/64` → 422 `E_SCOPE_CIDR_OUTSIDE_LAN`（detail `family=v6`） |
+| 6 | 出网不变 | `ping6 2400:3200::1` 3/3、`curl -6 https://www.cloudflare.com` 200、`ping 223.5.5.5` 3/3、`curl -4 https://www.baidu.com` 200 |
+| 7 | 重启自愈 | 服务重启后 `rt6_lan_scope_map` 重新 pin、`rt6_slot_map` 16 条 / `rt6_lan_map` 1 条自动重装 |
+
+**第三次改动（`086d229a`）的部署与回显复测（二进制 `sha256=dcb2a209…`、`/api/version.git=086d229af`）**
+
+| # | 判据 | 实测 |
+|---|---|---|
+| A | PUT 回包按家族分列 | `put ipv4_cidrs=["192.168.5.10/32"]`、`ipv6_cidrs=["…::d0/128","…::d1/128"]`，脚本判定 `VERDICT_ECHO: PASS` |
+| B | GET 列表同口径 | `list ipv4_cidrs` / `ipv6_cidrs` 与 PUT 一致（前端回填不会再被 422 打回） |
+| C | v4 成员同时落表 | 混建时 `rt4_lan_scope_map=1`、`rt6_lan_scope_map=2`；删 scope 后两张表同时回 0 |
+| D | 数据面接线 | `rt6_lan_scope_map` map id 16016（`lpm_trie key 20B value 8B max 256 flags 0x1`）；`tc_route6_lan_ingress` 的 `map_ids` 含 16016 |
+| E | 基线不漂 | `rt6_slot_map=16`、`rt6_lan_map=1`、ens18 `inet6 2408:8256:1475:5ee4::220/64`、`systemctl is-active landscape`=active |
+| F | 出网不变 | `ping6 2400:3200::1` 3/3（29 ms）、`ping 223.5.5.5` 3/3（39 ms）、`curl -4 https://www.baidu.com` 200 |
+
+**本轮被实测打出来的两个缺陷（都已修并复测，`c240f356` / `086d229a`）**
+
+1. 路径 A 下 220 只登记 `::220/128` host 路由，`get_ipv6_lan_cidrs` 取 key 前缀就只剩 `/128`，任何真实客户端 CIDR 都被 `E_SCOPE_CIDR_OUTSIDE_LAN` 拒（`2408:8256:1475:5ee4::d0/128` 直接 422）。修法见上表 core 行，`c240f356`。
+2. `PUT /scopes/{id}/cidrs` 的响应把 v6 前缀塞进 `ipv4_cidrs`，前端回填后下次保存必被 `E_SCOPE_CIDR_INVALID` 拒。修法：按家族分列回显（`086d229a`，上面 A/B 两行即复测证据）。
+
+**仍然挂账的部分**
+
+矩阵 #3（切备）、#4（回落）、#5（维护窗口）继续标 `pending-v6-egress`：220 的两块 TUN 只有 `fe80::/64`（`mihomo-tun`）或无 inet6（`singbox-tun`），v6 切备没有真实出网路径可证，**不接受**用回环/dummy 地址冒充。要补这一段，需要先让 TUN 拿到 v6（或走路径 B 让 LAN 真发 RA）。
+
+**观察项（非本轮改动面）**：baidu 的 v6 AAAA（`2408:8756:c52:…`）TCP 443 可连（`TCP_OK`）但 TLS 握手 10 s 超时；同一时刻 `cloudflare` v6 HTTPS 200、`ping6` 0 % 丢。链路/CDN 侧问题，与本次 eBPF 改动无关。
+
 ## 2. 剩下的两条路（前缀已在手上，问题只剩"给谁"）
 
 ### 路径 A：只给 220 静态 v6（推荐，不动 Sluice）
@@ -143,14 +192,14 @@ ip -6 addr show（全部接口，筛 2xxx/3xxx）      → 无全局 v6
 
 ## 3. 解阻塞后的验收矩阵（缺一条不算通过）
 
-| # | 场景 | 期望 | 判据（必须可复现） |
-|---|---|---|---|
-| 1 | 基线 | v6 源流量按默认 scope 走主出口 | 从 LAN v6 客户端 `curl -6` 出网成功；`ip -6 route get` 命中 TUN；抓包见 v6 源地址 |
-| 2 | 切片命中 | 指定 v6 源 CIDR 走备出口 | `rt6_lan_scope_map` 有对应成员；客户端出口地址/路径与主出口不同；v4 同源不受影响 |
-| 3 | 切备 | 主出口健康失败 → v6 也切到备 | 10s 硬健康触发；切后 `curl -6` 仍通；`failover_event` 落库含 family=v6 |
-| 4 | 回落 | 备位不可用 → v6 回落默认 | 回落只撤自身 LPM 成员；v4/v6 双侧路由表复原；客户端出网不中断超过一个探测周期 |
-| 5 | 维护窗口 | `fallback_drop` 时 v6 也被丢，路由器自身 v6 免丢 | v6 客户端断、路由器自身仍能 `ping6`；与 v4 白名单同口径 |
-| 6 | 回归 | v4 全部既有矩阵不变 | 现有 v4 矩阵逐条复跑通过，`flow_match_map`/`rt4_lan_scope_map` 计数与基线一致 |
+| # | 场景 | 期望 | 判据（必须可复现） | 本轮状态 |
+|---|---|---|---|---|
+| 1 | 基线 | v6 源流量按默认 scope 走主出口 | 从 LAN v6 客户端 `curl -6` 出网成功；`ip -6 route get` 命中 TUN；抓包见 v6 源地址 | 部分：路由器自身 v6 出网 200（§1.5 #6）；LAN 客户端仍无 v6（路径 A） |
+| 2 | 切片命中 | 指定 v6 源 CIDR 走备出口 | `rt6_lan_scope_map` 有对应成员；客户端出口地址/路径与主出口不同；v4 同源不受影响 | 部分：成员入表并指向 `mihomo-tun`（§1.5 #2/#3），无 LAN v6 客户端可发真流量 |
+| 3 | 切备 | 主出口健康失败 → v6 也切到备 | 10s 硬健康触发；切后 `curl -6` 仍通；`failover_event` 落库含 family=v6 | `pending-v6-egress`：TUN 无 v6 业务地址，造不出切备 |
+| 4 | 回落 | 备位不可用 → v6 回落默认 | 回落只撤自身 LPM 成员；v4/v6 双侧路由表复原；客户端出网不中断超过一个探测周期 | `pending-v6-egress`：依赖 #3 先成立 |
+| 5 | 维护窗口 | `fallback_drop` 时 v6 也被丢，路由器自身 v6 免丢 | v6 客户端断、路由器自身仍能 `ping6`；与 v4 白名单同口径 | `pending-v6-egress`：需先有 v6 客户端 |
+| 6 | 回归 | v4 全部既有矩阵不变 | 现有 v4 矩阵逐条复跑通过，`flow_match_map`/`rt4_lan_scope_map` 计数与基线一致 | 通过：`rt4_lan_scope_map` 全程 0、`rt6_slot_map 16`、v4 ping/https 正常 |
 
 ## 4. 需要用户拍的一件事
 
