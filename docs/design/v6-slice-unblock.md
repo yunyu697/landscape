@@ -20,6 +20,23 @@ ip -6 addr show（全部接口，筛 2xxx/3xxx）      → 无全局 v6
 
 结论：**代码不是主要成本，可验证的出网路径才是。** 因此不写"已验证"结论，只记为边界。
 
+### 1.1 上游实测（2026-12-09 21:30，RouterOS 主路由 + Sluice 旁路由，全程只读）
+
+拓扑：主路由 RouterOS `10.0.0.1`（`x86`，WAN 是 **PPPoE** `pppoe-out1`），旁路由 Sluice `10.0.0.2`，被测机 220 `10.0.0.220`（`default via 10.0.0.1 dev ens18`）。
+
+| 位置 | 事实 | 含义 |
+|---|---|---|
+| RouterOS `/ipv6/dhcp-client` | `pppoe-out1` **STATUS = searching...**（`REQUEST=address,prefix`） | 上游一直没回 DHCPv6 租约/前缀，运营商侧没下发 v6 |
+| RouterOS `/ip/address` | `pppoe-out1` = `10.41.250.13/32`（私网/CGNAT 段） | WAN v4 本身在 CGNAT 里 → 6in4（HE.net 那种）走不通 |
+| RouterOS `/ipv6/address` | 唯一一条全局前缀 `::/64 from-pool=isp6`（br-lan）带 **X（DISABLED）**；其余全是 `fe80::` link-local + `::1/128` | LAN 没有可通告的全局前缀，RA 开着也通告不出东西 |
+| RouterOS `/ipv6/nd` | 默认一条（`ra-interval 3m20s-10m`、`ra-lifetime 30m`） | 只差前缀，配置框架已在 |
+| RouterOS `/ipv6/route` | 有一条 `DAv ::/0 pppoe-out1` | **不能当"有 v6"的证据**：pppoe-out1 上没有全局 v6 源地址，这条路由无法真正出网 |
+| Sluice `10.0.0.2` | 只有 `::1` + `fe80::`；`ping6 2400:3200::1` = 网络不可达 | 旁路由侧同样无 v6 |
+| 220 | 只有 4 个 `fe80::`（`br-lan`/`ens18`/`ens19`/`mihomo-tun`）；无 `::/0`；`ping6` = 网络不可达 | 被测机侧零 v6 出口 |
+
+判定：**当前拿不到 IPv6，卡点在运营商侧未下发**（DHCPv6 client 一直 `searching...`），不是 RouterOS 或 220 的配置问题。
+解阻塞的第一步必须发生在运营商侧；收到前缀后，RouterOS 侧还要把那条被禁用的 `::/64 from-pool isp6` 启用（`/ipv6/address enable`），LAN 才会发 RA。
+
 ## 2. 三条解阻塞路径（按成本排序）
 
 ### 路径 A：上游给 220 真 v6 出口（推荐，最快）
@@ -34,9 +51,10 @@ ip -6 addr show（全部接口，筛 2xxx/3xxx）      → 无全局 v6
 
 ### 路径 B：隧道代偿（上游开不了 v6 时）
 
-需要用户提供其一：一台有公网 v6 的机器（可做 6in4/WireGuard 端点），或一条现成隧道（HE.net 6in4、Cloudflare WARP v6、或自有 v6 VPS）。
+需要用户提供其一：一台有公网 v6 的机器（可做 WireGuard 端点），或一条现成隧道（Cloudflare WARP、自有 v6 VPS）。
 
-- 我在 220 上建隧道、造出 v6 default 与可路由前缀，完成矩阵后可以整条拆掉，不影响 v4 现役。
+- **6in4 / HE.net 这条路已排除**：实测 WAN v4 是 `10.41.250.13/32`（CGNAT），收不到协议 41 的公网入向。
+- 我在 220 上建隧道、造出 v6 default 与可路由前缀，完成矩阵后可以整条拆掉，不影响 v4 现役；所有改动只落在 220，不碰主路由。
 - 风险：隧道 MTU/PMTU 会让部分 v6 探测失败，验收要额外区分"切片错"与"隧道 MTU 错"，成本比 A 高。
 
 ### 路径 C：先落代码、实机验收挂账（不产出假结论）
