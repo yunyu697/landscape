@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+#
+# Local pre-commit gate. Mirrors the two CI jobs that used to go red unnoticed:
+#   * c-format-check  -> scripts/check_c_format.sh (pinned clang-format 19.1.7)
+#   * rust-format-check -> cargo fmt --all --check
+#
+# Enable once per clone:  git config core.hooksPath .githooks
+# Skip a single commit:   SKIP_HOOKS=1 git commit ...
+set -euo pipefail
+
+[[ "${SKIP_HOOKS:-0}" == "1" ]] && exit 0
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "${ROOT}"
+
+STAGED=()
+while IFS= read -r -d '' f; do
+    STAGED+=("${f}")
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+C_FILES=()
+RS_CHANGED=0
+for f in "${STAGED[@]}"; do
+    case "${f}" in
+        landscape-ebpf/src/bpf/*.c|landscape-ebpf/src/bpf/*.h)
+            [[ "${f}" == *vmlinux.h ]] && continue
+            C_FILES+=("${ROOT}/${f}")
+            ;;
+        *.rs)
+            RS_CHANGED=1
+            ;;
+    esac
+done
+
+if [[ ${#C_FILES[@]} -gt 0 ]]; then
+    "${ROOT}/scripts/check_c_format.sh" "${C_FILES[@]}"
+fi
+
+if [[ "${RS_CHANGED}" -eq 1 ]]; then
+    if ! command -v cargo >/dev/null 2>&1; then
+        echo "✗ 暂存了 Rust 文件，但 PATH 里没有 cargo，无法检查格式（SKIP_HOOKS=1 可跳过）" >&2
+        exit 1
+    fi
+    cargo fmt --all -- --check
+    echo "✓ Rust 格式通过"
+fi

@@ -39,3 +39,7 @@ landscape-webserver-*.gz
 landscape-webui-*.zip
 landscape-webui/landscape-webui-*.zip
 /dist/
+
+# local tooling cache (scripts/check_c_format.sh downloads clang-format here)
+/.cache/
+
