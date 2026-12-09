@@ -3,7 +3,7 @@
 > **唯一进度入口。** 阶段状态、做完的条目、剩余项、最近流水都只写这里；各设计文档只留契约与结论，不再追加实施过程。
 > 契约与验收标准仍在 [README.md](README.md) 的“当前状态”表与各专题文档。
 
-最后更新：2026-12-09 09:00（`main@a8bcbe05`；CI 只验证到 `1a7c590b`（六 job 全绿），其后提交 GitHub Actions 不再生成 run，见 §3 #5 与台账 DT-533；220 现役二进制 `829fd432`，静态页 `index-0oVbfohr.js`）
+最后更新：2026-12-09 09:25（`main@a146818c`；CI 仍只验证到 `1a7c590b`，其后 run 未生成，见 §3 #5 与台账 DT-533；220 现役二进制 `4b5fcd27`，静态页 `index-0oVbfohr.js`）
 
 ## 1. 阶段状态
 
@@ -15,9 +15,9 @@
 | Phase 3.5 更新维护作业 | 🟡 部分（八块收口 + 多 scope 三步 + 矩阵 + 切片回落） | 三入口 `update_jobs`、阶段迁移、`reconcile`、矩阵 standby/direct/drop、自动回切、`last_reason`、窗口内重启守卫、出口页提示、v6 控制面端到端；多 scope 数据面 + 成员控制面 + 发布收窄 + 按源地址的分流矩阵（group/device）+ 切片 scope 健康巡检/自动回落（默认策略即自动）已验收；出口页只读标签与成员展示已按 API 口径对齐 | v6 对称切片（受 220 IPv6 前置条件阻塞，见 §3） |
 | Phase 4 只读展示页 | ✅ 已实现 | `/network/egress` 只读页：KPI、分流拓扑、Scope 事实、接线健康、24 条事件、15s 轮询；标题标签消费 `GET /scopes` 信封，只读标签下放到 `default_lan`；切换记录「显示全部」弹层（含例行 Flow 发布，内容区独立滚动、按页拉取）；接线行「详情」抽屉（TUN 子网/ifindex/端口/MTU/接线与链路 ID/健康项）；分流拓扑卡（来源 → 作用域判定 → 当前出口 + 出口池 + 兜底与 v6 口径） | 无 |
 | Phase 5 sing-box TUN 双活 | ✅ 已实现（核心） | `singbox-tun`（与 mihomo 的 `mihomo-tun` 同规则命名）、wiring 回填、挂备、自动切备、stop 撤数据面、Reality 节点链路 | 无 |
-| Phase 6 全应用能力清单 | 🟨 首片已实现 | — | `manifest.rs` 唯一资源来源 + `validate()` 自检 + `GET /apps/manifests`；清单尚未驱动 UI 与配置区校验 |
+| Phase 6 全应用能力清单 | 🟨 两片已实现 | `manifest.rs` 唯一资源来源 + `validate()` 自检 + `GET /apps/manifests`；接线健康探针改按清单声明的 `tun`/`dns`/`controller`/`provides_egress` 采样，未声明项不再探测 | 清单尚未驱动 UI 渲染与配置区校验（前端仍按字段名判断） |
 
-工程门禁：✅ `fmt` + workspace 级 `clippy --all-targets -D warnings` 已进 CI（PR #18）；✅ 单测进 CI（`rust-unit-tests`：apps 69 + webserver 90 / 1 ignored）；✅ C 代码 `clang-format-19 --dry-run --Werror`；✅ 本地 pre-commit（`.githooks/pre-commit`：同版本 clang-format 19.1.7 + `cargo fmt --check`，用 `git config core.hooksPath .githooks` 启用）；✅ 220 跑官方 CLI 产物（当前 `829fd432`，63,364,800 B）。
+工程门禁：✅ `fmt` + workspace 级 `clippy --all-targets -D warnings` 已进 CI（PR #18）；✅ 单测进 CI（`rust-unit-tests`：apps 69 + webserver 91 / 1 ignored）；✅ C 代码 `clang-format-19 --dry-run --Werror`；✅ 本地 pre-commit（`.githooks/pre-commit`：同版本 clang-format 19.1.7 + `cargo fmt --check`，用 `git config core.hooksPath .githooks` 启用）；✅ 220 跑官方 CLI 产物（当前 `4b5fcd27`，63,365,472 B）。
 
 ## 2. 已完成（按轮次，只记结论）
 
@@ -48,13 +48,14 @@
 | 2026-12-09 | 修 `proxy_ready` 假阳性：原判据就 `CONNECT www.gstatic.com:443` 看 200，该域名命中 `geosite-cn` 被 `route.rules` 判 `direct`，实测链 `chains=['direct']`——sing-box 订阅清空（`nodes=0`、选中 `block`）时健康快照仍报 `proxy_ready=true`，与 insight 的 `false` 互否。改探境外 IP `1.1.1.1:80` 且必须在隧道里读到响应首行（`tunnel_carried_bytes`），再叠「`/proxies` 真节点数 > 0」（`Block` 计入内建排除），`refresh_wiring_health` 与 `egress_proxy_ready` 共用（DT-530）。220 换装 `13854388`：sing-box `proxy_ready` 变 false 并与 insight 一致、状态转 `degraded`（TUN 未启用）；mihomo 仍 true（节点 3、隧道实测 301）；默认 scope 仍 `normal`/`ver=226` | `main@4ccc635c`；`app-wiring-contract.md` §7.4；台账 DT-530 |
 | 2026-12-09 | CI 门禁补齐并修红：新增 `rust-unit-tests`（apps 69 / webserver 90+1 ignored，日志两条 `test result: ok`），同时修好从 `758c434f` 起一直红的 `c-format-check`（`route4_lan_scope.h` 尾注释补第二空格，`.clang-format` 要求 `SpacesBeforeTrailingComments: 2`）；`main@1a7c590b` 的 run 六个 job 全绿 | PROGRESS §1/§5；台账 DT-532 |
 | 2026-12-09 | 能力清单引擎（Phase 6 首片）：`landscape-apps/src/manifest.rs` 把 app-capability-manifest.md 的表变成常量，端口/网卡/子网直接引用 `compile.rs`、`singbox.rs`（新增 `MIHOMO_TUN_ADDR`/`MIHOMO_CONTROLLER_PORT`/`MIHOMO_DNS_PORT`/`MIHOMO_DNS_UPSTREAM`、`SB_DNS_UPSTREAM_ADDR`），YAML 生成改引用常量；`validate()` 查出口能力一致性、非出口应用进主备、端口/网卡/子网重复并回机器码；`GET /apps/manifests` 回 `{ok, issues, items}`、启动时逐条打 error 日志；`impact::endpoints()` 改为从清单取端口与网卡。220 换装 `829fd432`：`ok=true`、3 items、`dup_ports={}`、启动日志 0 条不自洽 | `main@d2829ada`；`app-capability-manifest.md` v1.5 §7；台账 DT-531 |
+| 2026-12-09 | 能力清单驱动探针（Phase 6 第二片）：`refresh_wiring_health` 先读 `manifest::manifest(app)`，按 `tun`/`dns`/`controller`/`provides_egress` 决定要不要查网卡、连控制口/DNS 口、跑 CONNECT；`apply_manifest_capabilities()` 把未声明项压成 `false`（语义是「不适用」）与 `ifindex=None`，`health_json` 九键形状不变。单测 `probe_only_collects_signals_the_manifest_declares`：同一份全 true 原始探针，经 Mihomo 清单透传、经 Tailscale 清单只剩 `process_alive`。门禁 fmt 绿、apps **69 passed**、webserver **91 passed / 1 ignored**、clippy 绿；220 换装 `4b5fcd27`（63,365,472 B），两接线 `health_json` 除 `checked_at` 外逐键与换装前一致（mihomo `active`/proxy=true、sing-box `degraded`/proxy=false），scope 仍 `normal`/`app_start_reattach`/`ver=226` | `main@a146818c`；`app-capability-manifest.md` v1.6 §8；台账 DT-534 |
 
 ## 3. 剩余项（按优先级）
 
 | # | 项 | 性质 | 下一步动作 |
 |---|---|---|---|
 | 1 | v6 对称切片 | **阻塞（硬件前置）** | 220 上 `mihomo-tun` 只有 link-local `fe80::/64`、`singbox-tun` 无 v6、无 `ip -6 default`，TUN 也没有 v6 业务地址；先补 TUN 全局 v6 地址与 v6 出网链路（Phase 5 扩展），再复用 `scope_cidr` 的 `family` 列 + `rt6_lan_scope_map`，否则写完无法验收 |
-| 2 | Phase 6 manifest 引擎 | 未开始 | — |
+| 2 | Phase 6 manifest 引擎 | 🟨 两片已实现 | 清单已进代码并驱动资源与健康探针；下一步让清单驱动 UI 渲染与配置区校验（前端现在按字段名判断，加新应用仍要改前端）。接新应用时 §5 人工项照旧走 |
 | 3 | 220 历史备份清理 | 已完成 07:30 | 31 份 `landscape-webserver.bak-*` 占 3.5G、根分区 88%（剩 2.2G），已删 28 份、只留 `bak-main-20261207-181927` / `bak-p67-dns-*` / `bak-p68-proxy-*` 三个回滚点；区间落到 174M，根分区 69%（剩 5.5G）。`/tmp` 的 `landscape-webserver-p68` 与 `p68_*` 一并删净。旧静态页 `index-*.js` 七份仍在 `static/assets`，等下一轮换页时一起清 |
 | 4 | 220 备出口（sing-box）当前不可用 | **待用户口径** | 订阅被清空（`profile.subscription.kind=none`、`nodes=0`、`LAND-AUTO` 只剩 `block`），且 `tun_enabled=false`、`singbox-tun` 不存在；新探针已如实报 `proxy_ready=false` / `state=degraded`。备位不恢复就没有可切的目标：要么在面板重新导入订阅并打开 TUN（产品内可做），要么确认「备位仅作演练占位」并把该接线标为非候选。`imports-backup-1206.json` 已不在 `/root/.landscape-router/apps/sing-box/`，恢复靠用户手里的订阅链接 |
 | 5 | GitHub Actions 不再为新提交生成 run | **平台侧异常，待恢复/换 runner** | `c95a5d1e` 的 run 停在 `queued` 且 `jobs.total_count=0`，其后 `692ea04b`、`a8bcbe05` 的 `check-runs.total_count=0`；状态页全绿、`actions/permissions.enabled=true`、workflow 无 concurrency。最后被真实验证的是 `1a7c590b`（六 job success）。建议：CI 恢复前用 WSL 本地门禁（fmt/clippy/两包单测/`check_c_format.sh`）兜底并在报告里标“未经 CI”；一周不恢复就换 self-hosted runner |
@@ -81,13 +82,15 @@
 - 事件分页（本轮实测）：现役 `4148cb07`（63,320,992 B，官方 CLI 产物）；`failover-events?scope_id=<default>&limit=5` → `total=234/limit=5/offset=0/items=5`，第一页首条 `scope_reattach`@1796759480，第二页 `offset=5` 首条 id 与第一页末条不同（同秒不重叠）；不传 `limit` → `limit=50/items=50`。保留策略（每 scope 2000）由单测覆盖，现网 234 条未触发清理。static `index-0oVbfohr.js`（3,696,845 B、资产 200，「第 {page} / {pages} 页」「上一页」「下一页」「Page {page} / {pages}」各命中 1）；两条接线探针 `age=11s`、`proxy/api` 全 true，scope 仍 `normal`/`app_start_reattach`/`ver=226`。
 - sing-box DNS 入口（本轮实测）：现役 `daaee447`（63,322,848 B，官方 CLI 产物，远端回读 sha 一致；上一版 `4148cb07` 备份为 `landscape-webserver.bak-p67-dns-20261209-0630`）。`PUT /apps/sing-box/profile` 重编译后 `config.json` 含 `land-dns`（udp 1054）/`land-dns-tcp`（tcp 1054），`override_address=127.0.0.1`、`override_port=53`，`route.rules[0]` 为两入站 → `direct`；`ss` 显示 `127.0.0.1:1054` UDP+TCP 均由 sing-box 持有；UDP 与 TCP 查询各回 `rcode=0 ancount=3 bytes=90`；探针 sing-box `dns_port_ok` 由 false 变 true（`age=13s`、`mixed/proxy/api` 全 true），mihomo 1053 未受影响；默认 scope 仍 `normal`/`app_start_reattach`/`ver=226`，`landscape` 与两个 app 单元 active。
 - `proxy_ready` 收紧（本轮实测）：现役 `13854388`（63,327,744 B，官方 CLI 产物，远端回读 sha 一致；上一版 `daaee447` 备份为 `landscape-webserver.bak-p68-proxy-20261209-0705`）。`GET /app-wirings`：mihomo `proxy=true`（节点 3、`tun=true`、`age=9s`），sing-box `proxy=false`（`nodes=0`、`selected=block`、`tun=false`）且 `state` 落 `degraded`；`/apps/sing-box/insight` 的 `proxy_ready=false` 与探针终于同源。mihomo 隧道复测：`CONNECT 1.1.1.1:80` → `HTTP/1.1 200`，`GET /` → `HTTP/1.1 301`；同一动作打 sing-box 7892 → `ConnectionResetError`（`block` 黑洞）。默认 scope 仍 `normal`/`app_start_reattach`/`ver=226`。
+- 探针按清单采样（本轮实测）：现役 `4b5fcd27`（63,365,472 B，官方 CLI 产物，远端回读 sha 一致；上一版 `829fd432` 备份为 `landscape-webserver.bak-p72-probe-20261209-0918`）。换装前后各抓一次 `GET /app-wirings` 存文件比对：mihomo、sing-box 两行除 `checked_at` 外**逐键相同**（mihomo `active`/`proxy=true`/`ifindex=186`，sing-box `degraded`/`proxy=false`/`tun=false`），证明门控对全能力应用零行为变更；`GET /apps/manifests` 仍 `ok=true`/3 items/`dup_ports={}`，启动日志 0 条不自洽，默认 scope `normal`/`app_start_reattach`/`ver=226`。
+- 探针门控口径：`apply_manifest_capabilities(manifest, raw)` 用 `tun`/`dns`/`controller`/`provides_egress` 把不适用项压成 `false`/`ifindex=None`，`process_alive` 永远保留；`refresh_wiring_health` 先判清单再决定是否发请求（无控制器不 `ctrl_get`、无 DNS 不连 DNS 口、无 TUN 不查网卡、不提供出口不跑 CONNECT）。`false` 在新语义下是「不适用」，界面按 `health_checks` 决定展示项，不会误读为故障。
 
 ## 5. 最近流水（只留最近 5 条，更早的看 §2 与台账）
 
+- 2026-12-09 09:25 Phase 6 第二片：健康探针改按清单采样（`tun`/`dns`/`controller`/`provides_egress` 决定是否发请求，未声明项落 `false`），新增纯函数 `apply_manifest_capabilities` 与单测（apps 69 / webserver **91** / 1 ignored，fmt+clippy 绿）；220 换装 `4b5fcd27`（63,365,472 B），两接线 `health_json` 除 `checked_at` 外逐键不变，scope 未动（台账 DT-534）
 - 2026-12-09 09:00 本地门禁落地：`.githooks/pre-commit`（C 文件走 `scripts/check_c_format.sh`，固定 clang-format 19.1.7，缺二进制自动从 PyPI 拉 wheel；Windows 的 Git Bash 无 python3，脚本转交 WSL；Rust 文件走 `cargo fmt --check`）；实测负例（单空格尾注释）被拦、正例 150 文件通过，已 `git config core.hooksPath .githooks` 启用。同期发现 GitHub Actions 不再生成新 run（`a8bcbe05`/`692ea04b` 的 `check-runs.total_count=0`，`c95a5d1e` 的 run `queued` 且 jobs=0），记 §3 #5 与台账 DT-533
 - 2026-12-09 08:05 CI 真绿：新增 `rust-unit-tests` job（apps `--lib` 69 条、webserver 不带 `--lib` 90 条 / 1 ignored），并修掉 `c-format-check` 从 `758c434f` 起的历史红（`route4_lan_scope.h` 尾注释按 `SpacesBeforeTrailingComments: 2` 补空格）；`1a7c590b` 的 run 六 job 全绿，`c-format-check` 本地用同版本 `clang-format 19.1.7` 预检过（台账 DT-532）
 - 2026-12-09 07:44 Phase 6 首片：`landscape-apps/src/manifest.rs` 成为资源值唯一来源，`validate()` 查撞 + `GET /apps/manifests` 自检，`impact::endpoints()` 改从清单取；门禁 fmt 绿、apps **69 passed**、webserver **90 passed / 1 ignored**、clippy 绿；220 换装 `829fd432`（63,364,800 B），`ok=true`/3 items/`dup_ports={}`，启动日志 0 条不自洽，wiring 健康与换装前一致（台账 DT-531）
 - 2026-12-09 07:30 收尾：`4ccc635c` + 文档已推送（`origin/main` 同步）；220 复核 `mihomo proxy_ready=true`、`sing-box proxy_ready=false`/`state=degraded`，三个单元 `active`；清理 `bak-*` 28 份（3.5G → 174M，根分区 88% → 69%）与 `/tmp` 的 `landscape-webserver-p68`、`p68_*`。
-- 2026-12-09 07:12 修 `proxy_ready` 假阳性：探针改探 `1.1.1.1:80` 并要求隧道里读到响应首行，再叠 `/proxies` 真节点数 > 0；`refresh_wiring_health` 与 `egress_proxy_ready` 共用。门禁 `fmt` 绿、webserver **89 passed / 1 ignored**、`clippy --all-targets -D warnings` 绿；220 换装 `13854388`（63,327,744 B），sing-box `proxy_ready` 由 true 变 false 并与 insight 同源、`state=degraded`，mihomo 仍 true（隧道 301），scope 未动（台账 DT-530）；已提交 `4ccc635c` + 文档 `a43c2739` 并推送，`origin/main` 同步。
 
 

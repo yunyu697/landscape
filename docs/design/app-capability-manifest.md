@@ -1,6 +1,6 @@
 # 闭集应用能力清单（App Capability Manifest）
 
-- 状态：能力清单 v1.5（Phase 6 首片已落地：`landscape-apps/src/manifest.rs` 是资源值的唯一来源，`GET /apps/manifests` 暴露清单与自检；mihomo、sing-box TUN、主备、自动切备与 Reality 真实节点已合并到 `main`）
+- 状态：能力清单 v1.6（Phase 6 两片已落地：`landscape-apps/src/manifest.rs` 是资源值与能力开关的唯一来源，`GET /apps/manifests` 暴露清单与自检；接线健康探针已改为按清单声明的能力采样）
 - 用途：每个内置应用接入 Landscape 前必须核对的唯一清单
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)
 
@@ -266,3 +266,25 @@ Landscape 的应用是闭集，用户不能添加未实现应用。因此每个�
 - 影响面联动：`impact::endpoints()` 的端口与网卡改为从 manifest 取（此前 7891/9095/7892/9096/41641
   分散在四处手抄），manifest 改端口会同时改到停用时的引用扫描。
 - 未做的部分：清单仍不驱动 UI 渲染与配置区校验（前端按字段名判断），接新应用时人工项照 §5 逐条走。
+
+## 8. 健康探针按清单采样（v1.6，Phase 6 第二片）
+
+问题：`wiring.rs::refresh_wiring_health` 原先对任何接线行都去连 9095 控制口、1053/1054 DNS、查 TUN 网卡。
+mihomo / sing-box 恰好都有这些入口，所以看不出问题；接 Tailscale（`WiringKind::None`，无 TUN、
+无控制器、无 DNS、不提供出口）时这些探测项会全部落 `false`，界面上就是一堆假异常——用户分不清
+「这个应用没有这个入口」和「这个入口挂了」。
+
+做法：
+
+- `apply_manifest_capabilities(manifest, raw)` 是纯函数：用 `tun` / `dns` / `controller` /
+  `provides_egress` 四个开关把不适用项压成 `false`，`ifindex` 压成 `None`；`process_alive` 永远保留。
+- `refresh_wiring_health` 先按清单判断**要不要发起调用**：没有控制器的应用不 `ctrl_get`、不连控制口；
+  没有 DNS 的不连 DNS 口；没有 TUN 的不查网卡（也不再走 `legacy_app_tun_iface` 兜底）；
+  不提供出口的不跑 CONNECT 探测、不数节点。
+- 落库字段与 JSON 形状不变（`health_json` 仍九个键）。`false` 的新语义是「不适用」，界面按
+  manifest 的 `health_checks` 决定展示哪些项，因此不会把不适用读成故障。
+- 单测 `probe_only_collects_signals_the_manifest_declares`：同一份全 true 的原始探针，经 Mihomo
+  清单透传、经 Tailscale 清单只剩 `process_alive`，`ifindex` 为 `None`。
+
+验收口径：mihomo / sing-box 两条接线行的 `health_json` 与换装前**逐键相同**（两应用四项能力全开，
+门控不改变其取值）；Tailscale 无接线行，故 220 上行为等价。清单再扩应用时，探针无需再加 `match app_id`。
