@@ -1,6 +1,6 @@
 # 闭集应用能力清单（App Capability Manifest）
 
-- 状态：能力清单 v1.8（Phase 6 四片能力落地 + 第五片把规格展示与配置区校验接回清单：端口/网卡/子网、健康探针、`api_ready`、`tun`/规则集能力护栏都只认清单）
+- 状态：能力清单 v1.9（Phase 6 六片能力落地：端口/网卡/子网、健康探针、`api_ready`、`tun`/规则集能力护栏、应用名/出口判据/配置文件名都只认清单）
 - 用途：每个内置应用接入 Landscape 前必须核对的唯一清单
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)
 
@@ -27,7 +27,8 @@ Landscape 的应用是闭集，用户不能添加未实现应用。因此每个�
 | `app_id` | enum | 闭集应用 ID |
 | `display_name` | string | UI 名称 |
 | `wiring_kind` | enum | `transparent_egress`、`dns_only`、`none` |
-| `provides_egress` | bool | 是否提供透明出口 |
+| `provides_egress` | bool | 是否提供透明出口；同时是「这个应用是不是代理形态」的唯一判据（`is_proxy_app` 读它） |
+| `config_file` | string/null | 出口应用的配置文件名（`config.yaml` / `config.json`）；非出口应用必须为空，由 `validate()` 的 `E_MANIFEST_CONFIG_FILE` 兜住 |
 | `tun` | bool | 是否创建 TUN |
 | `dns` | bool | 是否有独立 DNS 端口 |
 | `controller` | bool | 是否有控制端口 |
@@ -344,3 +345,38 @@ mihomo / sing-box 恰好都有这些入口，所以看不出问题；接 Tailsca
 
 验收口径：220 换装后 `GET /apps/{id}/catalog` 的 `spec.probes[0].label` 与清单端口 AGREE
 （7891 / 7892），`GET /app-wirings` 与 `insight` 逐项不变，`GET /apps/manifests` 仍 `ok=true`。
+
+## 11. 名称、出口判据与配置文件名（v1.9，Phase 6 第六片）
+
+前三片收的是「值」（端口、子网），这一片收「身份」：一个应用叫什么、它算不算代理、
+它的配置写进哪个文件。这三件事过去都由 `match`/`if` 在调用点各判一份，清单加了字段也不会自动生效。
+
+### 11.1 三处收口
+
+| 过去 | 现在 | 位置 |
+|---|---|---|
+| `matches!(id, Mihomo \| SingBox)` | `manifest(id).provides_egress` | `apps/mod.rs::is_proxy_app` |
+| `if id == Mihomo { "config.yaml" } else { "config.json" }` | `manifest(id).config_file` | `apps/mod.rs::get_app_catalog` 的 `config_path` |
+| `proxy_spec(id, "mihomo", …)` 的 `name` 形参 | `manifest(id).display_name` | `spec.rs::proxy_spec` / Tailscale 分支 |
+
+`config_path` 的返回值形状不变（出口应用给绝对路径，非出口给 `null`），但「哪个应用写哪份
+配置文件」现在只有清单一个答案；接第四个应用时不再需要回头找这份 `if`。
+
+### 11.2 自检
+
+| 机器码 | 触发条件 |
+|---|---|
+| `E_MANIFEST_CONFIG_FILE` | `provides_egress=true` 却没写 `config_file`；或 `provides_egress=false` 却写了 |
+
+单测：`config_file_belongs_to_egress_apps`（两个出口应用有、tailscale 无，且文件名分别是
+`config.yaml` / `config.json`）、`validator_catches_config_file_mismatch`（克隆一份清单把
+`config_file` 抹掉，自检必须报码）、`app_names_come_from_the_manifest`（`spec(id).name` 等于清单
+`display_name`）。测试断言的是「三处一致」，不是「名字等于某个字面量」——将来改名只改清单一处。
+
+### 11.3 验收口径
+
+220 换装后三处必须同时 AGREE：`GET /apps/{id}/catalog` 的 `spec.name`、`GET /apps` 的 `name`、
+`/apps/manifests` 的 `display_name`；`config_path` 的 basename 等于清单 `config_file`（tailscale
+两边为 `null`）；规则集与修复项仍只给两个出口应用（13/6 对 0/0）。端口、子网、`insight.api_ready`
+与上一版逐项相同。
+
