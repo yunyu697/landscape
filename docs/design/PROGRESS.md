@@ -3,7 +3,7 @@
 > **唯一进度入口。** 阶段状态、做完的条目、剩余项、最近流水都只写这里；各设计文档只留契约与结论，不再追加实施过程。
 > 契约与验收标准仍在 [README.md](README.md) 的“当前状态”表与各专题文档。
 
-最后更新：2026-12-09 15:14（GitHub Actions 已恢复并交叉验证：run `48248731874`（`0f182ae9`）六 job 全绿；对照 CI 逐 job 发现本地缺 common/database 的 lib 测试，补 `test-core` 后本地 11 项对等全绿；`main@0f182ae9`；220 现役二进制仍是 `5343f678`，63,371,136 B）
+最后更新：2026-12-09 15:14（GitHub Actions 已恢复并交叉验证：run `48248731874`（`0f182ae9`）六 job 全绿；对照 CI 逐 job 发现本地缺 common/database 的 lib 测试，补 `test-core` 后本地 11 项对等全绿；`main@0512d897`；220 现役二进制仍是 `5343f678`，63,371,136 B）
 
 > 阅读版：本文件是唯一源，纯文本视图看表格会折行。渲染版在 [PROGRESS.html](PROGRESS.html)，由 `scripts/render_progress.py` 生成（`--check` 比对 md 指纹），不要手改 HTML。
 
