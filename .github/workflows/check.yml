@@ -14,6 +14,9 @@ on:
     branches:
       - main
       - dev
+  # 手动入口：fork 的 Actions 被平台按用量策略禁用后，恢复时用一次手动 dispatch
+  # 即可拿到指定提交的门禁结果，不必为了触发 CI 而空提交。
+  workflow_dispatch:
 
 jobs:
   rust-check:
