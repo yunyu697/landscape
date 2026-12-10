@@ -1,21 +1,18 @@
-<!-- Ostium brand mark — 临时占位：超椭圆 O（圆角矩形描边 + 透明内孔）。
-     定稿图标出来后整块替换，届时按设计稿改回带内孔填充的双层形态即可。 -->
+<!-- Ostium brand mark — 定稿图形，取自 Ostium-Brand-Assets-v1.1/logo/ostium-mark.svg
+     （外环 + 底部垂足，evenodd 内孔透明）。颜色由容器 currentColor 决定，
+     侧栏铭牌为深墨蓝 #07131f 底 + 电光青 #22d3c5 标记。文件名沿用技术标识不改。 -->
 <template>
   <svg
     class="landscape-mark"
-    viewBox="0 0 24 24"
+    viewBox="0 0 48 48"
     fill="none"
     role="img"
     aria-label="Ostium"
   >
-    <rect
-      x="3.5"
-      y="3.5"
-      width="17"
-      height="17"
-      rx="5.4"
-      stroke="currentColor"
-      stroke-width="2.7"
+    <path
+      fill="currentColor"
+      fill-rule="evenodd"
+      d="M24 7.5A16.5 16.5 0 1 1 24 40.5A16.5 16.5 0 1 1 24 7.5Z M24 14.5A9.5 9.5 0 1 0 24 33.5A9.5 9.5 0 1 0 24 14.5Z M20 37H28V43H20Z"
     />
   </svg>
 </template>

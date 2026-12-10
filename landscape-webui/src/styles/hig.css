@@ -48,7 +48,8 @@ html[data-skin="hig"] .m3-rail .rail-logo {
   width: 24px;
   height: 24px;
   border-radius: var(--hig-r-6);
-  background: var(--hig-accent);
+  /* 品牌铭牌不跟随皮肤强调色，保持 Ostium 图标同款深底 + 电光青。 */
+  background: var(--ostium-deep);
 }
 html[data-skin="hig"] .m3-rail .rail-brand strong {
   font-size: var(--hig-ts-13);
