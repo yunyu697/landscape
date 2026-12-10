@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1920" height="900" viewBox="0 0 1920 900" role="img" aria-labelledby="title desc">
-  <title id="title">Ostium 架构</title>
+  <title id="title">Ostium architecture</title>
   <desc id="desc">A grid-aligned overview of Ostium, showing the Rust control plane, per-flow DNS decision plane, pinned eBPF maps, and XDP and TC packet paths to WAN or container targets.</desc>
 
   <defs>
