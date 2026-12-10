@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>Ostium 界面配色 · Abyss</title>
+<style>
+  :root {
+    --font: "SF Pro Text", -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: "SF Mono", "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 48px 48px; background: #f5f7f8; font-family: var(--font); color: #0b1b2b;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  header { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 26px; gap: 24px; }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .plate {
+    width: 44px; height: 44px; border-radius: 14px; background: #07131f; color: #22d3c5;
+    display: grid; place-items: center; flex: none; box-shadow: 0 4px 10px rgba(7, 19, 31, .32);
+  }
+  .plate svg { width: 26px; height: 26px; }
+  h1 { font-size: 22px; margin: 0; line-height: 1.2; letter-spacing: -.01em; }
+  .sub { font-size: 12px; color: #5b7284; margin-top: 3px; }
+  .meta { font-size: 12px; color: #5b7284; text-align: right; line-height: 1.7; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+
+  .panel { border-radius: 16px; overflow: hidden; box-shadow: 0 1px 2px rgba(7,19,31,.08), 0 0 0 .5px rgba(7,19,31,.10); }
+  .panel-head { display: flex; align-items: baseline; gap: 10px; padding: 14px 18px; font-size: 13px; font-weight: 600; }
+  .panel-head .tag { font-size: 11px; font-weight: 500; padding: 2px 7px; border-radius: 999px; }
+
+  /* ---------- light mock ---------- */
+  .mock-l { background: #e9f0f3; }
+  .mock-l .panel-head { background: #f3f7f9; color: #0b1b2b; }
+  .mock-l .panel-head .tag { background: rgba(10,118,108,.10); color: #0a766c; }
+  .body-l { display: flex; gap: 0; min-height: 250px; }
+  .rail-l { width: 168px; flex: none; background: rgba(245,249,251,.86); padding: 12px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .rail-l .row { height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 9px; border-radius: 6px; font-size: 12.5px; color: rgba(11,27,43,.88); }
+  .rail-l .row.on { background: rgba(10,118,108,.10); color: #0a766c; font-weight: 600; }
+  .rail-l .dot { width: 14px; height: 14px; border-radius: 4px; background: rgba(11,27,43,.30); flex: none; }
+  .rail-l .row.on .dot { background: #0a766c; }
+  .content-l { flex: 1; background: #fff; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .card-l { background: #fff; border-radius: 7px; padding: 11px 12px; box-shadow: 0 0 0 .5px rgba(11,27,43,.10), 0 1px 2px rgba(11,27,43,.06); }
+  .card-l .t { font-size: 12px; font-weight: 600; color: rgba(11,27,43,.88); }
+  .card-l .v { font-size: 12px; color: rgba(11,27,43,.62); margin-top: 4px; }
+  .btns { display: flex; gap: 8px; align-items: center; }
+  .btn-p { background: #0a766c; color: #fff; font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 6px; }
+  .btn-s { background: #f3f7f9; color: rgba(11,27,43,.88); font-size: 12px; font-weight: 500; padding: 5px 12px; border-radius: 6px; box-shadow: 0 0 0 .5px rgba(11,27,43,.16); }
+  .field { background: #fff; border-radius: 6px; padding: 5px 9px; font-size: 12px; color: rgba(11,27,43,.62); box-shadow: inset 0 0 0 .5px rgba(11,27,43,.10); }
+  .field.focus { box-shadow: inset 0 0 0 1px #0a766c; }
+  .chips { display: flex; gap: 6px; }
+  .chip { font-size: 11px; padding: 2px 7px; border-radius: 999px; font-weight: 500; }
+  .chip.ok { color: #1a7b43; background: rgba(26,123,67,.12); }
+  .chip.warn { color: #a16000; background: rgba(161,96,0,.12); }
+  .chip.err { color: #c02b2b; background: rgba(192,43,43,.12); }
+
+  /* ---------- dark mock ---------- */
+  .mock-d { background: #07131f; }
+  .mock-d .panel-head { background: #0b1b2b; color: rgba(231,242,245,.92); }
+  .mock-d .panel-head .tag { background: rgba(34,211,197,.16); color: #22d3c5; }
+  .body-d { display: flex; min-height: 250px; }
+  .rail-d { width: 168px; flex: none; background: rgba(16,34,49,.86); padding: 12px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .rail-d .row { height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 9px; border-radius: 6px; font-size: 12.5px; color: rgba(231,242,245,.92); }
+  .rail-d .row.on { background: rgba(34,211,197,.16); color: #22d3c5; font-weight: 600; }
+  .rail-d .dot { width: 14px; height: 14px; border-radius: 4px; background: rgba(231,242,245,.30); flex: none; }
+  .rail-d .row.on .dot { background: #22d3c5; }
+  .content-d { flex: 1; background: #0b1b2b; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .card-d { background: #0e2130; border-radius: 7px; padding: 11px 12px; box-shadow: 0 0 0 .5px rgba(231,242,245,.12); }
+  .card-d .t { font-size: 12px; font-weight: 600; color: rgba(231,242,245,.92); }
+  .card-d .v { font-size: 12px; color: rgba(231,242,245,.62); margin-top: 4px; }
+  .btn-p-d { background: #22d3c5; color: #07131f; font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 6px; }
+  .btn-s-d { background: #132a3a; color: rgba(231,242,245,.92); font-size: 12px; font-weight: 500; padding: 5px 12px; border-radius: 6px; box-shadow: 0 0 0 .5px rgba(231,242,245,.20); }
+  .field-d { background: rgba(255,255,255,.06); border-radius: 6px; padding: 5px 9px; font-size: 12px; color: rgba(231,242,245,.62); box-shadow: inset 0 0 0 .5px rgba(231,242,245,.14); }
+  .field-d.focus { box-shadow: inset 0 0 0 1px #22d3c5; }
+  .chip.ok-d { color: #3ddc84; background: rgba(61,220,132,.16); }
+  .chip.warn-d { color: #ffb340; background: rgba(255,179,64,.16); }
+  .chip.err-d { color: #ff6961; background: rgba(255,105,97,.16); }
+
+  /* ---------- swatches ---------- */
+  .tokens { margin-top: 26px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; }
+  .token-box { background: #fff; border-radius: 16px; padding: 16px 18px 18px; box-shadow: 0 0 0 .5px rgba(11,27,43,.10), 0 1px 2px rgba(7,19,31,.06); }
+  .token-box h2 { font-size: 13px; margin: 0 0 12px; color: #0b1b2b; }
+  .swatch-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+  .sw { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
+  .sw i { width: 26px; height: 26px; border-radius: 6px; flex: none; box-shadow: inset 0 0 0 .5px rgba(11,27,43,.12); }
+  .sw b { font-weight: 600; font-family: var(--mono); font-size: 10.5px; color: #5b7284; font-weight: 400; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 10px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: .5px solid rgba(11,27,43,.10); }
+  th { color: #5b7284; font-weight: 500; }
+  td.num { font-family: var(--mono); }
+  .pass { color: #1a7b43; font-weight: 600; }
+
+  footer { margin-top: 26px; font-size: 11.5px; color: #5b7284; line-height: 1.8; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="plate">
+        <svg viewBox="0 0 48 48" fill="none" role="img" aria-label="Ostium">
+          <path fill="currentColor" fill-rule="evenodd"
+            d="M24 7.5A16.5 16.5 0 1 1 24 40.5A16.5 16.5 0 1 1 24 7.5Z M24 14.5A9.5 9.5 0 1 0 24 33.5A9.5 9.5 0 1 0 24 14.5Z M20 37H28V43H20Z" />
+        </svg>
+      </div>
+      <div>
+        <h1>界面配色 · Abyss</h1>
+        <div class="sub">Ostium Router Console · 深墨蓝外壳 + 电光青强调</div>
+      </div>
+    </div>
+    <div class="meta">
+      品牌色源：docs/brand/colors.css（资产包 v1.1）<br />
+      实现：src/theme/hig.ts · HIG_PALETTES<br />
+      偏离登记：D-HIG-08（尺寸圆角不动，只换颜色层）
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="panel mock-l">
+      <div class="panel-head">Light <span class="tag">#E9F0F3 / #FFFFFF / #0A766C</span></div>
+      <div class="body-l">
+        <div class="rail-l">
+          <div class="row on"><span class="dot"></span>系统概览</div>
+          <div class="row"><span class="dot"></span>分流策略</div>
+          <div class="row"><span class="dot"></span>设备管理</div>
+          <div class="row"><span class="dot"></span>网络状态</div>
+        </div>
+        <div class="content-l">
+          <div class="card-l">
+            <div class="t">CPU</div>
+            <div class="v">8 核 · 负载 0.42</div>
+          </div>
+          <div class="btns"><span class="btn-p">保存并应用</span><span class="btn-s">取消</span></div>
+          <div class="field focus">上游 DNS 114.114.114.114</div>
+          <div class="chips">
+            <span class="chip ok">运行中</span><span class="chip warn">待更新</span><span class="chip err">采样失败</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel mock-d">
+      <div class="panel-head">Dark <span class="tag">#07131F / #0E2130 / #22D3C5</span></div>
+      <div class="body-d">
+        <div class="rail-d">
+          <div class="row on"><span class="dot"></span>系统概览</div>
+          <div class="row"><span class="dot"></span>分流策略</div>
+          <div class="row"><span class="dot"></span>设备管理</div>
+          <div class="row"><span class="dot"></span>网络状态</div>
+        </div>
+        <div class="content-d">
+          <div class="card-d">
+            <div class="t">CPU</div>
+            <div class="v">8 核 · 负载 0.42</div>
+          </div>
+          <div class="btns"><span class="btn-p-d">保存并应用</span><span class="btn-s-d">取消</span></div>
+          <div class="field-d focus">上游 DNS 114.114.114.114</div>
+          <div class="chips">
+            <span class="chip ok-d">运行中</span><span class="chip warn-d">待更新</span><span class="chip err-d">采样失败</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="tokens">
+    <div class="token-box">
+      <h2>Light 令牌</h2>
+      <div class="swatch-row">
+        <div class="sw"><i style="background:#e9f0f3"></i><span>window<br /><b>#E9F0F3</b></span></div>
+        <div class="sw"><i style="background:#f5f9fb"></i><span>sidebar<br /><b>rgba(245,249,251,.86)</b></span></div>
+        <div class="sw"><i style="background:#ffffff"></i><span>content / card<br /><b>#FFFFFF</b></span></div>
+        <div class="sw"><i style="background:#f3f7f9"></i><span>subtle<br /><b>#F3F7F9</b></span></div>
+        <div class="sw"><i style="background:#0a766c"></i><span>accent<br /><b>#0A766C</b></span></div>
+        <div class="sw"><i style="background:rgba(10,118,108,.10)"></i><span>selected<br /><b>accent 10%</b></span></div>
+        <div class="sw"><i style="background:#1a7b43"></i><span>ok<br /><b>#1A7B43</b></span></div>
+        <div class="sw"><i style="background:#a16000"></i><span>warn<br /><b>#A16000</b></span></div>
+        <div class="sw"><i style="background:#c02b2b"></i><span>err<br /><b>#C02B2B</b></span></div>
+        <div class="sw"><i style="background:#0b1b2b"></i><span>text 88%<br /><b>rgba(11,27,43,.88)</b></span></div>
+      </div>
+    </div>
+
+    <div class="token-box">
+      <h2>Dark 令牌</h2>
+      <div class="swatch-row">
+        <div class="sw"><i style="background:#07131f"></i><span>window<br /><b>#07131F</b></span></div>
+        <div class="sw"><i style="background:#102231"></i><span>sidebar<br /><b>rgba(16,34,49,.86)</b></span></div>
+        <div class="sw"><i style="background:#0b1b2b"></i><span>content<br /><b>#0B1B2B</b></span></div>
+        <div class="sw"><i style="background:#0e2130"></i><span>card<br /><b>#0E2130</b></span></div>
+        <div class="sw"><i style="background:#132a3a"></i><span>subtle<br /><b>#132A3A</b></span></div>
+        <div class="sw"><i style="background:#22d3c5"></i><span>accent<br /><b>#22D3C5</b></span></div>
+        <div class="sw"><i style="background:rgba(34,211,197,.16)"></i><span>selected<br /><b>accent 16%</b></span></div>
+        <div class="sw"><i style="background:#3ddc84"></i><span>ok<br /><b>#3DDC84</b></span></div>
+        <div class="sw"><i style="background:#ffb340"></i><span>warn<br /><b>#FFB340</b></span></div>
+        <div class="sw"><i style="background:#ff6961"></i><span>err<br /><b>#FF6961</b></span></div>
+        <div class="sw"><i style="background:#e7f2f5"></i><span>text 92%<br /><b>rgba(231,242,245,.92)</b></span></div>
+        <div class="sw"><i style="background:#234152"></i><span>surface-highest<br /><b>#234152</b></span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="token-box" style="margin-top:26px">
+    <h2>对比度实测（WCAG 2.1，python design/palette-contrast.py）</h2>
+    <table>
+      <tr><th>组合</th><th>Light</th><th>Dark</th><th>阈值</th></tr>
+      <tr><td>强调色 on content（链接 / 选中文字）</td><td class="num">5.50</td><td class="num">9.28</td><td class="num">≥4.5</td></tr>
+      <tr><td>强调色 on selected 底</td><td class="num">4.76</td><td class="num">6.70</td><td class="num">≥4.5</td></tr>
+      <tr><td>onAccent on 强调底（主按钮字）</td><td class="num">5.50</td><td class="num">9.98</td><td class="num">≥4.5</td></tr>
+      <tr><td>text / text2 on content</td><td class="num">12.34 / 4.90</td><td class="num">13.04 / 6.50</td><td class="num">≥4.5</td></tr>
+      <tr><td>text3 on content（占位 / 禁用）</td><td class="num">2.52</td><td class="num">3.47</td><td class="num">≥2.0</td></tr>
+      <tr><td>ok / warn / err on content</td><td class="num">5.31 / 5.01 / 5.80</td><td class="num">9.76 / 9.76 / 6.17</td><td class="num">≥4.5</td></tr>
+    </table>
+  </div>
+
+  <footer>
+    强调色两档不是同一个值：亮色压得住白字（#0A766C），暗色够亮（#22D3C5）并把前景翻成深墨蓝（onAccent）。<br />
+    语义色只调明暗、不参与品牌化；表面层级靠 window → sidebar → content → card → subtle 五档区分，不靠阴影补层级。<br />
+    结果：20 项全部达标（PASS）。品牌资产与色值出处见 docs/brand/，角色映射见 design/PALETTE.md。
+  </footer>
+</div>
+</body>
+</html>

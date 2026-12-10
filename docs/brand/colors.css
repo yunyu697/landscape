@@ -1,0 +1,13 @@
+/* Ostium — 定稿配色 Abyss（唯一主配色） */
+:root{
+  --ostium-ink:#0B1B2B;
+  --ostium-accent:#22D3C5;
+  --ostium-accent-2:#0E8A80;
+  --ostium-accent-soft:#D3F7F3;
+  --ostium-surface:#F4F7F9;
+  --ostium-deep:#07131F;
+  --ostium-deep-2:#0E2130;
+  --ostium-on-deep:#E7F2F5;
+  --ostium-muted:#5B7284;
+  --ostium-line:#DCE5EA;
+}

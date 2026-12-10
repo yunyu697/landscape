@@ -328,7 +328,7 @@ html[data-theme="dark"] .app-head__chip.is-enabled {
   background: color-mix(in srgb, var(--hig-warn) 18%, transparent) !important;
 }
 html[data-theme="dark"] .tabs__item.is-on {
-  background: #3a3a3e !important;
+  background: var(--m3-surface-highest) !important;
   color: var(--hig-text) !important;
 }
 
@@ -365,7 +365,7 @@ html[data-skin="hig"] .m3-tabs .m3-tab.on::after {
   content: none !important;
 }
 html[data-theme="dark"][data-skin="hig"] .m3-tabs .m3-tab.on {
-  background: #3a3a3e;
+  background: var(--m3-surface-highest);
 }
 
 /* ---------------- controls ----------------

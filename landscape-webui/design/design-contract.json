@@ -151,8 +151,52 @@
         "reason": "kit 的 Dark 页与 Light 页同结构，尺寸/圆角同值可复用；颜色令牌需设计稿定稿后实测补入"
       },
       "colors": {
-        "status": "pending-baseline",
-        "reason": "kit 提供的是主题色块与 Material 层，未做本项目配色；按用户偏好不默认上紫，需定稿设计稿确定配色后再填"
+        "status": "approved",
+        "deviation": "D-HIG-08",
+        "approvedBy": "用户（2026-12-10 会话内批准「UI 做一套配色方案」）",
+        "source": "docs/brand/colors.css（Abyss，资产包 v1.1）",
+        "spec": "design/PALETTE.md",
+        "gate": "python design/palette-contrast.py",
+        "light": {
+          "window": "#E9F0F3",
+          "sidebar": "rgba(245, 249, 251, 0.86)",
+          "content": "#FFFFFF",
+          "card": "#FFFFFF",
+          "subtle": "#F3F7F9",
+          "hover": "rgba(11, 27, 43, 0.05)",
+          "pressed": "rgba(11, 27, 43, 0.09)",
+          "selected": "rgba(10, 118, 108, 0.10)",
+          "text": "rgba(11, 27, 43, 0.88)",
+          "text2": "rgba(11, 27, 43, 0.62)",
+          "text3": "rgba(11, 27, 43, 0.40)",
+          "accent": "#0A766C",
+          "onAccent": "#FFFFFF",
+          "separator": "rgba(11, 27, 43, 0.10)",
+          "border": "rgba(11, 27, 43, 0.16)",
+          "ok": "#1A7B43",
+          "warn": "#A16000",
+          "err": "#C02B2B"
+        },
+        "dark": {
+          "window": "#07131F",
+          "sidebar": "rgba(16, 34, 49, 0.86)",
+          "content": "#0B1B2B",
+          "card": "#0E2130",
+          "subtle": "#132A3A",
+          "hover": "rgba(231, 242, 245, 0.07)",
+          "pressed": "rgba(231, 242, 245, 0.12)",
+          "selected": "rgba(34, 211, 197, 0.16)",
+          "text": "rgba(231, 242, 245, 0.92)",
+          "text2": "rgba(231, 242, 245, 0.62)",
+          "text3": "rgba(231, 242, 245, 0.40)",
+          "accent": "#22D3C5",
+          "onAccent": "#07131F",
+          "separator": "rgba(231, 242, 245, 0.12)",
+          "border": "rgba(231, 242, 245, 0.20)",
+          "ok": "#3DDC84",
+          "warn": "#FFB340",
+          "err": "#FF6961"
+        }
       }
     }
   },
