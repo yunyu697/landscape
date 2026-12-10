@@ -56,6 +56,8 @@ export interface EgressScope {
   readonly: boolean;
   /** 归属该 scope 的客户端源地址（`membership=source_cidr`）。 */
   ipv4_cidrs: string[];
+  /** 同一张 scope 表里的 v6 成员；与 `ipv4_cidrs` 分列下发，展示时按家族分开。 */
+  ipv6_cidrs: string[];
   system_flow: {
     system_flow_id: string;
     flow_id: number | null;

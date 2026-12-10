@@ -10,6 +10,8 @@ export default {
   readonly: "Read-only",
   membership_source_cidr: "By source CIDR",
   members: "Member addresses",
+  members_ipv4: "IPv4",
+  members_ipv6: "IPv6",
   standby_same: "Same as active egress",
   scope: "Egress scope",
   scopes: "Scopes",

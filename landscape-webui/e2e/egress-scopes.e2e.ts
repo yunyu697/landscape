@@ -20,6 +20,7 @@ const scope = {
   version: 221,
   readonly: true,
   ipv4_cidrs: [],
+  ipv6_cidrs: [],
   system_flow: {
     system_flow_id: "flow-default",
     flow_id: 0,
@@ -27,6 +28,39 @@ const scope = {
     target_egress: "wiring-mihomo",
     fallback_action: "direct",
     compiled_revision: 1,
+    state: "active",
+    last_error: null,
+  },
+};
+
+// 切片 scope：v4 与 v6 成员同表，但两个家族分开下发；界面上要能一眼分清，
+// 否则 `2408:…` 混在 v4 那一串里会被读成"某个奇怪的 v4 地址"。
+const groupScope = {
+  scope_id: "scope-group",
+  scope_kind: "group",
+  scope_ref: "lab-mixed",
+  preferred_primary_egress: "wiring-singbox",
+  standby_egress: null,
+  active_egress: "wiring-singbox",
+  failover_policy: "on_unexpected_failure",
+  ipv6_policy: "direct",
+  state: "normal",
+  maintenance: false,
+  last_switch_at: null,
+  switch_count_1h: 0,
+  health_epoch: 1,
+  last_reason: "scope_cidrs_published",
+  version: 222,
+  readonly: false,
+  ipv4_cidrs: ["192.168.5.10/32"],
+  ipv6_cidrs: ["2408:8256:1475:5ee4::d0/128", "2408:8256:1475:5ee4::d1/128"],
+  system_flow: {
+    system_flow_id: "flow-group",
+    flow_id: null,
+    flow_config_id: null,
+    target_egress: "wiring-singbox",
+    fallback_action: "direct",
+    compiled_revision: 2,
     state: "active",
     last_error: null,
   },
@@ -153,7 +187,11 @@ test("shows TUN details on demand and the full event list only when asked", asyn
   );
   await page.route("**/api/v1/scopes", (route) =>
     route.fulfill({
-      json: { items: [scope], readonly: true, membership: "source_cidr" },
+      json: {
+        items: [scope, groupScope],
+        readonly: true,
+        membership: "source_cidr",
+      },
     }),
   );
   // 分页契约：服务端切片 + 回 total，前端据此算页数。
@@ -184,6 +222,55 @@ test("shows TUN details on demand and the full event list only when asked", asyn
   await expect(page.locator(".topo-foot")).toContainText(
     "When both egresses are down: Direct",
   );
+
+  // 拼接 scope 的成员：v4/v6 同表但分家族展示，混着时两行都打标、地址都在；
+  // 默认 scope 没有成员，仍显示"默认全部 LAN"，不因为新增一列而变形。
+  const groupLane = page.locator(".topo-lane").nth(1);
+  await expect(groupLane).toContainText("192.168.5.10/32");
+  await expect(groupLane).toContainText("2408:8256:1475:5ee4::d0/128");
+  await expect(groupLane.locator(".member-family")).toHaveCount(2);
+  await expect(groupLane.locator(".member-family").first()).toHaveText(/IPv4/i);
+  await expect(groupLane.locator(".member-family").last()).toHaveText(/IPv6/i);
+  await expect(
+    page.locator(".topo-lane").first().locator(".member-family"),
+  ).toHaveCount(0);
+
+  // 作用域卡片里同一份成员也用同一套家族标，读的人不必来回对照两种写法。
+  const groupRow = page
+    .locator(".scope-row")
+    .filter({ hasText: "scope-group" })
+    .first();
+  await expect(groupRow.locator(".member-family")).toHaveCount(2);
+  await expect(groupRow.locator(".member-text")).toHaveCount(2);
+  await expect(groupRow.locator(".member-text").last()).toHaveText(
+    "2408:8256:1475:5ee4::d0/128 2408:8256:1475:5ee4::d1/128",
+  );
+
+  // 地址可以整条掉到下一行（两个地址之间是空格，断在那里读得通），但不能在
+  // 一条地址内部折断——`2408:…::` 与 `d0/128` 被劈成两截就看不出是同一条了。
+  // 逐个 token 量客户端矩形：一个 token 落在多个矩形里 = 折在地址内部。
+  const tokensIntact = await groupRow
+    .locator(".member-text")
+    .evaluateAll((els) =>
+      els.map((el) => {
+        const text = el.textContent ?? "";
+        const node = el.firstChild;
+        if (!node || node.nodeType !== Node.TEXT_NODE) return true;
+        let offset = 0;
+        return text
+          .split(/\s+/)
+          .filter(Boolean)
+          .every((token) => {
+            const start = text.indexOf(token, offset);
+            offset = start + token.length;
+            const range = document.createRange();
+            range.setStart(node, start);
+            range.setEnd(node, start + token.length);
+            return range.getClientRects().length === 1;
+          });
+      }),
+    );
+  expect(tokensIntact.every(Boolean)).toBe(true);
 
   const wiringCard = page
     .locator(".wiring-row")

@@ -10,6 +10,8 @@ export default {
   readonly: "只读",
   membership_source_cidr: "按源 CIDR 归属",
   members: "成员地址",
+  members_ipv4: "IPv4",
+  members_ipv6: "IPv6",
   standby_same: "与当前出口同一",
   scope: "出口作用域",
   scopes: "作用域",

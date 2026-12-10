@@ -91,9 +91,36 @@ function wiringOf(id?: string | null): AppWiring | undefined {
 }
 
 // 拓扑的「来源」等价于该 scope 的成员 CIDR；默认 scope 为空即全部 LAN。
-function membersLabel(scope: EgressScope): string {
-  const cidrs = scope.ipv4_cidrs ?? [];
-  return cidrs.length ? cidrs.join(" ") : t("wiring.topo_lan_default");
+// 一张 scope 表同时装 v4/v6 成员，两个家族分开下发；只有在混着的时候才打家族标，
+// 单一家族直接给地址（`::` 本身就能认出 v6），不让常驻面多出一列无意义的标。
+type MemberRow = { family: "ipv4" | "ipv6"; label: string; text: string };
+
+function memberRows(scope: EgressScope): MemberRow[] {
+  const v4 = scope.ipv4_cidrs ?? [];
+  const v6 = scope.ipv6_cidrs ?? [];
+  if (!v4.length && !v6.length) return [];
+  const mixed = v4.length > 0 && v6.length > 0;
+  const rows: MemberRow[] = [];
+  if (v4.length) {
+    rows.push({
+      family: "ipv4",
+      label: mixed ? t("wiring.members_ipv4") : "",
+      text: v4.join(" "),
+    });
+  }
+  if (v6.length) {
+    rows.push({
+      family: "ipv6",
+      label: mixed ? t("wiring.members_ipv6") : "",
+      text: v6.join(" "),
+    });
+  }
+  return rows;
+}
+
+// 拓扑「来源」节点为空时的兜底文案（默认 scope 不填成员即覆盖整个 LAN）。
+function membersEmptyLabel(): string {
+  return t("wiring.topo_lan_default");
 }
 
 // 拓扑节点只放「一眼能验」的值：网卡名、子网、代理端口，细节还在详情抽屉里。
@@ -471,7 +498,19 @@ const updatedText = computed(() =>
               <div class="topo-node">
                 <div class="topo-k">{{ t("wiring.topo_lan") }}</div>
                 <div class="topo-v mono topo-wrap">
-                  {{ membersLabel(scope) }}
+                  <div v-if="memberRows(scope).length === 0">
+                    {{ membersEmptyLabel() }}
+                  </div>
+                  <div
+                    v-for="row in memberRows(scope)"
+                    :key="`${scope.scope_id}-${row.family}`"
+                    class="member-row"
+                  >
+                    <span v-if="row.label" class="member-family">
+                      {{ row.label }}
+                    </span>
+                    <span class="member-text">{{ row.text }}</span>
+                  </div>
                 </div>
               </div>
               <div class="topo-link" aria-hidden="true"></div>
@@ -649,14 +688,22 @@ const updatedText = computed(() =>
                       <dt>{{ t("wiring.policy") }}</dt>
                       <dd>{{ policyLabel(scope.failover_policy) }}</dd>
                     </div>
-                    <div>
+                    <div class="fact-wide">
                       <dt>{{ t("wiring.members") }}</dt>
                       <dd class="mono">
-                        {{
-                          scope.ipv4_cidrs?.length
-                            ? scope.ipv4_cidrs.join(" ")
-                            : t("wiring.none")
-                        }}
+                        <div v-if="memberRows(scope).length === 0">
+                          {{ t("wiring.none") }}
+                        </div>
+                        <div
+                          v-for="row in memberRows(scope)"
+                          :key="row.family"
+                          class="member-row"
+                        >
+                          <span v-if="row.label" class="member-family">
+                            {{ row.label }}
+                          </span>
+                          <span class="member-text">{{ row.text }}</span>
+                        </div>
                       </dd>
                     </div>
                     <div>
@@ -1279,6 +1326,19 @@ const updatedText = computed(() =>
   overflow-wrap: anywhere;
 }
 
+/* 成员地址一列里可能是一条 24 字符的 IPv6 前缀，挤在半列里会在地址中间折行，
+ * 看着像把地址写坏了。这一行占满整行、值左对齐：前缀本来就不是右对齐的数值，
+ * 左对齐也符合"成员列表"的读法。家族标宽 30px 只在这一行里起作用。 */
+.scope-facts .fact-wide {
+  grid-column: 1 / -1;
+}
+
+.scope-facts .fact-wide dd {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+}
+
 .flow-error {
   margin-top: 10px;
   color: var(--n-text-color-3);
@@ -1419,6 +1479,30 @@ const updatedText = computed(() =>
 .topo-wrap {
   font-weight: 500;
   font-size: 12px;
+}
+
+/* 成员按家族分行：v4/v6 混在同一张 scope 表里，混着的时候才打家族标并固定标宽，
+ * 让两行地址左边缘对齐；单一家族不渲染标，地址自然占满。
+ * 字号、字形都跟宿主走（抽屉里是 .mono 的 11px，拓扑是 12px），不在这里另立一套。 */
+.member-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.member-family {
+  flex: 0 0 30px;
+  color: var(--n-text-color-3);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.member-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  /* 宿主 .mono 是 overflow-wrap:anywhere，会把 2408:…::d0/128 从冒号处劈成两截；
+     地址优先在空格处换行，只有整条比容器还宽时才允许断在串内（窄屏保命）。 */
+  overflow-wrap: break-word;
 }
 
 .topo-link {
