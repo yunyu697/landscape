@@ -16,6 +16,9 @@
 # 重启即断网：landscape 是路由器本体，`systemctl restart` 会重置接口，ssh 一定掉线一次。
 # 所以"重启后检查"不能是一次同步 ssh，必须按 3s 间隔重连轮询（默认 20 次）；回滚也不能
 # 直接覆盖正在运行的文件（会 ETXTBSY），必须 stop → cp → start。
+#
+# 只换前端别走这里：`ServeDir` 每请求读盘，`scripts/web_hotswap.sh --web <dist>` 直接替换
+# `static/` 并自校验，不需要重启（台账 DP-115 / v6-lan-decision.md §3）。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

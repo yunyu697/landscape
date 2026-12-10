@@ -156,6 +156,8 @@ v4 的 `rt4_lan_scope_map` 有了 IPv6 镜像。文档里写了很久的 `rt6_la
 
 矩阵 #3（切备）、#4（回落）、#5（维护窗口）继续标 `pending-v6-egress`：220 的两块 TUN 只有 `fe80::/64`（`mihomo-tun`）或无 inet6（`singbox-tun`），v6 切备没有真实出网路径可证，**不接受**用回环/dummy 地址冒充。要补这一段，需要先让 TUN 拿到 v6（或走路径 B 让 LAN 真发 RA）。
 
+**2026-12-10 定案**：这两件事（v6 给谁、三格算什么状态）已拍死在 [v6-lan-decision.md](v6-lan-decision.md)——采用路径 A（只给 220，不给 LAN 发 RA），三格定性为"当前形态下不可验"并写清解锁前置与解锁后的验收动作；下方 §2/§4 保留为决策过程记录，不再逐轮重议。
+
 **观察项（非本轮改动面）**：baidu 的 v6 AAAA（`2408:8756:c52:…`）TCP 443 可连（`TCP_OK`）但 TLS 握手 10 s 超时；同一时刻 `cloudflare` v6 HTTPS 200、`ping6` 0 % 丢。链路/CDN 侧问题，与本次 eBPF 改动无关。
 
 ## 2. 剩下的两条路（前缀已在手上，问题只剩"给谁"）
@@ -196,12 +198,14 @@ v4 的 `rt4_lan_scope_map` 有了 IPv6 镜像。文档里写了很久的 `rt6_la
 |---|---|---|---|---|
 | 1 | 基线 | v6 源流量按默认 scope 走主出口 | 从 LAN v6 客户端 `curl -6` 出网成功；`ip -6 route get` 命中 TUN；抓包见 v6 源地址 | 部分：路由器自身 v6 出网 200（§1.5 #6）；LAN 客户端仍无 v6（路径 A） |
 | 2 | 切片命中 | 指定 v6 源 CIDR 走备出口 | `rt6_lan_scope_map` 有对应成员；客户端出口地址/路径与主出口不同；v4 同源不受影响 | 部分：成员入表并指向 `mihomo-tun`（§1.5 #2/#3），无 LAN v6 客户端可发真流量 |
-| 3 | 切备 | 主出口健康失败 → v6 也切到备 | 10s 硬健康触发；切后 `curl -6` 仍通；`failover_event` 落库含 family=v6 | `pending-v6-egress`：TUN 无 v6 业务地址，造不出切备 |
+| 3 | 切备 | 主出口健康失败 → v6 也切到备 | 10s 硬健康触发；切后 `curl -6` 仍通；`failover_event` 落库含 family=v6 | `pending-v6-egress`：当前形态不可验（[v6-lan-decision.md](v6-lan-decision.md) §2） |
 | 4 | 回落 | 备位不可用 → v6 回落默认 | 回落只撤自身 LPM 成员；v4/v6 双侧路由表复原；客户端出网不中断超过一个探测周期 | `pending-v6-egress`：依赖 #3 先成立 |
-| 5 | 维护窗口 | `fallback_drop` 时 v6 也被丢，路由器自身 v6 免丢 | v6 客户端断、路由器自身仍能 `ping6`；与 v4 白名单同口径 | `pending-v6-egress`：需先有 v6 客户端 |
+| 5 | 维护窗口 | `fallback_drop` 时 v6 也被丢，路由器自身 v6 免丢 | v6 客户端断、路由器自身仍能 `ping6`；与 v4 白名单同口径 | `pending-v6-egress`：当前形态不可验（无 v6 客户端） |
 | 6 | 回归 | v4 全部既有矩阵不变 | 现有 v4 矩阵逐条复跑通过，`flow_match_map`/`rt4_lan_scope_map` 计数与基线一致 | 通过：`rt4_lan_scope_map` 全程 0、`rt6_slot_map 16`、v4 ping/https 正常 |
 
-## 4. 需要用户拍的一件事
+## 4. 已拍板（2026-12-10）
+
+结论见 [v6-lan-decision.md](v6-lan-decision.md)：**走路径 A**（只给 220 静态 v6、不给 LAN 发 RA），三格挂账定性为"当前形态下不可验"。下面保留当时的三个选项作为决策过程记录。
 
 只剩一件：**v6 给不给整个 LAN**。
 

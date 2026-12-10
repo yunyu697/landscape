@@ -71,7 +71,8 @@ Landscape 的目标是“应用之外零配置”：
 | [update-and-maintenance.md](update-and-maintenance.md) | 应用内核升级、镜像校验、维护接管、升级后恢复、作业落库、阶段迁移、重启核对、现有 `kernel.rs` 映射 | 目标契约；Phase 3.5 主体已实现 |
 | [phase-3.5-job-implementation.md](phase-3.5-job-implementation.md) | 冻结模型后的编码顺序、代码触点、旧 JSON 迁移、API 兼容、验收矩阵与实施回退 | 实施记录；Step 1–8 主体已落地，scope 动作未接 |
 | [addressing-and-ipv6.md](addressing-and-ipv6.md) | 应用 TUN 地址边界、重叠校验、IPv6 策略、DNS AAAA | 目标契约；sing-box `singbox-tun` / `198.19.0.1/30` 已实现，IPv6 策略未扩展 |
-| [v6-slice-unblock.md](v6-slice-unblock.md) | v6 对称切片的卡点实测、三条解阻塞路径、解阻塞后的六条验收矩阵 | 阻塞记录；卡点是 220 无全局 v6 出口，代码未开工 |
+| [v6-slice-unblock.md](v6-slice-unblock.md) | v6 对称切片的卡点实测、三条解阻塞路径、解阻塞后的六条验收矩阵 | 记录；切片本体已实现并实测（`086d229a`），剩余挂账见下条 |
+| [v6-lan-decision.md](v6-lan-decision.md) | v6 覆盖范围定案（只给 220 = 路径 A）、矩阵 #3/#4/#5 挂账定性、解锁前置与每轮防退化复核 | 定案（2026-12-10） |
 | [dns-and-failover.md](dns-and-failover.md) | DNS 拓扑、scope 标记、缓存失效、direct/drop 行为、应用 DNS 隔离 | 目标契约；按 scope 的 DNS 失效切换未实现 |
 | [phase-1-migration.md](phase-1-migration.md) | Phase 1 的 DDL、影子 SystemFlow、mihomo 回填、只读 API、错误码边界、验收与回滚 | 已实现记录 |
 | [phase-2-system-flow.md](phase-2-system-flow.md) | Phase 2 的 SystemFlow 发布、应用 TUN 默认 LAN、preview、错误码、重启幂等与 220 验收 | 已实现记录 |
