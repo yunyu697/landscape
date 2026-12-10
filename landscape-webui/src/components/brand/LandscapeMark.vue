@@ -1,4 +1,5 @@
-<!-- Ostium brand mark: an L-shaped network route with endpoint nodes. -->
+<!-- Ostium brand mark — 临时占位：超椭圆 O（圆角矩形描边 + 透明内孔）。
+     定稿图标出来后整块替换，届时按设计稿改回带内孔填充的双层形态即可。 -->
 <template>
   <svg
     class="landscape-mark"
@@ -7,22 +8,14 @@
     role="img"
     aria-label="Ostium"
   >
-    <path
-      d="M5 4.5v7.2A4.3 4.3 0 0 0 9.3 16H19"
+    <rect
+      x="3.5"
+      y="3.5"
+      width="17"
+      height="17"
+      rx="5.4"
       stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
+      stroke-width="2.7"
     />
-    <path
-      d="M9.4 15.9 13.1 11.6"
-      stroke="currentColor"
-      stroke-width="1.5"
-      stroke-linecap="round"
-      opacity="0.55"
-    />
-    <circle cx="5" cy="4.5" r="1.9" fill="currentColor" />
-    <circle cx="19" cy="16" r="1.9" fill="currentColor" />
-    <circle cx="13.1" cy="11.6" r="1.45" fill="currentColor" opacity="0.55" />
   </svg>
 </template>
