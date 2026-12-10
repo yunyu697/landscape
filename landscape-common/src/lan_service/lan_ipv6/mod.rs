@@ -27,7 +27,7 @@ pub use runtime::{ExpandedPrefixEntry, PdPrefixContext, PdPrefixContextMap};
 
 use std::net::Ipv6Addr;
 
-/// Separates Landscape-managed WAN IIDs from Landscape-managed LAN IIDs.
+/// Separates Ostium-managed WAN IIDs from Ostium-managed LAN IIDs.
 /// WAN IIDs set this bit; LAN IIDs keep it clear.
 pub const WAN_IID_MARKER: u64 = 1 << 63;
 

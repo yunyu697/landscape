@@ -194,10 +194,10 @@ pub fn verify_code(secret_b32: &str, code: &str) -> bool {
 pub fn start_setup(user: &str) -> (String, String) {
     let secret = random_base32(20);
     *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some((secret.clone(), now_secs()));
-    let label = format!("Landscape:{user}");
+    let label = format!("Ostium:{user}");
     let label = label.replace(':', "%3A").replace(' ', "%20");
     let uri = format!(
-        "otpauth://totp/{label}?secret={secret}&issuer=Landscape&algorithm=SHA1&digits={DIGITS}&period={STEP}"
+        "otpauth://totp/{label}?secret={secret}&issuer=Ostium&algorithm=SHA1&digits={DIGITS}&period={STEP}"
     );
     (secret, uri)
 }

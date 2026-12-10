@@ -1,4 +1,4 @@
-# Landscape 界面自查报告（HIG 单皮肤）
+# Ostium 界面自查报告（HIG 单皮肤）
 
 - 标准依据：DPP 1.9.1（`da463df`，`tools/parity/kits.py check` 报「已是最新」，2026-12-05）
 - 范围：`landscape-webui`，分支 `feat/m3-redesign`，HEAD `40d7eb93`（上一提交 `372ed7af`）
@@ -123,7 +123,7 @@ PACES 覆盖率（分母为设计矩阵，非全部可能组合）：
 ### AUD-04（P1，fixed）登录页未纳入 HIG
 
 - **PACES**：`(P=登录, A=控件形状/命中区/品牌区对齐, C=1440 亮/暗, E=空表单, S=登录卡)`
-- **证据**：卡 400×228、`r18`（内容卡为 7）；输入 wrapper 376×24、`r12`；主按钮 376×24、`r6`，全宽实心蓝；左上「Landscape」为 14px 文本，位置 `x=10, y=1`，无内距（`login-light.png` / `login-dark.png`）。
+- **证据**：卡 400×228、`r18`（内容卡为 7）；输入 wrapper 376×24、`r12`；主按钮 376×24、`r6`，全宽实心蓝；左上「Ostium」为 14px 文本，位置 `x=10, y=1`，无内距（`login-light.png` / `login-dark.png`）。
 - **根因**：登录页仍走 `lg-card` + Naive 默认控件，没有接入 HIG 令牌；12px 同时被 AUD-01 的 base.css 规则命中。
 - **修复方向**：登录卡 r12（面板类可高于卡片，但需登记偏离）；输入 28 高 r6；主按钮 28 高 r6、不做全宽（或全宽但高度 28）；品牌区给 16 内距或改为 rail 同款 logo。
 
@@ -348,7 +348,7 @@ sing-box 与 mihomo 共用同一份分层模型，但运行口径不同：sing-b
 
 三条差异已登记：连接「规则」列未命中是 `final`（mihomo 是 `Match`），需本地化；`mixed-port` 为 0，端口读 profile/接口；`route(PROXY)` 需剥壳。
 
-**去假开关**：新增 `src/apps/capabilities.ts`，把「有没有 TUN / 收不收 Clash 订阅 / 有没有 insight / 配置扩展名」做成能力位。设置页据此隐藏订阅分段与 TUN 行、强制 `sub_mode="nodes"`、payload 强制 `tun_enabled:false`、下载扩展名切 `.json`，并换成 sing-box 专用说明（只监听回环，流量由 Landscape 送进来，不需要 TUN 网卡）。实测 `sing-box-settings`：订阅页签 false、TUN 标签 false、说明 true、开关 0、溢出 0；`mihomo-settings` 三项仍为 true/true/1，未回退。
+**去假开关**：新增 `src/apps/capabilities.ts`，把「有没有 TUN / 收不收 Clash 订阅 / 有没有 insight / 配置扩展名」做成能力位。设置页据此隐藏订阅分段与 TUN 行、强制 `sub_mode="nodes"`、payload 强制 `tun_enabled:false`、下载扩展名切 `.json`，并换成 sing-box 专用说明（只监听回环，流量由 Ostium 送进来，不需要 TUN 网卡）。实测 `sing-box-settings`：订阅页签 false、TUN 标签 false、说明 true、开关 0、溢出 0；`mihomo-settings` 三项仍为 true/true/1，未回退。
 
 **AUD-18**：设置页场景卡原本靠 M3 色阶分面，HIG 的页底与卡面同为 `#fff`，5 张未选卡等于没有面。补 `0.5px var(--hig-separator)`，选中卡改填充 + 透明描边；实测亮 `rgba(0,0,0,.1)`、暗 `rgba(255,255,255,.12)`，卡高 122 不变、横向溢出 0，两应用同值。
 

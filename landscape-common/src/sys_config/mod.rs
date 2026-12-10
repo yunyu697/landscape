@@ -141,7 +141,7 @@ impl RuntimeConfig {
         };
         format!(
             "\n\
-         Landscape Home Path: {}\n\
+         Ostium Home Path: {}\n\
          \n\
          [Auth]\n\
          Admin User: {}\n\

@@ -236,13 +236,13 @@ def render(md: str, src_sha: str) -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Landscape 总进度</title>
+<title>Ostium 总进度</title>
 <!-- progress-md-sha256:{src_sha} -->
 <style>{CSS}</style>
 </head>
 <body>
 <div class="bar">
-  <strong>Landscape 总进度</strong>
+  <strong>Ostium 总进度</strong>
   <span>渲染自 docs/design/PROGRESS.md</span>
   <span class="spacer"></span>
   <span>生成于 {generated} · 源 md 指纹 {src_sha[:10]}</span>

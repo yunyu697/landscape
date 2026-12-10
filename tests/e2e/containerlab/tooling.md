@@ -18,7 +18,7 @@
 
 | 候选 | 适用时机 | 接入现有项目的成本 |
 | --- | --- | --- |
-| pytest / pytest-clab | 要保存前后两次租约、地址、会话等数据，或把一条用例参数化到多个拨号模式 | pytest fixture 可以按用例隔离拓扑。项目中用 pytest 9.2.0 和 pytest-clab 0.1.3 加载过单 WAN 拓扑，验证了无管理 IPv4 的三节点接线和会话结束后的清理。插件默认在整个测试会话结束时清理。需隔离租约或 NAT 状态时，为每条用例分配独立的实验名。若用例要求退出时立即销毁拓扑，可在自己的 fixture 中调用 Containerlab CLI。两种接法都应等待 Landscape API 和 TC 程序就绪。[pytest fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html) · [pytest-clab 0.1.3](https://pypi.org/project/pytest-clab/0.1.3/) |
+| pytest / pytest-clab | 要保存前后两次租约、地址、会话等数据，或把一条用例参数化到多个拨号模式 | pytest fixture 可以按用例隔离拓扑。项目中用 pytest 9.2.0 和 pytest-clab 0.1.3 加载过单 WAN 拓扑，验证了无管理 IPv4 的三节点接线和会话结束后的清理。插件默认在整个测试会话结束时清理。需隔离租约或 NAT 状态时，为每条用例分配独立的实验名。若用例要求退出时立即销毁拓扑，可在自己的 fixture 中调用 Containerlab CLI。两种接法都应等待 Ostium API 和 TC 程序就绪。[pytest fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html) · [pytest-clab 0.1.3](https://pypi.org/project/pytest-clab/0.1.3/) |
 | Robot Framework | 要让做网络验收的人也能直接读写“获租、触发续租、确认到期时间、访问 WAN”等步骤 | 可通过 `Process` 调用现有命令，用关键字封装轮询和数据提取。适合跨多个用例重复的步骤。Containerlab 自己也用它做集成测试。[Robot Framework](https://robotframework.org/robotframework/latest/RobotFrameworkUserGuide.html) · [Containerlab 的测试方式](https://containerlab.dev/manual/dev/test/) |
 | Cucumber-rs | 希望用 `.feature` 文件评审场景，同时用项目已有的 Rust/Tokio 代码实现步骤 | 每个场景的 `World` 可保存会话和探针句柄，需要维护自然语言步骤到 Rust 函数的映射。单个协议时序测试直接写 Rust 的成本更低。[Cucumber-rs](https://docs.rs/cucumber/latest/cucumber/) |
 | OVH Venom | 想在已有拓扑上用 YAML 列出一组命令、HTTP 调用和预期结果 | 可用 `exec` 调用 `docker exec`。对于跨步骤复用 UDP socket 的用例，仍需让 LAN 探针进程持有它。[Venom 用例与执行器](https://github.com/ovh/venom) |

@@ -1,4 +1,4 @@
-# Landscape WebUI
+# Ostium WebUI
 
 前端使用 Vue 3、TypeScript 和 Pinia。从本目录运行 `pnpm dev` 启动开发服务，`pnpm test` 运行测试，`pnpm build` 执行类型检查并构建生产包。
 

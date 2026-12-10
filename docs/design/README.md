@@ -1,4 +1,4 @@
-# Landscape 应用接线与故障接管设计
+# Ostium 应用接线与故障接管设计
 
 - 状态：v1.64（Phase 1–6 收口，标记 `v0.29.3-phase6`；Phase 1/2/3/4/5 已实现；Phase 3.5 收口（v6 切片为设计边界，解阻塞清单见 [v6-slice-unblock.md](v6-slice-unblock.md)）；Phase 6 六片已实现、UI 片记 `pending-baseline`。部署侧本版把静态页守卫收成默认行为：孤儿清理默认开（`--keep-orphans` 关闭）、备份轮转同版≤2 并打印清单、部署后自检把 `static_check=missing:N orphan:M` 写进 `deploy-history.log` 且引用缺失返回 1。Phase 3 补齐主动探测：独立 15s 探针把 `controller_ok`/`api_ready`/`proxy_ready`/端口与 ifindex 每轮写回 `health_json`，探针只读、不参与切备；前端健康总判定纳入代理出口与控制接口两项，接线行/详情抽屉新增对应标签。事件列表补分页与保留：`GET /failover-events` 支持 `limit`（默认 50、上限 200）/`offset` 并回 `total`，每 scope 保留最新 2000 条、6h 清理一次；出口页「显示全部」改按页拉取。备出口补 DNS：sing-box 用两个 `direct` 入站（udp/tcp）监听回环 1054 并改写到 `127.0.0.1:53`。`proxy_ready` 收紧：探针改探 `1.1.1.1:80` 且必须在隧道里读到响应首行，再叠「控制器真出口节点数 > 0」，节点清空的备位不再报绿。多 scope 三步全部落地：源 CIDR 目标表、`scope_cidr` + `/scopes` 成员控制面、非默认 scope 发布收窄 match；按源地址的分流矩阵（group / device 各一组）已在 220 实测通过；切片 scope 的健康巡检与自动回落已实测，且新建 scope 缺省即自动；应用 TUN 改名 `mihomo-tun` / `singbox-tun`；出口页标签与成员展示已按 `GET /scopes` 信封对齐，事件「显示全部」弹层、接线 TUN 详情抽屉与分流拓扑卡已落地；三条生命周期入口统一 quiesce、启动成功回挂 scope 已实测；v6 对称切片因 220 无全局 IPv6 出口判为阻塞；能力清单已进代码（`manifest.rs` 唯一来源 + `/apps/manifests` 自检），健康探针改按清单声明的能力采样（未声明项不探测、落“不适用”）；`api_ready` 收敛成唯一判据 `insight::api_readable()`（只看 `GET /proxies`），面板快照与 15s 探针共用、杜绝两处互否；端口/网卡/子网也改从清单取（删掉 `wiring` 六份端口常量、`insight` 写死 9095、`kernel` 的 9095/9096 `match`）；CI 门禁补入 apps 69 条 / webserver 90→92 条单测；本地加 `.githooks/pre-commit`（同版本 clang-format 19.1.7 拦 C 格式），GitHub Actions 暂停生成新 run 期间以 WSL 门禁兜底；Phase 6 第五片把「界面看到的那行端口」与「配置区提交的能力」也收进清单：`spec.rs` 的 `proxy_spec(…, 7891)` 改读 `mixed_port`，`preview`/`save` 共用 `check_profile_capabilities` 按清单拒未声明能力（`E_PROFILE_TUN_UNDECLARED`/`E_PROFILE_RULES_UNSUPPORTED`，`422` 带机器码）；第六片把剩下三处「按 id 分支」也收进清单：`is_proxy_app()` 改读 `provides_egress`、catalog 的 `config_path` 改读新增的 `config_file`（`validate()` 配 `E_MANIFEST_CONFIG_FILE`）、`spec.rs` 的应用名统一取 `display_name`。总进度页另出渲染版 `PROGRESS.html`（`scripts/render_progress.py` 生成，`--check` 比对 md 指纹）。CI 侧：fork 的 Actions 被平台按用量规模整仓禁用（`gh workflow run` 回 `422 Actions has been disabled for this repository`，`actions/permissions.enabled=true` 只是策略端点、不代表能跑），恢复需在仓库 Actions 页由维护者点启用；并行落一条本地对等门禁 `scripts/ci_local.sh`（`check.yml` 六个 job 的可跑部分一条命令，2026-12-09 实测六个 job 全覆盖全绿）；pre-push 钩子（`.githooks/pre-push`）已按改动面挑 `scripts/ci_local.sh` 门禁，`PUSH_GATE=full` 跑全量（2026-12-09 实测 10/10 全绿）；node/pnpm 已收进 `scripts/setup_node_pnpm.sh`，`ci_local.sh` 缺依赖时自动装，新机器一条命令跑满门禁；发布入口 `scripts/release_220.sh` 把门禁 → release 构建 → 部署串成一条命令，2026-12-09 首次端到端跑通（220 现役 `794d7278`，`LANDSCAPE_GIT_SHA=e1dff48fe`））
 - 总进度：**[PROGRESS.md](PROGRESS.md)**（阶段状态、已完成条目、剩余项、最近流水只写那一页）
@@ -30,10 +30,10 @@
 
 ## 1. 目标
 
-Landscape 的目标是“应用之外零配置”：
+Ostium 的目标是“应用之外零配置”：
 
 1. 用户只安装、启动、停止、卸载内置应用。
-2. 应用与 Landscape 之间的 TUN、端口、DNS、系统 Flow 自动创建。
+2. 应用与 Ostium 之间的 TUN、端口、DNS、系统 Flow 自动创建。
 3. 应用连接对用户可见，但不可编辑。
 4. 多个代理应用可以双活，不做串联。
 5. 默认 LAN 同一时刻只有一个主用出口；允许显式主备和异常接管。
@@ -85,7 +85,7 @@ Landscape 的目标是“应用之外零配置”：
 
 | 术语 | 含义 |
 |---|---|
-| `AppWiring` | 某个应用与 Landscape 的接线资源，包含 TUN、link id、端口、DNS、状态 |
+| `AppWiring` | 某个应用与 Ostium 的接线资源，包含 TUN、link id、端口、DNS、状态 |
 | `ScopeOwnership` | 一个接管范围的主、备、当前出口关系 |
 | `SystemFlow` | 一个 scope 的托管 Flow 元数据；普通 Flow 物化后对应真实 `flow_configs` 行，mihomo TUN 默认 LAN 例外为 `flow_id=0`、`flow_config_id=NULL`，target 永远跟随 active |
 | `FailoverEvent` | 只追加的故障转移与生命周期审计 |
@@ -301,7 +301,7 @@ GitHub Actions 曾对本 fork 整仓禁用（判据见 §10 变更记录、台�
 | 2026-12-09 | 文档 v1.34：Phase 4 收尾——出口页新增分流拓扑卡（LAN 来源/scope 成员 → 作用域判定（类型·状态·原因）→ 当前出口（应用·网卡 + 子网 + 代理端口）），下方出口池列出全部 app 接线（健康点 + 网卡 + 健康文案），页脚交代兜底动作与 IPv6 直连口径；连接线用 CSS 绘制、390 单列堆叠；e2e 增拓扑断言；220 静态页换 `index-CnJZ0yRG.js`（3,695,313 B、资产 200、`分流拓扑`/`出口池` 各命中 1）；`scope-failover.md` 新增 §12；见 PROGRESS §2/§3/§4/§5、台账 WT-110 |
 | 2026-12-09 | 文档 v1.35：Phase 3 主动探测落库——独立 15s 探针（`WIRING_PROBE_SECS`）每轮真连控制器、真读 `/proxies`、真发 `CONNECT`，把 `controller_ok`/`api_ready`/`proxy_ready`/`dns_port_ok`/ifindex 写回 `health_json`，只读不动 state；前端健康总判定纳入代理出口与控制接口，接线行/详情抽屉新增两项标签；220 换装 `c400d7c0`（63,300,448 B），实测 `checked_at` 15s 递增、两接线探针字段由 null 变真值；sing-box 无 DNS inbound 致 `dns_port_ok` 恒 false（记 PROGRESS §3 #4）；`app-wiring-contract.md` 新增 §7.1；见 PROGRESS §2/§3/§4/§5、台账 DT-524 |
 | 2026-12-09 | 文档 v1.36：事件列表分页与保留——`GET /failover-events` 支持 `limit`（默认 50、上限 200）/`offset` 并回 `total`，排序补 `event_id DESC`；`health_tick` 6h 闸门按 scope 清理超 2000 条、单轮 ≤5000 条，按 `event_id` 删；出口页「显示全部」改 50 条/页翻页、列表独立滚动；220 换装 `4148cb07`（63,320,992 B），实测 `total=234` 两页不重叠、缺省页 50 条，静态页 `index-0oVbfohr.js`；`app-wiring-contract.md` 新增 §7.2；见 PROGRESS §2/§3/§4/§5、台账 DT-525 / DT-526 |
-| 2026-12-09 | 文档 v1.37：备出口补 DNS 入口——sing-box 1.12 起无 `dns` 入站类型，改以 `land-dns`（udp）/`land-dns-tcp`（tcp）两个 `direct` 入站共用回环 1054，`override_address/override_port` 改写到 `127.0.0.1:53`（Landscape 统一解析），route 规则固定插 `rules[0]` 走 `direct`；`network` 必须显式写（留空时两协议都不监听，且 `check` 仍通过）；220 换装 `daaee447`（63,322,848 B）、`PUT profile` 重编译，`ss` 见 1054 UDP+TCP、UDP/TCP 查询各 `rcode=0 ancount=3`，探针 `dns_port_ok=true`，scope 未动；`app-wiring-contract.md` 新增 §7.3；见 PROGRESS §2/§3/§4/§5、台账 DT-527 |
+| 2026-12-09 | 文档 v1.37：备出口补 DNS 入口——sing-box 1.12 起无 `dns` 入站类型，改以 `land-dns`（udp）/`land-dns-tcp`（tcp）两个 `direct` 入站共用回环 1054，`override_address/override_port` 改写到 `127.0.0.1:53`（Ostium 统一解析），route 规则固定插 `rules[0]` 走 `direct`；`network` 必须显式写（留空时两协议都不监听，且 `check` 仍通过）；220 换装 `daaee447`（63,322,848 B）、`PUT profile` 重编译，`ss` 见 1054 UDP+TCP、UDP/TCP 查询各 `rcode=0 ancount=3`，探针 `dns_port_ok=true`，scope 未动；`app-wiring-contract.md` 新增 §7.3；见 PROGRESS §2/§3/§4/§5、台账 DT-527 |
 | 2026-12-09 | 文档 v1.38：`proxy_ready` 收紧——原判据 `CONNECT www.gstatic.com:443` 只看 200，该域名被 `geosite-cn` 判 `direct`，订阅清空的备位（`nodes=0`/`selected=block`）仍报绿并与 insight 互否；改探 `1.1.1.1:80` 且必须在隧道里读到响应首行，再叠 `/proxies` 真节点数 > 0（`Block` 计入内建），`refresh_wiring_health` 与 `egress_proxy_ready` 共用；220 换装 `13854388`（63,327,744 B），sing-box `proxy_ready` 变 false、`state=degraded`，mihomo 仍 true，scope 未动；`app-wiring-contract.md` 新增 §7.4；见 PROGRESS §2/§3/§4/§5、台账 DT-530 |
 | 2026-12-09 | 文档 v1.39：Phase 6 首片落地——`landscape-apps/src/manifest.rs` 是资源值唯一来源（端口/网卡/子网引用 `compile.rs`、`singbox.rs` 常量），`validate()` 查出口能力一致性/非出口应用进主备/端口与网卡子网重复并回机器码，`GET /apps/manifests` 回 `{ok, issues, items}`，启动时逐条打 error 日志，`impact::endpoints()` 改从清单取；220 换装 `829fd432`（63,364,800 B），`ok=true`/3 items/`dup_ports={}`；`app-capability-manifest.md` 升 v1.5 并新增 §7；见 PROGRESS §2/§5、台账 DT-531 |
 | 2026-12-09 | 文档 v1.40：CI 门禁补齐——Code Quality Check 新增 rust-unit-tests（apps 69 条 + webserver 90 条 / 1 ignored，与 rust-check 共用缓存）；顺手修好从 758c434f 起一直红的 c-format-check（route4_lan_scope.h 尾注释按 .clang-format 的 SpacesBeforeTrailingComments: 2）；main@1a7c590b 的 run 六个 job 全绿，日志实测 69/90 两条 	est result: ok；见 PROGRESS §1/§2/§5、台账 DT-532 |

@@ -87,7 +87,7 @@ export default {
     group_count: "{n} 个节点",
     dns: "DNS",
     dns_on: "内核 DNS 已开启",
-    dns_off: "内核 DNS 已关闭（由 Landscape 接管）",
+    dns_off: "内核 DNS 已关闭（由 Ostium 接管）",
     probe_placeholder: "输入域名，看它会被哪条规则命中",
     probe: "自检",
     probe_rule: "命中规则",
@@ -129,7 +129,7 @@ export default {
   src_static_nat: "静态 NAT",
   src_dst_ip_rule: "目的 IP 规则",
   summary_proxy:
-    "接管需要走代理的流量。Landscape 负责把流量送进来，你只需要给它一个出口。",
+    "接管需要走代理的流量。Ostium 负责把流量送进来，你只需要给它一个出口。",
   summary_mesh: "把设备连成一张私有网，不需要公网 IP，也不需要配端口映射。",
   singbox_desc: "支持多种入站、出站协议与透明代理，适合作为轻量代理核心。",
   tailscale_desc: "基于 WireGuard 的组网工具，用于远程访问和管理内网设备。",
@@ -239,7 +239,7 @@ export default {
     proxy_only_note:
       "默认只监听本机回环。同一局域网的手机、电视等设备不会自动经过它，需要开启下面的 TUN 网卡，并在 scope 里把这张网卡设为出口。",
     proxy_only_note_singbox:
-      "只监听本机回环，流量由 Landscape 的流量规则送进来。sing-box 不读 Clash 订阅，节点请用链接或导入 JSON。",
+      "只监听本机回环，流量由 Ostium 的流量规则送进来。sing-box 不读 Clash 订阅，节点请用链接或导入 JSON。",
     tun_label: "开 TUN 网卡给局域网用",
     tun_note:
       "建出应用 TUN（按「应用名-tun」命名：mihomo 为 mihomo-tun，sing-box 为 singbox-tun），不接管本机路由，因此不会影响远程管理连接。启动后会自动把它登记成一条出口链路，再去 scope 里设为出口，局域网设备才会真的走代理。",
@@ -324,7 +324,7 @@ export default {
     exit_node: "出口节点",
     exit_node_placeholder: "留空表示不启用",
     accept_dns: "允许 Tailscale 接管 DNS",
-    accept_dns_note: "会与 Landscape 的 DNS 抢 53 端口，默认关闭。",
+    accept_dns_note: "会与 Ostium 的 DNS 抢 53 端口，默认关闭。",
     ssh_login: "允许通过 Tailscale 登录 SSH",
     compiled: "编译结果",
     result_rules: "{n} 条规则",

@@ -1,4 +1,4 @@
--- Landscape Phase 3.5 参考迁移脚本：更新作业与 scope 动作
+-- Ostium Phase 3.5 参考迁移脚本：更新作业与 scope 动作
 --
 -- 用途：给 update_jobs / update_scope_actions 做 SQL 级对照与测试。
 -- 状态：设计稿，不是已接入 sea-orm-migration 的迁移文件。

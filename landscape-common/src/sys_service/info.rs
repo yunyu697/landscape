@@ -29,7 +29,7 @@ pub struct LandscapeSystemInfo {
     /// OS Version
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub os_version: Option<String>,
-    /// Landscape Version
+    /// Ostium Version
     pub landscape_version: String,
     /// CPU Architecture
     pub cpu_arch: String,
@@ -129,7 +129,7 @@ impl From<sysinfo::LoadAvg> for LoadAvg {
     }
 }
 
-/// Landscape Runtime Status
+/// Ostium Runtime Status
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct LandscapeStatus {

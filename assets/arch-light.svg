@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1920" height="900" viewBox="0 0 1920 900" role="img" aria-labelledby="title desc">
-  <title id="title">Landscape Router architecture</title>
-  <desc id="desc">A grid-aligned overview of Landscape Router, showing the Rust control plane, per-flow DNS decision plane, pinned eBPF maps, and XDP and TC packet paths to WAN or container targets.</desc>
+  <title id="title">Ostium 架构</title>
+  <desc id="desc">A grid-aligned overview of Ostium, showing the Rust control plane, per-flow DNS decision plane, pinned eBPF maps, and XDP and TC packet paths to WAN or container targets.</desc>
 
   <defs>
     <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
@@ -55,8 +55,8 @@
 
   <!-- Header -->
   <g transform="translate(48 18)">
-    <text x="0" y="38" class="title-halo" font-size="33" font-weight="790">Landscape</text>
-    <text x="0" y="38" font-size="33" font-weight="790"><tspan fill="#18A058">Landscape</tspan><tspan class="ink" dx="8">· DNS-driven traffic steering</tspan></text>
+    <text x="0" y="38" class="title-halo" font-size="33" font-weight="790">Ostium</text>
+    <text x="0" y="38" font-size="33" font-weight="790"><tspan fill="#18A058">Ostium</tspan><tspan class="ink" dx="8">· DNS-driven traffic steering</tspan></text>
     <text x="0" y="65" class="muted" font-size="15" font-weight="500">Userspace decides. The Linux kernel routes.</text>
   </g>
 

@@ -2,7 +2,7 @@
 //!
 //! 和 mihomo 共用同一份分层模型（场景 / 规则集 / 修复项 / 自定义规则），
 //! 差别只在输出格式和运行时口径：
-//! - 默认只开一个 mixed 入站，监听 127.0.0.1，流量由 Landscape 送进来；
+//! - 默认只开一个 mixed 入站，监听 127.0.0.1，流量由 Ostium 送进来；
 //! - `tun_enabled` 打开时再建 `singbox-tun`，地址 `198.19.0.1/30`；
 //!   不接管本机路由（`auto_route=false`），只作为 scope 的备出口；
 //! - 规则统一走 selector / urltest 组，节点来自节点链接或已导入的 JSON。
@@ -36,9 +36,9 @@ pub const SB_TUN_ADDR: &str = "198.19.0.1/30";
 pub const SB_CTRL_PORT: u16 = 9096;
 /// 备出口的 DNS 入口。sing-box 1.12 起没有 `dns` 入站类型，对外提供 DNS
 /// 只能用 `direct` 入站把报文改写到上游：这里监听回环 1054，改写到
-/// `dns_upstream`（Landscape 自己的 DNS，`127.0.0.1:53`）。
+/// `dns_upstream`（Ostium 自己的 DNS，`127.0.0.1:53`）。
 ///
-/// 只监听回环：LAN 侧的 DNS 仍由 Landscape 的 DNS 服务回答，这条入口是给
+/// 只监听回环：LAN 侧的 DNS 仍由 Ostium 的 DNS 服务回答，这条入口是给
 /// 应用内部与接线健康探测用的，不对 LAN 暴露。
 pub const SB_DNS_PORT: u16 = 1054;
 pub const SB_DNS_TAG: &str = "land-dns";
@@ -442,7 +442,7 @@ pub fn compile_singbox(profile: &MihomoProfile) -> SingBoxOutput {
     }
     if profile.tun_enabled {
         // `auto_route=false` 是硬约束：让内核自己接管整机路由会把远程管理
-        // 连接一起劫进代理。TUN 只作为 Landscape 流量规则的一个出口。
+        // 连接一起劫进代理。TUN 只作为 Ostium 流量规则的一个出口。
         // `stack=system` 让 sing-box 用内核协议栈收发，避免 gvisor 在
         // 198.19.0.0/30 的小网段上做额外 NAT。
         inbounds.push(json!({

@@ -279,7 +279,7 @@ async fn run_system(
             r#"<!doctype html>
 <html>
 <head>
-    <title>Landscape API Docs</title>
+    <title>Ostium API Docs</title>
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1"/>
     <link rel="stylesheet" href="/scalar/style.css"/>
@@ -350,7 +350,7 @@ async fn run_system(
         Err(_) => tracing::warn!("Shutdown timed out, some hooks may remain."),
     }
 
-    tracing::info!("Landscape Router shutdown complete.");
+    tracing::info!("Ostium shutdown complete.");
     Ok(())
 }
 
@@ -556,7 +556,7 @@ fn banner(config: &RuntimeConfig) {
 ██║  ██║╚██████╔╝╚██████╔╝   ██║   ███████╗██║  ██║
 ╚═╝  ╚═╝ ╚═════╝  ╚═════╝    ╚═╝   ╚══════╝╚═╝  ╚═╝ (v{version})
 
-Landscape Router is licensed under the GPL-3.0 License
+Ostium is licensed under the GPL-3.0 License
 
 Github: https://github.com/ThisSeanZhang/landscape
 Doc   : https://landscape.whileaway.dev

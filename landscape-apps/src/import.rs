@@ -1,8 +1,8 @@
-//! 导入配置的「覆写件」：把用户拖进来的第三方配置按 Landscape 的 L0 基线
+//! 导入配置的「覆写件」：把用户拖进来的第三方配置按 Ostium 的 L0 基线
 //! 归一化一次，落成一份可以反复直接使用的中间件。
 //!
 //! 为什么要有这一层：编译阶段每次都要从原文里剥 tun / dns / proxy-groups、
-//! 改写端口、把规则出口兜底到 Landscape 的组；同一份原文每次编译都要重算一遍，
+//! 改写端口、把规则出口兜底到 Ostium 的组；同一份原文每次编译都要重算一遍，
 //! 结果还会随编译规则变化而漂移。这里把这一步提前到「导入」时刻，只做一次：
 //!
 //! - `origin`：用户原件，原样留档，只读，出问题时的唯一凭据；
@@ -69,18 +69,18 @@ pub fn normalize_mihomo(raw: &str) -> NormalizedImport {
             "tun" => overrides.push(override_row(
                 "tun",
                 "已移除",
-                "路由器上由 Landscape 的数据面转发，开启 TUN 会与现有路由冲突。",
+                "路由器上由 Ostium 的数据面转发，开启 TUN 会与现有路由冲突。",
             )),
             "dns" => overrides.push(override_row(
                 "dns",
                 "已移除",
-                "DNS 由 Landscape 统一解析和记录，重复劫持会导致分流判定失效。",
+                "DNS 由 Ostium 统一解析和记录，重复劫持会导致分流判定失效。",
             )),
             "port" | "socks-port" | "redir-port" | "tproxy-port" | "mixed-port" => {
                 overrides.push(override_row(
                     &key,
                     "已覆写",
-                    "统一由 Landscape 决定监听端口，只接受转发过来的连接。",
+                    "统一由 Ostium 决定监听端口，只接受转发过来的连接。",
                 ));
             }
             "allow-lan" | "bind-address" => overrides.push(override_row(
@@ -97,19 +97,19 @@ pub fn normalize_mihomo(raw: &str) -> NormalizedImport {
                 overrides.push(override_row(
                     &key,
                     "已移除",
-                    "网卡绑定与路由标记由 Landscape 负责，重复设置会互相打断。",
+                    "网卡绑定与路由标记由 Ostium 负责，重复设置会互相打断。",
                 ))
             }
             "proxy-groups" => overrides.push(override_row(
                 "proxy-groups",
                 "已替换",
-                "策略组统一改用 Landscape 的自动选择 / 流媒体 / AI 三个出口。",
+                "策略组统一改用 Ostium 的自动选择 / 流媒体 / AI 三个出口。",
             )),
             "hosts" | "profile" | "geodata-mode" | "geo-auto-update" | "log-level" => {
                 overrides.push(override_row(
                     &key,
                     "已覆写",
-                    "统一按 Landscape 的基线设置，保证与其他功能行为一致。",
+                    "统一按 Ostium 的基线设置，保证与其他功能行为一致。",
                 ));
             }
             other => warnings.push(format!("配置里的 `{other}` 未被使用，已留在原件里。")),
@@ -128,13 +128,13 @@ pub fn normalize_mihomo(raw: &str) -> NormalizedImport {
         }
         if remapped > 0 {
             warnings.push(format!(
-                "{remapped} 条规则的出口在 Landscape 里没有对应策略组，已改走自动选择组 {PROXY_GROUP}。"
+                "{remapped} 条规则的出口在 Ostium 里没有对应策略组，已改走自动选择组 {PROXY_GROUP}。"
             ));
         }
     }
 
     let mut out = String::new();
-    out.push_str(&format!("# Landscape 覆写件 · schema {IMPORT_SCHEMA}\n"));
+    out.push_str(&format!("# Ostium 覆写件 · schema {IMPORT_SCHEMA}\n"));
     out.push_str(
         "# 原件另存为 origin.yaml；以下为导入时已完成的覆写，之后直接用这份，不再重算。\n",
     );

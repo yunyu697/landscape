@@ -1,12 +1,12 @@
-# Landscape 升级与迁移
+# Ostium 升级与迁移
 
-我是 Landscape 的维护者。这份文档只讲一件事：怎么在不把现有配置弄丢的前提下，把 Landscape 从一个 Debian 换到另一个 Debian。
+我是 Ostium 的维护者。这份文档只讲一件事：怎么在不把现有配置弄丢的前提下，把 Ostium 从一个 Debian 换到另一个 Debian。
 
 先把结论放在前面：
 
 - 同一个 Debian 大版本内的安全更新，风险低，正常 `apt upgrade` 即可。
 - 跨 Debian 大版本，不要在原机上直接硬升。优先“新机安装 + 导入数据 + 重新接管网络”。
-- 必须带走的是 `/root/.landscape-router/landscape_db.sqlite` 和 `landscape_init.lock`。少了 lock，Landscape 会认为这是一台新机器，可能把配置清空。
+- 必须带走的是 `/root/.landscape-router/landscape_db.sqlite` 和 `landscape_init.lock`。少了 lock，Ostium 会认为这是一台新机器，可能把配置清空。
 - 不要带走 `/var/lib/landscape-hostnet`。网络接管状态和接口名绑定，换机后必须重新做。
 
 ## 1. 先确认当前环境
@@ -15,7 +15,7 @@
 landscape-upgrade-check
 ```
 
-它会打印内核、Debian 版本、BTF、服务状态和安装基线。Landscape 的硬门槛是：
+它会打印内核、Debian 版本、BTF、服务状态和安装基线。Ostium 的硬门槛是：
 
 - Linux 内核 >= 6.12
 - `/sys/kernel/btf/vmlinux` 存在
@@ -26,7 +26,7 @@ landscape-upgrade-check
 
 ## 2. 同版本 Debian 更新
 
-Debian 13.x 内部的 `apt update && apt upgrade` 可以正常做。Landscape 的 `.deb` 已经用 `dpkg-shlibdeps` 声明了运行库依赖，安全更新不会因为库版本变化把已安装的二进制弄坏。
+Debian 13.x 内部的 `apt update && apt upgrade` 可以正常做。Ostium 的 `.deb` 已经用 `dpkg-shlibdeps` 声明了运行库依赖，安全更新不会因为库版本变化把已安装的二进制弄坏。
 
 只有一件事要注意：不要为了“顺手”把 `debian.sources` 改成下一个大版本。那就是跨版本升级，不是安全更新。
 
@@ -106,7 +106,7 @@ sudo landscape-hostnet restore
 sudo apt update
 sudo apt full-upgrade
 
-# 4. 安装新的 Landscape 包
+# 4. 安装新的 Ostium 包
 sudo apt install ./landscape-router_0.29.0_amd64.deb
 
 # 5. 先不要启动服务，导入旧数据
@@ -161,7 +161,7 @@ sudo systemctl start landscape.service
 - `/root/.landscape-router/*.bak-*`、`static.old-*`：历史备份，搬过去只会占空间。
 - `/root/.landscape-router/logs`：日志没有迁移价值。
 - `unix_link/register.sock`：运行时 socket，不要复制。
-- Docker 数据：如果新机也要保留容器，单独迁 `/var/lib/docker`，不要塞进 Landscape 迁移包。
+- Docker 数据：如果新机也要保留容器，单独迁 `/var/lib/docker`，不要塞进 Ostium 迁移包。
 
 ## 8. 迁移包校验
 

@@ -98,7 +98,7 @@ function handleGroup(group: NavigationItem) {
     <div class="rail-head">
       <div class="rail-logo" aria-hidden="true"><LandscapeMark /></div>
       <div v-if="show_full" class="rail-brand">
-        <strong>Landscape</strong>
+        <strong>Ostium</strong>
         <span>Router Console</span>
       </div>
       <button
@@ -170,7 +170,7 @@ function handleGroup(group: NavigationItem) {
 
     <div v-if="show_full" class="rail-foot">
       <CopyRight v-if="mobile" :icon="true" />
-      <template v-else>Landscape Router</template>
+      <template v-else>Ostium</template>
     </div>
   </nav>
 </template>

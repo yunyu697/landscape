@@ -22,9 +22,9 @@ systemctl daemon-reload >/dev/null 2>&1 || true
 if [ -f "$STATE_DIR/state" ]; then
     systemctl enable landscape.service >/dev/null 2>&1 || true
     systemctl restart landscape.service >/dev/null 2>&1 || true
-    echo "Landscape installed; existing host-network takeover detected, service restarted."
+    echo "Ostium installed; existing host-network takeover detected, service restarted."
 else
-    echo "Landscape installed, service is not started yet."
+    echo "Ostium installed, service is not started yet."
     echo "Next: landscape-hostnet takeover --ifaces '<wan> <lan>'"
     echo "Then:  systemctl enable --now landscape.service"
 fi

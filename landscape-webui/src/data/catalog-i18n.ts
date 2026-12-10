@@ -18,11 +18,11 @@ const EN: Record<string, Partial<Record<Field, string>>> = {
   // ---- 应用简介（列表卡与详情页共用）----
   "summary:mihomo": {
     summary:
-      "Takes over the traffic that needs a proxy. Landscape feeds it in; you only supply an exit.",
+      "Takes over the traffic that needs a proxy. Ostium feeds it in; you only supply an exit.",
   },
   "summary:sing-box": {
     summary:
-      "Takes over the traffic that needs a proxy. Landscape feeds it in; you only supply an exit.",
+      "Takes over the traffic that needs a proxy. Ostium feeds it in; you only supply an exit.",
   },
   "summary:tailscale": {
     summary:
@@ -199,7 +199,7 @@ const EN: Record<string, Partial<Record<Field, string>>> = {
 
   // ---- 运行态 ----
   "note:dns": {
-    note: "Landscape resolves and logs all DNS traffic; the kernel's built-in DNS is turned off.",
+    note: "Ostium resolves and logs all DNS traffic; the kernel's built-in DNS is turned off.",
   },
 };
 

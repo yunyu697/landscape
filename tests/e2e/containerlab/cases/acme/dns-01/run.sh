@@ -18,7 +18,7 @@ run_case() {
     docker cp "$case_dir/dns_provider.py" "$wan:$dir/"
     docker exec -w "$dir" "$wan" sh -ec '
         openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 1 \
-            -subj "/CN=Landscape lab transport CA" -keyout ca.key -out ca.pem
+            -subj "/CN=Ostium lab transport CA" -keyout ca.key -out ca.pem
         openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc \
             -subj "/CN=Pebble" -keyout server.key -out server.csr
         printf "%s\n" "subjectAltName=IP:198.51.100.1" "extendedKeyUsage=serverAuth" > extensions

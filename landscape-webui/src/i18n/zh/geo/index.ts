@@ -67,7 +67,7 @@ export default {
       col_reason: "跳过原因",
       click_hint: "点击查看转换细则",
       reason:
-        "Landscape DNS 只导入保守子集。白名单或 badfilter 与已转换阻断规则重叠且无法表达差集时，会丢弃该阻断规则。",
+        "Ostium DNS 只导入保守子集。白名单或 badfilter 与已转换阻断规则重叠且无法表达差集时，会丢弃该阻断规则。",
     },
   },
   drawer: {

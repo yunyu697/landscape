@@ -9,7 +9,7 @@
  * The program still compiles, but the kernel verifier rejects the resulting
  * plain scalar pointer access with EACCES ("Permission denied"). */
 #if defined(__clang__) && __clang_major__ < 19
-#error "Landscape BPF arena requires Clang 19+"
+#error "Ostium BPF arena requires Clang 19+"
 #endif
 
 /* Shared arena plumbing for every BPF_MAP_TYPE_ARENA declaration in this

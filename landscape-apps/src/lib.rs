@@ -1,4 +1,4 @@
-//! Landscape 应用层：把 mihomo / sing-box / Tailscale 这类「出口进程」变成
+//! Ostium 应用层：把 mihomo / sing-box / Tailscale 这类「出口进程」变成
 //! 用户只需要做一个决定就能用的东西。
 //!
 //! 设计约定（与界面的三层一一对应）：
@@ -8,7 +8,7 @@
 //! - `rule`：规则的中立表示，让不同应用共享同一份预设内容。
 //!
 //! 这一层不碰系统网络：TUN、DNS 劫持、默认路由、防火墙都不在这里，
-//! 由 Landscape 的数据面负责。
+//! 由 Ostium 的数据面负责。
 
 pub mod compile;
 pub mod import;

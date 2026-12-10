@@ -19,7 +19,7 @@ DNS 必须和 scope 的 active 出口保持一致：
 LAN client
    │ 53
    ▼
-Landscape DNS
+Ostium DNS
    │ upstream
    ├── direct WAN
    └── scope SystemFlow → active egress → app TUN → app proxy
@@ -28,12 +28,12 @@ Landscape DNS
 应用 DNS：
 
 ```text
-app → 127.0.0.1:1053/1054 → 127.0.0.1:53 → Landscape DNS
+app → 127.0.0.1:1053/1054 → 127.0.0.1:53 → Ostium DNS
 ```
 
 规则：
 
-- LAN 只使用 Landscape DNS 的 53。
+- LAN 只使用 Ostium DNS 的 53。
 - 应用 DNS 端口只绑回环，不监听 LAN。
 - 应用 DNS 的上游固定为 `127.0.0.1:53`，不能直连外网。
 - 用户不能把 LAN DNS 改成应用 DNS。
@@ -131,9 +131,9 @@ DNS 缓存键里的 `qtype` 已区分 A 和 AAAA，但策略还要按 scope 判�
 
 - mihomo DNS `1053`、sing-box DNS `1054` 只允许回环访问。
 - 应用 DNS 的上游固定 `127.0.0.1:53`。
-- 应用停止时，只停应用 DNS，不影响 Landscape DNS。
-- 应用卸载时，删除应用 DNS 监听，不删除 Landscape DNS 配置。
-- tailscale 的 MagicDNS 不进入 Landscape DNS 主路径；如启用，必须单独评审冲突。
+- 应用停止时，只停应用 DNS，不影响 Ostium DNS。
+- 应用卸载时，删除应用 DNS 监听，不删除 Ostium DNS 配置。
+- tailscale 的 MagicDNS 不进入 Ostium DNS 主路径；如启用，必须单独评审冲突。
 
 ## 9. UI 与 API
 

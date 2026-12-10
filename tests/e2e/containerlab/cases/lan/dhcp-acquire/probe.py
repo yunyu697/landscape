@@ -68,7 +68,7 @@ while True:
         ):
             break
     if time.monotonic() >= deadline:
-        sys.exit(f"Landscape has not recorded the expected lease for {mac}: {snapshot.stderr or matches}")
+        sys.exit(f"Ostium has not recorded the expected lease for {mac}: {snapshot.stderr or matches}")
     time.sleep(0.5)
 duration = (lease["expires"] - lease["last_request"]) / 1000
 if duration != config["address_lease_time"] or lease["expires"] <= time.time() * 1000:

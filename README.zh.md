@@ -2,7 +2,7 @@
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-green.svg)](https://www.gnu.org/licenses/gpl-3.0)  
 
-**Landscape 按域名路由流量——不止 IP。每个 flow 拥有独立 DNS 服务器**
+**Ostium 按域名路由流量——不止 IP。每个 flow 拥有独立 DNS 服务器**
 
 **DNS 应答填充内核 eBPF map。数据包通过 XDP/TC 导向**
 
@@ -10,22 +10,24 @@
 
 > 基于 Rust / eBPF 开发。
 
+> Ostium 是 [Landscape](https://github.com/ThisSeanZhang/landscape) 的衍生版本（GPLv3，版权属于 ThisSeanZhang 及贡献者），本项目在其基础上修改。与上游项目无隶属或背书关系。
+
 </div>
 
 [简体中文](./README.zh.md) | [English](./README.md) | [文档](https://landscape.whileaway.dev/)
 
 ## 截图
-![Landscape Web UI](./assets/main.zh.png)
+![Ostium Web UI](./assets/main.zh.png)
 
 ## 架构
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/arch-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="./assets/arch-light.svg">
-  <img alt="Landscape 架构图" src="./assets/arch-light.svg">
+  <img alt="Ostium 架构图" src="./assets/arch-light.svg">
 </picture>
 
-Landscape 将流量导向分为两层：
+Ostium 将流量导向分为两层：
 
 **DNS 平面（用户态）。** flow 即策略组，设备通过 IP/MAC 加入。每个 flow 拥有独立的 Hickory DNS 服务器，独立缓存、上游（UDP/DoH/DoT/DoQ）和规则。DNS 应答填充对应流的 eBPF map。
 
@@ -43,7 +45,7 @@ DNS 平面决策。内核执行。
 * 地理数据库管理 — 支持 DAT/TXT 格式
 * 完整 REST API — UI 所有功能均可脚本化
 
-## 为什么选择 Landscape
+## 为什么选择 Ostium
 
 **标准 Linux，不被锁定。** Debian、Arch、openSUSE。不仅是你的“路由”，更是“你的”路由。
 
@@ -55,7 +57,7 @@ DNS 平面决策。内核执行。
 
 ## 使用 lkit 安装
 
-[Landscape Kit](https://github.com/landscape-router/landscape-kit) 提供 `lkit` 控制台与 CLI，用于安装和管理 Landscape —— 首次部署、更新、版本切换、备份/恢复、修复以及网络接管。
+[Landscape Kit](https://github.com/landscape-router/landscape-kit) 提供 `lkit` 控制台与 CLI，用于安装和管理 Ostium —— 首次部署、更新、版本切换、备份/恢复、修复以及网络接管。
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fsSL https://github.com/landscape-router/landscape-kit/releases/latest/download/install.sh | sudo sh
@@ -85,7 +87,7 @@ sudo landscape-migrate verify /root/landscape-before-upgrade.tar.gz
 
 安装包用 `dpkg-shlibdeps` 声明运行库依赖，`preinst` 检查内核与 BTF，apt hook 会提示 Debian 大版本升级，并且不会在宿主网络接管前自动启动服务。完整流程见 [docs/UPGRADE.zh.md](./docs/UPGRADE.zh.md) / [docs/UPGRADE.en.md](./docs/UPGRADE.en.md)。
 
-> **裸机手动安装：必须让 Landscape 独占网络栈。**
+> **裸机手动安装：必须让 Ostium 独占网络栈。**
 > 刚装好的 Debian/Ubuntu 上，NetworkManager、systemd-networkd、systemd-resolved 仍在管理同一批网卡。直接起二进制会出现：同一张网卡两套 DHCP 租约（双地址、双默认路由）、53 端口被 resolved 占用导致内置 DNS 报错。请用下面的包装脚本，而不是直接 `./landscape-webserver` —— 它会做一次**有记录、可回滚**的宿主网络接管。
 
 ### 带宿主接管的手动安装（推荐）
@@ -99,7 +101,7 @@ sudo ./scripts/install.sh --binary ./landscape-webserver --static-dir ./static
 
 1. 校验内核 ≥ 6.12 与 BTF；
 2. 把二进制与前端资源装到 `/root/.landscape-router`；
-3. 执行 `scripts/hostnet.sh takeover`：把目标网卡在 NetworkManager 中设为 unmanaged、备份并移走 `systemd-networkd` 配置、注释 `ifupdown` 里对应 stanza、停用 `dhcpcd`、让 `systemd-resolved` 释放 53 端口、关闭 `ufw`，最后清掉残留的 IPv4 地址与默认路由，交给 Landscape 重新下发；
+3. 执行 `scripts/hostnet.sh takeover`：把目标网卡在 NetworkManager 中设为 unmanaged、备份并移走 `systemd-networkd` 配置、注释 `ifupdown` 里对应 stanza、停用 `dhcpcd`、让 `systemd-resolved` 释放 53 端口、关闭 `ufw`，最后清掉残留的 IPv4 地址与默认路由，交给 Ostium 重新下发；
 4. 写入 systemd 单元并启动服务。
 
 所有改动都记录在 `/var/lib/landscape-hostnet/state`，可精确回滚：
@@ -111,11 +113,11 @@ sudo ./scripts/hostnet.sh restore                # 回滚到接管前
 sudo ./scripts/uninstall.sh [--purge]            # 停服务 + 删单元 + 回滚宿主网络
 ```
 
-如果目标网卡正好承载当前 ssh 会话，takeover/restore 会自动把自己放进临时 systemd 单元里执行，清地址不会中断操作本身；期间会有一次短暂断连，等 Landscape 重新拿到 WAN 地址即可。
+如果目标网卡正好承载当前 ssh 会话，takeover/restore 会自动把自己放进临时 systemd 单元里执行，清地址不会中断操作本身；期间会有一次短暂断连，等 Ostium 重新拿到 WAN 地址即可。
 
 #### 停服务与回滚的顺序：先 restore，再考虑停服务
 
-takeover 会把 `/etc/resolv.conf` 指向 `127.0.0.1`（DNS 交给 Landscape 自己提供）。只看服务状态的话，`systemctl stop landscape` 之后宿主的 DNS 会立刻失效，`curl`、`apt`、`ping` 域名全部报“无法解析”——看起来像“网络坏了”，其实是 resolv.conf 还指着一个已经没人监听的地址。
+takeover 会把 `/etc/resolv.conf` 指向 `127.0.0.1`（DNS 交给 Ostium 自己提供）。只看服务状态的话，`systemctl stop landscape` 之后宿主的 DNS 会立刻失效，`curl`、`apt`、`ping` 域名全部报“无法解析”——看起来像“网络坏了”，其实是 resolv.conf 还指着一个已经没人监听的地址。
 
 正确顺序：
 
@@ -128,7 +130,7 @@ bash scripts/hostnet.sh restore     # 恢复 NM/networkd/ifupdown/dhcpcd/resolve
 
 #### 管理入口：WAN 链开启时用静态 NAT 保活
 
-Landscape 是路由器：WAN 路由服务一启用，eBPF 的 WAN 链就接管该网卡的入口流量，把它重定向进 LAN，**宿主自己的 22/6443 在 WAN 侧就此收不到包**。这不是故障，是路由器的默认姿态。
+Ostium 是路由器：WAN 路由服务一启用，eBPF 的 WAN 链就接管该网卡的入口流量，把它重定向进 LAN，**宿主自己的 22/6443 在 WAN 侧就此收不到包**。这不是故障，是路由器的默认姿态。
 
 唯一还能穿过去的是静态 NAT —— 把 WAN 端口 DNAT 到 LAN 网关地址（也就是宿主自己）。所以管理口要自己给自己做一条映射：
 
@@ -193,7 +195,7 @@ mkdir -p /root/.landscape-router
   - 下载对应架构的 `landscape-webserver` 二进制文件
 - 解压到 `/root/.landscape-router/static`（可额外指定，此为默认路径）
 
-### 3. 启动 Landscape
+### 3. 启动 Ostium
 
 使用 `root` 运行：
 
@@ -203,7 +205,7 @@ mkdir -p /root/.landscape-router
 
 默认参数：配置目录 `/root/.landscape-router`，HTTPS 端口 `6443`，用户/密码 `root` / `root`。首次登录后请立即修改默认密码。
 
-Landscape 可以在没有预置配置文件的情况下直接启动。如果你想通过 `landscape_init.toml` 进行初始化，请查看文档站中的配置说明。
+Ostium 可以在没有预置配置文件的情况下直接启动。如果你想通过 `landscape_init.toml` 进行初始化，请查看文档站中的配置说明。
 
 更多参数可通过 `./landscape-webserver --help` 查看。
 
@@ -219,7 +221,7 @@ Landscape 可以在没有预置配置文件的情况下直接启动。如果你�
 
 ```ini
 [Unit]
-Description=Landscape Router
+Description=Ostium
 
 [Service]
 ExecStart=/root/landscape-webserver

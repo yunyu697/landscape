@@ -8,7 +8,7 @@
 
 - `AppProfile` 新增 `imports`（配置库，可多条）与 `active_import`（当前生效条目 id）；只有当前条目参与编译，旧的单条导入会在首次加载时迁移成库里的第一条并置为当前。
 - 新增 `active_imported()` 取当前条目，`compile.rs`、`singbox.rs` 的编译入口统一走它。
-- 新增 `remap_rule_target()`：导入配置里的规则如果指向本条配置自带、但被 Landscape 替换掉的策略组（如 `PROXY`、`AI`），编译时改写为自动选择组 `PROXY_GROUP` 并推一条 warning；同时支持 `MATCH,出口` 两段式。
+- 新增 `remap_rule_target()`：导入配置里的规则如果指向本条配置自带、但被 Ostium 替换掉的策略组（如 `PROXY`、`AI`），编译时改写为自动选择组 `PROXY_GROUP` 并推一条 warning；同时支持 `MATCH,出口` 两段式。
 - 新增单测 `imported_rules_aiming_at_missing_groups_fall_back_to_auto`，含 `MATCH,PROXY` 断言。
 
 ### 界面
@@ -59,7 +59,7 @@
 ### 升级与迁移
 
 - 同 Debian 大版本内的 `apt upgrade` 视为低风险；跨大版本升级会收到 apt 提示。
-- 跨版本不推荐原地硬升。优先在新机器安装同版本 Landscape，导入迁移包，再重新执行网络接管。
+- 跨版本不推荐原地硬升。优先在新机器安装同版本 Ostium，导入迁移包，再重新执行网络接管。
 - `landscape_init.lock` 必须随包迁移。删除它且没有 `landscape_init.toml` 会清空已有配置。
 - `/var/lib/landscape-hostnet` 不迁移。新机接口名可能变化，必须重新 takeover 并核对 WAN/LAN 映射。
 

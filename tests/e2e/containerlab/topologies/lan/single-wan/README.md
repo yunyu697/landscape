@@ -1,9 +1,9 @@
 # 单 WAN 的 LAN 到 WAN 拓扑
 
-本场景验证一个 LAN 客户端通过 Landscape 的 IPv4 路由和 NAT 访问 WAN。路由器使用默认 TC 模式。实验节点只有下列数据链路，脚本在路由器容器内经回环地址调用管理 API。
+本场景验证一个 LAN 客户端通过 Ostium 的 IPv4 路由和 NAT 访问 WAN。路由器使用默认 TC 模式。实验节点只有下列数据链路，脚本在路由器容器内经回环地址调用管理 API。
 
 ```text
-client:eth1 ─── lan0 [ Landscape ] wan0 ─── eth1:wan
+client:eth1 ─── lan0 [ Ostium ] wan0 ─── eth1:wan
 ```
 
 | 接口 | 地址或用途 |
@@ -15,7 +15,7 @@ client:eth1 ─── lan0 [ Landscape ] wan0 ─── eth1:wan
 
 节点和接线见[场景拓扑](topology.clab.yml)，路由、NAT、DHCP 地址池与租期见[初始化配置](landscape_init.toml)。
 
-入口先通过管理 API 确认 lan0 和 wan0 存在，再检查两个接口上 Landscape 的 TC ingress 程序。使用此拓扑的可运行用例包括[静态 IPv4 转发](../../../cases/lan/static-forward/README.md)、[DHCPv4 首次获租](../../../cases/lan/dhcp-acquire/README.md)、[DHCPv4 续租](../../../cases/lan/dhcp-renew/README.md)和[ACME DNS-01 签发](../../../cases/acme/dns-01/README.md)。
+入口先通过管理 API 确认 lan0 和 wan0 存在，再检查两个接口上 Ostium 的 TC ingress 程序。使用此拓扑的可运行用例包括[静态 IPv4 转发](../../../cases/lan/static-forward/README.md)、[DHCPv4 首次获租](../../../cases/lan/dhcp-acquire/README.md)、[DHCPv4 续租](../../../cases/lan/dhcp-renew/README.md)和[ACME DNS-01 签发](../../../cases/acme/dns-01/README.md)。
 
 ## 失败定位
 

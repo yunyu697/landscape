@@ -143,7 +143,7 @@ pub fn insert_default_firewall_rule() -> Option<FirewallRuleConfig> {
             name: None,
             index: 1,
             enable: true,
-            remark: "Landscape Router Default Firewall Rule".to_string(),
+            remark: "Ostium Default Firewall Rule".to_string(),
             items,
             mark: FlowMark::default(),
             update_at: get_f64_timestamp(),

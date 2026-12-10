@@ -1,21 +1,21 @@
 # 闭集应用能力清单（App Capability Manifest）
 
 - 状态：能力清单 v1.9（Phase 6 六片能力落地：端口/网卡/子网、健康探针、`api_ready`、`tun`/规则集能力护栏、应用名/出口判据/配置文件名都只认清单）
-- 用途：每个内置应用接入 Landscape 前必须核对的唯一清单
+- 用途：每个内置应用接入 Ostium 前必须核对的唯一清单
 - 关联文档：[app-wiring-contract.md](app-wiring-contract.md)
 
 > “当前”列是 2026-12-07 `main`（含 PR #6）的代码事实；剩余目标列是尚未实现项，不能当现状引用。实现边界见 [README.md](README.md) 的“当前状态”。
 
 ## 1. 目的
 
-Landscape 的应用是闭集，用户不能添加未实现应用。因此每个应用都必须在编译期有明确能力，不允许运行时猜测。
+Ostium 的应用是闭集，用户不能添加未实现应用。因此每个应用都必须在编译期有明确能力，不允许运行时猜测。
 
 清单回答：
 
 - 这个应用是否提供透明出口。
 - 是否创建 TUN。
 - 使用哪些端口、子网、link id。
-- 哪些配置由 Landscape 锁定，哪些留给用户。
+- 哪些配置由 Ostium 锁定，哪些留给用户。
 - 是否能参与主备和故障接管。
 - 停止、卸载时影响哪些接口。
 - 旧资源如何迁移。
@@ -43,7 +43,7 @@ Landscape 的应用是闭集，用户不能添加未实现应用。因此每个�
 | `stack` | string/null | `gvisor` 等 |
 | `auto_route` | bool | 是否由应用自己加路由 |
 | `ipv6_support` | bool | 应用 TUN 是否支持 IPv6 透明代理；v1 全为 false |
-| `config_zone.managed` | string[] | Landscape 锁定字段 |
+| `config_zone.managed` | string[] | Ostium 锁定字段 |
 | `config_zone.user` | string[] | 用户可编辑字段 |
 | `scope_participation.primary` | bool | 能否作主 |
 | `scope_participation.standby` | bool | 能否作备 |
@@ -132,7 +132,7 @@ Landscape 的应用是闭集，用户不能添加未实现应用。因此每个�
 | `app_id` | `tailscale` |
 | `wiring_kind` | `none` |
 | `provides_egress` | false |
-| `tun` | false（Landscape 不托管 TUN） |
+| `tun` | false（Ostium 不托管 TUN） |
 | `dns` | false |
 | `controller` | false |
 | `ipv6_support` | false（不作为透明出口） |
@@ -150,12 +150,12 @@ Landscape 的应用是闭集，用户不能添加未实现应用。因此每个�
 | `scope_participation.auto_takeover` | false |
 | `health_checks` | 进程、`tailscale0`、连接状态 |
 | `impact_ifaces` | `tailscale0` |
-| `migration` | 无 Landscape 旧资源 |
+| `migration` | 无 Ostium 旧资源 |
 | `ui_badge` | Tailscale |
 
 说明：
 
-- tailscale 会创建 `tailscale0`，但不进入 Landscape 的透明出口和主备体系。
+- tailscale 会创建 `tailscale0`，但不进入 Ostium 的透明出口和主备体系。
 - 停止/卸载 tailscale 只影响它自己的接口和连接，不改变 scope。
 - 如果以后要让 tailscale 成为出口，必须单独评审，不允许直接复用代理应用的接线。
 

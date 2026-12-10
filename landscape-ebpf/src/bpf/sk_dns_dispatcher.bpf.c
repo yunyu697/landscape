@@ -87,7 +87,7 @@ int reuseport_dns_dispatcher(struct sk_reuseport_md *reuse_md) {
          * 直接 DROP 的表现是：客户端的域名解析全部 refused / 超时，而纯 IP
          * 访问完全正常 —— 非常容易误判成 TUN 或代理的问题。
          *
-         * 回落到默认 flow(0) 的 socket：解析仍然由 Landscape 自己做，记录里
+         * 回落到默认 flow(0) 的 socket：解析仍然由 Ostium 自己做，记录里
          * 也仍然是客户端的真实源地址，只是规则用全局默认的那一套。
          */
         if (flow_id != 0) {

@@ -69,7 +69,7 @@ export default {
       col_reason: "Skipped because",
       click_hint: "Click for conversion details",
       reason:
-        "Landscape DNS only imports a conservative subset. If a whitelist or badfilter rule overlaps a converted block rule and the difference cannot be represented, the block rule is dropped.",
+        "Ostium DNS only imports a conservative subset. If a whitelist or badfilter rule overlaps a converted block rule and the difference cannot be represented, the block rule is dropped.",
     },
   },
   drawer: {

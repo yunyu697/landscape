@@ -46,13 +46,13 @@ pub enum BootError {
 
 pub const INIT_LOCK_FILE_CONTENT: &str = r#"⚠ 警告 ⚠
 如果您不知道删除这个文件的操作是否正确, 请不要删除这个文件.
-此文件用于确定当前的 Landscape Router 是否已经初始化.
+此文件用于确定当前的 Ostium 是否已经初始化.
 删除后将会依照 landscape_init.toml 中的配置进行初始化.
 如果不存在 landscape_init.toml 则会清空已有的所有配置.
 
 ⚠ WARNING ⚠
 If you don't know whether deleting this file is correct, please do not delete it.
-This file is used to determine whether the current Landscape Router has been initialized.
+This file is used to determine whether the current Ostium has been initialized.
 After deletion, it will be initialized according to the configuration in landscape_init.toml.
 If landscape_init.toml does not exist, all existing configurations will be cleared.
 "#;

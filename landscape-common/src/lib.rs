@@ -144,7 +144,7 @@ pub const LANDSCAPE_GEO_RAW_DIR: &str = "geo/raw";
 /// Transformed geo snapshots used as durable rebuild sources.
 pub const LANDSCAPE_GEO_SNAPSHOT_DIR: &str = "geo/snapshots";
 
-/// Landscape default lan bridge name
+/// Ostium default lan bridge name
 pub const LANDSCAPE_DEFAULT_LAN_NAME: &str = "br_lan";
 
 pub const LANDSCAPE_DEFAULE_LAN_DHCP_SERVER_IP: Ipv4Addr = Ipv4Addr::new(192, 168, 5, 1);

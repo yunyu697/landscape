@@ -1,14 +1,14 @@
 # 应用接线契约（App Wiring Contract）
 
 - 状态：目标契约 v1.2（Phase 1/2 部分已实现，Phase 3–6 未全部落地）
-- 适用范围：Landscape 内置应用与系统流量之间的接线
+- 适用范围：Ostium 内置应用与系统流量之间的接线
 - 关联文档：[scope-failover.md](scope-failover.md)、[phase-2-system-flow.md](phase-2-system-flow.md)、[lifecycle-safety.md](lifecycle-safety.md)、[app-capability-manifest.md](app-capability-manifest.md)
 
 > 本文是目标契约。已实现范围以 [README.md](README.md) 的“当前状态”为准；未标注“已实现”的章节按目标设计阅读。
 
 ## 1. 目标
 
-应用安装后，Landscape 自动创建并锁定接线资源；首次启动时才物化 TUN 接口：
+应用安装后，Ostium 自动创建并锁定接线资源；首次启动时才物化 TUN 接口：
 
 - TUN 接口资源；
 - link id 与子网；
@@ -437,7 +437,7 @@ scope_ownership 1 ── N failover_event
 - sing-box 1.12 起没有 `dns` 入站类型，用 `direct` 入站做 DNS 前置：`land-dns`（`network:"udp"`）与 `land-dns-tcp`（`network:"tcp"`）共用 `127.0.0.1:1054`，`override_address/override_port` 改写为 `127.0.0.1:53`。
 - `network` 必须显式写：留空时两个协议都不监听（`sing-box check` 仍通过，`run` 起来端口是空的）。
 - route 规则固定插在 `rules[0]`：`{"inbound":["land-dns","land-dns-tcp"],"outbound":"direct"}`，保证 DNS 报文不被用户规则或 `route.final` 带进代理。
-- 1054 只监回环：LAN 侧 DNS 仍由 Landscape 自己的 DNS 服务回答，该端口供本机与接线探针使用；`dns_port_ok` 由 `port_open(1054)` 判定。
+- 1054 只监回环：LAN 侧 DNS 仍由 Ostium 自己的 DNS 服务回答，该端口供本机与接线探针使用；`dns_port_ok` 由 `port_open(1054)` 判定。
 
 ### 7.4 `proxy_ready` 的口径（2026-12-09 收紧）
 

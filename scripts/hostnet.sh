@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 #
-# landscape-hostnet —— 让 Landscape 独占宿主网络栈，并提供可回滚的恢复。
+# landscape-hostnet —— 让 Ostium 独占宿主网络栈，并提供可回滚的恢复。
 #
 # 用法:
 #   sudo ./scripts/hostnet.sh status                     # 查看宿主侧网络管理现状
 #   sudo ./scripts/hostnet.sh takeover [--ifaces en..]    # 接管（摘掉宿主网络管理器 + 清地址）
 #   sudo ./scripts/hostnet.sh restore                     # 回滚到接管前
-#   sudo ./scripts/hostnet.sh guard                       # 验收：接管后是否真的被 Landscape 接住
+#   sudo ./scripts/hostnet.sh guard                       # 验收：接管后是否真的被 Ostium 接住
 #   sudo ./scripts/hostnet.sh mgmt [--mgmt-ports '22']    # 建/补 WAN 侧管理口保活映射（SSH + 8443 面板）
 #
 # 说明:
@@ -103,7 +103,7 @@ nm_conf_content() {
     local list="" iface
     for iface in $TARGET_IFACES; do list="${list}interface-name:${iface};"; done
     cat <<EOF
-# 由 landscape-hostnet 生成：这些网卡交给 Landscape 管理，NetworkManager 不再插手
+# 由 landscape-hostnet 生成：这些网卡交给 Ostium 管理，NetworkManager 不再插手
 [keyfile]
 unmanaged-devices=${list}
 EOF
@@ -197,23 +197,23 @@ takeover_dhcpcd() {
 }
 
 takeover_resolved() {
-    # Landscape 自带 DNS，需要 53 端口；systemd-resolved 的 stub 会占用它
+    # Ostium 自带 DNS，需要 53 端口；systemd-resolved 的 stub 会占用它
     if systemctl is-active --quiet systemd-resolved; then
         mkdir -p "$RESOLVED_DROPIN_DIR"
         cat >"$RESOLVED_DROPIN" <<'EOF'
-# 由 landscape-hostnet 生成：释放 53 端口给 Landscape DNS
+# 由 landscape-hostnet 生成：释放 53 端口给 Ostium DNS
 [Resolve]
 DNSStubListener=no
 EOF
         state_put RESOLVED_TOUCHED 1
         systemctl restart systemd-resolved
-        log "systemd-resolved: 已关闭 DNSStubListener（53 端口让给 Landscape）"
+        log "systemd-resolved: 已关闭 DNSStubListener（53 端口让给 Ostium）"
     fi
 
     if [ -f /etc/resolv.conf ]; then
         cp -a /etc/resolv.conf "${BACKUP_DIR}/resolv.conf" 2>/dev/null || true
         state_put RESOLV_CONF_TOUCHED 1
-        printf '# 由 landscape-hostnet 生成：指向 Landscape 内置 DNS\nnameserver 127.0.0.1\n' >/etc/resolv.conf
+        printf '# 由 landscape-hostnet 生成：指向 Ostium 内置 DNS\nnameserver 127.0.0.1\n' >/etc/resolv.conf
     fi
 }
 
@@ -222,7 +222,7 @@ takeover_ufw() {
     ufw status 2>/dev/null | grep -q "Status: active" || return 0
     ufw disable >/dev/null 2>&1 || true
     state_put UFW_TOUCHED 1
-    log "ufw: 已关闭（与 Landscape eBPF 规则冲突）"
+    log "ufw: 已关闭（与 Ostium eBPF 规则冲突）"
 }
 
 takeover_flush() {
@@ -235,7 +235,7 @@ takeover_flush() {
                 ip -4 route del $line 2>/dev/null || true
             done
     done
-    log "已清空 ${TARGET_IFACES} 的 IPv4 地址与默认路由，交由 Landscape 重新下发"
+    log "已清空 ${TARGET_IFACES} 的 IPv4 地址与默认路由，交由 Ostium 重新下发"
 }
 
 # ---------- restore ----------
@@ -355,9 +355,9 @@ cmd_takeover() {
     takeover_flush
 
     state_put DONE 1
-    log "接管完成。接下来启动 Landscape：systemctl enable --now landscape"
+    log "接管完成。接下来启动 Ostium：systemctl enable --now landscape"
 
-    # 安全网：接管会清掉宿主地址，若 Landscape 在 GUARD_DELAY 秒内没接住网络（无 IPv4 / 6443 未监听），
+    # 安全网：接管会清掉宿主地址，若 Ostium 在 GUARD_DELAY 秒内没接住网络（无 IPv4 / 6443 未监听），
     # 自动回滚到接管前，避免把机器锁在网络外只能进 console。
     if [ "${NO_GUARD:-0}" != "1" ]; then
         systemctl stop landscape-hostnet-guard.timer >/dev/null 2>&1 || true
@@ -398,7 +398,7 @@ cmd_restore() {
 # 所以给管理口建一条“自身 DNAT”，WAN 链开着也能 SSH / 开面板。
 #
 #   WAN 22   -> 192.168.5.1:22     (SSH)
-#   WAN 8443 -> 192.168.5.1:6443   (Landscape 面板)
+#   WAN 8443 -> 192.168.5.1:6443   (Ostium 面板)
 #
 # 注意：eBPF NAT 表按 LAN 端口做 key，同一个 LAN 端口只能挂一个 WAN 端口，
 # 所以不要再给 6443 建 6443->6443（会把 8443 顶掉）。
@@ -438,11 +438,11 @@ add_mapping() {
 
 cmd_mgmt() {
     need_root
-    [ -r "$TOKEN_FILE" ] || die "找不到 API token: $TOKEN_FILE（Landscape 是否已启动过？）"
-    has_listener || die "Landscape 未在监听 6443，无法配置管理口映射"
+    [ -r "$TOKEN_FILE" ] || die "找不到 API token: $TOKEN_FILE（Ostium 是否已启动过？）"
+    has_listener || die "Ostium 未在监听 6443，无法配置管理口映射"
     local link names rc=0
     link="$(wan_link_id)"
-    [ -n "$link" ] || die "没有 WAN 链路配置（先启动 Landscape 并建好 WAN 链路）"
+    [ -n "$link" ] || die "没有 WAN 链路配置（先启动 Ostium 并建好 WAN 链路）"
     names="$(mapping_names)"
 
     # SSH：WAN 端口 -> 宿主自身
@@ -460,7 +460,7 @@ cmd_mgmt() {
         log "已存在映射 ${UI_WAN_PORT} -> 192.168.5.1:${UI_LAN_PORT}（跳过）"
     else
         add_mapping "ui-${UI_WAN_PORT}" "$UI_WAN_PORT" "$UI_LAN_PORT" \
-            "WAN ${UI_WAN_PORT} -> LAN ${UI_LAN_PORT} (Landscape UI)" "$link" || rc=1
+            "WAN ${UI_WAN_PORT} -> LAN ${UI_LAN_PORT} (Ostium UI)" "$link" || rc=1
     fi
 
     log "当前管理入口：ssh root@<WAN IP>:${MGMT_PORTS%% *}，https://<WAN IP>:${UI_WAN_PORT}"
@@ -498,11 +498,11 @@ cmd_guard() {
         fi
         return 0
     fi
-    warn "验收失败：Landscape 没有接住网络（IPv4=${ok}, service=$(svc_state landscape), listener=$(has_listener && echo yes || echo no)）"
+    warn "验收失败：Ostium 没有接住网络（IPv4=${ok}, service=$(svc_state landscape), listener=$(has_listener && echo yes || echo no)）"
     warn "正在自动回滚到接管前的宿主网络……"
     systemctl stop landscape >/dev/null 2>&1 || true
     DETACHED=1 cmd_restore
-    warn "已回滚：宿主网络管理器恢复、地址重新下发。请排查 Landscape 的 WAN/LAN 配置后再重试。"
+    warn "已回滚：宿主网络管理器恢复、地址重新下发。请排查 Ostium 的 WAN/LAN 配置后再重试。"
     return 1
 }
 

@@ -10,7 +10,7 @@ export default {
   backend: "Backend",
   frontend: "Frontend",
   check_browser_cache: "Please check static files or clear browser cache",
-  landscape_router: "Landscape Router",
+  landscape_router: "Ostium",
   cores: "Cores",
   total_cpu_usage: "Total Usage",
   cpu_temp: "CPU Temp",

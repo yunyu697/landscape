@@ -24,7 +24,7 @@ pub fn gen_default_dns_rule_and_upstream() -> (DNSRuleConfig, DnsUpstreamConfig)
     let upstream = DnsUpstreamConfig::default();
     let rule = DNSRuleConfig {
         id: gen_database_uuid(),
-        name: "Landscape Router default rule".into(),
+        name: "Ostium default rule".into(),
         index: 10000,
         enable: true,
         filter: FilterResult::default(),

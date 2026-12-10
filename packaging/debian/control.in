@@ -1,7 +1,7 @@
 Package: landscape-router
 Version: @VERSION@
 Architecture: @ARCH@
-Maintainer: Landscape Maintainer <maintainer@landscape.local>
+Maintainer: Ostium Maintainer <maintainer@landscape.local>
 Installed-Size: @INSTALLED_SIZE@
 Depends: @DEPENDS@
 Recommends: docker.io | docker-ce-cli, python3
@@ -9,6 +9,6 @@ Suggests: tailscale
 Section: net
 Priority: optional
 Homepage: https://github.com/ThisSeanZhang/landscape
-Description: Landscape router control plane and web console
- Landscape is a Debian-based router control plane with an eBPF data plane,
+Description: Ostium router control plane and web console
+ Ostium is a Debian-based router control plane with an eBPF data plane,
  per-flow DNS, firewall, NAT, and a web console.

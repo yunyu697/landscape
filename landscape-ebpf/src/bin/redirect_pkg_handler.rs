@@ -227,7 +227,7 @@ async fn run_connection_loop(socket_path: PathBuf, enroll: DockerTargetEnroll) {
             },
             Err(e) => {
                 tracing::warn!(
-                    "Error registering Edge to Landscape via {:?}. The next registration attempt will be in {loop_interval} seconds. Error: {:?}",
+                    "Error registering Edge to Ostium via {:?}. The next registration attempt will be in {loop_interval} seconds. Error: {:?}",
                     socket_path,
                     e
                 );

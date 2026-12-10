@@ -168,7 +168,7 @@ function back_to_password() {
     <canvas ref="bgCanvas" class="login-bg lg-bg" aria-hidden="true"></canvas>
 
     <header class="login-chrome login-head">
-      <n-flex align="center" class="login-brand">Landscape</n-flex>
+      <n-flex align="center" class="login-brand">Ostium</n-flex>
     </header>
 
     <main class="login-chrome login-main">

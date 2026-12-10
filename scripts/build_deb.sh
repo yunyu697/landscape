@@ -72,12 +72,12 @@ if [ "$VARIANT" = "dynamic" ]; then
 Source: landscape-router
 Section: net
 Priority: optional
-Maintainer: Landscape Maintainer <maintainer@landscape.local>
+Maintainer: Ostium Maintainer <maintainer@landscape.local>
 Standards-Version: 4.6.2
 
 Package: landscape-router
 Architecture: any
-Description: Landscape router
+Description: Ostium router
 EOF
     raw="$(cd "$WORK/dpkg-src" && dpkg-shlibdeps -O "$STAGE/usr/lib/landscape/landscape-webserver" 2>/dev/null | sed -n 's/^shlibs:Depends=//p')"
     [ -n "$raw" ] || { echo "dpkg-shlibdeps returned no dependencies" >&2; exit 1; }

@@ -2,7 +2,7 @@
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-green.svg)](https://www.gnu.org/licenses/gpl-3.0)  
 
-**Landscape routes traffic by domain—not just IP. Each flow gets its own DNS server.**
+**Ostium routes traffic by domain—not just IP. Each flow gets its own DNS server.**
 
 **DNS answers populate kernel eBPF maps. Packets are steered at XDP/TC.**
 
@@ -10,22 +10,24 @@
 
 > Built with Rust / eBPF.
 
+> Ostium is a derivative of [Landscape](https://github.com/ThisSeanZhang/landscape) (GPLv3, © ThisSeanZhang and contributors), modified for this fork. Not affiliated with, or endorsed by, the upstream project.
+
 </div>
 
 [简体中文](./README.zh.md) | [English](./README.md) | [Documentation](https://landscape.whileaway.dev/)
 
 ## Screenshot
-![Landscape Web UI](./assets/main.png)
+![Ostium Web UI](./assets/main.png)
 
 ## Architecture
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/arch-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="./assets/arch-light.svg">
-  <img alt="Landscape architecture diagram" src="./assets/arch-light.svg">
+  <img alt="Ostium architecture diagram" src="./assets/arch-light.svg">
 </picture>
 
-Landscape separates traffic steering into two planes:
+Ostium separates traffic steering into two planes:
 
 **DNS plane (userspace).** A flow is a policy group that devices join by IP or MAC. Each flow gets its own isolated Hickory DNS server with independent cache, upstream (UDP/DoH/DoT/DoQ), and rules. DNS answers populate per-flow eBPF maps in the kernel.
 
@@ -43,7 +45,7 @@ DNS plane decides. Kernel enforces.
 * Geo database management — DAT and TXT format support
 * Full REST API — everything in the UI is scriptable
 
-## Why Landscape
+## Why Ostium
 
 **Standard Linux, no lock-in.** Debian, Arch, openSUSE. Your distro, your rules.
 
@@ -55,7 +57,7 @@ DNS plane decides. Kernel enforces.
 
 ## Install with lkit
 
-[Landscape Kit](https://github.com/landscape-router/landscape-kit) provides the `lkit` console and CLI for installing and managing Landscape — first-time deployment, updates, version switching, backup/restore, repair, and network takeover.
+[Landscape Kit](https://github.com/landscape-router/landscape-kit) provides the `lkit` console and CLI for installing and managing Ostium — first-time deployment, updates, version switching, backup/restore, repair, and network takeover.
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fsSL https://github.com/landscape-router/landscape-kit/releases/latest/download/install.sh | sudo sh
@@ -85,7 +87,7 @@ sudo landscape-migrate verify /root/landscape-before-upgrade.tar.gz
 
 The package declares runtime dependencies with `dpkg-shlibdeps`, checks kernel/BTF in `preinst`, warns on a major Debian upgrade through an apt hook, and never starts the service before host-network takeover. Full path: [docs/UPGRADE.en.md](./docs/UPGRADE.en.md) / [docs/UPGRADE.zh.md](./docs/UPGRADE.zh.md).
 
-> **Manual install on a stock Linux host: Landscape must own the network stack.**
+> **Manual install on a stock Linux host: Ostium must own the network stack.**
 > A plain `apt install debian` box still has NetworkManager / systemd-networkd / systemd-resolved running. They keep managing the same NICs, which produces duplicate DHCP leases, two default routes, and 53-port collisions with the built-in DNS. Use the wrapper below instead of starting the binary directly — it performs a recorded, reversible host-network takeover.
 
 ### Install with host takeover (recommended for manual installs)
@@ -99,7 +101,7 @@ What it does:
 
 1. Checks kernel ≥ 6.12 and BTF.
 2. Installs the binary and frontend assets into `/root/.landscape-router`.
-3. Runs `scripts/hostnet.sh takeover`: marks the target NICs unmanaged in NetworkManager, backs up and removes `systemd-networkd` configs, comments out `ifupdown` stanzas, disables `dhcpcd`, releases port 53 from `systemd-resolved`, disables `ufw`, then flushes stale IPv4 addresses/routes so Landscape can hand out its own.
+3. Runs `scripts/hostnet.sh takeover`: marks the target NICs unmanaged in NetworkManager, backs up and removes `systemd-networkd` configs, comments out `ifupdown` stanzas, disables `dhcpcd`, releases port 53 from `systemd-resolved`, disables `ufw`, then flushes stale IPv4 addresses/routes so Ostium can hand out its own.
 4. Writes the systemd unit and starts the service.
 
 Every change is recorded in `/var/lib/landscape-hostnet/state`, so it can be rolled back exactly.
@@ -111,11 +113,11 @@ sudo ./scripts/hostnet.sh restore                # roll back to the pre-takeover
 sudo ./scripts/uninstall.sh [--purge]            # stop service, remove unit, roll back hostnet
 ```
 
-If the target NIC also carries your SSH session, takeover/restore automatically re-execs itself inside a transient systemd unit, so clearing addresses does not abort the operation. Expect a short connectivity drop while Landscape re-acquires the WAN address.
+If the target NIC also carries your SSH session, takeover/restore automatically re-execs itself inside a transient systemd unit, so clearing addresses does not abort the operation. Expect a short connectivity drop while Ostium re-acquires the WAN address.
 
 #### Stopping the service vs rolling back: restore first
 
-Takeover points `/etc/resolv.conf` at `127.0.0.1` (DNS is served by Landscape itself). If you run `systemctl stop landscape` alone, the host instantly loses DNS and `curl`/`apt`/`ping` on names fail with "could not resolve host" — it looks like broken networking, but it is just a nameserver pointing at a listener that is gone.
+Takeover points `/etc/resolv.conf` at `127.0.0.1` (DNS is served by Ostium itself). If you run `systemctl stop landscape` alone, the host instantly loses DNS and `curl`/`apt`/`ping` on names fail with "could not resolve host" — it looks like broken networking, but it is just a nameserver pointing at a listener that is gone.
 
 Do it in this order:
 
@@ -128,7 +130,7 @@ bash scripts/hostnet.sh restore     # restores NM/networkd/ifupdown/dhcpcd/resol
 
 #### Management access: keep it alive with static NAT while the WAN chain is on
 
-Landscape is a router. The moment the WAN route service is enabled, the eBPF WAN chain owns the ingress path of that NIC and redirects it into the LAN, so **the host's own SSH and 6443 stop answering on the WAN side**. That is the router posture, not a bug.
+Ostium is a router. The moment the WAN route service is enabled, the eBPF WAN chain owns the ingress path of that NIC and redirects it into the LAN, so **the host's own SSH and 6443 stop answering on the WAN side**. That is the router posture, not a bug.
 
 The only traffic that still gets through is static NAT — DNAT a WAN port to the LAN gateway address, which is the host itself. So the management ports have to map to themselves:
 
@@ -193,7 +195,7 @@ mkdir -p /root/.landscape-router
   - Download the `landscape-webserver` binary for your architecture
 - Extract it to `/root/.landscape-router/static` (this is the default path, but it can be customized)
 
-### 3. Start Landscape
+### 3. Start Ostium
 
 Run as `root`:
 
@@ -203,7 +205,7 @@ Run as `root`:
 
 Defaults: config at `/root/.landscape-router`, HTTPS on port `6443`, user/pass `root` / `root`.
 
-Landscape can start directly without any pre-created configuration file. If you want to initialize it through `landscape_init.toml`, see the configuration guide on the documentation site.
+Ostium can start directly without any pre-created configuration file. If you want to initialize it through `landscape_init.toml`, see the configuration guide on the documentation site.
 
 You can check more options with `./landscape-webserver --help`.
 
@@ -219,7 +221,7 @@ After confirming that the service is running correctly, you can configure it as 
 
 ```ini
 [Unit]
-Description=Landscape Router
+Description=Ostium
 
 [Service]
 ExecStart=/root/landscape-webserver

@@ -1,10 +1,10 @@
-# Landscape — HIG 皮肤设计合同（人读版）
+# Ostium — HIG 皮肤设计合同（人读版）
 
 [设计基准确认卡]
 
 | 项       | 值                                                                                                              |
 | -------- | --------------------------------------------------------------------------------------------------------------- |
-| 项目     | Landscape（Rust + Vue3 路由器面板，仓库 7B18，分支 `feat/m3-redesign`）                                         |
+| 项目     | Ostium（Rust + Vue3 路由器面板，仓库 7B18，分支 `feat/m3-redesign`）                                            |
 | 设计规范 | Apple HIG（macOS 27 UI Kit）；Fluent 2 本期冻结在结构层，不出数值合同                                           |
 | 标准版本 | DPP-1.0 **1.6.5**（`kits.py check`，2026-12-05，落后 0 提交）                                                   |
 | 设计文件 | `design-baseline/` 四份（`hig.template.html` + `build.mjs` 生成：light/dark × 1440/1100），用户 2026-12-05 认可 |

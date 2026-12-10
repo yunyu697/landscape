@@ -126,7 +126,7 @@ const uptime = computed(() => {
 
     <!-- Version and Runtime Info -->
     <n-flex vertical :size="8">
-      <!-- Landscape Router Version -->
+      <!-- Ostium Version -->
       <n-flex justify="space-between" align="center">
         <n-text depth="3" style="font-size: 12px">{{
           t("sysinfo.landscape_router")

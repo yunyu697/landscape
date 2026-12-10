@@ -16,4 +16,4 @@ if ! docker logs "$wan" 2>&1 | grep -F "198.51.100.2 - - " | grep -F "GET /$requ
     echo "WAN did not log HTTP 200 from 198.51.100.2 for $request_id" >&2
     exit 1
 fi
-echo "PASS: client reached the WAN server through Landscape TC and IPv4 NAT"
+echo "PASS: client reached the WAN server through Ostium TC and IPv4 NAT"

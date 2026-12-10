@@ -219,7 +219,7 @@ onBeforeUnmount(() => {
   <main class="about-page">
     <section class="product-section">
       <div class="product-copy">
-        <n-text depth="3" class="section-label">LANDSCAPE ROUTER</n-text>
+        <n-text depth="3" class="section-label">OSTIUM</n-text>
         <h1>{{ t("about.title") }}</h1>
         <p>{{ t("about.description") }}</p>
         <n-tag size="small" :bordered="false">{{ versionLabel }}</n-tag>

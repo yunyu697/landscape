@@ -1,4 +1,4 @@
-# Landscape Database
+# Ostium Database
 
 # seaORM Column Type 
 > https://www.sea-ql.org/SeaORM/docs/generate-entity/entity-structure/#column-type

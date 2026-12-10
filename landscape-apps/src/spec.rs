@@ -158,7 +158,7 @@ fn proxy_spec(id: AppId, port: u16) -> AppSpec {
         // 应用名也从清单取：`name` 曾经在 spec 里各写一份，和清单 `display_name`
         // 改一处忘一处就会出现「列表叫 X、清单叫 Y」（DT-553 同族）。
         name: crate::manifest::manifest(id).display_name,
-        summary: "接管需要走代理的流量。Landscape 负责把流量送进来，你只需要给它一个出口。",
+        summary: "接管需要走代理的流量。Ostium 负责把流量送进来，你只需要给它一个出口。",
         minimal: vec![MinimalField {
             key: "subscription",
             label: "订阅链接或节点",

@@ -1,12 +1,12 @@
-# Landscape upgrade and migration
+# Ostium upgrade and migration
 
-I maintain Landscape. This document covers one thing: how to move Landscape to another Debian without losing the existing configuration.
+I maintain Ostium. This document covers one thing: how to move Ostium to another Debian without losing the existing configuration.
 
 Rules of thumb:
 
 - Security updates inside the same Debian release are low risk. Normal `apt upgrade` is fine.
 - Do not attempt an in-place major Debian upgrade over SSH. Prefer a fresh machine, install, import, then re-run network takeover.
-- You must carry `/root/.landscape-router/landscape_db.sqlite` and `landscape_init.lock`. Without the lock, Landscape treats the machine as new and may wipe existing configuration.
+- You must carry `/root/.landscape-router/landscape_db.sqlite` and `landscape_init.lock`. Without the lock, Ostium treats the machine as new and may wipe existing configuration.
 - Do not carry `/var/lib/landscape-hostnet`. It is tied to interface names; takeover must be re-run on the new machine.
 
 ## 1. Check the host first
@@ -98,7 +98,7 @@ sudo landscape-hostnet restore
 sudo apt update
 sudo apt full-upgrade
 
-# 4. Install the new Landscape package
+# 4. Install the new Ostium package
 sudo apt install ./landscape-router_0.29.0_amd64.deb
 
 # 5. Import without starting the service

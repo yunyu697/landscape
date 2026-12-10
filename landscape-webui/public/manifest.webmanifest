@@ -1,12 +1,12 @@
 {
-  "name": "Landscape Router",
-  "short_name": "Landscape",
-  "id": "/?pwa=landscape",
+  "name": "Ostium",
+  "short_name": "Ostium",
+  "id": "/?pwa=ostium",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#FEF7FF",
-  "theme_color": "#6750A4",
+  "background_color": "#FFFFFF",
+  "theme_color": "#2F5CFF",
   "lang": "zh-CN",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

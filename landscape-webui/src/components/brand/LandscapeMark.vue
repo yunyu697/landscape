@@ -1,11 +1,11 @@
-<!-- Landscape brand mark: an L-shaped network route with endpoint nodes. -->
+<!-- Ostium brand mark: an L-shaped network route with endpoint nodes. -->
 <template>
   <svg
     class="landscape-mark"
     viewBox="0 0 24 24"
     fill="none"
     role="img"
-    aria-label="Landscape"
+    aria-label="Ostium"
   >
     <path
       d="M5 4.5v7.2A4.3 4.3 0 0 0 9.3 16H19"

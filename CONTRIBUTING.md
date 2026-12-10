@@ -1,6 +1,6 @@
-# Contributing to Landscape
+# Contributing to Ostium
 
-Thanks for your interest in contributing. Landscape is an eBPF-based Linux Router Platform — contributions across Rust, C/eBPF, TypeScript/Vue, and documentation are all welcome.
+Thanks for your interest in contributing. Ostium is an eBPF-based Linux Router Platform — contributions across Rust, C/eBPF, TypeScript/Vue, and documentation are all welcome.
 
 [简体中文](./CONTRIBUTING.zh.md)
 

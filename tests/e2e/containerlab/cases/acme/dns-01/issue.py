@@ -1,4 +1,4 @@
-"""Drive Landscape's management API and verify the order with Pebble's issuing root."""
+"""Drive Ostium's management API and verify the order with Pebble's issuing root."""
 
 import json
 from pathlib import Path

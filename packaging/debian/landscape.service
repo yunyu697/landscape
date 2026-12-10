@@ -1,5 +1,5 @@
 [Unit]
-Description=Landscape Router
+Description=Ostium
 Documentation=https://github.com/ThisSeanZhang/landscape
 After=network.target
 Wants=network.target

@@ -245,11 +245,11 @@ fn mihomo_dns_enabled(text: &str) -> bool {
 
 fn dns_state(id: AppId) -> Value {
     if id == AppId::SingBox {
-        // sing-box 编译时不写 dns 段：解析与记录都留给 Landscape，避免两套答案。
+        // sing-box 编译时不写 dns 段：解析与记录都留给 Ostium，避免两套答案。
         // 1054 只是把报文改投 `127.0.0.1:53` 的前置入站，不是第二套解析器。
         return json!({
             "mihomo_enabled": false,
-            "note": "DNS 由 Landscape 统一解析与记录；sing-box 不接管 DNS。",
+            "note": "DNS 由 Ostium 统一解析与记录；sing-box 不接管 DNS。",
         });
     }
     let path = super::app_dir(id.key()).join("config.yaml");
@@ -257,12 +257,12 @@ fn dns_state(id: AppId) -> Value {
     let enabled = mihomo_dns_enabled(&text);
     json!({
         "mihomo_enabled": enabled,
-        // 关掉是设计如此：解析和记录都在 Landscape 的 DNS 服务里做，
+        // 关掉是设计如此：解析和记录都在 Ostium 的 DNS 服务里做，
         // 两边同时劫持会让分流判定拿到两份答案。
         "note": if enabled {
-            "内核自建 DNS 已开启；分流判定可能与 Landscape 的解析结果不一致。"
+            "内核自建 DNS 已开启；分流判定可能与 Ostium 的解析结果不一致。"
         } else {
-            "DNS 由 Landscape 统一解析与记录，内核自建 DNS 关闭。"
+            "DNS 由 Ostium 统一解析与记录，内核自建 DNS 关闭。"
         },
     })
 }

@@ -1,6 +1,6 @@
 # 单 WAN 静态 IPv4 转发
 
-验证使用固定地址的 LAN 客户端能通过 Landscape 的 TC 转发和 IPv4 NAT 访问 WAN。[单 WAN 拓扑](../../../topologies/lan/single-wan/README.md) · [客户端脚本](run.sh)
+验证使用固定地址的 LAN 客户端能通过 Ostium 的 TC 转发和 IPv4 NAT 访问 WAN。[单 WAN 拓扑](../../../topologies/lan/single-wan/README.md) · [客户端脚本](run.sh)
 
 从仓库根目录运行。
 

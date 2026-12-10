@@ -371,7 +371,7 @@ fn tc_wan_root_neighbour_miss_delivers_via_selected_next_hop() {
         env.pair.host(),
     ]);
 
-    // Make Linux choose the first WAN for both destinations. Landscape then
+    // Make Linux choose the first WAN for both destinations. Ostium then
     // selects the second WAN and its own next hop, even for the /32 route.
     ip(&["addr", "add", "198.51.100.2/24", "dev", env.out_pair.host()]);
     ip(&[

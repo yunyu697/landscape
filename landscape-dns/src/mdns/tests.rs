@@ -113,7 +113,7 @@ fn query_packet_with_unicast_response(name: &str, record_type: RecordType) -> Ve
 
 #[test]
 fn normalize_name_adds_trailing_dot_and_lowercases() {
-    assert_eq!(normalize_name("Landscape.LOCAL"), "landscape.local.");
+    assert_eq!(normalize_name("Ostium.LOCAL"), "landscape.local.");
     assert_eq!(normalize_name("landscape.local."), "landscape.local.");
 }
 

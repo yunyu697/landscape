@@ -63,9 +63,9 @@ impl Modify for SecurityAddon {
     modifiers(&SecurityAddon),
     security(("bearer_auth" = [])),
     info(
-        title = "Landscape Router API",
+        title = "Ostium API",
         version = env!("CARGO_PKG_VERSION"),
-        description = "Landscape Router REST API"
+        description = "Ostium REST API"
     ),
     tags(
         (name = "Auth", description = "Authentication"),

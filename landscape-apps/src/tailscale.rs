@@ -109,7 +109,7 @@ pub fn plan(p: &TailscaleProfile) -> TailscalePlan {
     }
 
     if p.accept_dns {
-        warnings.push("已允许 Tailscale 接管 DNS，会和 Landscape 的 DNS 抢 53 端口。".into());
+        warnings.push("已允许 Tailscale 接管 DNS，会和 Ostium 的 DNS 抢 53 端口。".into());
     }
 
     TailscalePlan {

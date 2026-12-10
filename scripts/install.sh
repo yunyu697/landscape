@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# landscape-install —— 手动安装 Landscape，并让 Landscape 完全接管宿主网络。
+# landscape-install —— 手动安装 Ostium，并让 Ostium 完全接管宿主网络。
 #
 # 用法:
 #   sudo ./scripts/install.sh --binary /root/landscape-webserver --static-dir /root/landscape-static
@@ -54,7 +54,7 @@ done
 kernel="$(uname -r | cut -d- -f1)"
 log "内核: $kernel"
 awk -v k="$kernel" 'BEGIN{split(k,a,"."); if (a[1] < 6 || (a[1] == 6 && a[2] < 12)) exit 1}' ||
-    die "需要 Linux 内核 >= 6.12（Landscape eBPF 依赖），当前 $kernel"
+    die "需要 Linux 内核 >= 6.12（Ostium eBPF 依赖），当前 $kernel"
 [ -e /sys/kernel/btf/vmlinux ] || die "未检测到 BTF（/sys/kernel/btf/vmlinux），请用带 BTF 的内核"
 
 # 2. 落盘
@@ -97,7 +97,7 @@ ADMIN_ARGS=""
 
 cat >"$UNIT" <<EOF
 [Unit]
-Description=Landscape Router
+Description=Ostium
 After=network.target
 
 [Service]

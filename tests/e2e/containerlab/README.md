@@ -1,6 +1,6 @@
 # Containerlab 网络 E2E
 
-用 Containerlab 连接 LAN、Landscape 路由器和 WAN 节点，运行仓库构建的 `landscape-webserver`。每次运行使用独立的网络、配置、SQLite 和 BPF 文件系统，入口脚本负责部署与清理。
+用 Containerlab 连接 LAN、Ostium 路由器和 WAN 节点，运行仓库构建的 `landscape-webserver`。每次运行使用独立的网络、配置、SQLite 和 BPF 文件系统，入口脚本负责部署与清理。
 
 ## 运行环境
 

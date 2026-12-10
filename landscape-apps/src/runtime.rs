@@ -80,7 +80,7 @@ pub fn unit_file(s: &RuntimeSpec, dir: &str) -> String {
         format!("{dir}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
     format!(
         "[Unit]\n\
-         Description=Landscape 应用：{kind}\n\
+         Description=Ostium 应用：{kind}\n\
          Documentation=https://github.com/{repo}\n\
          After=network-online.target\n\
          Wants=network-online.target\n\

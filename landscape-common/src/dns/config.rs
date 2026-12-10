@@ -63,7 +63,7 @@ impl Default for DnsUpstreamConfig {
         Self {
             id: Uuid::new_v4(),
             name: None,
-            remark: "Landscape Router Default DNS Upstream".to_string(),
+            remark: "Ostium Default DNS Upstream".to_string(),
             mode: DnsUpstreamMode::Plaintext,
             ips: vec![IpAddr::V4(Ipv4Addr::new(1, 0, 0, 1))],
             enable_ip_validation: None,

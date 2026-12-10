@@ -12,7 +12,7 @@ zone_type = "wan"
 name = "lan0"
 zone_type = "lan"
 
-# Let Landscape configure the directly connected LAN prefix for its TC routes.
+# Let Ostium configure the directly connected LAN prefix for its TC routes.
 [[dhcpv4_services]]
 iface_name = "lan0"
 enable = true

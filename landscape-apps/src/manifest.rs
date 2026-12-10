@@ -137,7 +137,7 @@ const SING_BOX: AppManifest = AppManifest {
     scope: ScopeParticipation { primary: true, standby: true, auto_takeover: true },
     health_checks: &["process", "mixed_port", "controller", "tun", "dns", "proxy_ready"],
     impact_ifaces: &[singbox::SB_TUN_IFACE],
-    migration: "无旧 Landscape 资源；profile 存在即视为已配置",
+    migration: "无旧 Ostium 资源；profile 存在即视为已配置",
     ui_badge: "sing-box",
     notes: "DNS 入口用两个 direct 入站（udp/tcp）监听回环 1054，改写到 127.0.0.1:53（§7.3）。",
 };
@@ -173,7 +173,7 @@ const TAILSCALE: AppManifest = AppManifest {
     },
     health_checks: &["process", "iface", "connection"],
     impact_ifaces: &["tailscale0"],
-    migration: "无 Landscape 旧资源",
+    migration: "无 Ostium 旧资源",
     ui_badge: "Tailscale",
     notes: "会建 tailscale0，但不进透明出口与主备；要当出口必须单独评审。",
 };

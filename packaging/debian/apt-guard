@@ -17,7 +17,7 @@ current_major="$(printf '%s' "$current" | sed -n 's/^\([0-9][0-9]*\).*/\1/p')"
 candidate_major="$(printf '%s' "$candidate" | sed -n 's/^\([0-9][0-9]*\).*/\1/p')"
 
 if [ -n "${candidate_major:-}" ] && [ -n "${current_major:-}" ] && [ "$candidate_major" -gt "$current_major" ]; then
-    msg="Landscape: a Debian major upgrade is queued (${current} -> ${candidate}). Export a migration bundle and verify it on a clone before upgrading. / 检测到 Debian 大版本升级，请先导出迁移包并在克隆机验证。"
+    msg="Ostium: a Debian major upgrade is queued (${current} -> ${candidate}). Export a migration bundle and verify it on a clone before upgrading. / 检测到 Debian 大版本升级，请先导出迁移包并在克隆机验证。"
     printf '%s\n' "$msg" >"$WARNING_FILE"
     printf '%s\n' "$msg" >&2
     if [ "${LANDSCAPE_BLOCK_DIST_UPGRADE:-0}" = "1" ]; then
@@ -29,7 +29,7 @@ fi
 if [ -r "$BASELINE_FILE" ]; then
     baseline="$(cat "$BASELINE_FILE" 2>/dev/null || true)"
     if [ -n "$baseline" ] && [ "$baseline" != "$current" ]; then
-        msg="Landscape: the running Debian release (${current}) differs from the installed baseline (${baseline}). Run landscape-upgrade-check before starting the service. / 当前 Debian 版本与安装基线不一致，启动前请先运行 landscape-upgrade-check。"
+        msg="Ostium: the running Debian release (${current}) differs from the installed baseline (${baseline}). Run landscape-upgrade-check before starting the service. / 当前 Debian 版本与安装基线不一致，启动前请先运行 landscape-upgrade-check。"
         printf '%s\n' "$msg" >"$WARNING_FILE"
         printf '%s\n' "$msg" >&2
     fi

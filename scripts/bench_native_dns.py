@@ -9,7 +9,7 @@ Examples:
 Builds an optimized bench binary once, then starts a fresh process for each run.
 Use CARGO_PROFILE_BENCH_LTO=off CARGO_PROFILE_BENCH_CODEGEN_UNITS=16 for a faster
 build; these overrides are recorded and MUST match between compared revisions.
-No public DNS, privileged network configuration, or complete Landscape service
+No public DNS, privileged network configuration, or complete Ostium service
 is used. CAP_NET_ADMIN may be required by the native socket provider.
 
 The pool defaults to one pinned CPU and one worker; --pool-cpus 0,6 enables two. Upstream threads inherit a separate

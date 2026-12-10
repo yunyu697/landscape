@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# landscape-uninstall —— 停止 Landscape 并回滚宿主网络接管。
+# landscape-uninstall —— 停止 Ostium 并回滚宿主网络接管。
 #
 # 用法:
 #   sudo ./scripts/uninstall.sh              # 停服务、删单元、回滚宿主网络，保留配置与数据库

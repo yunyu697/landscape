@@ -1,4 +1,4 @@
--- Landscape Phase 1 参考迁移脚本
+-- Ostium Phase 1 参考迁移脚本
 --
 -- 用途：给 m20261206_000000_app_wiring 做 SQL 级对照与测试。
 -- 状态：设计稿，不是已接入 sea-orm-migration 的迁移文件。

@@ -1,6 +1,6 @@
 # @landscape-router/types
 
-TypeScript API client and type definitions for [Landscape Router REST API](https://github.com/ThisSeanZhang/landscape), auto-generated from OpenAPI spec via [orval](https://orval.dev/).
+TypeScript API client and type definitions for [Ostium REST API](https://github.com/ThisSeanZhang/landscape), auto-generated from OpenAPI spec via [orval](https://orval.dev/).
 
 > **Generated code** — `openapi.json` and `src/api/` are auto-generated and gitignored. To regenerate locally, run `./gen_ts_bindings.sh` from the repository root.
 

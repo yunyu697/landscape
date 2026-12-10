@@ -95,7 +95,7 @@ export default {
     group_count: "{n} nodes",
     dns: "DNS",
     dns_on: "Kernel DNS is on",
-    dns_off: "Kernel DNS is off (Landscape handles it)",
+    dns_off: "Kernel DNS is off (Ostium handles it)",
     probe_placeholder: "Enter a domain to see which rule it hits",
     probe: "Check",
     probe_rule: "Matched rule",
@@ -138,7 +138,7 @@ export default {
   src_static_nat: "Static NAT",
   src_dst_ip_rule: "Destination IP rule",
   summary_proxy:
-    "Takes over traffic that needs a proxy. Landscape delivers the traffic; you just pick an exit.",
+    "Takes over traffic that needs a proxy. Ostium delivers the traffic; you just pick an exit.",
   summary_mesh:
     "Joins your devices into a private network without a public IP or port forwarding.",
   singbox_desc:
@@ -253,7 +253,7 @@ export default {
     proxy_only_note:
       "Listens on loopback only. Phones and TVs on the same LAN do not go through it by default — turn on the TUN device below and set it as the scope egress.",
     proxy_only_note_singbox:
-      "Listens on loopback only; Landscape flow rules feed it traffic. sing-box does not read Clash subscriptions — use node links or an imported JSON config.",
+      "Listens on loopback only; Ostium flow rules feed it traffic. sing-box does not read Clash subscriptions — use node links or an imported JSON config.",
     tun_label: "Create a TUN device for the LAN",
     tun_note:
       "Creates the app TUN (named `<app>-tun`: mihomo-tun for mihomo, singbox-tun for sing-box) without taking over host routes, so remote management stays reachable. Once the app starts, the device is registered as an egress link — pick it as the scope egress to send LAN traffic through the proxy.",
@@ -346,8 +346,7 @@ export default {
     exit_node: "Exit node",
     exit_node_placeholder: "Leave empty to disable",
     accept_dns: "Let Tailscale manage DNS",
-    accept_dns_note:
-      "It competes with Landscape DNS for port 53. Off by default.",
+    accept_dns_note: "It competes with Ostium DNS for port 53. Off by default.",
     ssh_login: "Allow SSH login over Tailscale",
     compiled: "Compiled result",
     result_rules: "{n} rules",

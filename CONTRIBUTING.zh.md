@@ -1,6 +1,6 @@
-# Landscape 贡献指南
+# Ostium 贡献指南
 
-感谢你对 Landscape 的关注。Landscape 是一个基于 eBPF 的 Linux 路由平台 — 欢迎 Rust、C/eBPF、TypeScript/Vue 以及文档等各方面的贡献。
+感谢你对 Ostium 的关注。Ostium 是一个基于 eBPF 的 Linux 路由平台 — 欢迎 Rust、C/eBPF、TypeScript/Vue 以及文档等各方面的贡献。
 
 [English](./CONTRIBUTING.md)
 

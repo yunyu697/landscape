@@ -1,6 +1,6 @@
 //! 应用配置模型。
 //!
-//! 设计前提：Landscape 自身承担数据面（eBPF + TC + TPROXY + DNS），
+//! 设计前提：Ostium 自身承担数据面（eBPF + TC + TPROXY + DNS），
 //! 因此这里的模型完全不表达「TUN / 劫持 53 / 改默认网关 / 放通防火墙」这类
 //! 系统级改造，用户也不应该有机会改到这些。模型只表达「出口从哪来」和
 //! 「哪些流量走哪个出口」。
@@ -238,7 +238,7 @@ pub struct MihomoProfile {
     pub controller_secret: String,
     /// 开一张 TUN 网卡给局域网用。默认关闭：mixed-port 只监听回环，同一网段的
     /// 设备默认根本走不到它，这不是「配置漏了」而是范围如此。
-    /// 打开后由 Landscape 的流量规则把局域网流量接到这张网卡；这里刻意不写
+    /// 打开后由 Ostium 的流量规则把局域网流量接到这张网卡；这里刻意不写
     /// `auto-route`，避免 mihomo 自己接管整机路由、把远程管理连接一起劫走。
     #[serde(default)]
     pub tun_enabled: bool,

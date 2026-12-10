@@ -10,7 +10,7 @@ export default {
   backend: "后端",
   frontend: "前端",
   check_browser_cache: "请检查前端静态文件或清理浏览器缓存",
-  landscape_router: "Landscape Router",
+  landscape_router: "Ostium",
   cores: "核心",
   total_cpu_usage: "总使用率",
   cpu_temp: "CPU 温度",
