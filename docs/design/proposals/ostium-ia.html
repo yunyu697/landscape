@@ -6,7 +6,8 @@
 <style>
 /* 数值来源：design-system tokens.json（size 11–24 / radius 4·6·8·10·14·999 / space 2–48 /
    elevation 1–3 / duration 80·120·160·200 / easing cubic-bezier(.2,0,0,1)）。
-   三套皮肤只是同一套数值的不同组合，切换不改布局、不改交互。 */
+   四套皮肤（三套设计语言 + 产品暗色模式）只是同一套数值与同一套品牌色的不同组合，
+   切换不改布局、不改交互、不改品牌气质。 */
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
 body{
@@ -14,57 +15,84 @@ body{
   font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;
   background:var(--canvas);color:var(--text);
 }
+/* 配色源头：docs/brand/colors.css（Brand Assets v1.1 的 Abyss），数值与 src/theme/hig.ts 的
+   HIG_PALETTES 逐项一致；改这里必须同步 design/PALETTE.md 与对比度门禁 palette-contrast.py。
+   强调色不跨模式复用同一个值：亮色 #0a766c 压白字 5.50:1，暗色 #22d3c5 配 on-primary #07131f 9.98:1。
+   四套皮肤只差圆角/密度/毛玻璃，颜色同源，切皮肤不改品牌气质。 */
 :root[data-skin="d"]{
-  --canvas:linear-gradient(180deg,#f7f8fc,#f2f4fa); --surface:#fff; --rail:#fff; --top:#fff;
-  --line:rgba(16,24,40,.07); --line2:rgba(16,24,40,.14); --edge:rgba(16,24,40,.17);
-  --down:rgba(16,24,40,.42);
-  --text:#0f172a; --text2:#5b6472; --text3:#8b93a1;
-  --primary:#2f5cff; --primary-soft:rgba(47,92,255,.10); --primary-line:rgba(47,92,255,.30);
-  --mint:#12b76a; --mint-soft:rgba(18,183,106,.12); --mint-line:rgba(18,183,106,.28);
-  --amber:#f79009; --amber-soft:rgba(247,144,9,.13); --amber-line:rgba(247,144,9,.30);
-  --coral:#f04438; --coral-soft:rgba(240,68,56,.11); --coral-line:rgba(240,68,56,.28);
+  --canvas:linear-gradient(180deg,#eef4f6,#e6eff2); --surface:#fff; --rail:#fff; --top:#fff;
+  --line:rgba(11,27,43,.10); --line2:rgba(11,27,43,.16); --edge:rgba(11,27,43,.22);
+  --down:rgba(11,27,43,.42);
+  --text:rgba(11,27,43,.88); --text2:rgba(11,27,43,.62); --text3:rgba(11,27,43,.40);
+  --primary:#0a766c; --primary-soft:rgba(10,118,108,.10); --primary-line:rgba(10,118,108,.28);
+  --on-primary:#fff;
+  --mint:#1a7b43; --mint-soft:rgba(26,123,67,.12); --mint-line:rgba(26,123,67,.28);
+  --amber:#a16000; --amber-soft:rgba(161,96,0,.12); --amber-line:rgba(161,96,0,.30);
+  --coral:#c02b2b; --coral-soft:rgba(192,43,43,.11); --coral-line:rgba(192,43,43,.28);
   --prim:var(--primary); --prim-soft:var(--primary-soft); --prim-line:var(--primary-line);
-  --gray:#b7bec9; --gray-soft:rgba(16,24,40,.07);
-  --hover:rgba(16,24,40,.045); --rowhover:#f8fafc; --field:#f8fafc;
-  --sh:0 1px 3px rgba(16,24,40,.05),0 10px 28px rgba(16,24,40,.06);
-  --sh-h:0 2px 6px rgba(16,24,40,.06),0 16px 36px rgba(16,24,40,.09);
+  --gray:#b3c2cb; --gray-soft:rgba(11,27,43,.07);
+  --hover:rgba(11,27,43,.05); --rowhover:#f5f9fb; --field:#f3f7f9;
+  --sh:0 1px 3px rgba(7,19,31,.06),0 10px 28px rgba(7,19,31,.07);
+  --sh-h:0 2px 6px rgba(7,19,31,.08),0 16px 36px rgba(7,19,31,.10);
   --r-card:14px; --r-ctl:10px; --r-tag:999px; --r-node:10px;
   --pad:20px; --gap:16px; --blur:none; --headbar:0; --railw:248px; --rowh:32px; --childh:28px;
 }
 :root[data-skin="b"]{
-  --canvas:#fafbfc; --surface:#fff; --rail:#fff; --top:#fff;
-  --line:rgba(16,18,24,.08); --line2:rgba(16,18,24,.16); --edge:rgba(16,18,24,.19);
-  --down:rgba(16,18,24,.44);
-  --text:#14171d; --text2:#555c68; --text3:#8a8f9a;
-  --primary:#2f5cff; --primary-soft:rgba(47,92,255,.08); --primary-line:rgba(47,92,255,.26);
-  --mint:#0d8a55; --mint-soft:rgba(13,138,85,.08); --mint-line:rgba(13,138,85,.22);
-  --amber:#a96200; --amber-soft:rgba(169,98,0,.09); --amber-line:rgba(169,98,0,.22);
-  --coral:#c62b2b; --coral-soft:rgba(198,43,43,.08); --coral-line:rgba(198,43,43,.22);
+  --canvas:#f7f9fa; --surface:#fff; --rail:#fff; --top:#fff;
+  --line:rgba(11,27,43,.12); --line2:rgba(11,27,43,.18); --edge:rgba(11,27,43,.24);
+  --down:rgba(11,27,43,.44);
+  --text:rgba(11,27,43,.90); --text2:rgba(11,27,43,.64); --text3:rgba(11,27,43,.42);
+  --primary:#0a766c; --primary-soft:rgba(10,118,108,.08); --primary-line:rgba(10,118,108,.26);
+  --on-primary:#fff;
+  --mint:#1a7b43; --mint-soft:rgba(26,123,67,.08); --mint-line:rgba(26,123,67,.22);
+  --amber:#a16000; --amber-soft:rgba(161,96,0,.09); --amber-line:rgba(161,96,0,.22);
+  --coral:#c02b2b; --coral-soft:rgba(192,43,43,.08); --coral-line:rgba(192,43,43,.22);
   --prim:var(--primary); --prim-soft:var(--primary-soft); --prim-line:var(--primary-line);
-  --gray:#b6bcc6; --gray-soft:rgba(16,18,24,.07);
-  --hover:rgba(16,18,24,.04); --rowhover:#f8f9fb; --field:#f6f8fb;
-  --sh:0 1px 2px rgba(16,18,24,.04),0 2px 8px rgba(16,18,24,.05);
-  --sh-h:0 1px 2px rgba(16,18,24,.05),0 8px 24px rgba(16,18,24,.09);
+  --gray:#b3c2cb; --gray-soft:rgba(11,27,43,.07);
+  --hover:rgba(11,27,43,.04); --rowhover:#f5f9fb; --field:#f3f7f9;
+  --sh:0 1px 2px rgba(7,19,31,.05),0 2px 8px rgba(7,19,31,.06);
+  --sh-h:0 1px 2px rgba(7,19,31,.06),0 8px 24px rgba(7,19,31,.10);
   --r-card:10px; --r-ctl:8px; --r-tag:4px; --r-node:8px;
   --pad:16px; --gap:12px; --blur:none; --headbar:1; --railw:240px; --rowh:32px; --childh:28px;
 }
 :root[data-skin="a"]{
-  --canvas:radial-gradient(900px 520px at 78% -6%,#dbe7fb 0%,rgba(219,231,251,0) 60%),linear-gradient(180deg,#eef2fa,#e7ecf6);
-  --surface:rgba(255,255,255,.68); --rail:rgba(252,253,255,.62); --top:rgba(255,255,255,.55);
-  --line:rgba(16,22,40,.08); --line2:rgba(16,22,40,.14); --edge:rgba(16,22,40,.24);
-  --down:rgba(16,22,40,.46);
-  --text:#10141d; --text2:#525d72; --text3:#8a95a9;
-  --primary:#0a6cf0; --primary-soft:rgba(10,108,240,.10); --primary-line:rgba(10,108,240,.32);
-  --mint:#1c8a4d; --mint-soft:rgba(28,138,77,.10); --mint-line:rgba(28,138,77,.26);
-  --amber:#a8630a; --amber-soft:rgba(168,99,10,.10); --amber-line:rgba(168,99,10,.26);
-  --coral:#c62b2b; --coral-soft:rgba(198,43,43,.09); --coral-line:rgba(198,43,43,.24);
+  --canvas:radial-gradient(900px 520px at 78% -6%,rgba(34,211,197,.20) 0%,rgba(34,211,197,0) 60%),linear-gradient(180deg,#eef4f6,#e4eef1);
+  --surface:rgba(255,255,255,.74); --rail:rgba(250,254,254,.66); --top:rgba(255,255,255,.60);
+  --line:rgba(11,27,43,.10); --line2:rgba(11,27,43,.17); --edge:rgba(11,27,43,.26);
+  --down:rgba(11,27,43,.46);
+  --text:rgba(11,27,43,.90); --text2:rgba(11,27,43,.62); --text3:rgba(11,27,43,.40);
+  --primary:#0a766c; --primary-soft:rgba(10,118,108,.12); --primary-line:rgba(10,118,108,.32);
+  --on-primary:#fff;
+  --mint:#1a7b43; --mint-soft:rgba(26,123,67,.10); --mint-line:rgba(26,123,67,.26);
+  --amber:#a16000; --amber-soft:rgba(161,96,0,.10); --amber-line:rgba(161,96,0,.26);
+  --coral:#c02b2b; --coral-soft:rgba(192,43,43,.09); --coral-line:rgba(192,43,43,.24);
   --prim:var(--primary); --prim-soft:var(--primary-soft); --prim-line:var(--primary-line);
-  --gray:#b9c2d2; --gray-soft:rgba(16,22,40,.07);
-  --hover:rgba(10,60,140,.055); --rowhover:rgba(255,255,255,.5); --field:rgba(245,248,255,.72);
-  --sh:0 1px 2px rgba(16,30,60,.04),0 8px 24px rgba(16,30,60,.07),inset 0 1px 0 rgba(255,255,255,.7);
-  --sh-h:0 2px 4px rgba(16,30,60,.05),0 16px 40px rgba(16,30,60,.10),inset 0 1px 0 rgba(255,255,255,.8);
+  --gray:#b3c2cb; --gray-soft:rgba(11,27,43,.07);
+  --hover:rgba(10,118,108,.07); --rowhover:rgba(255,255,255,.55); --field:rgba(244,250,250,.76);
+  --sh:0 1px 2px rgba(7,25,38,.05),0 8px 24px rgba(7,25,38,.08),inset 0 1px 0 rgba(255,255,255,.7);
+  --sh-h:0 2px 4px rgba(7,25,38,.06),0 16px 40px rgba(7,25,38,.11),inset 0 1px 0 rgba(255,255,255,.8);
   --r-card:14px; --r-ctl:10px; --r-tag:999px; --r-node:10px;
   --pad:24px; --gap:16px; --blur:blur(22px) saturate(1.35); --headbar:0; --railw:248px; --rowh:32px; --childh:28px;
+}
+/* 暗色是产品里真实存在的第二模式（hig.ts 的 dark），不是第四种设计语言：
+   结构与"Dashstack"完全一致，只换颜色，并让主按钮前景翻成深墨蓝（on-primary）。 */
+:root[data-skin="n"]{
+  --canvas:#07131f; --surface:#0e2130; --rail:rgba(16,34,49,.86); --top:#0b1b2b;
+  --line:rgba(231,242,245,.12); --line2:rgba(231,242,245,.20); --edge:rgba(231,242,245,.26);
+  --down:rgba(231,242,245,.40);
+  --text:rgba(231,242,245,.92); --text2:rgba(231,242,245,.62); --text3:rgba(231,242,245,.40);
+  --primary:#22d3c5; --primary-soft:rgba(34,211,197,.16); --primary-line:rgba(34,211,197,.34);
+  --on-primary:#07131f;
+  --mint:#3ddc84; --mint-soft:rgba(61,220,132,.16); --mint-line:rgba(61,220,132,.30);
+  --amber:#ffb340; --amber-soft:rgba(255,179,64,.16); --amber-line:rgba(255,179,64,.32);
+  --coral:#ff6961; --coral-soft:rgba(255,105,97,.16); --coral-line:rgba(255,105,97,.32);
+  --prim:var(--primary); --prim-soft:var(--primary-soft); --prim-line:var(--primary-line);
+  --gray:rgba(231,242,245,.34); --gray-soft:rgba(231,242,245,.08);
+  --hover:rgba(231,242,245,.07); --rowhover:rgba(231,242,245,.05); --field:#132a3a;
+  --sh:0 1px 3px rgba(0,0,0,.30),0 10px 28px rgba(0,0,0,.34);
+  --sh-h:0 2px 6px rgba(0,0,0,.36),0 16px 36px rgba(0,0,0,.42);
+  --r-card:14px; --r-ctl:10px; --r-tag:999px; --r-node:10px;
+  --pad:20px; --gap:16px; --blur:none; --headbar:0; --railw:248px; --rowh:32px; --childh:28px;
 }
 
 .app{display:flex;height:100vh;overflow:hidden}
@@ -105,7 +133,7 @@ body{
 .ifseg button{height:26px;padding:0 12px;border:0;background:transparent;border-radius:calc(var(--r-ctl) - 3px);
   font:inherit;font-size:12px;color:var(--text2);cursor:pointer;transition:background var(--t2) var(--ease),color var(--t2) var(--ease)}
 .ifseg button:hover{color:var(--text)}
-.ifseg button.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(16,24,40,.08)}
+.ifseg button.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(7,19,31,.08)}
 .ifcanvas{position:relative}
 .iftools{position:absolute;left:14px;top:14px;z-index:4;display:flex;gap:4px;padding:5px;background:var(--surface);
   border:1px solid var(--line);border-radius:var(--r-ctl);box-shadow:var(--sh)}
@@ -166,7 +194,7 @@ body{
 .ifsrv{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .ifsrv .s{border:1px solid var(--line);border-radius:var(--r-ctl);padding:10px 12px;background:var(--surface);
   display:flex;flex-direction:column;gap:6px;cursor:pointer;transition:border-color var(--t2) var(--ease),box-shadow var(--t2) var(--ease)}
-.ifsrv .s:hover{border-color:var(--primary-line);box-shadow:0 4px 14px rgba(16,24,40,.07)}
+.ifsrv .s:hover{border-color:var(--primary-line);box-shadow:0 4px 14px rgba(7,19,31,.07)}
 .ifsrv .s .h{display:flex;align-items:center;gap:7px}
 .ifsrv .s .ab{font-size:9.5px;font-weight:700;padding:3px 5px;border-radius:3px;background:var(--primary-soft);color:var(--primary)}
 .ifsrv .s .l{font-size:12.5px;font-weight:600;color:var(--text)}
@@ -248,8 +276,8 @@ body{
   transition:all var(--t2) var(--ease)}
 .btn svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.7}
 .btn:hover{border-color:var(--primary-line);color:var(--primary);box-shadow:var(--sh)}
-.btn.pri{background:var(--primary);border-color:var(--primary);color:#fff}
-.btn.pri:hover{filter:brightness(1.05);color:#fff}
+.btn.pri{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.btn.pri:hover{filter:brightness(1.05);color:var(--on-primary)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--gap);margin-bottom:var(--gap)}
 .stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--sh);
@@ -286,7 +314,7 @@ body{
 .dot.mint{background:var(--mint);box-shadow:0 0 0 3px var(--mint-soft)}
 .dot.amber{background:var(--amber);box-shadow:0 0 0 3px var(--amber-soft)}
 .dot.coral{background:var(--coral);box-shadow:0 0 0 3px var(--coral-soft)}
-.dot.gray{background:#b7bec9}
+.dot.gray{background:var(--gray)}
 /* 表格 */
 .tbl{width:100%;border-collapse:collapse;margin-top:10px}
 .tbl th{text-align:left;font-size:11px;font-weight:600;color:var(--text3);letter-spacing:.3px;
@@ -323,11 +351,11 @@ body{
 .tnode .bx svg{position:static;width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .tnode .v{margin-top:5px;font-size:14px;font-weight:600;line-height:1.35}
 .tnode .s{margin-top:2px;font-size:12px;color:var(--text2);line-height:1.4}
-.tnode.hi{border-color:var(--primary-line);background:linear-gradient(180deg,rgba(47,92,255,.045),transparent)}
+.tnode.hi{border-color:var(--primary-line);background:linear-gradient(180deg,var(--primary-soft),transparent)}
 .tnode.hi .v{color:var(--primary)}
 .poolchips{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px dashed var(--line)}
 .fdot{position:absolute;left:0;top:0;width:6px;height:6px;margin:0;offset-anchor:center;border-radius:50%;
-  background:var(--primary);box-shadow:0 0 0 3px rgba(47,92,255,.12);offset-rotate:0deg;
+  background:var(--primary);box-shadow:0 0 0 3px var(--primary-soft);offset-rotate:0deg;
   animation:travel 3.2s linear infinite;pointer-events:none}
 @keyframes travel{from{offset-distance:0%}to{offset-distance:100%}}
 @media (prefers-reduced-motion:reduce){.fdot{animation:none;display:none}}
@@ -500,7 +528,7 @@ body{
 .ringrow{display:flex;align-items:center;gap:24px;margin-top:12px}
 .ring .seg legend{display:none}
 /* ---------- 竖屏 / 窄屏：左栏收成抽屉，栅格逐级降列 ---------- */
-.scrim{position:fixed;inset:0;z-index:29;background:rgba(16,24,40,.34);display:none}
+.scrim{position:fixed;inset:0;z-index:29;background:rgba(7,19,31,.40);display:none}
 .ifnrw{display:none;margin:0 0 10px;padding:7px 10px;border:1px dashed var(--line);border-radius:var(--r-ctl);
   color:var(--text3);font-size:11px;line-height:1.5}
 .ifWrap{overflow-x:auto;overflow-y:hidden}
@@ -511,7 +539,7 @@ body{
   .app{position:relative}
   .rail{position:fixed;left:0;top:0;bottom:0;z-index:30;width:min(272px,82vw);
     transform:translateX(-102%);transition:transform var(--t3) var(--ease);
-    box-shadow:0 0 0 1px var(--line),0 20px 50px rgba(16,24,40,.28)}
+    box-shadow:0 0 0 1px var(--line),0 20px 50px rgba(7,19,31,.28)}
   .app[data-navopen="1"] .rail{transform:none}
   .app[data-navopen="1"] .scrim{display:block}
   #navbtn{display:inline-grid}
@@ -588,6 +616,7 @@ body{
         <button data-skin="d">Dashstack</button>
         <button data-skin="b">锐利</button>
         <button data-skin="a">通透</button>
+        <button data-skin="n">暗色</button>
       </div>
       <span style="width:6px"></span>
       <button class="ib" data-sm-hide title="主题"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/></svg></button>

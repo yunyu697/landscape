@@ -60,3 +60,10 @@
 尺寸、圆角、字号、控件档位仍按 `design/design-contract.json` 的 HIG 值；本配色只替换**颜色层**。
 HIG 系统蓝 `#007AFF / #0A84FF` 与 Apple 中性灰（`#ECECEC`、`#1C1C1E` 等）不再使用，
 差异已按 DPP §8 登记为 **D-HIG-08**，批准人：用户（2026-12-10）。
+
+## 原型同步
+
+`docs/design/proposals/ostium-ia.html` 的皮肤切换器共四档：`Dashstack` / `锐利` / `通透` / `暗色`。
+前三档只差圆角、密度与毛玻璃，**颜色同源**（强调色一律 `#0A766C`）；`暗色` 与产品 dark 模式一一对应
+（`#22D3C5` + `onPrimary #07131F`）。原型里的 `--primary / --mint / --amber / --coral` 与本文件角色表逐项对齐，
+旧的 HIG 系统蓝 `#2F5CFF` 与 Tailwind 语义色已全部清掉；改本文件时必须同步原型与 `hig.ts`。
