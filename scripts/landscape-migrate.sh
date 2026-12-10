@@ -176,8 +176,13 @@ import_bundle() {
     local stamp; stamp="$(date +%Y%m%d-%H%M%S)"
     local backup="/root/landscape-pre-migrate-$stamp.tar.gz"
     if [ -f "$HOME_DIR/landscape_db.sqlite" ]; then
-        tar -C "$HOME_DIR" -czf "$backup" landscape_db.sqlite landscape_init.lock \
-            $( [ -f "$HOME_DIR/landscape_init.toml" ] && printf 'landscape_init.toml' ) 2>/dev/null || true
+        if [ -f "$HOME_DIR/landscape_init.toml" ]; then
+            tar -C "$HOME_DIR" -czf "$backup" landscape_db.sqlite landscape_init.lock \
+                landscape_init.toml 2>/dev/null || true
+        else
+            tar -C "$HOME_DIR" -czf "$backup" landscape_db.sqlite landscape_init.lock \
+                2>/dev/null || true
+        fi
         log "backup: $backup"
     fi
 

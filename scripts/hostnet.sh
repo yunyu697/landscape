@@ -85,7 +85,8 @@ maybe_detach() {
     fi
     [ "$hit" = "1" ] || return 0
 
-    local unit="landscape-hostnet-${cmd}-$(date +%s)"
+    local unit
+    unit="landscape-hostnet-${cmd}-$(date +%s)"
     log "目标网卡包含 ssh 承载网卡($carrier)，改由 systemd 单元 ${unit} 后台执行"
     systemd-run --unit="$unit" --collect --no-block \
         --property=Type=oneshot \

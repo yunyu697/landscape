@@ -25,7 +25,6 @@ STATIC_DIR=""
 IFACES=""
 ADMIN_USER=""
 ADMIN_PASS=""
-PURGE=0
 
 log()  { printf '[install] %s\n' "$*"; }
 warn() { printf '[install][warn] %s\n' "$*" >&2; }
@@ -43,7 +42,7 @@ while [ $# -gt 0 ]; do
         --admin-user=*) ADMIN_USER="${1#*=}"; shift ;;
         --admin-pass) ADMIN_PASS="${2:-}"; shift 2 ;;
         --admin-pass=*) ADMIN_PASS="${1#*=}"; shift ;;
-        --purge)      PURGE=1; shift ;;
+        --purge)      die "--purge 属于卸载：请用 ./scripts/uninstall.sh --purge" ;;
         -h|--help)    sed -n '2,25p' "$0"; exit 0 ;;
         *) die "未知参数: $1" ;;
     esac
@@ -83,8 +82,12 @@ if [ -f /var/lib/landscape-hostnet/state ]; then
     log "检测到已有接管状态，跳过 takeover"
 else
     log "开始接管宿主网络…"
-    # shellcheck disable=SC2086
-    IFACES="$IFACES" bash "$SCRIPT_DIR/hostnet.sh" takeover ${IFACES:+--ifaces "$IFACES"}
+    export IFACES
+    if [ -n "$IFACES" ]; then
+        bash "$SCRIPT_DIR/hostnet.sh" takeover --ifaces "$IFACES"
+    else
+        bash "$SCRIPT_DIR/hostnet.sh" takeover
+    fi
 fi
 
 # 4. systemd 单元（接管结果持久化在 /etc 与 /var/lib 中，重启后依然生效，无需额外守护单元）

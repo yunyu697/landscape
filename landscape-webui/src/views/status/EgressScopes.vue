@@ -234,7 +234,19 @@ function healthOf(w: AppWiring): HealthState {
   return "down";
 }
 
+// 「没在用」和「用了但坏了」是两件事：一条接线如果既不是任何作用域的当前出口、
+// 也不是备用，它本来就不承担流量；此时按健康判据算出来的 partial 只是探测事实，
+// 摆成「部分异常」等于天天报故障（sing-box 演练占位就是这样，DT-530 同族）。
+// 这类接线单独说成「未启用」，逐项健康事实照旧列在下面，不隐藏任何一种状态。
+function wiringInService(w: AppWiring): boolean {
+  const id = w.wiring_id;
+  return scopes.value.some(
+    (s) => s.active_egress === id || s.standby_egress === id,
+  );
+}
+
 function healthTone(w: AppWiring): TagType {
+  if (!wiringInService(w)) return "default";
   const state = healthOf(w);
   if (state === "ok") return "success";
   if (state === "partial") return "warning";
@@ -243,6 +255,7 @@ function healthTone(w: AppWiring): TagType {
 }
 
 function healthLabel(w: AppWiring): string {
+  if (!wiringInService(w)) return t("wiring.health_idle");
   return t(`wiring.health_${healthOf(w)}`);
 }
 
@@ -797,6 +810,13 @@ const updatedText = computed(() =>
                       {{ fact.label }}
                     </n-tag>
                   </div>
+
+                  <div
+                    v-if="!wiringInService(wiring)"
+                    class="section-hint wiring-idle-note"
+                  >
+                    {{ t("wiring.idle_note") }}
+                  </div>
                 </div>
               </template>
             </n-card>
@@ -1227,6 +1247,13 @@ const updatedText = computed(() =>
   margin-top: 16px;
   padding-top: 16px;
   border-top: 1px solid var(--n-border-color);
+}
+
+/* 「未启用」的说明跟标注同宽左对齐，别继承 .section-hint 的右对齐（右对齐会把
+   两行短句推到卡片右缘，读起来像脚注而不是对这一行的说明）。 */
+.wiring-idle-note {
+  text-align: left;
+  margin-top: 6px;
 }
 
 .scope-head,

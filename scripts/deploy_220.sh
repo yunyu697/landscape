@@ -102,7 +102,7 @@ if [[ "${SKIP_CI}" -eq 1 ]]; then
     CI_LINE="ci=skipped"
 elif [[ ! -f "${STAMP}" ]]; then
     echo "[ci] 拒绝部署：没有门禁章 ${STAMP}" >&2
-    echo "     先跑 bash scripts/ci_local.sh --strict（11 项全绿才盖章）；确实要跳过请加 --skip-ci" >&2
+    echo "     先跑 bash scripts/ci_local.sh --strict（全量全绿才盖章）；确实要跳过请加 --skip-ci" >&2
     exit 1
 else
     STAMP_RESULT="$(sed -n 's/^result=//p' "${STAMP}")"
@@ -112,8 +112,11 @@ else
     if [[ "${STAMP_RESULT}" != "pass" ]]; then
         echo "[ci] 拒绝部署：章上结果不是 pass（${STAMP_RESULT:-空}）" >&2; exit 1
     fi
-    if [[ "${STAMP_GATES}" != "11" ]]; then
-        echo "[ci] 拒绝部署：章上只跑了 ${STAMP_GATES:-?} 项门禁，不是全量 11 项" >&2; exit 1
+    # 项数以 ci_local.sh 盖章时写的为准（那边加了门禁这里不用改）；这里只挡
+    # 「明显少跑」的章（历史负例 gates=5）。真正「全量」判据是 ci_local 的盖章条件：
+    # 有 SKIP 或未跑项它根本不写章。
+    if ! [[ "${STAMP_GATES:-}" =~ ^[0-9]+$ ]] || [[ "${STAMP_GATES}" -lt 11 ]]; then
+        echo "[ci] 拒绝部署：章上只跑了 ${STAMP_GATES:-?} 项门禁，不是全量" >&2; exit 1
     fi
     if [[ "${STAMP_SHA}" != "${GIT_SHA}"* ]]; then
         # 章可以是较早提交：只要之后只动过文档/纯文本（与 CI 的 paths-ignore 同口径），代码面就没变。
@@ -466,7 +469,7 @@ fi
 # 备份是文件不是目录。收尾把留下来的清单打出来，并在「一份异版都没有」时明说——
 # 那种情况下换版失败只能重建，不能假装有回滚点（DT-611 的教训）。
 rotate_backups() {
-    local out kept alt_count
+    local out alt_count
     out="$(remote "set -u; same=0; alt=0; for f in \$(ls -1t ${HOME_DIR}/bak-deploy-* 2>/dev/null); do \
             s=\$(sha256sum \"\$f\" | cut -d' ' -f1); \
             if [ \"\$s\" = \"${BIN_SHA}\" ]; then same=\$((same+1)); \
@@ -505,7 +508,7 @@ STATIC_BAD=0
 
 SCTMP="$(mktemp -t selfcheckXXXX.sh)"
 static_audit_body > "${SCTMP}"
-SC_OUT="$(rscript "${SCTMP}" check 2>/dev/null)"; SC_RC=$?
+SC_OUT="$(rscript "${SCTMP}" check 2>/dev/null)"
 rm -f "${SCTMP}"
 classify_static_output "${SC_OUT}" || true
 

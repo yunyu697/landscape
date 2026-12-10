@@ -141,7 +141,7 @@ fi
 TARGET_ARCH="${TARGETS[$TARGET]}"
 DOCKER_ARCH="${DOCKER_ARCHS[$TARGET]}"
 
-export TARGET TARGET_ARCH DOCKER_ARCH BUILD_PROFILE
+export TARGET TARGET_ARCH DOCKER_ARCH BUILD_PROFILE IMAGE_NAME
 
 # 把提交号注入二进制（`/api/version` 的 `git` 字段读的就是它）。没有这一步，
 # 产物自报 `git=unknown`，部署校验就只剩 sha256 一条腿，也没法证明"上机的是哪个提交"。

@@ -54,7 +54,7 @@ if [[ -z "$TARGET" ]]; then
 fi
 
 case "$TARGET" in
-    riscv64gc-unknown-linux-gnu) ARCH=riscv64; DEB_MIRROR_URL="$UBUNTU_PORTS_MIRROR"; DEB_SUITE=noble; DEB_ARCH=riscv64 ;;
+    riscv64gc-unknown-linux-gnu) DEB_MIRROR_URL="$UBUNTU_PORTS_MIRROR"; DEB_SUITE=noble; DEB_ARCH=riscv64 ;;
     *) echo "Unsupported target: $TARGET (supported: riscv64gc-unknown-linux-gnu)" >&2; exit 1 ;;
 esac
 

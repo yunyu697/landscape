@@ -62,6 +62,9 @@ export default {
   health_partial: "Degraded",
   health_down: "Down",
   health_unknown: "Not checked",
+  health_idle: "Not in use",
+  idle_note:
+    "Not in use: it is neither the active nor the standby egress of any scope, so failed probes do not affect live traffic.",
   process: "Process",
   tun: "TUN",
   mixed: "Proxy port",

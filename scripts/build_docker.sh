@@ -83,4 +83,4 @@ else
 fi
 
 echo "Done."
-cd "$SCRIPT_DIR"
+cd "$SCRIPT_DIR" || exit 1

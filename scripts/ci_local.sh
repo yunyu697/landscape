@@ -28,7 +28,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "${ROOT}"
+cd "${ROOT}" || exit 1
 
 # 盖章用：搬去无空格副本前先记住原仓库路径与提交号（副本里没有 .git，事后算不出来）。
 ORIG_ROOT="${CI_LOCAL_ORIG_ROOT:-${ROOT}}"
@@ -67,17 +67,19 @@ fi
 
 # 改动面 → 门禁的映射只写在这里；pre-push 钩子不再自带一份规则（两处规则会各自跑偏）。
 gates_for_range() {
-    local range="$1" f out="" want_rust=0 want_c=0 want_fe=0
+    local range="$1" f out="" want_rust=0 want_c=0 want_fe=0 want_scripts=0
     while IFS= read -r f; do
         case "${f}" in
             landscape-ebpf/src/bpf/*) [[ "${f}" == *vmlinux.h ]] && continue; want_c=1 ;;
-            *.rs|Cargo.toml|Cargo.lock|rust-toolchain*|*/build.rs) want_rust=1 ;;
+            *.rs|Cargo.toml|Cargo.lock|rust-toolchain*) want_rust=1 ;;
             landscape-webui/*) want_fe=1 ;;
+            scripts/*.sh) want_scripts=1 ;;
         esac
     done < <(git diff --name-only "${range}" 2>/dev/null)
     if [[ "${want_rust}" -eq 1 ]]; then out="check,clippy,fmt,test-core,test-apps,test-webserver"; fi
     if [[ "${want_c}" -eq 1 ]]; then out="${out:+${out},}cformat"; fi
-    if [[ "${want_fe}" -eq 1 ]]; then out="${out:+${out},}frontend"; fi
+    if [[ "${want_fe}" -eq 1 ]]; then out="${out:+${out},}frontend,frontend-types,frontend-tests"; fi
+    if [[ "${want_scripts}" -eq 1 ]]; then out="${out:+${out},}scripts"; fi
     printf '%s' "${out}"
 }
 
@@ -113,7 +115,7 @@ if [[ "${ROOT}" == *" "* && "${NOSYNC}" -eq 0 ]]; then
     RELOC=(--no-sync)
     [[ -n "${ONLY}" ]] && RELOC+=(--only "${ONLY}")
     [[ "${STRICT}" -eq 1 ]] && RELOC+=(--strict)
-    cd "${TREE}"
+    cd "${TREE}" || exit 1
     exec bash "${TREE}/scripts/ci_local.sh" "${RELOC[@]}"
 fi
 
@@ -222,6 +224,17 @@ frontend() {
     pnpm install --frozen-lockfile && \
     pnpm --filter landscape-webui run format:check
 }
+# ---------- frontend-types / frontend-tests ----------
+# 格式检查只保「排版一致」：类型错、单测红照样能推 main。这两项 2026-12-10 之前
+# 只在隔离副本里手工跑，等于没有门禁。install 在每个 gate 里再跑一次是 warm 的
+# 锁文件校验（几百毫秒），换来 `--only frontend-types` 单独跑也能自洽。
+fe_install() { pnpm install --frozen-lockfile >/dev/null; }
+frontend_types() { fe_install && pnpm --filter landscape-webui exec vue-tsc --noEmit; }
+frontend_tests() { fe_install && pnpm --filter landscape-webui run test; }
+# ---------- shell-scripts ----------
+# scripts/*.sh 此前没有任何静态检查：`set -u` 下拼错变量名（web_hotswap.sh 的
+# `${orph}`）只能靠人肉撞见。bash -n 查语法、shellcheck -S warning 查真实缺陷。
+scripts_check() { bash scripts/check_scripts.sh; }
 
 if command -v cargo >/dev/null 2>&1; then
     run_gate deps        deps_sqlite
@@ -259,8 +272,19 @@ ensure_pnpm() {
 
 if ensure_pnpm; then
     run_gate frontend frontend
+    run_gate frontend-types frontend_types
+    run_gate frontend-tests frontend_tests
 else
-    skip_gate frontend "没有 pnpm / node，自动安装也没成（详见日志；CI_LOCAL_AUTO_NODE=0 可禁用自动安装）"
+    for name in frontend frontend-types frontend-tests; do
+        skip_gate "${name}" "没有 pnpm / node，自动安装也没成（详见日志；CI_LOCAL_AUTO_NODE=0 可禁用自动安装）"
+    done
+fi
+
+# 脚本静态检查：shellcheck 不在就显式 SKIP（--strict 下算失败），不静默当绿。
+if command -v shellcheck >/dev/null 2>&1; then
+    run_gate scripts scripts_check
+else
+    skip_gate scripts "没有 shellcheck（apt install shellcheck / brew install shellcheck）"
 fi
 
 echo
@@ -273,9 +297,10 @@ echo "日志: ${LOG}"
 stamp_pass() {
     local dir="${ORIG_ROOT}/target"
     mkdir -p "${dir}" || return 0
-    printf 'result=pass\nsha=%s\ngates=11\ntime=%s\n' \
+    # gates 的项数以这里为准（部署侧只按下界挡「少跑的章」，不再复制一份常数）。
+    printf 'result=pass\nfull=1\nsha=%s\ngates=14\ntime=%s\n' \
         "${ORIG_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${dir}/ci-local-stamp"
-    echo "盖章: ${dir}/ci-local-stamp（sha=${ORIG_SHA:0:9}, 11 项全绿）"
+    echo "盖章: ${dir}/ci-local-stamp（sha=${ORIG_SHA:0:9}, 14 项全绿）"
 }
 
 if [[ "${FAILED}" -ne 0 ]]; then

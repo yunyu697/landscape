@@ -212,6 +212,25 @@ jobs:
       - name: Check frontend code formatting
         run: pnpm --filter landscape-webui run format:check
 
+      # 格式通过 ≠ 能用：类型错、单测红此前都在 CI 之外（本地也只手工跑）。
+      - name: Type-check frontend
+        run: pnpm --filter landscape-webui exec vue-tsc --noEmit
+
+      - name: Frontend unit tests
+        run: pnpm --filter landscape-webui run test
+
+  # scripts/*.sh 此前没有任何静态检查：`set -u` 下拼错变量名（web_hotswap.sh 的
+  # `${orph}`）是合法语法、跑起来才炸。shellcheck 在 ubuntu-latest 上是预装包。
+  shell-format-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: bash -n + shellcheck
+        run: bash scripts/check_scripts.sh
+
   # 应用层与接线层的单测此前只在本地跑，CI 绿并不代表它们没退化：
   # `proxy_ready` 假阳性（DT-530）与能力清单撞车（DT-531）都是这类单测能拦住、
   # clippy 拦不住的问题，所以单独加一个 job，把 159 条断言纳入门禁。

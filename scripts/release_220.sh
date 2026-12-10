@@ -57,7 +57,7 @@ if [[ "${SKIP_CI}" -eq 1 ]]; then
     ( cd "${ROOT}" && tar -cf - --exclude=target --exclude=.git --exclude=node_modules --exclude=dist --exclude=.cache . ) \
         | ( cd "${TREE}" && tar -xf - ) || { echo "[release] 同步失败" >&2; exit 1; }
 else
-    echo "[1/3] 本地对等门禁（11 项，全量全绿才盖章）"
+    echo "[1/3] 本地对等门禁（全量，全绿才盖章）"
     bash "${ROOT}/scripts/ci_local.sh" --strict >"${GATE_LOG}" 2>&1
     rc=$?
     tail -3 "${GATE_LOG}"
