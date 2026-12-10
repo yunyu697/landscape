@@ -61,8 +61,8 @@ const showBridge = ref(false);
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 24px;
+  gap: 16px;
+  padding: 20px;
   min-width: 0;
 }
 .section-heading {
@@ -73,8 +73,10 @@ const showBridge = ref(false);
 }
 .section-heading h2 {
   margin: 0;
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.2px;
 }
 .network-actions {
   display: flex;

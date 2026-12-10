@@ -187,8 +187,9 @@ function removeCard(id: CardId) {
   width: 100%;
   min-width: 0;
   container-type: inline-size;
-  padding: 24px;
-  gap: 12px;
+  padding: 20px;
+  /* n-flex 会把 gap 写成行内样式（8px 12px），必须用 !important 才压得回定稿的 16 */
+  gap: 16px !important;
 }
 .head-actions {
   display: flex;
@@ -203,13 +204,15 @@ function removeCard(id: CardId) {
 }
 .section-heading h2 {
   margin: 0;
-  font-size: 17px;
-  font-weight: 600;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.2px;
 }
 .overview {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 16px;
 }
 .overview-slot {
   position: relative;

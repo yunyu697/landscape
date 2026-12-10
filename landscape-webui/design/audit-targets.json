@@ -79,13 +79,13 @@
           "key": "select",
           "sel": ".layout-content .n-base-selection",
           "prop": "height",
-          "token": "control.height.large"
+          "token": "control.height.regular"
         },
         {
           "key": "select",
           "sel": ".layout-content .n-base-selection",
           "prop": "borderTopLeftRadius",
-          "token": "radius.control.large"
+          "token": "radius.control.regular"
         }
       ]
     },
@@ -266,7 +266,7 @@
           "key": "card-title",
           "sel": ".n-card-header__main",
           "prop": "fontSize",
-          "token": "text.body"
+          "token": "text.cardTitle"
         }
       ]
     },
@@ -310,7 +310,7 @@
           "key": "status-action",
           "sel": ".status-page__action .n-button",
           "prop": "height",
-          "token": "control.height.large"
+          "token": "control.height.regular"
         }
       ]
     },

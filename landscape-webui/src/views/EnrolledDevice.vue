@@ -34,7 +34,7 @@ async function manualRefresh() {
 </script>
 
 <template>
-  <n-flex vertical style="flex: 1; padding: 24px">
+  <n-flex vertical style="flex: 1; padding: 20px">
     <n-flex align="center">
       <n-button type="primary" @click="show_edit_modal = true">
         <template #icon>

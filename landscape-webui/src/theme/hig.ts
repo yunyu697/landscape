@@ -4,8 +4,8 @@ import type { GlobalThemeOverrides } from "naive-ui";
  * HIG 皮肤（Apple HIG / macOS 27 UI Kit）
  *
  * 数值出处：docs/design/proposals/ostium-ia.html 的 d 档（用户 2026-12-11 定稿）；
- * 形体：控件高 16/20/24/28、卡片圆角 14、控件圆角 10、字号 10/11/13/15/17/24、
- * rail 248、顶栏 56、页面内距 20、行高 32。
+ * 形体：控件高 20/28/32/36/44（常规档 32，对齐样稿 .btn / .ib / .fld .ipt）、卡片圆角 14、
+ * 控件圆角 10、字号 10/11/13/15/17/24、rail 248、顶栏 56、页面内距 20、行高 32。
  *
  * 与 M3 的根本差别：surface 是中性灰白、靠 1px 描边与极浅投影分层，不靠色阶；
  * 强调色只出现在选中态与主按钮上，且不做动态取色。
@@ -222,12 +222,12 @@ export function higThemeOverrides(p: HigPalette): GlobalThemeOverrides {
       lineHeight: "1.35",
       heightMini: "16px",
       heightTiny: "20px",
-      heightSmall: "24px",
-      heightMedium: "28px",
+      heightSmall: "28px",
+      heightMedium: "32px",
       heightLarge: "36px",
       heightHuge: "44px",
-      borderRadius: "6px",
-      borderRadiusSmall: "5px",
+      borderRadius: "10px",
+      borderRadiusSmall: "8px",
       primaryColor: p.accent,
       primaryColorHover: p.accentHover,
       primaryColorPressed: p.accentPressed,
@@ -257,17 +257,17 @@ export function higThemeOverrides(p: HigPalette): GlobalThemeOverrides {
       scrollbarColor: p.separator,
     },
     Button: {
-      heightTiny: "16px",
-      heightSmall: "20px",
-      heightMedium: "24px",
-      heightLarge: "28px",
-      borderRadiusTiny: "6px",
-      borderRadiusSmall: "8px",
+      heightTiny: "20px",
+      heightSmall: "28px",
+      heightMedium: "32px",
+      heightLarge: "36px",
+      borderRadiusTiny: "8px",
+      borderRadiusSmall: "10px",
       borderRadiusMedium: "10px",
       borderRadiusLarge: "10px",
       fontWeight: "500",
-      paddingMedium: "0 10px",
-      paddingSmall: "0 8px",
+      paddingMedium: "0 14px",
+      paddingSmall: "0 10px",
       border: `0.5px solid ${p.border}`,
       // 主按钮：底色走强调色，字色走 onAccent（深色模式下电光青上是深墨蓝，不是白字）
       // hover / pressed 用同一色相的提亮与压暗（相近色），不再与静止态同值
@@ -281,10 +281,10 @@ export function higThemeOverrides(p: HigPalette): GlobalThemeOverrides {
       textColorFocusPrimary: p.onAccent,
     },
     Input: {
-      heightTiny: "16px",
-      heightSmall: "20px",
-      heightMedium: "24px",
-      heightLarge: "28px",
+      heightTiny: "20px",
+      heightSmall: "28px",
+      heightMedium: "32px",
+      heightLarge: "36px",
       borderRadius: "10px",
     },
     Card: {

@@ -127,14 +127,14 @@ onMounted(async () => {
 
 <style scoped>
 .config-container {
-  padding: 24px;
+  padding: 20px;
   width: 100%;
   display: flex;
   flex-direction: row;
   align-items: flex-start;
   align-self: flex-start;
   min-height: 100%;
-  gap: 24px;
+  gap: 20px;
 }
 
 .main-content {

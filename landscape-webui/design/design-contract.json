@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "project": "landscape",
   "skin": "hig",
-  "state": "pending-baseline",
-  "pendingReason": "设计基准 HTML 已产出（design-baseline/hig-*.html 四份）；仍未完成：P2 实测（render 段）、配色令牌、实现侧 selectors。",
+  "state": "approved-baseline",
+  "baselineNote": "形体与配色均取 docs/design/proposals/ostium-ia.html 的「标准」档（d 皮肤，用户 2026-12-11 定稿）：rail 248、顶栏 56、页面内距 20、卡片圆角 14、控件圆角 10、常规控件高 32。旧 Abyss 配色（D-HIG-08）已随定稿作废。design-baseline/hig-*.html 仍是 2026-12-05 的旧几何快照，待重生。",
   "standard": {
     "name": "DPP-1.0",
     "version": "1.6.5",
@@ -17,7 +17,7 @@
     "sourceSha256": "见 design/hig-kit-values.json 的 sourceSha256",
     "valuesFile": "design/hig-kit-values.json",
     "mapping": "pt -> px 1:1（用户已确认）",
-    "tierNote": "HIG 的 Mn/Sm/Rg/Lg/XL 五档不是 M3 的密度开关，是控件尺寸档，只按控件用途选一档，不做全局密度切换"
+    "tierNote": "HIG 的 Mn/Sm/Rg/Lg/XL 五档不是 M3 的密度开关，是控件尺寸档，只按控件用途选一档，不做全局密度切换；2026-12-11 定稿把常规档整体抬到 32，见 dev 段 D-HIG-04"
   },
   "scope": {
     "themes": ["light", "dark"],
@@ -30,58 +30,83 @@
         "tokens": [
           {
             "name": "control.height.regular",
-            "value": 24,
-            "source": "button.push.regular / field.text.regular"
+            "value": 32,
+            "source": "样稿 .btn / .ib / .fld .ipt 均 32；theme Button/Input heightMedium"
           },
           {
             "name": "control.height.small",
-            "value": 20,
-            "source": "button.push.small / field.text.small"
+            "value": 28,
+            "source": "密集工具条与表内按钮：同阶梯降一档"
           },
           {
             "name": "control.height.mini",
-            "value": 16,
-            "source": "button.push.mini / field.text.mini"
+            "value": 20,
+            "source": "标签内小按钮"
           },
           {
             "name": "control.height.large",
-            "value": 28,
-            "source": "field.text.large"
+            "value": 36,
+            "source": "强调位按钮；产品内暂无消费方"
           },
           {
             "name": "control.height.xlarge",
-            "value": 36,
-            "source": "field.text.xlarge"
+            "value": 44,
+            "source": "预留档，产品内无消费方"
           },
           {
             "name": "radius.control.mini",
-            "value": 4,
-            "source": "Text Fields/Light/1 Mn Focus Ring"
+            "value": 8,
+            "source": "定稿 --r-ctl 10 收一档给 mini"
           },
           {
             "name": "radius.control.small",
-            "value": 5,
-            "source": "Text Fields/Light/2 Sm Focus Ring"
+            "value": 10,
+            "source": "定稿 --r-ctl 10"
           },
           {
             "name": "radius.control.regular",
-            "value": 6,
-            "source": "Text Fields/Light/3 Rg Focus Ring"
+            "value": 10,
+            "source": "定稿 --r-ctl 10（样稿 23–41 行）"
           },
           {
             "name": "radius.control.large",
-            "value": 7,
-            "source": "Text Fields/Light/4 Lg Focus Ring"
+            "value": 10,
+            "source": "定稿 --r-ctl 10"
           },
           {
             "name": "radius.control.xlarge",
-            "value": 9,
-            "source": "Text Fields/Light/5 XL Focus Ring"
+            "value": 10,
+            "source": "定稿 --r-ctl 10"
+          },
+          {
+            "name": "radius.card",
+            "value": 14,
+            "source": "定稿 --r-card 14"
+          },
+          {
+            "name": "radius.node",
+            "value": 10,
+            "source": "定稿 --r-node 10（拓扑节点）"
           },
           {
             "name": "radius.pill",
             "value": "9999px",
-            "source": "Search Fields/Light/3 Rg Focus Ring（FLT_MAX 完全圆角）"
+            "source": "定稿 --r-tag 999（状态胶囊）"
+          },
+          {
+            "name": "spacing.page",
+            "value": 20,
+            "source": "定稿 .page padding: var(--pad) 20"
+          },
+          {
+            "name": "spacing.gutter",
+            "value": 20,
+            "source": "定稿 --pad 20（卡片左右内距、表格横向内距）"
+          },
+          {
+            "name": "spacing.gap",
+            "value": 16,
+            "source": "定稿 --gap 16（卡片纵向间隔、网格间距）"
           },
           {
             "name": "text.control.mini",
@@ -108,10 +133,23 @@
             "source": "15/20（48 处）"
           },
           {
+            "name": "text.cardTitle",
+            "value": 16,
+            "lineHeight": 20,
+            "source": "定稿 .card .ch .t 16/600"
+          },
+          {
+            "name": "text.pageTitle",
+            "value": 24,
+            "lineHeight": 1.2,
+            "weight": 700,
+            "source": "定稿 .h1 24/700，letter-spacing -0.2px"
+          },
+          {
             "name": "text.title",
             "value": 17,
             "lineHeight": 22,
-            "source": "17/22"
+            "source": "17/22（板块小标题，如 App 页 apps-intro h2）"
           },
           {
             "name": "text.largeTitle",
@@ -120,9 +158,29 @@
             "source": "24/36（68 处）"
           },
           {
+            "name": "table.header",
+            "value": 30,
+            "source": "表头行高 30，字号 11/600"
+          },
+          {
+            "name": "table.row",
+            "value": 32,
+            "source": "定稿 .tbl td 行高 32，单元格内距 12 20"
+          },
+          {
+            "name": "chip.height",
+            "value": 22,
+            "source": "定稿 .chip 22 高、内距 0 9、字号 11/500、全圆角"
+          },
+          {
             "name": "sidebar.width",
-            "value": 256,
-            "source": "Sidebars/Light/Examples/Active/Medium"
+            "value": 248,
+            "source": "定稿 --railw 248（展开态）"
+          },
+          {
+            "name": "header.height",
+            "value": 56,
+            "source": "定稿 .top 56，内距 0 20"
           },
           {
             "name": "switch.size",
@@ -147,53 +205,61 @@
       },
       "dark": {
         "tokens": [],
-        "status": "pending-baseline",
-        "reason": "kit 的 Dark 页与 Light 页同结构，尺寸/圆角同值可复用；颜色令牌需设计稿定稿后实测补入"
+        "status": "reuse-light",
+        "reason": "暗色与亮色同结构、同几何，只换色板；几何令牌不重复登记"
       },
       "colors": {
         "status": "approved",
         "deviation": "D-HIG-08",
-        "approvedBy": "用户（2026-12-10 会话内批准「UI 做一套配色方案」）",
-        "source": "docs/brand/colors.css（Abyss，资产包 v1.1）",
-        "spec": "design/PALETTE.md",
-        "gate": "python design/palette-contrast.py",
+        "approvedBy": "用户（2026-12-11 定稿「我这套设计投入使用」）",
+        "source": "docs/design/proposals/ostium-ia.html 的 d 档令牌（23–41 行）与 src/theme/hig.ts 的 HIG_PALETTES",
+        "spec": "src/theme/hig.ts",
+        "gate": "python design/palette-contrast.py（跑的是旧 Abyss 方案，结论已作废，见 PALETTE.md 顶部说明）",
         "light": {
-          "window": "#E9F0F3",
-          "sidebar": "rgba(245, 249, 251, 0.86)",
+          "window": "#FFFFFF",
+          "sidebar": "#FFFFFF",
+          "canvas": "#F5F6F8",
           "content": "#FFFFFF",
           "card": "#FFFFFF",
-          "subtle": "#F3F7F9",
-          "hover": "rgba(11, 27, 43, 0.05)",
-          "pressed": "rgba(11, 27, 43, 0.09)",
-          "selected": "rgba(10, 118, 108, 0.10)",
-          "text": "rgba(11, 27, 43, 0.88)",
-          "text2": "rgba(11, 27, 43, 0.62)",
-          "text3": "rgba(11, 27, 43, 0.40)",
-          "accent": "#0A766C",
+          "subtle": "#F4F5F7",
+          "hover": "#EAEDF2",
+          "pressed": "#E2E5EC",
+          "selected": "rgba(12, 128, 114, 0.10)",
+          "text": "#14171A",
+          "text2": "#4A4F57",
+          "text3": "#6E747C",
+          "accent": "#0C8072",
+          "accentHover": "#0D9081",
+          "accentPressed": "#096559",
           "onAccent": "#FFFFFF",
-          "separator": "rgba(11, 27, 43, 0.10)",
-          "border": "rgba(11, 27, 43, 0.16)",
-          "ok": "#1A7B43",
+          "series2": "#D07A2C",
+          "separator": "#E1E4E9",
+          "border": "#D6DAE1",
+          "ok": "#147A44",
           "warn": "#A16000",
           "err": "#C02B2B"
         },
         "dark": {
-          "window": "#07131F",
-          "sidebar": "rgba(16, 34, 49, 0.86)",
-          "content": "#0B1B2B",
-          "card": "#0E2130",
-          "subtle": "#132A3A",
-          "hover": "rgba(231, 242, 245, 0.07)",
-          "pressed": "rgba(231, 242, 245, 0.12)",
-          "selected": "rgba(34, 211, 197, 0.16)",
-          "text": "rgba(231, 242, 245, 0.92)",
-          "text2": "rgba(231, 242, 245, 0.62)",
-          "text3": "rgba(231, 242, 245, 0.40)",
+          "window": "#141619",
+          "sidebar": "#141619",
+          "canvas": "#0D0F11",
+          "content": "#1A1D21",
+          "card": "#24272C",
+          "subtle": "#2A2E34",
+          "hover": "#30353C",
+          "pressed": "#383E45",
+          "selected": "rgba(34, 211, 197, 0.14)",
+          "text": "#F4F5F7",
+          "text2": "#B4B9C0",
+          "text3": "#8E949C",
           "accent": "#22D3C5",
+          "accentHover": "#3FDFD2",
+          "accentPressed": "#17B2A7",
           "onAccent": "#07131F",
-          "separator": "rgba(231, 242, 245, 0.12)",
-          "border": "rgba(231, 242, 245, 0.20)",
-          "ok": "#3DDC84",
+          "series2": "#E8944A",
+          "separator": "#34393F",
+          "border": "#454B52",
+          "ok": "#34D07A",
           "warn": "#FFB340",
           "err": "#FF6961"
         }
@@ -217,37 +283,40 @@
     "rule": "页面内只允许出现本登记表注入的 .i 图标；settings 角色固定齿轮；禁止手写 path、禁止混用其它图标集（含 @vicons/material）"
   },
   "structure": {
-    "shell": "左侧 rail（256 展开 / 96 图标轨）+ 右侧内容区；rail 与内容区同层级，不因皮肤增删 wrapper",
-    "density": "控件档由控件用途决定（常规交互用 regular，密集表格内用 small），不做全局密度切换",
+    "shell": "左侧 rail（248 展开 / 96 图标轨）+ 右侧内容区；rail 与内容区同层级，不因皮肤增删 wrapper",
+    "density": "控件档由控件用途决定（常规交互用 regular 32，密集表格内用 small 28），不做全局密度切换",
     "rowCard": "连接表行卡圆角画在 ::before，真实行保持整宽（DPP P5）",
-    "hitArea": "可点击行不低于 32px；表格行高若低于 32，点击热区用上下各留 4px 的透明扩展，不得改行高"
+    "hitArea": "可点击行不低于 32px；表格行高若低于 32，点击热区用上下各留 4px 的透明扩展，不得改行高",
+    "pageShell": "页面外层内距 20，卡片纵向间隔 16，卡片左右内距与表格横向内距 20（均取定稿 --pad / --gap）"
   },
   "render": {
     "status": "pending-baseline",
-    "reason": "无定稿设计 HTML，P2 未执行，render 段为空；不得手填"
+    "reason": "P2 实测需在真机面板（127.0.0.1:6443）跑 e2e/design-audit.mjs；本轮只在 1440 开发环境取证，render 段继续为空，不得手填"
   },
   "deviations": [
     {
       "id": "D-HIG-01",
       "subject": "按钮圆角",
       "reason": "kit 未覆盖：按钮 symbolMaster 内只有 Label 文本层，圆角落在 master 的 fill 上，Sketch 不存该值",
-      "proposed": { "regular": 6, "small": 5, "mini": 4 },
+      "proposed": { "regular": 10, "small": 10, "mini": 8 },
       "approvedBy": "用户",
-      "approvedAt": "2026-12-05"
+      "approvedAt": "2026-12-11",
+      "note": "原 6/5/4 已被定稿覆盖"
     },
     {
       "id": "D-HIG-02",
       "subject": "分段控件圆角",
       "reason": "kit 未覆盖：分段控件由 Segment 母版（只有文本）与 Separator（r=1）拼成，外框圆角未编码",
       "proposed": {
-        "mini": 4,
-        "small": 5,
-        "regular": 6,
-        "large": 7,
-        "xlarge": 9
+        "mini": 8,
+        "small": 10,
+        "regular": 10,
+        "large": 10,
+        "xlarge": 10
       },
       "approvedBy": "用户",
-      "approvedAt": "2026-12-05"
+      "approvedAt": "2026-12-11",
+      "note": "原 4/5/6/7/9 已被定稿覆盖"
     },
     {
       "id": "D-HIG-03",
@@ -257,6 +326,34 @@
       "approvedBy": "用户",
       "approvedAt": "2026-12-05",
       "note": "确认不拟值、不实施"
+    },
+    {
+      "id": "D-HIG-04",
+      "subject": "控件高与页面几何整体抬一档",
+      "reason": "kit 的常规档是 24/20/16 阶梯，定稿（样稿 d 档）用 32 常规档 + 20 页面内距 + 16 卡片间隔；沿用 kit 会把界面读成「挤在 24px 里的一堆小控件」",
+      "proposed": {
+        "control.height.regular": 32,
+        "control.height.small": 28,
+        "control.height.mini": 20,
+        "spacing.page": 20,
+        "spacing.gap": 16,
+        "sidebar.width": 248,
+        "header.height": 56
+      },
+      "approvedBy": "用户",
+      "approvedAt": "2026-12-11"
+    },
+    {
+      "id": "D-HIG-08",
+      "subject": "配色（原 Abyss 方案已作废）",
+      "reason": "品牌色不绑 UI：中性阶用无彩色，主色青只做强调（≈10% 配额），第二序列用互补暖橙",
+      "proposed": {
+        "light.accent": "#0C8072",
+        "dark.accent": "#22D3C5",
+        "note": "完整色板见 themes.hig.colors"
+      },
+      "approvedBy": "用户",
+      "approvedAt": "2026-12-11"
     }
   ]
 }

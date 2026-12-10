@@ -477,7 +477,7 @@ onMounted(reload);
 <style scoped>
 .apps-page {
   flex: 1;
-  padding: 24px;
+  padding: 20px;
   gap: 16px;
 }
 .apps-hero {
