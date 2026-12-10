@@ -15,82 +15,89 @@ body{
   font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;
   background:var(--canvas);color:var(--text);
 }
-/* 配色源头：docs/brand/colors.css（Brand Assets v1.1 的 Abyss），数值与 src/theme/hig.ts 的
-   HIG_PALETTES 逐项一致；改这里必须同步 design/PALETTE.md 与对比度门禁 palette-contrast.py。
-   强调色不跨模式复用同一个值：亮色 #0a766c 压白字 5.50:1，暗色 #22d3c5 配 on-primary #07131f 9.98:1。
+/* 配色源头：src/theme/hig.ts 的 HIG_PALETTES（2026-12-11 方案 A，与产品逐项一致）。
+   分工：中性阶是无彩色（画布 -> 卡片 -> 次级面 -> 描线，全实色、不掺青）；
+   主色青只出现在强调位（主按钮/选中/焦点/图表主序列），hover 提亮 8%、pressed 压暗 12%（相近色）；
+   暖红（青的补色）只给危险/删除，琥珀给提醒，面积压在 5% 以内。
    四套皮肤只差圆角/密度/毛玻璃，颜色同源，切皮肤不改品牌气质。 */
 :root[data-skin="d"]{
-  --canvas:linear-gradient(180deg,#eef4f6,#e6eff2); --surface:#fff; --rail:#fff; --top:#fff;
-  --line:rgba(11,27,43,.10); --line2:rgba(11,27,43,.16); --edge:rgba(11,27,43,.22);
-  --down:rgba(11,27,43,.42);
-  --text:rgba(11,27,43,.88); --text2:rgba(11,27,43,.62); --text3:rgba(11,27,43,.40);
-  --primary:#0a766c; --primary-soft:rgba(10,118,108,.10); --primary-line:rgba(10,118,108,.28);
+  --canvas:#f5f6f8; --surface:#fff; --rail:#fff; --top:#fff;
+  --line:#e1e4e9; --line2:#d6dae1; --edge:#c3c8d0;
+  --down:#6f747b;
+  --text:#14171a; --text2:#4a4f57; --text3:#6e747c;
+  --primary:#0c8072; --primary-hover:#0d9081; --primary-pressed:#096559;
+  --primary-soft:rgba(12,128,114,.10); --primary-line:rgba(12,128,114,.28);
   --on-primary:#fff;
-  --mint:#1a7b43; --mint-soft:rgba(26,123,67,.12); --mint-line:rgba(26,123,67,.28);
-  --amber:#a16000; --amber-soft:rgba(161,96,0,.12); --amber-line:rgba(161,96,0,.30);
-  --coral:#c02b2b; --coral-soft:rgba(192,43,43,.11); --coral-line:rgba(192,43,43,.28);
+  --mint:#147a44; --mint-soft:rgba(20,122,68,.10); --mint-line:rgba(20,122,68,.26);
+  --amber:#a16000; --amber-soft:rgba(161,96,0,.10); --amber-line:rgba(161,96,0,.26);
+  --coral:#c02b2b; --coral-soft:rgba(192,43,43,.09); --coral-line:rgba(192,43,43,.24);
   --prim:var(--primary); --prim-soft:var(--primary-soft); --prim-line:var(--primary-line);
-  --gray:#b3c2cb; --gray-soft:rgba(11,27,43,.07);
-  --hover:rgba(11,27,43,.05); --rowhover:#f5f9fb; --field:#f3f7f9;
-  --sh:0 1px 3px rgba(7,19,31,.06),0 10px 28px rgba(7,19,31,.07);
-  --sh-h:0 2px 6px rgba(7,19,31,.08),0 16px 36px rgba(7,19,31,.10);
+  --series-2:#d07a2c;
+  --gray:#c3c8d0; --gray-soft:rgba(20,23,26,.06);
+  --hover:#eaedf2; --rowhover:#f2f4f7; --field:#f0f2f6;
+  --sh:0 1px 3px rgba(15,20,30,.07); --sh-h:0 6px 18px rgba(15,20,30,.12);
   --r-card:14px; --r-ctl:10px; --r-tag:999px; --r-node:10px;
   --pad:20px; --gap:16px; --blur:none; --headbar:0; --railw:248px; --rowh:32px; --childh:28px;
 }
 :root[data-skin="b"]{
-  --canvas:#f7f9fa; --surface:#fff; --rail:#fff; --top:#fff;
-  --line:rgba(11,27,43,.12); --line2:rgba(11,27,43,.18); --edge:rgba(11,27,43,.24);
-  --down:rgba(11,27,43,.44);
-  --text:rgba(11,27,43,.90); --text2:rgba(11,27,43,.64); --text3:rgba(11,27,43,.42);
-  --primary:#0a766c; --primary-soft:rgba(10,118,108,.08); --primary-line:rgba(10,118,108,.26);
+  --canvas:#f5f6f8; --surface:#fff; --rail:#fff; --top:#fff;
+  --line:#dde1e8; --line2:#cfd4db; --edge:#bcc2cb;
+  --down:#6f747b;
+  --text:#14171a; --text2:#4a4f57; --text3:#6e747c;
+  --primary:#0c8072; --primary-hover:#0d9081; --primary-pressed:#096559;
+  --primary-soft:rgba(12,128,114,.08); --primary-line:rgba(12,128,114,.26);
   --on-primary:#fff;
-  --mint:#1a7b43; --mint-soft:rgba(26,123,67,.08); --mint-line:rgba(26,123,67,.22);
+  --mint:#147a44; --mint-soft:rgba(20,122,68,.08); --mint-line:rgba(20,122,68,.22);
   --amber:#a16000; --amber-soft:rgba(161,96,0,.09); --amber-line:rgba(161,96,0,.22);
   --coral:#c02b2b; --coral-soft:rgba(192,43,43,.08); --coral-line:rgba(192,43,43,.22);
   --prim:var(--primary); --prim-soft:var(--primary-soft); --prim-line:var(--primary-line);
-  --gray:#b3c2cb; --gray-soft:rgba(11,27,43,.07);
-  --hover:rgba(11,27,43,.04); --rowhover:#f5f9fb; --field:#f3f7f9;
-  --sh:0 1px 2px rgba(7,19,31,.05),0 2px 8px rgba(7,19,31,.06);
-  --sh-h:0 1px 2px rgba(7,19,31,.06),0 8px 24px rgba(7,19,31,.10);
+  --series-2:#d07a2c;
+  --gray:#c3c8d0; --gray-soft:rgba(20,23,26,.06);
+  --hover:#eaedf2; --rowhover:#f2f4f7; --field:#f0f2f6;
+  --sh:0 1px 3px rgba(15,20,30,.08); --sh-h:0 1px 3px rgba(15,20,30,.08),0 8px 24px rgba(15,20,30,.10);
   --r-card:10px; --r-ctl:8px; --r-tag:4px; --r-node:8px;
   --pad:16px; --gap:12px; --blur:none; --headbar:1; --railw:240px; --rowh:32px; --childh:28px;
 }
 :root[data-skin="a"]{
-  --canvas:radial-gradient(900px 520px at 78% -6%,rgba(34,211,197,.20) 0%,rgba(34,211,197,0) 60%),linear-gradient(180deg,#eef4f6,#e4eef1);
-  --surface:rgba(255,255,255,.74); --rail:rgba(250,254,254,.66); --top:rgba(255,255,255,.60);
-  --line:rgba(11,27,43,.10); --line2:rgba(11,27,43,.17); --edge:rgba(11,27,43,.26);
-  --down:rgba(11,27,43,.46);
-  --text:rgba(11,27,43,.90); --text2:rgba(11,27,43,.62); --text3:rgba(11,27,43,.40);
-  --primary:#0a766c; --primary-soft:rgba(10,118,108,.12); --primary-line:rgba(10,118,108,.32);
+  /* 通透皮肤的身份是毛玻璃，不是「青色氛围」：底光改成中性冷蓝，主色仍只在强调位 */
+  --canvas:radial-gradient(900px 520px at 78% -6%,rgba(46,111,167,.10) 0%,rgba(46,111,167,0) 60%),linear-gradient(180deg,#f5f6f8,#eaecf1);
+  --surface:rgba(255,255,255,.74); --rail:rgba(255,255,255,.82); --top:rgba(255,255,255,.74);
+  --line:#e1e4e9; --line2:#d6dae1; --edge:#c3c8d0;
+  --down:#6f747b;
+  --text:#14171a; --text2:#4a4f57; --text3:#6e747c;
+  --primary:#0c8072; --primary-hover:#0d9081; --primary-pressed:#096559;
+  --primary-soft:rgba(12,128,114,.12); --primary-line:rgba(12,128,114,.30);
   --on-primary:#fff;
-  --mint:#1a7b43; --mint-soft:rgba(26,123,67,.10); --mint-line:rgba(26,123,67,.26);
+  --mint:#147a44; --mint-soft:rgba(20,122,68,.10); --mint-line:rgba(20,122,68,.26);
   --amber:#a16000; --amber-soft:rgba(161,96,0,.10); --amber-line:rgba(161,96,0,.26);
   --coral:#c02b2b; --coral-soft:rgba(192,43,43,.09); --coral-line:rgba(192,43,43,.24);
   --prim:var(--primary); --prim-soft:var(--primary-soft); --prim-line:var(--primary-line);
-  --gray:#b3c2cb; --gray-soft:rgba(11,27,43,.07);
-  --hover:rgba(10,118,108,.07); --rowhover:rgba(255,255,255,.55); --field:rgba(244,250,250,.76);
-  --sh:0 1px 2px rgba(7,25,38,.05),0 8px 24px rgba(7,25,38,.08),inset 0 1px 0 rgba(255,255,255,.7);
-  --sh-h:0 2px 4px rgba(7,25,38,.06),0 16px 40px rgba(7,25,38,.11),inset 0 1px 0 rgba(255,255,255,.8);
+  --series-2:#d07a2c;
+  --gray:#c3c8d0; --gray-soft:rgba(20,23,26,.06);
+  --hover:rgba(20,23,26,.05); --rowhover:rgba(255,255,255,.55); --field:rgba(240,242,246,.80);
+  --sh:0 0 0 .5px rgba(16,20,26,.08),inset 0 1px 0 rgba(255,255,255,.7);
+  --sh-h:0 8px 28px rgba(16,20,26,.14),inset 0 1px 0 rgba(255,255,255,.8);
   --r-card:14px; --r-ctl:10px; --r-tag:999px; --r-node:10px;
   --pad:24px; --gap:16px; --blur:blur(22px) saturate(1.35); --headbar:0; --railw:248px; --rowh:32px; --childh:28px;
 }
 /* 暗色是产品里真实存在的第二模式（hig.ts 的 dark），不是第四种设计语言：
-   结构与"Dashstack"完全一致，只换颜色，并让主按钮前景翻成深墨蓝（on-primary）。 */
+   结构与默认档完全一致，只换颜色，并让主按钮前景翻成深墨蓝（on-primary）。 */
 :root[data-skin="n"]{
-  --canvas:#07131f; --surface:#0e2130; --rail:rgba(16,34,49,.86); --top:#0b1b2b;
-  --line:rgba(231,242,245,.12); --line2:rgba(231,242,245,.20); --edge:rgba(231,242,245,.26);
-  --down:rgba(231,242,245,.40);
-  --text:rgba(231,242,245,.92); --text2:rgba(231,242,245,.62); --text3:rgba(231,242,245,.40);
-  --primary:#22d3c5; --primary-soft:rgba(34,211,197,.16); --primary-line:rgba(34,211,197,.34);
+  --canvas:#0d0f11; --surface:#24272c; --rail:#141619; --top:#141619;
+  --line:#34393f; --line2:#454b52; --edge:#545b63;
+  --down:#8a9098;
+  --text:#f4f5f7; --text2:#b4b9c0; --text3:#8e949c;
+  --primary:#22d3c5; --primary-hover:#3fdfd2; --primary-pressed:#17b2a7;
+  --primary-soft:rgba(34,211,197,.14); --primary-line:rgba(34,211,197,.32);
   --on-primary:#07131f;
-  --mint:#3ddc84; --mint-soft:rgba(61,220,132,.16); --mint-line:rgba(61,220,132,.30);
+  --mint:#34d07a; --mint-soft:rgba(52,208,122,.16); --mint-line:rgba(52,208,122,.30);
   --amber:#ffb340; --amber-soft:rgba(255,179,64,.16); --amber-line:rgba(255,179,64,.32);
   --coral:#ff6961; --coral-soft:rgba(255,105,97,.16); --coral-line:rgba(255,105,97,.32);
   --prim:var(--primary); --prim-soft:var(--primary-soft); --prim-line:var(--primary-line);
-  --gray:rgba(231,242,245,.34); --gray-soft:rgba(231,242,245,.08);
-  --hover:rgba(231,242,245,.07); --rowhover:rgba(231,242,245,.05); --field:#132a3a;
-  --sh:0 1px 3px rgba(0,0,0,.30),0 10px 28px rgba(0,0,0,.34);
-  --sh-h:0 2px 6px rgba(0,0,0,.36),0 16px 36px rgba(0,0,0,.42);
+  --series-2:#e8944a;
+  --gray:#5b626a; --gray-soft:rgba(244,245,247,.08);
+  --hover:#30353c; --rowhover:#2a2e34; --field:#2a2e34;
+  --sh:0 1px 2px rgba(0,0,0,.45); --sh-h:0 6px 18px rgba(0,0,0,.50);
   --r-card:14px; --r-ctl:10px; --r-tag:999px; --r-node:10px;
   --pad:20px; --gap:16px; --blur:none; --headbar:0; --railw:248px; --rowh:32px; --childh:28px;
 }
@@ -101,7 +108,7 @@ body{
   border-right:1px solid var(--line);backdrop-filter:var(--blur)}
 .brand{display:flex;align-items:center;gap:10px;padding:14px 16px 10px}
 .brand .mark{width:34px;height:34px;border-radius:var(--r-ctl);background:#07131f;display:grid;place-items:center;flex:none;
-  box-shadow:0 6px 14px rgba(7,19,31,.32)}
+  box-shadow:0 2px 8px rgba(7,19,31,.18)}
 .brand .mark svg{width:20px;height:20px}
 .brand .nm{font-size:16px;font-weight:700;line-height:1.2}
 .brand .sb{font-size:10px;color:var(--text3);letter-spacing:.8px}
@@ -277,7 +284,8 @@ body{
 .btn svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.7}
 .btn:hover{border-color:var(--primary-line);color:var(--primary);box-shadow:var(--sh)}
 .btn.pri{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
-.btn.pri:hover{filter:brightness(1.05);color:var(--on-primary)}
+.btn.pri:hover{background:var(--primary-hover);border-color:var(--primary-hover);color:var(--on-primary)}
+.btn.pri:active{background:var(--primary-pressed);border-color:var(--primary-pressed)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--gap);margin-bottom:var(--gap)}
 .stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--sh);
@@ -465,7 +473,7 @@ body{
 .hlg{display:flex;gap:14px;align-items:center;font-size:11px;color:var(--text3);margin-bottom:2px}
 .hlg span{display:inline-flex;align-items:center;gap:5px}
 .hlg .sw{width:9px;height:9px;border-radius:2px;background:var(--primary);opacity:.85}
-.hlg .sw.mint{background:var(--mint);opacity:.8}
+.hlg .sw.up{background:var(--series-2);opacity:.85}
 .hrow{display:flex;flex-direction:column;gap:6px}
 .hhead{display:flex;align-items:baseline;gap:8px;font-size:12px;color:var(--text2);min-width:0}
 .hhead b{font-weight:600;color:var(--text);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
@@ -475,7 +483,7 @@ body{
 .ht{position:relative;height:8px;border-radius:999px;background:var(--field);overflow:hidden}
 .ht i{position:absolute;top:0;bottom:0;transition:width var(--t3) var(--ease)}
 .ht i.d{left:0;background:var(--primary);opacity:.85}
-.ht i.u{background:var(--mint);opacity:.8}
+.ht i.u{background:var(--series-2);opacity:.85}
 .hsub{font-size:10.5px;color:var(--text3);font-variant-numeric:tabular-nums;white-space:nowrap}
 /* 可用性时间条：每格 5 分钟，24 小时一行 */
 .ustrip{display:flex;flex-direction:column;gap:16px;margin-top:12px}
@@ -613,7 +621,7 @@ body{
       <div class="crumb" id="crumb"></div>
       <span class="sp"></span>
       <div class="skins" id="skins">
-        <button data-skin="d">Dashstack</button>
+        <button data-skin="d">标准</button>
         <button data-skin="b">锐利</button>
         <button data-skin="a">通透</button>
         <button data-skin="n">暗色</button>
@@ -728,7 +736,7 @@ P.overview = {
   ],
   sec:[
     { t:'实时带宽', n:'近 60 秒 · 1 s 采样 · mihomo-tun 与 br-lan 合计', kind:'line',
-      series:[{n:'下行',c:'primary',v:wv(60,38,12,2)},{n:'上行',c:'mint',v:wv(60,7,3,9)}],
+      series:[{n:'下行',c:'primary',v:wv(60,38,12,2)},{n:'上行',c:'series-2',v:wv(60,7,3,9)}],
       unit:' Mbps', max:64,
       cap:'<span class="dot gray"></span>形状为示意：真机 <span class="mono">/api/v1/interfaces</span> 目前没有 rx/tx 计数，要先补 per-interface 采样才接得上这条曲线' },
     { t:'带宽占用 · 前 5 位', n:'近 1 小时 · 按目标域名归集 · 下行与上行分开统计', kind:'hbars',
@@ -764,7 +772,7 @@ P.monitor = {
   ],
   sec:[
     { t:'实时带宽', n:'近 60 秒 · 1 s 采样 · 面板自身不计入', kind:'line',
-      series:[{n:'下行',c:'primary',v:wv(60,42,13,5)},{n:'上行',c:'mint',v:wv(60,8,3,13)}],
+      series:[{n:'下行',c:'primary',v:wv(60,42,13,5)},{n:'上行',c:'series-2',v:wv(60,8,3,13)}],
       unit:' Mbps', max:80,
       cap:'<span class="dot gray"></span>示意曲线 · 真机需先补 per-interface 采样接口' },
     { t:'出口延迟', n:'近 60 秒 · 每 1 s 一次探测', kind:'line',
@@ -1583,7 +1591,7 @@ function renderHbars(o) {
     </div>`;
   }).join('');
   return `<div class="hbars">
-    <div class="hlg"><span><i class="sw"></i>下行</span><span><i class="sw mint"></i>上行</span>
+    <div class="hlg"><span><i class="sw"></i>下行</span><span><i class="sw up"></i>上行</span>
       <span class="sp" style="flex:1"></span><span>合计 ${unit.trim()}</span></div>
     ${rows}</div>`;
 }
