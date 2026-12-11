@@ -21,6 +21,9 @@ export default {
     key: "Key",
   },
   geo_ip: {
+    page_title: "GeoIP database",
+    page_lede:
+      "Look up which CIDRs an IP hits, or browse the full list per key.",
     entries: "GeoIP keys",
     select_entry: "Select a GeoIP key to view its networks",
     matched_rules: "Matching networks",
@@ -36,6 +39,9 @@ export default {
     add_ip: "Add IP",
   },
   geo_site: {
+    page_title: "GeoSite database",
+    page_lede:
+      "Look up which rules a domain hits, or browse the full rule list per key.",
     entries: "GeoSite keys",
     select_entry: "Select a GeoSite key to view its rules",
     matched_rules: "Matching rules",
@@ -119,4 +125,16 @@ export default {
     drag_prompt: "Click or drag files to this area to upload",
     max_size: "Maximum file size is 100MB",
   },
+  stat_total: "Entries",
+  stat_total_note: "Entries in the current cache",
+  stat_matched: "Matches",
+  stat_matched_note: "Hits for the selected entry",
+  stat_filtered: "Filter",
+  stat_filtered_on: "Filtered",
+  stat_filtered_off: "All",
+  stat_filtered_note: "Narrow by key or query",
+  stat_source: "Source",
+  stat_source_note: "Which library the cache comes from",
+  empty_no_source:
+    "No source configured yet — set up a source on the top right, then force refresh",
 };

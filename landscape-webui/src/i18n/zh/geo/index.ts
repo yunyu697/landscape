@@ -19,6 +19,8 @@ export default {
     key: "Key",
   },
   geo_ip: {
+    page_title: "GeoIP 数据库",
+    page_lede: "查询某个 IP 命中的网段，或按条目查看全量网段。",
     entries: "GeoIP 条目",
     select_entry: "请选择一个 GeoIP 条目查看网段",
     matched_rules: "命中该 IP 的网段",
@@ -34,6 +36,8 @@ export default {
     add_ip: "添加 IP",
   },
   geo_site: {
+    page_title: "GeoSite 数据库",
+    page_lede: "查询某个域名命中的规则，或按条目查看全量域名规则。",
     entries: "GeoSite 条目",
     select_entry: "请选择一个 GeoSite 条目查看详情",
     matched_rules: "命中该域名的规则",
@@ -116,4 +120,15 @@ export default {
     drag_prompt: "点击或者拖动文件到该区域来上传",
     max_size: "文件最大限制为 100MB",
   },
+  stat_total: "条目",
+  stat_total_note: "当前缓存里的条目数",
+  stat_matched: "匹配结果",
+  stat_matched_note: "选中条目的命中数",
+  stat_filtered: "当前筛选",
+  stat_filtered_on: "已筛选",
+  stat_filtered_off: "全部",
+  stat_filtered_note: "按条目名或查询词过滤",
+  stat_source: "数据来源",
+  stat_source_note: "缓存来自哪类库",
+  empty_no_source: "还没有规则来源配置，先点右上角配置来源再强制刷新",
 };

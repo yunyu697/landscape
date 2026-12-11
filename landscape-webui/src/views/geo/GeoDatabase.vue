@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { useThemeVars } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import { geoDatabases, type GeoKind } from "@/api/geo";
 import { useGeoCachePage } from "@/composables/useGeoCachePage";
@@ -10,7 +9,6 @@ import GeoRuleDetails from "@/components/geo/GeoRuleDetails.vue";
 const { kind } = defineProps<{ kind: GeoKind }>();
 
 const { t } = useI18n();
-const theme = useThemeVars();
 const mobile = useMobileLayout();
 const {
   filter,
@@ -75,33 +73,107 @@ async function refreshCache() {
   }
 }
 const showSources = ref(false);
+
+const stats = computed(() => ({
+  total: rules.value.length,
+  matched: matchedValues.value?.length ?? 0,
+  filtered: Boolean(filter.value.name || filter.value.key),
+  source: kind === "ip" ? "GeoIP" : "GeoSite",
+}));
 </script>
 <template>
-  <div class="geo-page">
-    <div class="toolbar">
-      <n-button @click="showSources = true">{{
-        t(
-          kind === "ip"
-            ? "common.ip_rule_source_config"
-            : "common.domain_rule_source_config",
-        )
-      }}</n-button>
-      <n-popconfirm
-        :positive-button-props="{ loading: refreshingCache }"
-        @positive-click="refreshCache"
-      >
-        <template #trigger
-          ><n-button>{{ t("common.force_refresh") }}</n-button></template
-        >
-        {{
+  <div class="pg-page geo-page">
+    <div class="pg-head">
+      <div>
+        <div class="pg-title">{{ t(`geo.geo_${kind}.page_title`) }}</div>
+        <div class="pg-lede">{{ t(`geo.geo_${kind}.page_lede`) }}</div>
+      </div>
+      <span class="pg-sp" />
+      <div class="pg-actions">
+        <n-button @click="showSources = true">{{
           t(
             kind === "ip"
-              ? "common.force_refresh_confirm_long"
-              : "common.force_refresh_confirm",
+              ? "common.ip_rule_source_config"
+              : "common.domain_rule_source_config",
           )
-        }}
-      </n-popconfirm>
+        }}</n-button>
+        <n-popconfirm
+          :positive-button-props="{ loading: refreshingCache }"
+          @positive-click="refreshCache"
+        >
+          <template #trigger
+            ><n-button>{{ t("common.force_refresh") }}</n-button></template
+          >
+          {{
+            t(
+              kind === "ip"
+                ? "common.force_refresh_confirm_long"
+                : "common.force_refresh_confirm",
+            )
+          }}
+        </n-popconfirm>
+      </div>
     </div>
+
+    <div class="pg-stats">
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="prim">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 6h16M4 12h16M4 18h10" />
+            </svg>
+          </span>
+          <span class="k">{{ t("geo.stat_total") }}</span>
+        </div>
+        <div class="v">{{ stats.total }}</div>
+        <div class="f">{{ t("geo.stat_total_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="ok">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="6" />
+              <path d="M15.5 15.5L20 20" />
+            </svg>
+          </span>
+          <span class="k">{{ t("geo.stat_matched") }}</span>
+        </div>
+        <div class="v">{{ stats.matched }}</div>
+        <div class="f">{{ t("geo.stat_matched_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="gray">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 6h16l-6 7v5l-4 2v-7z" />
+            </svg>
+          </span>
+          <span class="k">{{ t("geo.stat_filtered") }}</span>
+        </div>
+        <div class="v">
+          {{
+            stats.filtered
+              ? t("geo.stat_filtered_on")
+              : t("geo.stat_filtered_off")
+          }}
+        </div>
+        <div class="f">{{ t("geo.stat_filtered_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="gray">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <ellipse cx="12" cy="7" rx="7" ry="3" />
+              <path d="M5 7v10c0 1.7 3.1 3 7 3s7-1.3 7-3V7" />
+            </svg>
+          </span>
+          <span class="k">{{ t("geo.stat_source") }}</span>
+        </div>
+        <div class="v">{{ stats.source }}</div>
+        <div class="f">{{ t("geo.stat_source_note") }}</div>
+      </div>
+    </div>
+
     <form
       class="filters"
       :aria-label="t('common.filters')"
@@ -127,12 +199,15 @@ const showSources = ref(false);
         }}</n-button>
       </n-input-group>
     </form>
+
     <div class="panes">
-      <section class="pane" :aria-label="t(`geo.geo_${kind}.entries`)">
-        <h2 class="pane-header">
-          {{ t(`geo.geo_${kind}.entries`) }}
-          <span v-if="!loading && !failed">{{ rows.length }}</span>
-        </h2>
+      <n-card class="geo-pane" :aria-label="t(`geo.geo_${kind}.entries`)">
+        <template #header>
+          <span>
+            {{ t(`geo.geo_${kind}.entries`) }}
+            <span class="pg-note">{{ rows.length }}</span>
+          </span>
+        </template>
         <div v-if="loading" class="pane-state"><n-spin /></div>
         <n-empty
           v-else-if="failed"
@@ -148,7 +223,11 @@ const showSources = ref(false);
         <n-empty
           v-else-if="!rows.length"
           class="pane-state"
-          :description="t('geo.lookup.no_result')"
+          :description="
+            stats.filtered || lookupValue
+              ? t('geo.lookup.no_result')
+              : t('geo.empty_no_source')
+          "
         >
           <template
             v-if="
@@ -176,14 +255,16 @@ const showSources = ref(false);
             />
           </template>
         </n-virtual-list>
-      </section>
-      <section
+      </n-card>
+      <n-card
         v-if="!mobile"
-        class="pane"
+        class="geo-pane"
         :aria-label="t('geo.detail_drawer.rule_details')"
       >
-        <div class="pane-header">
-          <h2>{{ t("geo.detail_drawer.rule_details") }}</h2>
+        <template #header>
+          <span>{{ t("geo.detail_drawer.rule_details") }}</span>
+        </template>
+        <template #header-extra>
           <n-button
             v-if="showDetail"
             size="tiny"
@@ -191,7 +272,7 @@ const showSources = ref(false);
             @click="closeDetail"
             >{{ t("common.close") }}</n-button
           >
-        </div>
+        </template>
         <GeoRuleDetails
           :kind="kind"
           v-if="showDetail && detailKey"
@@ -205,7 +286,7 @@ const showSources = ref(false);
           class="pane-state"
           :description="t(`geo.geo_${kind}.select_entry`)"
         />
-      </section>
+      </n-card>
     </div>
     <n-drawer
       v-if="mobile"
@@ -236,20 +317,6 @@ const showSources = ref(false);
   </div>
 </template>
 <style scoped>
-.geo-page {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
 .filters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
@@ -263,39 +330,20 @@ const showSources = ref(false);
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: 12px;
+  gap: 16px;
 }
-.pane {
+.geo-pane {
   display: flex;
   flex-direction: column;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
-  background: v-bind("theme.cardColor");
-  border: 1px solid v-bind("theme.borderColor");
-  border-radius: 6px;
 }
-.pane-header {
+.geo-pane :deep(.n-card__content) {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  min-height: 24px;
-  border-bottom: 1px solid v-bind("theme.dividerColor");
-}
-h2 {
-  margin: 0;
-  font-size: var(--hig-ts-15);
-  line-height: 20px;
-  font-weight: 600;
-}
-.pane-header span {
-  color: v-bind("theme.textColor3");
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-.pane-header .n-button {
-  margin-inline-start: auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
 }
 .pane-state {
   margin: auto;
@@ -308,7 +356,8 @@ h2 {
   min-height: 0;
 }
 .details {
-  padding: 12px;
+  padding: 16px 20px;
+  overflow: auto;
 }
 @media (max-width: 768px) {
   .panes {
