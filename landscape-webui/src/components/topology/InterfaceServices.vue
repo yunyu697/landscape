@@ -74,6 +74,53 @@ const placeholder_services = computed(() => {
     return [] as { key: string; short: string; label: string; note: string }[];
   }
   const note = (key: string) => t(key);
+  const all_nine = () => [
+    {
+      key: "mss_clamp",
+      short: "MSS",
+      label: t("topology.panel.open_mss_clamp"),
+    },
+    {
+      key: "health_check",
+      short: "HC",
+      label: t("topology.panel.open_health_check"),
+    },
+    {
+      key: "ip_config",
+      short: "IP",
+      label: t("topology.panel.open_ip_config"),
+    },
+    { key: "nat", short: "NAT", label: t("topology.panel.open_nat") },
+    { key: "firewall", short: "FW", label: t("topology.panel.open_firewall") },
+    { key: "ipv6pd", short: "PD", label: t("topology.panel.open_ipv6pd") },
+    {
+      key: "route_wan",
+      short: "WR",
+      label: t("topology.panel.open_route_wan"),
+    },
+    {
+      key: "dhcp_v4",
+      short: "DHCPv4",
+      label: t("topology.panel.open_dhcp_v4"),
+    },
+    {
+      key: "route_lan",
+      short: "LR",
+      label: t("topology.panel.open_route_lan"),
+    },
+  ];
+  if (node.zone_type === IfaceZoneType.undefined) {
+    // 未接入 / 网桥成员：原型 SRVKIND.mem 与 none 都是九张灰卡，
+    // 服务实际由网桥或核心提供，这里给出去处而不是把整节藏掉。
+    const reason = !node.enable_in_boot
+      ? t("topology.panel.service_iface_off")
+      : node.controller_name
+        ? t("topology.panel.provided_by_bridge", {
+            bridge: node.controller_name,
+          })
+        : t("topology.panel.service_unavailable");
+    return all_nine().map((item) => ({ ...item, note: reason }));
+  }
   if (node.zone_type === IfaceZoneType.wan) {
     return [
       {
@@ -255,7 +302,7 @@ function pillStyle(status?: ServiceStatus) {
 </script>
 <template>
   <section
-    v-if="list && services.length"
+    v-if="list && (services.length || placeholder_services.length)"
     class="service-list"
     :aria-label="t('topology.panel.services')"
   >

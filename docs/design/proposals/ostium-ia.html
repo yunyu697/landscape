@@ -962,7 +962,7 @@ P.topology = {
     { k:'未分区接口', v:'4', ic:'firewall', tone:'amber', f:'mihomo-tun · ens19 · ens20 · ens21' }
   ],
   sec:[
-    { t:'接口拓扑', n:'画布可拖动缩放 · 点节点进它的设置页 · 连线为静态示意，不随下方改动重画 · 虚线＝桥成员关系', kind:'iftopo' },
+    { t:'接口拓扑', n:'画布可拖动缩放 · 点节点进它的设置页 · 连线按当前接线推导，保存后重新排布 · 虚线＝桥成员关系', kind:'iftopo' },
     { t:'ens18 · 接口详情', n:'WAN · 以太网 · 已连接', kind:'ifdetail' }
   ] };
 
@@ -1468,7 +1468,7 @@ function renderIfTopo() {
       <b title="新建接口">${sv('plus')}</b><b title="适配全图">${sv('fit')}</b>
       <b title="隐藏未启用设备">${sv('eyeoff')}</b><b title="锁定画布">${sv('lock')}</b>
     </div>
-    <div class="ifhint">${sv('link')}接线只读 · 在下方接口详情里改</div>
+    <div class="ifhint">${sv('link')}接线在下方接口详情里改</div>
     <div class="ifcore" style="left:340px;top:150px">
       <span class="ic">${sv('topo')}</span><span class="t">路由核心</span><span class="s">上联 1 · 下联 3</span>
     </div>

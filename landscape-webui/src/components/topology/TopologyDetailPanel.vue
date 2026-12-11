@@ -10,6 +10,7 @@ import {
   add_controller,
   change_iface_boot_status,
   change_iface_status,
+  change_zone,
   delete_bridge,
 } from "@/api/network";
 import { get_wan_link_runtime_status } from "@/api/services/wan_link";
@@ -29,9 +30,16 @@ import type {
   WanLinkSectionsSnapshot,
 } from "@landscape-router/types/api/schemas";
 import {
-  canManageBridgeAttachment,
-  getBridgeAttachIssue,
-} from "@/lib/network/topology";
+  bridgeMembers,
+  buildWiringPlan,
+  draftChanged,
+  initialDraft,
+  readWiring,
+  uplinkVerdict,
+  type WiringDir,
+  type WiringDraft,
+  type WiringOwn,
+} from "@/lib/network/wiring";
 import { ServiceExhibitSwitch } from "@/lib/network/services";
 import { useFrontEndStore } from "@/stores/front_end_config";
 import { useIfaceNodeStore } from "@/stores/iface_node";
@@ -59,18 +67,34 @@ const show_cpu_balance_btn = ref(false);
 const show_pppd_create = ref(false);
 const show_bridge_create = ref(false);
 const delete_loading = ref(false);
-const selected_bridge_ifindex = ref<number | null>(null);
 const disable_guard_modal = ref<InstanceType<
   typeof IfaceDisableGuardModal
 > | null>(null);
 
-watch(
-  () => props.node.index,
-  () => {
-    selected_bridge_ifindex.value = null;
-  },
-  { immediate: true },
+const wiring_draft = ref<WiringDraft>({
+  own: "core",
+  dir: "down",
+  bridge_name: null,
+  detach: [],
+});
+const wiring_saving = ref(false);
+const wiring_error = ref<string | undefined>(undefined);
+const wiring_break_parent = ref(false);
+
+const wiring_bridges = computed(() =>
+  ifaceNodeStore.bridges.map((bridge) => ({
+    name: bridge.label,
+    ifindex: bridge.ifindex,
+  })),
 );
+
+function resetWiringDraft() {
+  wiring_draft.value = initialDraft(props.node, wiring_bridges.value);
+  wiring_error.value = undefined;
+  wiring_break_parent.value = false;
+}
+
+watch(() => props.node.index, resetWiringDraft, { immediate: true });
 
 const show_switch = computed(() => new ServiceExhibitSwitch(props.node));
 
@@ -298,11 +322,6 @@ const child_devices = computed(() =>
     (dev) => dev.controller_id === props.node.index,
   ),
 );
-const available_bridge_options = computed(() =>
-  ifaceNodeStore.bridges
-    .filter((bridge) => bridge.ifindex !== props.node.index)
-    .map((bridge) => ({ label: bridge.label, value: bridge.ifindex })),
-);
 function dev_type_text(dev_type: string): string {
   const known = [
     "ethernet",
@@ -377,45 +396,175 @@ const relationship_kv = computed(() => {
   ];
 });
 
-/** 只读接线摘要：接到哪里 + 方向，供原型「接线设置」那一节的位置用。 */
-const wiring_mode_text = computed(() => {
-  if (has_controller.value) {
-    const bridge =
-      controller_dev.value?.name ?? props.node.controller_name ?? "";
-    return `${t("topology.panel.wiring_bridge")}${bridge ? ` ${bridge}` : ""}`;
-  }
-  return t("topology.panel.wiring_core");
+const wiring_saved = computed(() =>
+  readWiring(props.node, wiring_bridges.value),
+);
+const wiring_needs_break = computed(
+  () =>
+    wiring_draft.value.own === "bridge" &&
+    wiring_saved.value.own === "core" &&
+    !wiring_break_parent.value,
+);
+const wiring_dirty = computed(() =>
+  draftChanged(props.node, wiring_draft.value, wiring_bridges.value),
+);
+const bridge_options = computed(() =>
+  wiring_bridges.value.filter((bridge) => bridge.ifindex !== props.node.index),
+);
+const selected_bridge = computed(() =>
+  wiring_bridges.value.find(
+    (bridge) => bridge.name === wiring_draft.value.bridge_name,
+  ),
+);
+const selected_bridge_members = computed(() => {
+  const members = bridgeMembers(
+    ifaceNodeStore.net_devs,
+    selected_bridge.value?.ifindex,
+  );
+  return members.map((member) => ({
+    name: member.name,
+    carrier: member.carrier,
+    current: member.index === props.node.index,
+    pending_detach: wiring_draft.value.detach.includes(member.name),
+  }));
 });
-const wiring_dir_text = computed(() =>
-  props.node.zone_type === IfaceZoneType.wan
-    ? t("topology.panel.dir_up")
-    : t("topology.panel.dir_down"),
+const wiring_pending_detach = computed(() => wiring_draft.value.detach.length);
+const wiring_uplink = computed(() =>
+  uplinkVerdict(props.node, ifaceNodeStore.net_devs, wiring_draft.value),
+);
+const wiring_blocked_reason = computed(() => {
+  if (wiring_draft.value.own !== "bridge") {
+    return undefined;
+  }
+  if (props.node.dev_kind === "bridge") {
+    return t("topology.panel.own_bridge_self");
+  }
+  if (!selected_bridge.value) {
+    return t("topology.panel.need_bridge");
+  }
+  if (wiring_needs_break.value) {
+    return t("topology.panel.wiring_break_first");
+  }
+  return undefined;
+});
+const wiring_save_note = computed(() => {
+  if (wiring_blocked_reason.value) {
+    return wiring_blocked_reason.value;
+  }
+  return wiring_dirty.value
+    ? t("topology.panel.save_note_dirty")
+    : t("topology.panel.save_note_clean");
+});
+const wiring_current_dir = computed(() =>
+  wiring_saved.value.own === "core"
+    ? wiring_saved.value.dir === "down"
+      ? t("topology.panel.dir_down")
+      : t("topology.panel.dir_up")
+    : t("topology.panel.dir_current_none"),
 );
 
-const can_manage_controller = computed(() =>
-  canManageBridgeAttachment(props.node),
-);
-const can_attach_bridge = computed(
-  () =>
-    can_manage_controller.value &&
-    props.node.zone_type === IfaceZoneType.undefined,
-);
+function selectWiringOwn(own: WiringOwn) {
+  if (own === "bridge" && props.node.dev_kind === "bridge") {
+    return;
+  }
+  if (own !== "bridge") {
+    wiring_break_parent.value = false;
+  }
+  wiring_draft.value.own = own;
+  wiring_draft.value.detach = [];
+  if (own === "bridge") {
+    wiring_draft.value.bridge_name =
+      wiring_saved.value.bridge_name ?? bridge_options.value[0]?.name ?? null;
+  } else if (own === "none") {
+    wiring_draft.value.bridge_name = null;
+  }
+  wiring_error.value = undefined;
+}
+
+function selectWiringDir(dir: WiringDir) {
+  wiring_draft.value.dir = dir;
+  wiring_error.value = undefined;
+}
+
+function selectWiringBridge(name: string) {
+  wiring_draft.value.bridge_name = name;
+  wiring_draft.value.detach = [];
+  wiring_error.value = undefined;
+}
+
+function toggleWiringDetach(name: string) {
+  const detach = wiring_draft.value.detach;
+  wiring_draft.value.detach = detach.includes(name)
+    ? detach.filter((item) => item !== name)
+    : [...detach, name];
+}
+
+function apiErrorText(error: unknown) {
+  const response = (
+    error as { response?: { data?: { message?: string; code?: string } } }
+  )?.response;
+  return (
+    response?.data?.message ??
+    (error as { message?: string })?.message ??
+    "request failed"
+  );
+}
+
+async function saveWiring() {
+  if (wiring_saving.value || wiring_blocked_reason.value) {
+    return;
+  }
+
+  const plan = buildWiringPlan(
+    props.node,
+    wiring_draft.value,
+    wiring_bridges.value,
+  );
+  wiring_saving.value = true;
+  wiring_error.value = undefined;
+
+  try {
+    for (const op of plan) {
+      if (op.kind === "detach") {
+        const dev =
+          op.iface === props.node.name
+            ? props.node
+            : ifaceNodeStore.net_devs.find((item) => item.name === op.iface);
+        if (!dev) {
+          throw new Error(`interface ${op.iface} not found`);
+        }
+        await add_controller({
+          link_name: dev.name,
+          link_ifindex: dev.index,
+          master_name: null,
+          master_ifindex: null,
+        });
+      } else if (op.kind === "zone") {
+        await change_zone({ iface_name: op.iface, zone: op.zone });
+      } else {
+        await add_controller({
+          link_name: op.iface,
+          link_ifindex: props.node.index,
+          master_name: op.master_name,
+          master_ifindex: op.master_ifindex,
+        });
+      }
+    }
+    await refreshGraph();
+    resetWiringDraft();
+    message.success(t("topology.panel.save_wiring_success"));
+  } catch (error) {
+    wiring_error.value = apiErrorText(error);
+    message.error(
+      t("topology.panel.save_wiring_failed", {
+        reason: wiring_error.value,
+      }),
+    );
+  } finally {
+    wiring_saving.value = false;
+  }
+}
 const can_manage_device_state = computed(() => props.node.dev_type !== "ppp");
-const controller_hint = computed(() => {
-  if (!can_attach_bridge.value) {
-    return t("topology.panel.connect_unavailable");
-  }
-  if (has_controller.value) {
-    return "";
-  }
-  if (props.node.wifi_info && props.node.wifi_info.wifi_type.t !== "Ap") {
-    return t("topology.panel.wifi_client_hint");
-  }
-  if (available_bridge_options.value.length === 0) {
-    return t("topology.panel.no_bridges");
-  }
-  return t("topology.panel.connect_hint");
-});
 const action_sections = computed(() => {
   const sections: Array<{
     key: string;
@@ -621,28 +770,13 @@ function zoneTagType(zone: IfaceZoneType) {
   return "default";
 }
 
-function bridgeAttachWarning(
-  controller: NetDev | undefined,
-  child: NetDev | undefined,
-) {
-  const issue = getBridgeAttachIssue(controller, child);
-
-  switch (issue) {
-    case "device_not_found":
-      return t("topology.device_not_found");
-    case "bridge_connection_rule":
-      return t("topology.bridge_connection_rule");
-    case "device_has_parent":
-      return t("topology.device_has_parent");
-    case "connect_unavailable":
-      return t("topology.panel.connect_unavailable");
-    case "wifi_client_mode_warning":
-      return t("topology.wifi_client_mode_warning");
-  }
-}
-
 async function refreshGraph() {
   await ifaceNodeStore.UPDATE_INFO();
+}
+
+async function onZoneChanged() {
+  await refreshGraph();
+  resetWiringDraft();
 }
 
 function openQuickAction(action_key: string) {
@@ -717,48 +851,6 @@ async function changeDeviceStatus() {
     await change_iface_status(props.node.name, true);
     await refreshGraph();
   }
-}
-
-async function removeController() {
-  await add_controller({
-    link_name: props.node.name,
-    link_ifindex: props.node.index,
-    master_name: null,
-    master_ifindex: null,
-  });
-  await refreshGraph();
-}
-
-async function attachController() {
-  if (selected_bridge_ifindex.value === null) {
-    return;
-  }
-
-  const bridge = ifaceNodeStore.bridges.find(
-    (item) => item.ifindex === selected_bridge_ifindex.value,
-  );
-  const bridge_dev = bridge
-    ? ifaceNodeStore.FIND_DEV_BY_IFINDEX(bridge.ifindex)
-    : undefined;
-  const warning = bridgeAttachWarning(bridge_dev, props.node);
-
-  if (warning) {
-    message.warning(warning);
-    return;
-  }
-
-  if (!bridge) {
-    return;
-  }
-
-  await add_controller({
-    link_name: props.node.name,
-    link_ifindex: props.node.index,
-    master_name: bridge.label,
-    master_ifindex: bridge.ifindex,
-  });
-  selected_bridge_ifindex.value = null;
-  await refreshGraph();
 }
 
 async function handleDeleteBridge() {
@@ -874,19 +966,267 @@ async function handleDeleteBridge() {
                   t("topology.panel.wiring_note")
                 }}</span>
               </h4>
-              <div class="ifwire">
-                <div class="ifwire__cell">
-                  <span class="ifwire__k">{{
-                    t("topology.panel.wiring_mode")
+              <div class="ifown">
+                <button
+                  type="button"
+                  class="own"
+                  :class="{ on: wiring_draft.own === 'none' }"
+                  data-testid="topology-wiring-own-none"
+                  @click="selectWiringOwn('none')"
+                >
+                  <span class="t"
+                    ><i class="rd" />{{ t("topology.panel.own_none") }}</span
+                  >
+                  <span class="s">{{ t("topology.panel.own_none_desc") }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="own"
+                  :class="{ on: wiring_draft.own === 'core' }"
+                  data-testid="topology-wiring-own-core"
+                  @click="selectWiringOwn('core')"
+                >
+                  <span class="t"
+                    ><i class="rd" />{{ t("topology.panel.own_core") }}</span
+                  >
+                  <span class="s">{{ t("topology.panel.own_core_desc") }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="own"
+                  :class="{
+                    on: wiring_draft.own === 'bridge',
+                    off: node.dev_kind === 'bridge',
+                  }"
+                  :disabled="node.dev_kind === 'bridge'"
+                  data-testid="topology-wiring-own-bridge"
+                  @click="selectWiringOwn('bridge')"
+                >
+                  <span class="t"
+                    ><i class="rd" />{{ t("topology.panel.own_bridge") }}</span
+                  >
+                  <span class="s">
+                    {{
+                      node.dev_kind === "bridge"
+                        ? t("topology.panel.own_bridge_self")
+                        : t("topology.panel.own_bridge_desc")
+                    }}
+                  </span>
+                </button>
+              </div>
+
+              <div v-if="wiring_draft.own === 'core'" class="ownbody">
+                <div class="row">
+                  <span class="lb">{{ t("topology.panel.dir_label") }}</span>
+                  <span class="ownseg">
+                    <button
+                      type="button"
+                      class="oseg"
+                      :class="{ on: wiring_draft.dir === 'up' }"
+                      :disabled="node.dev_kind === 'bridge'"
+                      data-testid="topology-wiring-dir-up"
+                      @click="selectWiringDir('up')"
+                    >
+                      {{ t("topology.panel.dir_up") }}
+                    </button>
+                    <button
+                      type="button"
+                      class="oseg"
+                      :class="{ on: wiring_draft.dir === 'down' }"
+                      data-testid="topology-wiring-dir-down"
+                      @click="selectWiringDir('down')"
+                    >
+                      {{ t("topology.panel.dir_down") }}
+                    </button>
+                  </span>
+                  <span class="lb cur">{{
+                    t("topology.panel.dir_current", {
+                      dir: wiring_current_dir,
+                    })
                   }}</span>
-                  <span class="ifwire__v">{{ wiring_mode_text }}</span>
                 </div>
-                <div class="ifwire__cell">
-                  <span class="ifwire__k">{{
-                    t("topology.panel.wiring_direction")
+                <div class="onnote">
+                  {{
+                    node.dev_kind === "bridge"
+                      ? t("topology.panel.dir_note_bridge", {
+                          bridge: node.name,
+                        })
+                      : t("topology.panel.dir_note_core")
+                  }}
+                </div>
+              </div>
+
+              <div v-if="wiring_draft.own === 'bridge'" class="ownbody">
+                <div class="row">
+                  <span class="lb">{{ t("topology.panel.bridge_label") }}</span>
+                  <span class="ownseg">
+                    <button
+                      v-for="bridge in bridge_options"
+                      :key="bridge.name"
+                      type="button"
+                      class="oseg"
+                      :class="{
+                        on: wiring_draft.bridge_name === bridge.name,
+                      }"
+                      :data-testid="`topology-wiring-bridge-${bridge.name}`"
+                      @click="selectWiringBridge(bridge.name)"
+                    >
+                      {{ bridge.name }}
+                    </button>
+                  </span>
+                  <span class="lb cur">
+                    {{
+                      wiring_pending_detach
+                        ? t("topology.panel.bridge_member_count_pending", {
+                            count: selected_bridge_members.length,
+                            pending: wiring_pending_detach,
+                          })
+                        : t("topology.panel.bridge_member_count", {
+                            count: selected_bridge_members.length,
+                          })
+                    }}
+                  </span>
+                </div>
+                <div v-if="selected_bridge_members.length" class="ifmbr">
+                  <div
+                    v-for="member in selected_bridge_members"
+                    :key="member.name"
+                    class="r"
+                    :class="{ cur: member.current }"
+                  >
+                    <b>{{ member.name }}</b>
+                    <span class="lk">
+                      {{
+                        member.carrier
+                          ? t("topology.panel.carrier_connected")
+                          : t("topology.panel.carrier_disconnected")
+                      }}
+                    </span>
+                    <span class="sp" />
+                    <template v-if="member.current">
+                      <span class="chip gray">{{
+                        t("topology.panel.bridge_current")
+                      }}</span>
+                    </template>
+                    <template v-else-if="member.pending_detach">
+                      <span class="chip gray">{{
+                        t("topology.panel.bridge_detached")
+                      }}</span>
+                      <button
+                        type="button"
+                        class="mbtn"
+                        @click="toggleWiringDetach(member.name)"
+                      >
+                        {{ t("topology.panel.bridge_undo") }}
+                      </button>
+                    </template>
+                    <template v-else>
+                      <button
+                        type="button"
+                        class="mbtn"
+                        @click="toggleWiringDetach(member.name)"
+                      >
+                        {{ t("topology.panel.bridge_detach") }}
+                      </button>
+                    </template>
+                  </div>
+                </div>
+                <div
+                  v-if="wiring_needs_break"
+                  class="warnbar"
+                  data-testid="topology-wiring-break-bar"
+                >
+                  <span>{{
+                    t("topology.panel.wiring_break_warn", {
+                      dir:
+                        wiring_saved.dir === "down"
+                          ? t("topology.panel.dir_down")
+                          : t("topology.panel.dir_up"),
+                    })
                   }}</span>
-                  <span class="ifwire__v">{{ wiring_dir_text }}</span>
+                  <span class="sp" />
+                  <button
+                    type="button"
+                    data-testid="topology-wiring-break-parent"
+                    @click="wiring_break_parent = true"
+                  >
+                    {{ t("topology.panel.wiring_break_btn") }}
+                  </button>
                 </div>
+                <div v-else-if="wiring_break_parent" class="onnote">
+                  {{ t("topology.panel.wiring_break_done") }}
+                </div>
+                <div class="onnote">
+                  {{ t("topology.panel.bridge_note") }}
+                </div>
+              </div>
+
+              <div v-if="wiring_draft.own === 'none'" class="ownbody">
+                <div class="onnote">{{ t("topology.panel.none_note") }}</div>
+              </div>
+
+              <div class="ifchk">
+                <div class="r">
+                  <span class="k">{{ t("topology.panel.chk_mutual") }}</span>
+                  <i class="dot mint" />
+                  {{ t("topology.panel.chk_mutual_text") }}
+                </div>
+                <div class="r">
+                  <span class="k">{{ t("topology.panel.chk_uplink") }}</span>
+                  <i
+                    class="dot"
+                    :class="wiring_uplink.kind === 'second' ? 'amber' : 'mint'"
+                  />
+                  <template v-if="wiring_uplink.kind === 'second'">
+                    {{
+                      t("topology.panel.chk_uplink_second", {
+                        other: wiring_uplink.other,
+                      })
+                    }}
+                  </template>
+                  <template v-else-if="wiring_uplink.kind === 'only'">
+                    {{ t("topology.panel.chk_uplink_only") }}
+                  </template>
+                  <template v-else>
+                    {{ t("topology.panel.chk_uplink_idle") }}
+                  </template>
+                </div>
+                <div class="r">
+                  <span class="k">{{ t("topology.panel.chk_loop") }}</span>
+                  <i class="dot amber" />
+                  {{ t("topology.panel.chk_loop_text") }}
+                </div>
+              </div>
+
+              <div class="facts wiring-facts">
+                <button
+                  type="button"
+                  class="wbtn pri"
+                  :disabled="
+                    wiring_saving || wiring_blocked_reason !== undefined
+                  "
+                  data-testid="topology-wiring-save"
+                  @click="saveWiring"
+                >
+                  {{
+                    wiring_saving
+                      ? t("topology.panel.save_wiring_saving")
+                      : t("topology.panel.save_wiring")
+                  }}
+                </button>
+                <button
+                  type="button"
+                  class="wbtn"
+                  :disabled="wiring_saving"
+                  data-testid="topology-wiring-cancel"
+                  @click="resetWiringDraft"
+                >
+                  {{ t("topology.panel.cancel_wiring") }}
+                </button>
+                <span class="wiring-note">{{ wiring_save_note }}</span>
+                <span v-if="wiring_error" class="wiring-err">{{
+                  wiring_error
+                }}</span>
               </div>
             </section>
             <InterfaceServices
@@ -947,50 +1287,6 @@ async function handleDeleteBridge() {
                     <span class="topology-detail__kv-v">{{ item.value }}</span>
                   </div>
                 </div>
-
-                <div
-                  v-if="can_manage_controller"
-                  class="topology-detail__controller-box"
-                >
-                  <n-flex align="center" justify="space-between" wrap>
-                    <n-text depth="3">
-                      {{ controller_hint }}
-                    </n-text>
-                    <n-button
-                      data-testid="topology-detach-controller"
-                      v-if="has_controller"
-                      tertiary
-                      size="tiny"
-                      @click="removeController"
-                    >
-                      {{ t("topology.node.disconnect") }}
-                    </n-button>
-                  </n-flex>
-                  <n-input-group
-                    v-if="
-                      can_attach_bridge &&
-                      !has_controller &&
-                      available_bridge_options.length > 0 &&
-                      (!node.wifi_info || node.wifi_info.wifi_type.t === 'Ap')
-                    "
-                  >
-                    <n-select
-                      v-model:value="selected_bridge_ifindex"
-                      :options="available_bridge_options"
-                      :placeholder="t('topology.panel.select_bridge')"
-                      clearable
-                    />
-                    <n-button
-                      data-testid="topology-attach-controller"
-                      type="primary"
-                      ghost
-                      :disabled="selected_bridge_ifindex === null"
-                      @click="attachController"
-                    >
-                      {{ t("topology.panel.attach_bridge") }}
-                    </n-button>
-                  </n-input-group>
-                </div>
               </div>
             </section>
           </div>
@@ -1001,7 +1297,7 @@ async function handleDeleteBridge() {
       v-model:show="show_zone_change"
       :zone="node.zone_type"
       :iface_name="node.name"
-      @refresh="refreshGraph"
+      @refresh="onZoneChanged"
     />
     <IfaceCpuSoftBalance
       v-model:show="show_cpu_balance_btn"
@@ -1279,35 +1575,334 @@ async function handleDeleteBridge() {
   font-weight: 400;
 }
 
-/* 只读接线摘要：两格键值小块，撑起原型「接线设置」一节的位置 */
-.ifwire {
+/* 接线设置：一个入口、三种归属、互斥（原型 .ifown / .own / .ownbody 231–245） */
+.ifown {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
-.ifwire__cell {
+.own {
   display: flex;
-  min-width: 0;
+  width: 100%;
   flex-direction: column;
   gap: 4px;
   padding: 10px 12px;
+  align-items: stretch;
+  text-align: start;
+  font: inherit;
+  color: inherit;
   border: 1px solid var(--hig-separator);
   border-radius: var(--hig-r-ctl);
   background: var(--hig-card);
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    box-shadow 0.16s ease;
 }
 
-.ifwire__k {
-  color: var(--hig-text3);
-  font-size: 11px;
+.own:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--hig-accent) 45%, var(--hig-separator));
+}
+
+.own.on {
+  border-color: color-mix(in srgb, var(--hig-accent) 55%, var(--hig-separator));
+  background: color-mix(in srgb, var(--hig-accent) 8%, var(--hig-card));
+}
+
+.own.off,
+.own:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.own .t {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--hig-text);
+  font-size: 12.5px;
+  font-weight: 600;
   line-height: 1.35;
 }
 
-.ifwire__v {
+.own .t .rd {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  border: 1.5px solid var(--hig-border);
+  border-radius: 50%;
+}
+
+.own.on .t .rd {
+  border-color: var(--hig-accent);
+  background: radial-gradient(circle, var(--hig-accent) 0 42%, transparent 46%);
+}
+
+.own .s {
+  color: var(--hig-text2);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ownbody {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-ctl);
+  background: var(--hig-subtle);
+}
+
+.ownbody .row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ownbody .lb {
+  color: var(--hig-text2);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.ownbody .lb.cur {
+  margin-left: auto;
+  color: var(--hig-text3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ownseg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--hig-separator);
+  border-radius: calc(var(--hig-r-ctl) - 3px);
+  background: var(--hig-card);
+}
+
+.oseg {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(var(--hig-r-ctl) - 4px);
+  background: transparent;
+  color: var(--hig-text2);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.oseg.on {
+  background: color-mix(in srgb, var(--hig-accent) 10%, var(--hig-card));
+  color: var(--hig-accent-on-tint);
+  font-weight: 600;
+}
+
+.oseg:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ownbody .onnote {
+  margin-top: 8px;
+  color: var(--hig-text3);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.ifmbr {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.ifmbr .r {
+  display: flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-4);
+  background: var(--hig-card);
+  color: var(--hig-text2);
+  font-size: 11.5px;
+}
+
+.ifmbr .r.cur {
+  border-color: color-mix(in srgb, var(--hig-accent) 45%, var(--hig-separator));
+  background: color-mix(in srgb, var(--hig-accent) 8%, var(--hig-card));
+}
+
+.ifmbr .r b {
   color: var(--hig-text);
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ifmbr .r .sp {
+  flex: 1;
+}
+
+.ifmbr .r .lk {
+  color: var(--hig-text3);
+  font-size: 11px;
+}
+
+.ifmbr .r .chip {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: var(--hig-r-4);
+  font-size: 10.5px;
+}
+
+.ifmbr .r .chip.gray {
+  background: var(--hig-hover);
+  color: var(--hig-text3);
+}
+
+.warnbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 9px 11px;
+  border: 1px solid
+    color-mix(in srgb, var(--hig-warn) 45%, var(--hig-separator));
+  border-radius: var(--hig-r-ctl);
+  background: color-mix(in srgb, var(--hig-warn) 10%, var(--hig-card));
+  color: var(--hig-text);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.warnbar .sp {
+  flex: 1;
+}
+
+.warnbar button {
+  height: 24px;
+  flex: none;
+  padding: 0 9px;
+  border: 1px solid var(--hig-warn);
+  border-radius: var(--hig-r-4);
+  background: var(--hig-card);
+  color: var(--hig-text);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.mbtn {
+  height: 22px;
+  flex: none;
+  padding: 0 8px;
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-4);
+  background: var(--hig-card);
+  color: var(--hig-text2);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.mbtn:hover {
+  border-color: color-mix(in srgb, var(--hig-accent) 45%, var(--hig-separator));
+  color: var(--hig-accent-on-tint);
+}
+
+.ifchk {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hig-separator);
+}
+
+.ifchk .r {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--hig-text2);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.ifchk .r .k {
+  flex: none;
+  min-width: 112px;
+  color: var(--hig-text3);
+  font-size: 11px;
+}
+
+.dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--hig-text3);
+}
+
+.dot.mint {
+  background: var(--hig-ok);
+}
+
+.dot.amber {
+  background: var(--hig-warn);
+}
+
+.wiring-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.wbtn {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  padding: 0 14px;
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-ctl);
+  background: var(--hig-card);
+  color: var(--hig-text);
+  font: inherit;
+  font-size: 12px;
   font-weight: 500;
-  line-height: 1.45;
+  cursor: pointer;
+}
+
+.wbtn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--hig-accent) 45%, var(--hig-separator));
+  color: var(--hig-accent-on-tint);
+}
+
+.wbtn.pri {
+  border-color: var(--m3-primary);
+  background: var(--m3-primary);
+  color: var(--m3-on-primary);
+}
+
+.wbtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.wiring-note {
+  color: var(--hig-text3);
+  font-size: 11px;
+}
+
+.wiring-err {
+  color: var(--hig-err);
+  font-size: 11px;
 }
 
 .topology-detail :deep(.n-card) {
