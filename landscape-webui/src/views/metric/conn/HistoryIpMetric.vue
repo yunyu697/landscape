@@ -43,6 +43,20 @@ const sortOrder = ref<SortOrder>("desc");
 
 const globalStats = computed(() => metricStore.global_history_stats);
 
+/** 三个合计只对本次查询结果求和（limit 可能截断），文案里也写清口径。 */
+const rangeTotals = computed(() => {
+  const rows = stats.value ?? [];
+  return rows.reduce(
+    (acc, row) => {
+      acc.conns += row.connect_count || 0;
+      acc.egress += row.total_egress_bytes || 0;
+      acc.ingress += row.total_ingress_bytes || 0;
+      return acc;
+    },
+    { conns: 0, egress: 0, ingress: 0 },
+  );
+});
+
 const timeRangeOptions = computed(() => [
   { label: t("metric.connect.filter.last_5m"), value: 300 },
   { label: t("metric.connect.filter.last_15m"), value: 900 },
@@ -212,6 +226,64 @@ onMounted(() => {
       >
     </div>
 
+    <div v-if="hasResult" class="pg-stats">
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico tone-text">
+            <svg viewBox="0 0 24 24">
+              <circle cx="7" cy="8" r="2.5" />
+              <circle cx="17" cy="16" r="2.5" />
+              <path d="M9 9.5 15 14.5" />
+            </svg>
+          </span>
+          <span class="k">{{ $t("metric.connect.stat_nodes") }}</span>
+        </div>
+        <div class="v">{{ stats.length }}</div>
+        <div class="f">{{ $t("metric.connect.stat_query_note") }}</div>
+      </div>
+
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico tone-text">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 8h16M4 16h16" />
+              <circle cx="9" cy="8" r="1.2" />
+              <circle cx="15" cy="16" r="1.2" />
+            </svg>
+          </span>
+          <span class="k">{{ $t("metric.connect.col.total_conns") }}</span>
+        </div>
+        <div class="v">{{ rangeTotals.conns }}</div>
+        <div class="f">{{ $t("metric.connect.stat_query_note") }}</div>
+      </div>
+
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico tone-up">
+            <svg viewBox="0 0 24 24">
+              <path d="M12 19V6M6 11l6-5 6 5" />
+            </svg>
+          </span>
+          <span class="k">{{ $t("metric.connect.col.total_egress") }}</span>
+        </div>
+        <div class="v">{{ formatSize(rangeTotals.egress) }}</div>
+        <div class="f">{{ $t("metric.connect.stat_query_note") }}</div>
+      </div>
+
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico tone-down">
+            <svg viewBox="0 0 24 24">
+              <path d="M12 5v13M6 13l6 5 6-5" />
+            </svg>
+          </span>
+          <span class="k">{{ $t("metric.connect.col.total_ingress") }}</span>
+        </div>
+        <div class="v">{{ formatSize(rangeTotals.ingress) }}</div>
+        <div class="f">{{ $t("metric.connect.stat_query_note") }}</div>
+      </div>
+    </div>
+
     <n-spin :show="loading">
       <HistoryIpStatsList
         v-if="hasResult"
@@ -234,6 +306,16 @@ onMounted(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
+}
+/* 与连接表同一套方向语义：上行强调青、下行成功绿。 */
+.tone-up {
+  color: var(--hig-accent);
+}
+.tone-down {
+  color: var(--hig-ok);
+}
+.tone-text {
+  color: var(--hig-text2);
 }
 @media (max-width: 760px) {
   .ip-bar {

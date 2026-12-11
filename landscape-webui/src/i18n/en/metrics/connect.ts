@@ -17,6 +17,8 @@ export default {
   iface_empty: "No interface carried traffic in this sampling cycle",
   stat_matched: "Matching connections",
   stat_page_note: "Page results only",
+  stat_nodes: "Nodes counted",
+  stat_query_note: "Current query results only",
   all_types: "All",
   reset: "Reset",
   avg: "Avg",

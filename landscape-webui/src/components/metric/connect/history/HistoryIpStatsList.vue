@@ -38,7 +38,7 @@ const columns = computed(() => [
   {
     title: props.ipLabel,
     key: "ip",
-    minWidth: 190,
+    width: 240,
     render: (row: IpHistoryStat) => {
       return h(
         "div",

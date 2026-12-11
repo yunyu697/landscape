@@ -35,9 +35,9 @@ const columns = computed(() => [
     title: props.ipLabel,
     key: "ip",
     sorter: "default",
-    // 卡内不再留 20px 内距后各列按比例分配，IP 列会被三个图标挤到 72px 折断地址，
-    // 给它一个下限并禁止换行。
-    minWidth: 190,
+    // 卡内不再留 20px 内距后各列按比例分配，IP 列会被三个图标挤到 72px 折断地址。
+    // 固定 240px 让其余六列均分剩下的宽度。
+    width: 240,
     render: (row: any) => {
       return h(
         "div",

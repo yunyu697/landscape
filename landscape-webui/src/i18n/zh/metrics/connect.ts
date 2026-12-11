@@ -16,6 +16,8 @@ export default {
   iface_empty: "本采样周期内没有网卡产生流量",
   stat_matched: "匹配连接",
   stat_page_note: "仅统计本页结果",
+  stat_nodes: "统计节点",
+  stat_query_note: "仅统计本次查询结果",
   all_types: "全部",
   reset: "重置",
   avg: "平均",

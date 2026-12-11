@@ -19,6 +19,17 @@ export default {
     ip_blacklist_desc:
       "Currently configured as IP blacklist. Matched IPs will be blocked. ICMP is not allowed by default.",
   },
+  fw_page_title: "Firewall blacklist",
+  fw_page_lede:
+    "Matched IPs or MACs are blocked; ICMP is not allowed by default. A rule can carry several sources.",
+  fw_section: "Rules",
+  fw_count_note: "{n} total",
+  fw_stat_rules: "Blacklist rules",
+  fw_stat_rules_note: "Rules configured",
+  fw_stat_enabled: "Enabled",
+  fw_stat_enabled_note: "Blocking right now",
+  fw_stat_sources: "Sources",
+  fw_stat_sources_note: "Sources across all rules",
   static_mapping_v4_empty:
     "No IPv4 static mappings yet. Add one to forward an external port to a port on a specific internal device.",
   static_mapping_v6_empty:

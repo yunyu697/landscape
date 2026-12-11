@@ -13,13 +13,10 @@ import {
   NDatePicker,
   NIcon,
   NTooltip,
-  NTabs,
-  NTab,
   NSelect,
   NInputNumber,
   NFlex,
   NEllipsis,
-  useThemeVars,
 } from "naive-ui";
 import { useEnrolledDeviceStore } from "@/stores/enrolled_device";
 
@@ -59,12 +56,24 @@ const checkDomainName = ref("");
 const checkDomainFlowId = ref(0);
 const checkDomainType = ref<LandscapeDnsRecordType>("A");
 const { t, n } = useI18n();
-const theme = useThemeVars();
 
 const data = ref<DnsLogEntry[]>([]);
 const selectedQuery = shallowRef<DnsLogEntry>();
 const showAnswers = ref(false);
 const loading = ref(false);
+
+/** 四张统计卡只对当前页求和，口径写在卡片脚注里。 */
+const pageStats = computed(() => {
+  const rows = data.value ?? [];
+  const count = rows.length;
+  const totalMs = rows.reduce((sum, row) => sum + (row.duration_ms || 0), 0);
+  return {
+    matched: pagination.itemCount,
+    page: count,
+    avgMs: count ? `${Math.round(totalMs / count)} ms` : "–",
+    hits: rows.filter((row) => row.status === "hit").length,
+  };
+});
 
 const DEFAULT_TIME_WINDOW = 10 * 60 * 1000; // 10 minutes
 
@@ -136,7 +145,7 @@ const columns = computed<DataTableColumns<DnsLogEntry>>(() => [
   {
     title: t("metric.dns.col_time"),
     key: "report_time",
-    width: 200,
+    width: 186,
     sorter: true,
     sortOrder:
       searchParams.sort_key === "time"
@@ -155,6 +164,7 @@ const columns = computed<DataTableColumns<DnsLogEntry>>(() => [
   {
     title: t("metric.dns.col_domain"),
     key: "domain",
+    width: 212,
     sorter: true,
     sortOrder:
       searchParams.sort_key === "domain"
@@ -257,7 +267,7 @@ const columns = computed<DataTableColumns<DnsLogEntry>>(() => [
   {
     title: t("metric.dns.col_type"),
     key: "query_type",
-    width: 80,
+    width: 62,
     render(row) {
       return h("span", { class: "query-type" }, row.query_type);
     },
@@ -265,7 +275,7 @@ const columns = computed<DataTableColumns<DnsLogEntry>>(() => [
   {
     title: t("metric.dns.col_src_ip"),
     key: "src_ip",
-    width: 140,
+    width: 112,
     render(row) {
       return enrolledDeviceStore.GET_NAME_WITH_FALLBACK(
         formatIp(String(row.src_ip)),
@@ -275,7 +285,7 @@ const columns = computed<DataTableColumns<DnsLogEntry>>(() => [
   {
     title: t("metric.dns.col_flow"),
     key: "flow_id",
-    width: 180,
+    width: 120,
     render(row) {
       if (!row.flow_id || row.flow_id === 0) {
         return h(
@@ -290,7 +300,7 @@ const columns = computed<DataTableColumns<DnsLogEntry>>(() => [
   {
     title: t("metric.dns.col_resp_code"),
     key: "response_code",
-    width: 150,
+    width: 116,
     render(row) {
       const code = String(row.response_code || "").toLowerCase();
       const isOk = code === "noerror" || code === "no error";
@@ -304,7 +314,7 @@ const columns = computed<DataTableColumns<DnsLogEntry>>(() => [
   {
     title: t("metric.dns.col_status"),
     key: "status",
-    width: 110,
+    width: 92,
     render(row) {
       const statusMap: Record<string, { type: any; label: string }> = {
         local: { type: "success", label: t("metric.dns.status_local") },
@@ -332,7 +342,7 @@ const columns = computed<DataTableColumns<DnsLogEntry>>(() => [
     title: t("metric.dns.col_duration"),
     key: "duration_ms",
     align: "right",
-    width: 120,
+    width: 110,
     sorter: true,
     sortOrder:
       searchParams.sort_key === "duration"
@@ -344,6 +354,7 @@ const columns = computed<DataTableColumns<DnsLogEntry>>(() => [
   {
     title: t("metric.dns.col_answers"),
     key: "answers",
+    width: 140,
     render(row) {
       const first = row.records[0];
       if (!first) return "—";
@@ -542,17 +553,85 @@ defineExpose({ refresh: () => loadData(), failed });
 
 <template>
   <div class="dns-history">
-    <div class="history-controls">
+    <div class="pg-switch" role="tablist">
+      <label>
+        <input
+          type="radio"
+          name="dns-view"
+          value="history"
+          :checked="activeTab === 'history'"
+          @change="activeTab = 'history'"
+        />
+        {{ t("metric.dns.query_log") }}
+      </label>
+      <label>
+        <input
+          type="radio"
+          name="dns-view"
+          value="dashboard"
+          :checked="activeTab === 'dashboard'"
+          @change="activeTab = 'dashboard'"
+        />
+        {{ t("metric.dns.range_stats") }}
+      </label>
+    </div>
+
+    <div v-if="activeTab === 'history'" class="pg-stats">
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="prim">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="6" />
+              <path d="M16 16l4 4" />
+            </svg>
+          </span>
+          <span class="k">{{ t("metric.dns.stat_matched") }}</span>
+        </div>
+        <div class="v">{{ pageStats.matched }}</div>
+        <div class="f">{{ t("metric.dns.stat_matched_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="gray">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="4" y="5" width="16" height="14" rx="2" />
+              <path d="M4 10h16M9 5v14" />
+            </svg>
+          </span>
+          <span class="k">{{ t("metric.dns.stat_page") }}</span>
+        </div>
+        <div class="v">{{ pageStats.page }}</div>
+        <div class="f">{{ t("metric.dns.stat_page_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="warn">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="8" />
+              <path d="M12 8v4l3 2" />
+            </svg>
+          </span>
+          <span class="k">{{ t("metric.dns.stat_avg") }}</span>
+        </div>
+        <div class="v">{{ pageStats.avgMs }}</div>
+        <div class="f">{{ t("metric.dns.stat_avg_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="ok">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12l4 4 10-10" />
+            </svg>
+          </span>
+          <span class="k">{{ t("metric.dns.stat_hits") }}</span>
+        </div>
+        <div class="v">{{ pageStats.hits }}</div>
+        <div class="f">{{ t("metric.dns.stat_hits_note") }}</div>
+      </div>
+    </div>
+
+    <div class="dns-controls">
       <div class="history-toolbar">
-        <n-tabs
-          class="history-tabs"
-          v-model:value="activeTab"
-          type="bar"
-          size="small"
-        >
-          <n-tab name="history">{{ t("metric.dns.query_log") }}</n-tab>
-          <n-tab name="dashboard">{{ t("metric.dns.range_stats") }}</n-tab>
-        </n-tabs>
         <div class="history-time">
           <n-date-picker
             v-model:value="searchParams.timeRange"
@@ -583,108 +662,97 @@ defineExpose({ refresh: () => loadData(), failed });
           </n-button>
         </div>
       </div>
-      <div v-if="activeTab === 'history'" class="history-filters">
-        <div>
-          <div class="domain-label">
-            <label for="dns-domain">{{ t("metric.dns.domain") }}</label>
-            <n-tooltip
-              ><template #trigger
-                ><n-icon
-                  :component="HelpCircleOutline"
-                  tabindex="0"
-                  :aria-label="t('metric.dns.auto_search_tip')" /></template
-              >{{ t("metric.dns.auto_search_tip") }}</n-tooltip
-            >
-          </div>
-          <n-input
-            v-model:value="searchParams.domain"
-            :input-props="{ id: 'dns-domain' }"
-            size="small"
-            placeholder="example.com"
-            clearable
+    </div>
+    <div v-if="activeTab === 'history'" class="dns-bar dns-filters">
+      <n-input
+        v-model:value="searchParams.domain"
+        class="dns-f dns-f--domain"
+        :input-props="{ id: 'dns-domain' }"
+        size="small"
+        :placeholder="t('metric.dns.col_domain')"
+        clearable
+      >
+        <template #prefix><n-icon :component="Search" /></template>
+        <template #suffix>
+          <n-tooltip
+            ><template #trigger
+              ><n-icon
+                :component="HelpCircleOutline"
+                tabindex="0"
+                :aria-label="t('metric.dns.auto_search_tip')" /></template
+            >{{ t("metric.dns.auto_search_tip") }}</n-tooltip
           >
-            <template #prefix><n-icon :component="Search" /></template>
-          </n-input>
-        </div>
-        <div>
-          <label for="dns-source-ip">{{ t("metric.dns.col_src_ip") }}</label>
-          <n-input
-            v-model:value="searchParams.src_ip"
-            :input-props="{ id: 'dns-source-ip' }"
-            size="small"
-            placeholder="192.0.2.1"
-            clearable
-          />
-        </div>
-        <div>
-          <label for="dns-query-type">{{ t("metric.dns.type") }}</label>
-          <n-select
-            v-model:value="searchParams.query_type"
-            :input-props="{ id: 'dns-query-type' }"
-            size="small"
-            :options="queryTypeOptions"
-            :placeholder="t('metric.dns.all_types')"
-            clearable
-          />
-        </div>
-        <div>
-          <label for="dns-query-status">{{ t("metric.dns.status") }}</label>
-          <n-select
-            v-model:value="searchParams.status"
-            :input-props="{ id: 'dns-query-status' }"
-            size="small"
-            :options="statusOptions"
-            :placeholder="t('metric.dns.all_status')"
-            clearable
-          />
-        </div>
-        <div>
-          <span class="filter-label">{{ t("metric.dns.col_duration") }}</span>
-          <div class="duration-filter">
-            <n-input-number
-              v-model:value="searchParams.min_duration_ms"
-              :input-props="{ 'aria-label': t('metric.dns.min_ms') }"
-              size="small"
-              :placeholder="t('metric.dns.min_ms')"
-              clearable
-              :min="0"
-              :show-button="false"
-            />
-            <span aria-hidden="true">–</span>
-            <n-input-number
-              v-model:value="searchParams.max_duration_ms"
-              :input-props="{ 'aria-label': t('metric.dns.max_ms') }"
-              size="small"
-              :placeholder="t('metric.dns.max_ms')"
-              clearable
-              :min="0"
-              :show-button="false"
-            />
-          </div>
-        </div>
+        </template>
+      </n-input>
+      <n-input
+        v-model:value="searchParams.src_ip"
+        class="dns-f dns-f--ip"
+        :input-props="{ id: 'dns-source-ip' }"
+        size="small"
+        :placeholder="t('metric.dns.col_src_ip')"
+        clearable
+      />
+      <n-select
+        v-model:value="searchParams.query_type"
+        class="dns-f dns-f--type"
+        :input-props="{ id: 'dns-query-type' }"
+        size="small"
+        :options="queryTypeOptions"
+        :placeholder="t('metric.dns.all_types')"
+        clearable
+      />
+      <n-select
+        v-model:value="searchParams.status"
+        class="dns-f dns-f--status"
+        :input-props="{ id: 'dns-query-status' }"
+        size="small"
+        :options="statusOptions"
+        :placeholder="t('metric.dns.all_status')"
+        clearable
+      />
+      <div class="dns-f dns-f--dur duration-filter">
+        <n-input-number
+          v-model:value="searchParams.min_duration_ms"
+          :input-props="{ 'aria-label': t('metric.dns.min_ms') }"
+          size="small"
+          :placeholder="t('metric.dns.min_ms')"
+          clearable
+          :min="0"
+          :show-button="false"
+        />
+        <span aria-hidden="true">–</span>
+        <n-input-number
+          v-model:value="searchParams.max_duration_ms"
+          :input-props="{ 'aria-label': t('metric.dns.max_ms') }"
+          size="small"
+          :placeholder="t('metric.dns.max_ms')"
+          clearable
+          :min="0"
+          :show-button="false"
+        />
       </div>
     </div>
-    <n-data-table
-      v-if="activeTab === 'history'"
-      table-layout="fixed"
-      :scroll-x="1280"
-      remote
-      :columns="columns"
-      :data="data"
-      :loading="loading"
-      :pagination="pagination"
-      @update:sorter="handleSorterChange"
-      size="small"
-      :row-key="(row) => row.rowIndex"
-      :bordered="false"
-      :theme-overrides="{
-        tdColorSorting: theme.cardColor,
-        thPaddingSmall: '9px 12px',
-        tdPaddingSmall: '7px 12px',
-        paginationMargin: '0',
-      }"
-      class="dns-history-table"
-    />
+    <n-card v-if="activeTab === 'history'" class="pg-card dns-card">
+      <n-data-table
+        table-layout="fixed"
+        :scroll-x="1150"
+        remote
+        :columns="columns"
+        :data="data"
+        :loading="loading"
+        :pagination="pagination"
+        @update:sorter="handleSorterChange"
+        size="small"
+        :row-key="(row) => row.rowIndex"
+        :bordered="false"
+        :theme-overrides="{
+          thPaddingSmall: '9px 12px',
+          tdPaddingSmall: '7px 12px',
+          paginationMargin: '0',
+        }"
+        class="dns-history-table"
+      />
+    </n-card>
     <DNSDashboard
       v-else
       ref="dashboardRef"
@@ -707,81 +775,70 @@ defineExpose({ refresh: () => loadData(), failed });
 
 <style scoped>
 .dns-history {
-  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
   min-width: 0;
-  display: grid;
-  gap: 12px;
 }
-.history-controls,
-.dns-history-table {
-  box-sizing: border-box;
-  background: v-bind("theme.cardColor");
-  border: 1px solid v-bind("theme.dividerColor");
-  border-radius: 8px;
+.dns-card,
+.history-dates,
+.dns-f {
   min-width: 0;
+}
+.dns-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .history-toolbar,
-.history-time,
-.domain-label,
-.duration-filter {
+.history-time {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.history-toolbar {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  padding: 12px 16px;
-  gap: 12px;
-}
-.history-tabs {
-  width: max-content;
-  max-width: 100%;
-}
-.history-time {
   flex-wrap: wrap;
   max-width: 100%;
 }
 .history-dates {
-  width: 390px;
+  width: 340px;
   max-width: 100%;
 }
-.history-filters {
-  display: grid;
-  grid-template-columns: 2fr 1.4fr 1fr 1fr 1.65fr;
-  gap: 10px 16px;
-  padding: 12px 16px 16px;
-  border-top: 1px solid v-bind("theme.dividerColor");
+.dns-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
 }
-.history-filters > div,
-.duration-filter > * {
+.dns-f--domain {
+  width: 220px;
+}
+.dns-f--ip {
+  width: 170px;
+}
+.dns-f--type,
+.dns-f--status {
+  width: 130px;
+}
+.dns-f--dur {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 220px;
+}
+.dns-f--dur > * {
   min-width: 0;
+  flex: 1 1 0;
 }
-.history-filters label,
-.filter-label,
-.domain-label,
-.duration-filter > span {
-  color: v-bind("theme.textColor3");
+.dns-f--dur > span {
+  flex: none;
+  color: var(--hig-text3);
   font-size: 12px;
-}
-.history-filters label,
-.filter-label {
-  display: block;
-  margin-bottom: 4px;
-}
-.domain-label {
-  gap: 5px;
-  margin-bottom: 4px;
-}
-.domain-label label {
-  margin: 0;
 }
 .dns-history-table {
   overflow: hidden;
   font-variant-numeric: tabular-nums;
 }
 .dns-history-table :deep(.n-data-table__pagination) {
-  padding: 10px 14px;
+  padding: 10px 20px;
 }
 .dns-history-table :deep(.n-pagination) {
   width: 100%;
@@ -791,11 +848,11 @@ defineExpose({ refresh: () => loadData(), failed });
 }
 .dns-history-table :deep(.n-pagination-prefix) {
   margin-right: auto;
-  color: v-bind("theme.textColor3");
+  color: var(--hig-text3);
   font-size: 12px;
 }
 .dns-history-table :deep(.default-flow) {
-  color: v-bind("theme.textColor3");
+  color: var(--hig-text3);
 }
 .dns-history-table :deep(.answer-preview) {
   display: inline-flex;
@@ -805,7 +862,7 @@ defineExpose({ refresh: () => loadData(), failed });
   padding: 2px 0;
   border: 0;
   background: transparent;
-  color: v-bind("theme.textColor2");
+  color: var(--hig-text2);
   font: inherit;
   cursor: pointer;
 }
@@ -815,11 +872,11 @@ defineExpose({ refresh: () => loadData(), failed });
   white-space: nowrap;
 }
 .dns-history-table :deep(.answer-preview small) {
-  color: v-bind("theme.textColor3");
+  color: var(--hig-text3);
 }
 .dns-history-table :deep(.answer-preview:hover),
 .dns-history-table :deep(.answer-preview:focus-visible) {
-  color: v-bind("theme.primaryColor");
+  color: var(--hig-accent);
 }
 .dns-history-table :deep(.query-type),
 .dns-history-table :deep(.response-ok),
@@ -828,10 +885,10 @@ defineExpose({ refresh: () => loadData(), failed });
   font-weight: 500;
 }
 .dns-history-table :deep(.response-ok) {
-  color: v-bind("theme.successColor");
+  color: var(--hig-ok);
 }
 .dns-history-table :deep(.response-error) {
-  color: v-bind("theme.errorColor");
+  color: var(--hig-err);
 }
 .dns-history-table :deep(.geosite-link) {
   flex: none;
@@ -844,31 +901,33 @@ defineExpose({ refresh: () => loadData(), failed });
 }
 .dns-history-table :deep(.geosite-link:hover),
 .dns-history-table :deep(.geosite-link:focus-visible) {
-  background: v-bind("theme.hoverColor");
-  color: v-bind("theme.primaryColor");
+  background: var(--hig-hover);
+  color: var(--hig-accent);
 }
 @media (hover: hover) {
   .dns-history-table :deep(tr:not(:hover):not(:focus-within) .domain-action) {
     opacity: 0;
   }
 }
-@container (max-width: 900px) {
-  .history-filters {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .history-filters > :last-child {
-    grid-column: span 2;
+@media (max-width: 1100px) {
+  .dns-f--domain {
+    width: 190px;
   }
 }
-@container (max-width: 600px) {
-  .history-filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (max-width: 860px) {
+  .dns-filters .dns-f {
+    width: calc(50% - 5px);
   }
-  .history-time {
+  .dns-f--dur {
+    width: 100%;
+  }
+}
+@media (max-width: 560px) {
+  .dns-filters .dns-f {
     width: 100%;
   }
   .history-dates {
-    flex-basis: 100%;
+    width: 100%;
   }
 }
 </style>

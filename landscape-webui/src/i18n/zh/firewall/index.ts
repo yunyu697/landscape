@@ -19,6 +19,17 @@ export default {
     ip_blacklist_desc:
       "当前配置为 IP 黑名单, 命中规则的 IP 将被阻止访问. ICMP 默认不放行.",
   },
+  fw_page_title: "防火墙黑名单",
+  fw_page_lede:
+    "命中黑名单的 IP 或 MAC 会被拦截，ICMP 默认不放行；规则可包含多条来源。",
+  fw_section: "规则",
+  fw_count_note: "共 {n} 条",
+  fw_stat_rules: "黑名单规则",
+  fw_stat_rules_note: "已配置的规则",
+  fw_stat_enabled: "已启用",
+  fw_stat_enabled_note: "正在拦截的规则",
+  fw_stat_sources: "来源条目",
+  fw_stat_sources_note: "规则下挂的来源合计",
   static_mapping_v4_empty:
     "还没有 IPv4 静态映射。添加一条后，从外部访问某个端口会被转发到内网指定设备的端口。",
   static_mapping_v6_empty:
