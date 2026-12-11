@@ -676,11 +676,13 @@ html[data-skin="hig"] .hig-empty-hint {
  *   .kvlist 418：3 列 / 14×20 / mt12；.k 419：11 text3；.v 420：mt4 13/500
  *   .bar 386：6 高 / pill / var(--field) 底
  */
+/* 横内距由外层 .n-layout 的 20px 承担（原型 .page 只有一层 20）；这里只补纵向内距，
+   两层各 20 会把卡片从 1152 压到 1112，与原型差 40px。 */
 html[data-skin="hig"] .pg-page {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: var(--hig-gutter);
+  padding: var(--hig-gutter) 0;
   min-width: 0;
   width: 100%;
   flex: 1 1 auto;
