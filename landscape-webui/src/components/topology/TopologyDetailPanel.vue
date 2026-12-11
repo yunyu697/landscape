@@ -188,6 +188,9 @@ function deviceKindText(kind: NetDev["dev_kind"]): string | undefined {
 }
 
 const device_type_label = computed(() => {
+  if (props.node.dev_kind === "tun") {
+    return "TUN";
+  }
   const type = displayValue(props.node.dev_type);
   const kind = deviceKindText(props.node.dev_kind);
   if (kind === undefined || kind === type) {
@@ -343,7 +346,13 @@ const child_devices = computed(() =>
     (dev) => dev.controller_id === props.node.index,
   ),
 );
-function dev_type_text(dev_type: string): string {
+function dev_type_text(
+  dev_type: string,
+  dev_kind?: NetDev["dev_kind"],
+): string {
+  if (dev_kind === "tun") {
+    return "TUN";
+  }
   const known = [
     "ethernet",
     "ppp",
@@ -402,7 +411,7 @@ const relationship_kv = computed(() => {
     {
       key: "type",
       label: t("topology.panel.device_type"),
-      value: dev_type_text(props.node.dev_type),
+      value: dev_type_text(props.node.dev_type, props.node.dev_kind),
     },
     {
       key: "perm_mac",
@@ -780,7 +789,9 @@ const meta_line = computed(() => {
     props.node.zone_type === IfaceZoneType.undefined
       ? t("interface.zone_undefined")
       : props.node.zone_type.toUpperCase();
-  const link = t(`topology.link_state.${props.node.dev_status.t}`);
+  const link = is_app_wired.value
+    ? app_wiring_state.value
+    : t(`topology.link_state.${props.node.dev_status.t}`);
   return [zone, device_type_label.value, link]
     .filter((part) => part !== undefined && part !== "")
     .join(" · ");

@@ -125,6 +125,9 @@ const role_tags = computed(() => {
         ? t(`topology.wifi_mode.${mode}`)
         : props.node.wifi_info.wifi_type.t,
     );
+  } else if (props.node.dev_kind === "tun") {
+    // 旧接口把 TUN 的 dev_type 报成 `unsupport`，按 dev_kind 收敛成 TUN。
+    tags.push("TUN");
   } else if (props.node.dev_type) {
     tags.push(
       te(`topology.dev_type.${props.node.dev_type}`)

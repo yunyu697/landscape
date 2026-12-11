@@ -107,8 +107,22 @@ function zoneLabel(zone: IfaceZoneType): string {
 }
 
 function typeLabel(dev: (typeof devs.value)[number]): string {
+  if (dev.dev_kind === "tun") {
+    // 旧接口把 TUN 的 dev_type 报成 `unsupport`，按 dev_kind 收敛成 TUN。
+    return "TUN";
+  }
   const key = `topology.dev_type.${String(dev.dev_type)}`;
   return te(key) ? t(key) : String(dev.dev_type);
+}
+
+/** 应用 TUN 的启停由应用进程决定，详情卡头不能沿用内核网卡的 `unknown`。 */
+function linkStateLabel(dev: (typeof devs.value)[number]): string {
+  const wiring = ifaceNodeStore.app_wiring_by_iface.get(dev.name);
+  if (wiring !== undefined) {
+    const key = `topology.panel.app_wiring_state_${wiring.state}`;
+    return te(key) ? t(key) : t("topology.panel.app_wiring_unknown");
+  }
+  return t(`topology.link_state.${dev.dev_status.t}`);
 }
 
 function attachPoint(dev: (typeof devs.value)[number]): string {
@@ -245,7 +259,7 @@ onMounted(() => {
                   :data-tone="d.dev_status.t === 'up' ? 'mint' : 'gray'"
                 >
                   <i class="dot" />
-                  {{ t("topology.link_state." + d.dev_status.t) }}
+                  {{ linkStateLabel(d) }}
                 </span>
               </td>
               <td class="dim">{{ serviceEntry(d) }}</td>
@@ -273,7 +287,7 @@ onMounted(() => {
         >
         <span class="pg-ifdet__meta">
           {{ zoneLabel(detailNode.zone_type) }} · {{ typeLabel(detailNode) }} ·
-          {{ t("topology.link_state." + detailNode.dev_status.t) }}
+          {{ linkStateLabel(detailNode) }}
         </span>
         <span class="pg-sp" />
       </div>
