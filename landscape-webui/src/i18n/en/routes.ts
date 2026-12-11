@@ -40,6 +40,8 @@ export default {
   "ipv6-pd": "Upstream PD Prefix",
   "lan-devices": "IP Allocation",
   "egress-scopes": "Egress & Failover",
+  wiring: "App Wiring",
+  "failover-events": "Switch Log",
   routes: "Route Tables (Experimental)",
   "mac-binding": "Devices",
   domains: "Domains & Certificates",

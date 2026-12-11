@@ -6,6 +6,8 @@ export interface NavigationItem {
   iconRole?: IconRole;
   children?: NavigationItem[];
   hideWhenUnavailable?: boolean;
+  /** 占位入口：页面还没做，只列在侧栏里，灰色不可点击（不绑路由） */
+  disabled?: boolean;
 }
 
 /** kind → 该应用自己的路由名。应用管理页的卡片靠这个跳详情。 */
@@ -22,7 +24,8 @@ export const APP_ROUTE: Record<string, string> = {
  * 点组头展开收起，点子项导航。
  *
  * 与原型的两处差异都是「本仓库没有对应页面」，不编假入口：
- * - 原型「分流与出口」下的应用接线 / 切换记录本仓库没有独立页；
+ * - 原型「分流与出口」下的应用接线 / 切换记录没有独立页，按占位入口列在组里
+ *   （灰色不可点击），页面做出来再把 disabled 摘掉；
  * - 原型「网络」下的 IP 分配情况用局域网设备承接（同一份 LAN 设备数据）。
  * 系统设置、关于是原型没列的工具页，保留在组之后，避免无处可达。
  */
@@ -43,6 +46,9 @@ export const navigation: NavigationItem[] = [
     children: [
       { name: "routes.flow", iconRole: "split" },
       { name: "routes.egress-scopes", iconRole: "exit" },
+      // 与原型 NAV 对齐的占位入口：页面尚未实现，灰色不可点击，不绑路由
+      { name: "routes.wiring", iconRole: "plug", disabled: true },
+      { name: "routes.failover-events", iconRole: "clock", disabled: true },
     ],
   },
   {

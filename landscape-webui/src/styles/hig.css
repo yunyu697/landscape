@@ -227,6 +227,17 @@ html[data-skin="hig"] .m3-rail .rail-child.on {
   background: var(--hig-selected);
   font-weight: 600;
 }
+/* 占位入口：页面还没做，只列位不导航 —— 灰字、弱图标、无 hover 底色 */
+html[data-skin="hig"] .m3-rail .rail-child.is-soon,
+html[data-skin="hig"] .m3-rail .rail-child.is-soon:hover {
+  color: var(--hig-text3);
+  background: transparent;
+  cursor: default;
+  font-weight: 400;
+}
+html[data-skin="hig"] .m3-rail .rail-child.is-soon .app-icon {
+  opacity: 0.45;
+}
 
 /* 分组头：设计稿 .grph —— 27 高、13/600、内距 5 10、chevron 11，只做层级不做导航。
  * 分隔线只画在"带子项的分组"上；顶层的单条入口（系统概览/分流策略/…）连排，不逐行描线。 */

@@ -27,6 +27,8 @@ const show_full = computed(
 const nav = computed(() => navigation);
 
 function isAvailable(item: NavigationItem): boolean {
+  // 占位入口不绑路由，router.resolve 会拿不到 meta，直接放行让它在侧栏可见
+  if (item.disabled) return true;
   if (item.children) return item.children.some((c) => isAvailable(c));
   const capability = router.resolve({ name: item.name }).meta.capability;
   return typeof capability !== "string" || capabilityStore.HAS(capability);
@@ -190,14 +192,19 @@ watch(
             :key="child.name"
             class="rail-child"
             :class="{
-              on: String(route.meta.activeMenu ?? route.name) === child.name,
+              on:
+                !child.disabled &&
+                String(route.meta.activeMenu ?? route.name) === child.name,
+              'is-soon': child.disabled,
             }"
+            :disabled="child.disabled"
             :aria-current="
+              !child.disabled &&
               String(route.meta.activeMenu ?? route.name) === child.name
                 ? 'page'
                 : undefined
             "
-            @click="openRoute(child.name)"
+            @click="!child.disabled && openRoute(child.name)"
           >
             <AppIcon v-if="child.iconRole" :role="child.iconRole" :size="16" />
             <span v-else class="rail-child__dot" />

@@ -55,6 +55,9 @@ const ROLE = {
   acme: "key-round",
   layers: "layers",
   prefix: "git-branch",
+  // 侧栏占位入口（2026-12-11）：应用接线 / 切换记录暂无页面，先占位，
+  // 切换记录用 clock 表达「按时间倒序的切换流水」。
+  clock: "clock",
 };
 
 function inner(name) {
