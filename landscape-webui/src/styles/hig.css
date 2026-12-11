@@ -676,7 +676,7 @@ html[data-skin="hig"] .hig-empty-hint {
  *   .kvlist 418：3 列 / 14×20 / mt12；.k 419：11 text3；.v 420：mt4 13/500
  *   .bar 386：6 高 / pill / var(--field) 底
  */
-html[data-skin="hig"] .ov-page {
+html[data-skin="hig"] .pg-page {
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -686,38 +686,59 @@ html[data-skin="hig"] .ov-page {
   flex: 1 1 auto;
   box-sizing: border-box;
 }
-html[data-skin="hig"] .ov-phead {
+html[data-skin="hig"] .pg-head {
   display: flex;
   align-items: flex-start;
   gap: 12px;
 }
-html[data-skin="hig"] .ov-phead .ov-title {
+html[data-skin="hig"] .pg-head .pg-title {
   font-size: 24px;
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -0.2px;
 }
-html[data-skin="hig"] .ov-phead .ov-lede {
+html[data-skin="hig"] .pg-head .pg-lede {
   margin-top: 6px;
   font-size: 14px;
   line-height: 1.5;
   color: var(--hig-text2);
 }
-html[data-skin="hig"] .ov-phead .ov-sp {
+html[data-skin="hig"] .pg-head .pg-sp {
   flex: 1;
 }
-html[data-skin="hig"] .ov-phead .ov-actions {
+html[data-skin="hig"] .pg-head .pg-actions {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-html[data-skin="hig"] .ov-stats {
+/* 表格页：一张卡包住表格（原型 .card 304 / .ch 307 / .tbl 327–339）
+ * 表头 th 30、行 td 32、横向内距 20 由已存在的 .n-data-table 规则承担，
+ * 卡片正文不再加内距，表格与卡边齐平，只留一条顶部分隔线。 */
+html[data-skin="hig"] .pg-card .n-card__content {
+  padding: 0;
+}
+html[data-skin="hig"] .pg-card .n-data-table {
+  border: 0 !important;
+  border-radius: 0 !important;
+  clip-path: none !important;
+  box-shadow: none !important;
+  background: transparent;
+}
+html[data-skin="hig"] .pg-card .table-scroll {
+  border-top: 1px solid var(--hig-separator);
+}
+html[data-skin="hig"] .pg-search {
+  width: 220px;
+  max-width: 40vw;
+}
+
+html[data-skin="hig"] .pg-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
 }
-html[data-skin="hig"] .ov-stat {
+html[data-skin="hig"] .pg-stat {
   padding: 16px 18px;
   background: var(--hig-card);
   border: 1px solid var(--hig-separator);
@@ -725,12 +746,12 @@ html[data-skin="hig"] .ov-stat {
   box-shadow: var(--hig-shadow-card);
   min-width: 0;
 }
-html[data-skin="hig"] .ov-stat .tp {
+html[data-skin="hig"] .pg-stat .tp {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-html[data-skin="hig"] .ov-stat .ico {
+html[data-skin="hig"] .pg-stat .ico {
   width: 34px;
   height: 34px;
   border-radius: var(--hig-r-ctl);
@@ -738,7 +759,7 @@ html[data-skin="hig"] .ov-stat .ico {
   place-items: center;
   flex: none;
 }
-html[data-skin="hig"] .ov-stat .ico svg {
+html[data-skin="hig"] .pg-stat .ico svg {
   width: 16px;
   height: 16px;
   stroke: currentColor;
@@ -747,11 +768,11 @@ html[data-skin="hig"] .ov-stat .ico svg {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-html[data-skin="hig"] .ov-stat .k {
+html[data-skin="hig"] .pg-stat .k {
   font-size: 12px;
   color: var(--hig-text2);
 }
-html[data-skin="hig"] .ov-stat .v {
+html[data-skin="hig"] .pg-stat .v {
   margin-top: 11px;
   display: flex;
   align-items: baseline;
@@ -761,12 +782,12 @@ html[data-skin="hig"] .ov-stat .v {
   line-height: 1.15;
   letter-spacing: -0.3px;
 }
-html[data-skin="hig"] .ov-stat .v .u {
+html[data-skin="hig"] .pg-stat .v .u {
   font-size: 12px;
   font-weight: 400;
   color: var(--hig-text3);
 }
-html[data-skin="hig"] .ov-stat .f {
+html[data-skin="hig"] .pg-stat .f {
   margin-top: 8px;
   display: flex;
   align-items: center;
@@ -891,6 +912,7 @@ html[data-skin="hig"] .ov-row .pc {
 }
 
 @media (max-width: 1100px) {
+  html[data-skin="hig"] .pg-stats,
   html[data-skin="hig"] .ov-stats,
   html[data-skin="hig"] .ov-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));

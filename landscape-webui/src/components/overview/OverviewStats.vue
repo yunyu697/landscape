@@ -81,8 +81,8 @@ const uiVersion = __APP_VERSION__;
 </script>
 
 <template>
-  <div class="ov-stats">
-    <div class="ov-stat">
+  <div class="pg-stats">
+    <div class="pg-stat">
       <div class="tp">
         <span
           class="ico"
@@ -108,7 +108,7 @@ const uiVersion = __APP_VERSION__;
       </div>
     </div>
 
-    <div class="ov-stat">
+    <div class="pg-stat">
       <div class="tp">
         <span
           class="ico"
@@ -133,7 +133,7 @@ const uiVersion = __APP_VERSION__;
       <div class="f">{{ t("sysinfo.started_at") }} {{ startedAt }}</div>
     </div>
 
-    <div class="ov-stat">
+    <div class="pg-stat">
       <div class="tp">
         <span
           class="ico"
@@ -156,7 +156,7 @@ const uiVersion = __APP_VERSION__;
       </div>
     </div>
 
-    <div class="ov-stat">
+    <div class="pg-stat">
       <div class="tp">
         <span
           class="ico"

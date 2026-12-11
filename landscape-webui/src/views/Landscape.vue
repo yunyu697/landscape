@@ -108,14 +108,14 @@ function removeCard(id: CardId) {
 </script>
 
 <template>
-  <n-flex vertical :wrap="false" class="ov-page">
-    <div class="ov-phead">
+  <n-flex vertical :wrap="false" class="pg-page">
+    <div class="pg-head">
       <div>
-        <div class="ov-title">{{ t("routes.dashboard") }}</div>
-        <div class="ov-lede">{{ t("sysinfo.overview_lede") }}</div>
+        <div class="pg-title">{{ t("routes.dashboard") }}</div>
+        <div class="pg-lede">{{ t("sysinfo.overview_lede") }}</div>
       </div>
-      <span class="ov-sp" />
-      <div class="ov-actions">
+      <span class="pg-sp" />
+      <div class="pg-actions">
         <n-dropdown
           v-if="editing"
           trigger="click"

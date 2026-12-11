@@ -18,6 +18,7 @@ import {
   NButton,
   NTag,
   NFlex,
+  NInput,
   NPopconfirm,
   type DataTableColumns,
 } from "naive-ui";
@@ -165,9 +166,17 @@ function is_acme(row: CertConfig) {
   return row.cert_type?.t === "acme";
 }
 
+// 后端这个字段实测是毫秒（乘 1000 后年份会跑到 4000+，整列都显示“未知”）；
+// 这里兼容秒/毫秒两种单位，避免整列失效。
+function to_ms(ts?: number | null) {
+  if (!ts || !Number.isFinite(ts) || ts <= 0) return 0;
+  return ts > 1e12 ? ts : ts * 1000;
+}
+
 function format_ts(ts?: number | null) {
-  if (!ts || !Number.isFinite(ts) || ts <= 0) return "-";
-  const date = new Date(ts * 1000);
+  const ms = to_ms(ts);
+  if (!ms) return "-";
+  const date = new Date(ms);
   const year = date.getFullYear();
   if (!Number.isFinite(year) || year < 2000 || year > 2100) {
     return t("cert.cert_time_unknown");
@@ -239,11 +248,52 @@ function open_info(cert: CertConfig) {
   show_info_modal.value = true;
 }
 
+// 页头四张 stat 卡的数据：证书总数 / 最近到期 / 有效 / 需处理。
+// 只取真实字段（status、expires_at），不算占比以外的推断值。
+const stats = computed(() => {
+  const list = items.value;
+  const total = list.length;
+  const valid = list.filter((row) => row.status === "valid").length;
+  const pending = list.filter((row) =>
+    ["pending", "ready", "processing"].includes(row.status ?? ""),
+  ).length;
+  const bad = list.filter((row) =>
+    ["expired", "invalid", "revoked", "cancelled"].includes(row.status ?? ""),
+  ).length;
+  let next: { days: number; domain: string } | null = null;
+  for (const row of list) {
+    if (row.status !== "valid" || !row.expires_at) continue;
+    const days = Math.max(
+      0,
+      Math.ceil((to_ms(row.expires_at) - now_ms.value) / 86400000),
+    );
+    // 后端给自动签发证书的是占位值（notAfter 落在 4000 年后），这种不当作“最近到期”。
+    if (days > 36500) continue;
+    if (!next || days < next.days) {
+      next = { days, domain: row.domains?.[0] ?? row.name ?? "" };
+    }
+  }
+  return { total, valid, pending, bad, next, need: pending + bad };
+});
+
+const query = ref("");
+const filtered = computed(() => {
+  const q = query.value.trim().toLowerCase();
+  if (!q) return items.value;
+  return items.value.filter((row) =>
+    [row.name, ...(row.domains ?? [])]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase()
+      .includes(q),
+  );
+});
+
 const columns = computed<DataTableColumns<CertConfig>>(() => [
   {
     title: t("cert.cert_name"),
     key: "name",
-    minWidth: 120,
+    minWidth: 110,
     ellipsis: { tooltip: true },
     render(row) {
       return frontEndStore.MASK_INFO(row.name);
@@ -252,7 +302,7 @@ const columns = computed<DataTableColumns<CertConfig>>(() => [
   {
     title: t("cert.cert_type"),
     key: "cert_type",
-    width: 90,
+    width: 76,
     render(row) {
       return h(
         NTag,
@@ -264,7 +314,7 @@ const columns = computed<DataTableColumns<CertConfig>>(() => [
   {
     title: t("cert.cert_domains"),
     key: "domains",
-    minWidth: 180,
+    minWidth: 120,
     // 行高按合同固定 32：多域名不再换行堆标签（会把行撑到 45），改成单行顿号分隔 + 省略号，
     // 完整值由 ellipsis 的 tooltip 提供，和 name 列一致。
     ellipsis: { tooltip: true },
@@ -277,7 +327,7 @@ const columns = computed<DataTableColumns<CertConfig>>(() => [
   {
     title: t("cert.for_api"),
     key: "for_api",
-    width: 90,
+    width: 84,
     render(row) {
       return h(
         NTag,
@@ -289,7 +339,7 @@ const columns = computed<DataTableColumns<CertConfig>>(() => [
   {
     title: t("cert.for_gateway"),
     key: "for_gateway",
-    width: 90,
+    width: 84,
     render(row) {
       return h(
         NTag,
@@ -301,7 +351,7 @@ const columns = computed<DataTableColumns<CertConfig>>(() => [
   {
     title: t("cert.cert_status"),
     key: "status",
-    width: 160,
+    width: 96,
     render(row) {
       const tag = h(
         NTag,
@@ -325,7 +375,7 @@ const columns = computed<DataTableColumns<CertConfig>>(() => [
   {
     title: t("cert.cert_issued_at"),
     key: "issued_at",
-    width: 110,
+    width: 100,
     render(row) {
       return format_ts(row.issued_at);
     },
@@ -333,15 +383,16 @@ const columns = computed<DataTableColumns<CertConfig>>(() => [
   {
     title: t("cert.cert_expires"),
     key: "expires_at",
-    width: 110,
+    width: 100,
     render(row) {
       return format_ts(row.expires_at);
     },
   },
   {
-    title: t("common.status"),
+    title: t("common.actions"),
     key: "actions",
-    width: 320,
+    width: 250,
+    align: "right",
     fixed: "right",
     render(row) {
       const id = row.id!;
@@ -488,30 +539,160 @@ const columns = computed<DataTableColumns<CertConfig>>(() => [
 </script>
 
 <template>
-  <n-flex vertical style="flex: 1" class="table-page">
-    <n-flex>
-      <n-button @click="open_edit(null)">
-        {{ t("common.create") }}
-      </n-button>
-    </n-flex>
-
-    <div class="table-scroll">
-      <n-spin :show="loading" :description="t('common.loading')">
-        <div v-if="load_error" class="list-loading-placeholder">
-          <n-empty :description="t('common.load_error')" />
-        </div>
-        <n-data-table
-          v-else-if="!loading || items.length > 0"
-          :columns="columns"
-          :data="items"
-          :bordered="true"
-          :single-line="false"
-          size="small"
-          :scroll-x="960"
-        />
-        <div v-else class="list-loading-placeholder" />
-      </n-spin>
+  <div class="pg-page">
+    <div class="pg-head">
+      <div>
+        <div class="pg-title">{{ t("cert.cert_title") }}</div>
+        <div class="pg-lede">{{ t("cert.page_lede") }}</div>
+      </div>
+      <span class="pg-sp" />
+      <div class="pg-actions">
+        <n-button size="small" secondary @click="refresh">
+          {{ t("common.refresh") }}
+        </n-button>
+        <n-button size="small" type="primary" @click="open_edit(null)">
+          {{ t("common.create") }}
+        </n-button>
+      </div>
     </div>
+
+    <div class="pg-stats">
+      <div class="pg-stat">
+        <div class="tp">
+          <span
+            class="ico"
+            style="
+              background: color-mix(
+                in srgb,
+                var(--hig-accent) 12%,
+                transparent
+              );
+              color: var(--hig-accent);
+            "
+          >
+            <svg viewBox="0 0 24 24">
+              <path d="M12 3 4 6v6c0 4.4 3.4 7.9 8 9 4.6-1.1 8-4.6 8-9V6z" />
+            </svg>
+          </span>
+          <span class="k">{{ t("cert.stat_total") }}</span>
+        </div>
+        <div class="v">{{ stats.total }}</div>
+        <div class="f">{{ t("cert.stat_total_note", { v: stats.valid }) }}</div>
+      </div>
+
+      <div class="pg-stat">
+        <div class="tp">
+          <span
+            class="ico"
+            style="
+              background: color-mix(in srgb, var(--hig-text3) 12%, transparent);
+              color: var(--hig-text2);
+            "
+          >
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="8" />
+              <path d="M12 8v4l3 2" />
+            </svg>
+          </span>
+          <span class="k">{{ t("cert.stat_next") }}</span>
+        </div>
+        <div class="v">
+          {{ stats.next ? stats.next.days : "—"
+          }}<span v-if="stats.next" class="u">{{ t("cert.unit_day") }}</span>
+        </div>
+        <div class="f mono">
+          {{ stats.next?.domain || t("cert.stat_next_empty") }}
+        </div>
+      </div>
+
+      <div class="pg-stat">
+        <div class="tp">
+          <span
+            class="ico"
+            style="
+              background: color-mix(in srgb, var(--hig-ok) 12%, transparent);
+              color: var(--hig-ok);
+            "
+          >
+            <svg viewBox="0 0 24 24">
+              <path d="M20 6 9 17l-5-5" />
+            </svg>
+          </span>
+          <span class="k">{{ t("cert.stat_valid") }}</span>
+        </div>
+        <div class="v">{{ stats.valid }}</div>
+        <div class="f">
+          {{
+            t("cert.stat_valid_note", {
+              p: stats.total
+                ? Math.round((stats.valid / stats.total) * 100)
+                : 0,
+            })
+          }}
+        </div>
+      </div>
+
+      <div class="pg-stat">
+        <div class="tp">
+          <span
+            class="ico"
+            :style="
+              stats.need
+                ? 'background:color-mix(in srgb, var(--hig-warn) 12%, transparent);color:var(--hig-warn)'
+                : 'background:color-mix(in srgb, var(--hig-text3) 12%, transparent);color:var(--hig-text2)'
+            "
+          >
+            <svg viewBox="0 0 24 24">
+              <path d="M12 4 2 20h20z" />
+              <path d="M12 10v4M12 17h.01" />
+            </svg>
+          </span>
+          <span class="k">{{ t("cert.stat_need") }}</span>
+        </div>
+        <div class="v">{{ stats.need }}</div>
+        <div class="f">
+          {{ t("cert.stat_need_note", { p: stats.pending, b: stats.bad }) }}
+        </div>
+      </div>
+    </div>
+
+    <n-card class="pg-card">
+      <template #header>
+        <span>
+          {{ t("cert.section_certs") }}
+          <span class="ov-note">{{
+            t("cert.count_note", { n: filtered.length })
+          }}</span>
+        </span>
+      </template>
+      <template #header-extra>
+        <n-input
+          v-model:value="query"
+          size="small"
+          clearable
+          class="pg-search"
+          :placeholder="t('cert.search_ph')"
+        />
+      </template>
+
+      <div class="table-scroll">
+        <n-spin :show="loading" :description="t('common.loading')">
+          <div v-if="load_error" class="list-loading-placeholder">
+            <n-empty :description="t('common.load_error')" />
+          </div>
+          <n-data-table
+            v-else-if="!loading || filtered.length > 0"
+            :columns="columns"
+            :data="filtered"
+            :bordered="false"
+            :single-line="true"
+            size="small"
+            :scroll-x="1000"
+          />
+          <div v-else class="list-loading-placeholder" />
+        </n-spin>
+      </div>
+    </n-card>
 
     <CertOrderEditModal
       :rule_id="edit_id"
@@ -519,5 +700,5 @@ const columns = computed<DataTableColumns<CertConfig>>(() => [
       v-model:show="show_edit_modal"
     />
     <CertInfoModal :cert="current_info_cert" v-model:show="show_info_modal" />
-  </n-flex>
+  </div>
 </template>
