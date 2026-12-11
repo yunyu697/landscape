@@ -17,7 +17,21 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::api::JsonBody;
+use crate::apps::wiring::iface_is_app_wired;
+use crate::error::LandscapeApiError;
 use crate::{LandscapeApp, api::LandscapeApiResp, error::LandscapeApiResult};
+
+/// 应用 TUN 的接线由安装流程锁定，接口层的区域/上级变更一律拒绝。
+/// 这里必须在任何副作用（清理 DHCP、移除服务）之前调用。
+async fn ensure_iface_wiring_editable(iface_name: &str) -> Result<(), LandscapeApiError> {
+    match iface_is_app_wired(iface_name).await {
+        Ok(false) => Ok(()),
+        Ok(true) => {
+            Err(LandscapeApiError::AppWiringReadonly { iface_name: iface_name.to_string() })
+        }
+        Err(err) => Err(LandscapeApiError::AppWiringStore(err)),
+    }
+}
 
 pub fn get_iface_paths() -> OpenApiRouter<LandscapeApp> {
     OpenApiRouter::new()
@@ -178,6 +192,10 @@ async fn set_controller(
     State(state): State<LandscapeApp>,
     JsonBody(controller): JsonBody<AddController>,
 ) -> LandscapeApiResult<()> {
+    ensure_iface_wiring_editable(&controller.link_name).await?;
+    if let Some(master_name) = controller.master_name.as_deref() {
+        ensure_iface_wiring_editable(master_name).await?;
+    }
     state.managed.iface_config_service.set_controller(controller).await?;
     LandscapeApiResp::success(())
 }
@@ -195,6 +213,7 @@ async fn change_zone(
     State(state): State<LandscapeApp>,
     JsonBody(change_zone): JsonBody<ChangeZone>,
 ) -> LandscapeApiResult<()> {
+    ensure_iface_wiring_editable(&change_zone.iface_name).await?;
     let should_cleanup_dhcp_v4 = matches!(change_zone.zone.clone(), IfaceZoneType::Undefined);
     let dhcp_v4_cleanup = if should_cleanup_dhcp_v4 {
         state

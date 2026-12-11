@@ -99,6 +99,19 @@ fn db() -> Option<DatabaseConnection> {
     WIRING_DB.get().cloned()
 }
 
+/// 应用 TUN 由安装流程创建并锁定，接口层不允许再改它的区域或上级。
+/// 这里只按 `iface_name` 命中接线行，不要求内核接口当前存在：`degraded` /
+/// `detached` 的接线同样不能被用户接管。
+pub async fn iface_is_app_wired(iface_name: &str) -> Result<bool, String> {
+    let db = db().ok_or_else(|| "wiring store unavailable".to_string())?;
+    let count = WiringEntity::find()
+        .filter(WiringColumn::IfaceName.eq(iface_name))
+        .count(&db)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(count > 0)
+}
+
 /// 启动一次后台健康循环。它只处理「有 standby 且策略允许自动接管」的 scope；
 /// 没有 standby 的 scope 一个字节都不动，所以当前只有 mihomo 的环境不会被它
 /// 改道。真正的双活要等 sing-box TUN 起来、standby 被显式挂上之后才生效。

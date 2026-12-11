@@ -85,6 +85,11 @@ pub enum LandscapeApiError {
     #[error(transparent)]
     Database(#[from] DbError),
 
+    #[error("interface {iface_name} is managed by app wiring")]
+    AppWiringReadonly { iface_name: String },
+    #[error("app wiring store unavailable: {0}")]
+    AppWiringStore(String),
+
     // Generic errors
     #[error("Invalid JSON: {0}")]
     JsonError(#[from] serde_json::Error),
@@ -120,6 +125,8 @@ impl LandscapeApiError {
             Self::ConfigUpdate(e) => e.error_id(),
             Self::InitConfig(e) => e.error_id(),
             Self::Database(e) => e.error_id(),
+            Self::AppWiringReadonly { .. } => "wiring.interface_readonly",
+            Self::AppWiringStore(_) => "wiring.store_unavailable",
             Self::JsonError(_) => "request.invalid_json",
             Self::JsonRejection(_) => "request.invalid_body",
         }
@@ -152,6 +159,8 @@ impl LandscapeApiError {
             Self::ConfigUpdate(e) => StatusCode::from_u16(e.http_status_code()).unwrap(),
             Self::InitConfig(e) => StatusCode::from_u16(e.http_status_code()).unwrap(),
             Self::Database(e) => StatusCode::from_u16(e.http_status_code()).unwrap(),
+            Self::AppWiringReadonly { .. } => StatusCode::CONFLICT,
+            Self::AppWiringStore(_) => StatusCode::SERVICE_UNAVAILABLE,
             Self::JsonError(_) => StatusCode::BAD_REQUEST,
             Self::JsonRejection(r) => r.status(),
         }
@@ -184,6 +193,10 @@ impl LandscapeApiError {
             Self::ConfigUpdate(e) => e.error_args(),
             Self::InitConfig(e) => e.error_args(),
             Self::Database(e) => e.error_args(),
+            Self::AppWiringReadonly { iface_name } => {
+                serde_json::json!({ "iface_name": iface_name })
+            }
+            Self::AppWiringStore(_) => serde_json::json!({}),
             Self::JsonError(_) | Self::JsonRejection(_) => {
                 serde_json::json!({})
             }
@@ -220,6 +233,10 @@ impl LandscapeApiError {
             Self::ConfigUpdate(e) => e.to_public_message(),
             Self::InitConfig(e) => e.to_public_message(),
             Self::Database(e) => e.to_public_message(),
+            Self::AppWiringReadonly { iface_name } => {
+                format!("接口 {iface_name} 由应用接线托管，不能直接改区域或上级")
+            }
+            Self::AppWiringStore(_) => "应用接线库尚未初始化".to_string(),
             Self::JsonError(_) | Self::JsonRejection(_) => self.to_string(),
         }
     }
@@ -350,6 +367,15 @@ mod tests {
                 "args": { "id": id, "reason": reason },
             })
         );
+    }
+
+    #[test]
+    fn app_wiring_readonly_is_409_and_names_the_iface() {
+        let e = LandscapeApiError::AppWiringReadonly { iface_name: "mihomo-tun".to_string() };
+        assert_eq!(e.error_id(), "wiring.interface_readonly");
+        assert_eq!(e.http_status(), StatusCode::CONFLICT);
+        assert_eq!(e.error_args(), serde_json::json!({ "iface_name": "mihomo-tun" }));
+        assert_eq!(e.to_public_message(), "接口 mihomo-tun 由应用接线托管，不能直接改区域或上级");
     }
 
     #[test]
