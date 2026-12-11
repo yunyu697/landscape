@@ -4,7 +4,7 @@ import { Handle, Position } from "@vue-flow/core";
 import PPPDCreateConfigModal from "@/components/pppd/CreatePPPDConfigModal.vue";
 import WifiModeChange from "@/components/wifi/WifiModeChange.vue";
 import InterfaceServices from "./InterfaceServices.vue";
-import { Edit, Link, TrashCan } from "@vicons/carbon";
+import { Edit, Link, Locked, TrashCan } from "@vicons/carbon";
 import { useThemeVars } from "naive-ui";
 import { changeColor } from "seemly";
 import { computed, ref } from "vue";
@@ -66,6 +66,7 @@ const can_delete_pppd = computed(
 const app_wiring = computed(() =>
   ifaceNodeStore.app_wiring_by_iface.get(props.node.name),
 );
+const is_app_wired = computed(() => app_wiring.value !== undefined);
 
 /** 原型节点状态徽标只用三色：已连接 mint / 未启用 amber / 断开 err（`.st` 172–179）。 */
 const status_tone = computed(() => {
@@ -113,6 +114,10 @@ async function delete_pppd_config() {
 
 const role_tags = computed(() => {
   const tags: string[] = [];
+
+  if (is_app_wired.value) {
+    tags.push(t("topology.panel.app_managed_tag"));
+  }
 
   if (props.node.dev_kind === "bridge") {
     tags.push(t("topology.bridge"));
@@ -186,17 +191,29 @@ const node_style = computed(() => ({
         type="target"
         :position="Position.Left"
         class="topology-node__handle"
+        :class="{ 'is-app-hidden': is_app_wired }"
       />
 
       <div
         class="topology-node__card"
-        :class="{ 'is-wan': node.zone_type === IfaceZoneType.wan }"
+        :class="{
+          'is-wan': node.zone_type === IfaceZoneType.wan,
+          'is-app-locked': is_app_wired,
+        }"
       >
         <div class="topology-node__r1">
           <span class="topology-node__nm" :title="node.name">{{
             node.name
           }}</span>
           <span class="topology-node__lk"><Link /></span>
+          <span
+            v-if="is_app_wired"
+            class="topology-node__lock"
+            :title="t('topology.panel.app_managed_badge_title')"
+            data-testid="topology-node-app-locked"
+          >
+            <Locked />
+          </span>
           <span
             class="topology-node__st"
             :data-tone="status_tone"
@@ -241,6 +258,7 @@ const node_style = computed(() => ({
           class="topology-node__services"
           :key="node.name"
           :node="node"
+          :app-managed="is_app_wired"
           @refresh="refreshGraph"
         />
       </div>
@@ -309,6 +327,7 @@ const node_style = computed(() => ({
         type="source"
         :position="Position.Right"
         class="topology-node__handle"
+        :class="{ 'is-app-hidden': is_app_wired }"
       />
     </div>
 
@@ -407,6 +426,33 @@ const node_style = computed(() => ({
 .topology-node__lk :deep(svg) {
   width: 13px;
   height: 13px;
+}
+
+/* 应用托管：锁标必须比 TUN 类型标签更显眼，用户一眼能看出这个口不归拓扑管 */
+.topology-node__lock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-left: 1px;
+  border: 1px solid var(--hig-border);
+  border-radius: var(--hig-r-4);
+  color: var(--hig-text2);
+  background: var(--hig-subtle);
+}
+
+.topology-node__lock :deep(svg) {
+  width: 12px;
+  height: 12px;
+}
+
+/* 应用托管口用「浅主色底 + 左侧主色条」与普通网口区分，不靠灰底 */
+.topology-node__card.is-app-locked {
+  border-color: color-mix(in srgb, var(--hig-accent) 30%, var(--hig-border));
+  background: color-mix(in srgb, var(--hig-accent) 5%, var(--hig-card));
+  box-shadow: inset 3px 0 0 var(--hig-accent);
 }
 
 .topology-node__st {
@@ -527,5 +573,14 @@ const node_style = computed(() => ({
 
 .topology-node:hover .topology-node__handle {
   opacity: 1;
+}
+
+/* 应用托管口不参与拖线：连接锚点保留给既有边定位，但任何状态都不显示、不可抓 */
+.topology-node .topology-node__handle.is-app-hidden,
+.topology-node:hover .topology-node__handle.is-app-hidden,
+.topology-node.is-selected .topology-node__handle.is-app-hidden {
+  opacity: 0;
+  pointer-events: none;
+  cursor: default;
 }
 </style>

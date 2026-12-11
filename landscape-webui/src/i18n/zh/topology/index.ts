@@ -107,12 +107,17 @@ export default {
     relation_note: "只读 · 由后端拓扑推导",
     wiring_title: "接线设置",
     wiring_note: "一个入口 · 三种归属，画布只显示结果",
+    app_managed_title: "应用托管 · 只读",
+    app_managed_note:
+      "这条接口由应用创建并锁定，拓扑与接口设置里不提供启用、停用、开机启用或接线修改。启停应用、改端口请到「应用管理」里操作。",
+    app_managed_badge_title: "应用托管，只读；请到应用管理中操作",
+    app_managed_tag: "只读",
     app_wiring_app: "应用",
     app_wiring_subnet: "子网",
     app_wiring_ports: "端口",
     app_wiring_unknown: "状态未知",
     app_wiring_note:
-      "应用接线由应用安装时自动创建并锁定：接口、子网与端口都不可手改。启动 / 停止应用只改运行状态，不改这条接线。",
+      "应用安装时自动创建并锁定这条接线：接口 {iface}、子网 {subnet}、端口 {ports} 都不可手改。启动 / 停止应用只改运行状态，不改接线；应用内部的服务入口也不在拓扑里逐项展开。",
     app_wiring_section_note: "由应用自动创建并锁定 · 用户不可编辑",
     parent_app_wiring: "应用接线（自动锁定）",
     app_wiring_state_reserved: "已预留 · 未启动",

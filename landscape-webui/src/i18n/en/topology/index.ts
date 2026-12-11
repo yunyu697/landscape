@@ -109,12 +109,18 @@ export default {
     wiring_title: "Wiring",
     wiring_note:
       "One entry · three mutually exclusive owners; the canvas only shows the result",
+    app_managed_title: "Managed by app · read only",
+    app_managed_note:
+      "This interface is created and locked by the app. Topology and interface settings offer no enable, disable, boot or wiring changes; start, stop and ports are handled in Apps.",
+    app_managed_badge_title:
+      "Managed by app, read only; use the Apps page instead",
+    app_managed_tag: "Read only",
     app_wiring_app: "App",
     app_wiring_subnet: "Subnet",
     app_wiring_ports: "Ports",
     app_wiring_unknown: "State unknown",
     app_wiring_note:
-      "App wiring is created and locked when the app is installed: interface, subnet and ports cannot be edited here. Starting or stopping the app only changes its runtime state.",
+      "This wiring is created and locked when the app is installed: interface {iface}, subnet {subnet} and ports {ports} cannot be edited. Starting or stopping the app only changes its runtime state; the app's own service entries are not expanded here.",
     app_wiring_section_note: "Auto-created and locked by the app · read only",
     parent_app_wiring: "App wiring (locked)",
     app_wiring_state_reserved: "Reserved · not started",

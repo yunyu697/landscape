@@ -143,6 +143,7 @@ async fn manage_ifaces(
     State(state): State<LandscapeApp>,
     Path(iface_name): Path<String>,
 ) -> LandscapeApiResult<()> {
+    ensure_iface_wiring_editable(&iface_name).await?;
     state.managed.iface_config_service.manage_dev(iface_name).await;
     LandscapeApiResp::success(())
 }
@@ -175,6 +176,7 @@ async fn delete_bridge(
     State(state): State<LandscapeApp>,
     Path(bridge_name): Path<String>,
 ) -> LandscapeApiResult<()> {
+    ensure_iface_wiring_editable(&bridge_name).await?;
     state.remove_iface_services(&bridge_name).await;
     state.managed.iface_config_service.delete_bridge(bridge_name).await?;
     LandscapeApiResp::success(())
@@ -258,6 +260,7 @@ async fn change_dev_status(
     State(state): State<LandscapeApp>,
     Path((iface_name, enable_in_boot)): Path<(String, bool)>,
 ) -> LandscapeApiResult<()> {
+    ensure_iface_wiring_editable(&iface_name).await?;
     state.managed.iface_config_service.change_dev_status(iface_name, enable_in_boot).await;
     LandscapeApiResp::success(())
 }
@@ -277,6 +280,7 @@ async fn change_dev_boot_status(
     State(state): State<LandscapeApp>,
     Path((iface_name, enable_in_boot)): Path<(String, bool)>,
 ) -> LandscapeApiResult<()> {
+    ensure_iface_wiring_editable(&iface_name).await?;
     state.managed.iface_config_service.change_dev_boot_status(iface_name, enable_in_boot).await;
     LandscapeApiResp::success(())
 }

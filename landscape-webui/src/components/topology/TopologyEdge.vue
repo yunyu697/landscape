@@ -1,10 +1,31 @@
 ﻿<script setup lang="ts">
 import { computed } from "vue";
 import type { EdgeProps } from "@vue-flow/core";
+import { useIfaceNodeStore } from "@/stores/iface_node";
 
 const props = defineProps<EdgeProps>();
+const ifaceNodeStore = useIfaceNodeStore();
 
 const CORE_ID = "core";
+
+/** 应用托管口不画端口点：它是应用创建并锁定的接线，不是用户可插拔的网口。
+    只影响端点圆点，边本身仍保留，用来表达核心到应用 TUN 的实际链路。 */
+function is_app_endpoint(id: string | undefined): boolean {
+  if (id === undefined || id === CORE_ID) {
+    return false;
+  }
+  const index = Number(id);
+  if (Number.isNaN(index)) {
+    return false;
+  }
+  const dev = ifaceNodeStore.visible_net_devs.find(
+    (item) => item.index === index,
+  );
+  return dev !== undefined && ifaceNodeStore.app_wiring_by_iface.has(dev.name);
+}
+
+const hide_start_cap = computed(() => is_app_endpoint(props.source));
+const hide_end_cap = computed(() => is_app_endpoint(props.target));
 
 const state = computed(
   () => (props.data?.state as string | undefined) ?? "live",
@@ -49,28 +70,28 @@ const geometry = computed(() => {
     <path :d="geometry.d" class="topo-edge__line" />
     <!-- 端口点：实心对应 live / idle，空心环对应 disabled / broken（linkEdges 1277–1283） -->
     <circle
-      v-if="state === 'live' || state === 'idle'"
+      v-if="(state === 'live' || state === 'idle') && !hide_start_cap"
       :cx="geometry.start.x"
       :cy="geometry.start.y"
       r="3.2"
       class="topo-edge__cap is-filled"
     />
     <circle
-      v-if="state === 'live' || state === 'idle'"
+      v-if="(state === 'live' || state === 'idle') && !hide_end_cap"
       :cx="geometry.end.x"
       :cy="geometry.end.y"
       r="3.2"
       class="topo-edge__cap is-filled"
     />
     <circle
-      v-if="state === 'disabled' || state === 'broken'"
+      v-if="(state === 'disabled' || state === 'broken') && !hide_start_cap"
       :cx="geometry.start.x"
       :cy="geometry.start.y"
       r="3.2"
       class="topo-edge__cap is-ring"
     />
     <circle
-      v-if="state === 'disabled' || state === 'broken'"
+      v-if="(state === 'disabled' || state === 'broken') && !hide_end_cap"
       :cx="geometry.end.x"
       :cy="geometry.end.y"
       r="3.2"

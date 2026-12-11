@@ -318,8 +318,9 @@ function pillStyle(status?: ServiceStatus) {
       :key="item.key"
       type="button"
       class="service-row"
-      :disabled="node.virtual"
-      @click="editing = item.key"
+      :class="{ 'is-disabled': appManaged }"
+      :disabled="node.virtual || appManaged"
+      @click="!appManaged && (editing = item.key)"
     >
       <span class="service-label">
         <span
@@ -336,7 +337,8 @@ function pillStyle(status?: ServiceStatus) {
           get_service_status_label(item.status, t)
         }}<template v-if="item.verdict"> · {{ item.verdict }}</template></span
       >
-      <n-icon :component="ChevronRight" aria-hidden="true" />
+      <n-icon v-if="!appManaged" :component="ChevronRight" aria-hidden="true" />
+      <span v-else />
     </button>
     <div
       v-for="item in placeholder_services"
@@ -358,11 +360,11 @@ function pillStyle(status?: ServiceStatus) {
         <button
           type="button"
           class="service-pill"
-          :disabled="node.virtual"
+          :disabled="node.virtual || appManaged"
           :aria-label="item.label"
           :data-testid="`topology-node-${node.index}-service-${item.key}`"
           :style="pillStyle(item.status)"
-          @click.stop="editing = item.key"
+          @click.stop="!appManaged && (editing = item.key)"
           @keydown.enter.stop
           @keydown.space.stop
         >
