@@ -677,7 +677,7 @@ html[data-skin="hig"] .hig-empty-hint {
  *   .bar 386：6 高 / pill / var(--field) 底
  */
 /* 横内距由外层 .n-layout 的 20px 承担（原型 .page 只有一层 20）；这里只补纵向内距，
-   两层各 20 会把卡片从 1152 压到 1112，与原型差 40px。 */
+   两层各 20 会把卡片从 1152 压到 1112，与原型差 40px（DT-737）。 */
 html[data-skin="hig"] .pg-page {
   display: flex;
   flex-direction: column;
