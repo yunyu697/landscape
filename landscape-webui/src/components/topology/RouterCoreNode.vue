@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "@/components/icons/AppIcon.vue";
+import { Handle, Position } from "@vue-flow/core";
 
 /**
  * 显式「路由核心」枢纽：内核里 WAN 口与 LAN/TUN 之间只有 IP 转发关系，
@@ -20,6 +21,18 @@ const down = computed(() => props.data?.down ?? 0);
 
 <template>
   <div class="router-core" :aria-label="t('topology.core.title')">
+    <Handle
+      type="target"
+      :position="Position.Left"
+      class="router-core__handle"
+      :style="{ top: '26px' }"
+    />
+    <Handle
+      type="source"
+      :position="Position.Right"
+      class="router-core__handle"
+      :style="{ top: '26px' }"
+    />
     <span class="router-core__icon">
       <AppIcon role="gateway" :size="20" />
     </span>
@@ -52,6 +65,14 @@ const down = computed(() => props.data?.down ?? 0);
   border: 1px solid color-mix(in srgb, var(--hig-accent) 32%, transparent);
   background: color-mix(in srgb, var(--hig-accent) 10%, transparent);
   color: var(--hig-accent);
+}
+
+.router-core__handle {
+  width: 6px;
+  height: 6px;
+  border: 0;
+  background: transparent;
+  opacity: 0;
 }
 
 .router-core__title {

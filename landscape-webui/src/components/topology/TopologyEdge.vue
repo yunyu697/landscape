@@ -1,67 +1,81 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed } from "vue";
 import type { EdgeProps } from "@vue-flow/core";
 
 const props = defineProps<EdgeProps>();
 
+const CORE_ID = "core";
+
 const state = computed(
   () => (props.data?.state as string | undefined) ?? "live",
 );
+const is_bridge = computed(
+  () => props.data?.kind === "bridge" || props.data?.relation === "bridge",
+);
 
-/** 近距离用直线，远距离用曲率克制的三次贝塞尔 S 形线。 */
+/** 核心节点是 120×92 的竖排块：44px 圆环在上半部，环心比节点中心高 20px。
+    普通接口卡直接用 Vue Flow 给的边中点（节点左右缘、垂直居中）。 */
+function is_core(id: string | undefined) {
+  return id === CORE_ID;
+}
+
 const geometry = computed(() => {
-  const x1 = props.sourceX;
-  const y1 = props.sourceY;
-  const x2 = props.targetX;
-  const y2 = props.targetY;
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const len = Math.hypot(dx, dy) || 1;
-
-  if (len < 150) {
-    return {
-      straight: true,
-      x1,
-      y1,
-      x2,
-      y2,
-      d: `M ${x1} ${y1} L ${x2} ${y2}`,
-    };
+  let sx = props.sourceX;
+  let sy = props.sourceY;
+  let tx = props.targetX;
+  let ty = props.targetY;
+  if (is_core(props.source)) {
+    sx -= 38;
   }
-
-  // 单峰 S 形：控制点落在主轴的 45%/55% 位置，曲率克制且不会越过两端。
-  const c1x = x1 + dx * 0.45;
-  const c1y = y1 + dy * 0.06;
-  const c2x = x1 + dx * 0.55;
-  const c2y = y2 - dy * 0.06;
-
-  return {
-    straight: false,
-    x1,
-    y1,
-    x2,
-    y2,
-    d: `M ${x1} ${y1} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${x2} ${y2}`,
-  };
+  if (is_core(props.target)) {
+    tx += 38;
+  }
+  const dx = Math.max(0, tx - sx);
+  const out = Math.min(34, Math.max(12, dx * 0.34));
+  const inx = Math.min(44, Math.max(10, dx * 0.44));
+  const d = `M ${sx} ${sy} C ${sx + out} ${sy}, ${tx - inx} ${ty}, ${tx} ${ty}`;
+  return { start: { x: sx, y: sy }, end: { x: tx, y: ty }, d };
 });
 </script>
 
 <template>
-  <!-- 淡化由 vue-flow 外层 .vue-flow__edge.is-dimmed 承担；选中态读 EdgeProps.selected；
-       线态读 data.state（live / idle / disabled / broken），对齐原型 linkLegend 五态。 -->
   <g
     class="topo-edge"
-    :class="[`state-${state}`, { 'is-selected': props.selected }]"
+    :class="[
+      `state-${state}`,
+      { 'is-selected': props.selected, 'is-bridge': is_bridge },
+    ]"
   >
-    <line
-      v-if="geometry.straight"
-      :x1="geometry.x1"
-      :y1="geometry.y1"
-      :x2="geometry.x2"
-      :y2="geometry.y2"
-      class="topo-edge__line"
+    <path :d="geometry.d" class="topo-edge__line" />
+    <!-- 端口点：实心对应 live / idle，空心环对应 disabled / broken（linkEdges 1277–1283） -->
+    <circle
+      v-if="state === 'live' || state === 'idle'"
+      :cx="geometry.start.x"
+      :cy="geometry.start.y"
+      r="3.2"
+      class="topo-edge__cap is-filled"
     />
-    <path v-else :d="geometry.d" class="topo-edge__line" />
+    <circle
+      v-if="state === 'live' || state === 'idle'"
+      :cx="geometry.end.x"
+      :cy="geometry.end.y"
+      r="3.2"
+      class="topo-edge__cap is-filled"
+    />
+    <circle
+      v-if="state === 'disabled' || state === 'broken'"
+      :cx="geometry.start.x"
+      :cy="geometry.start.y"
+      r="3.2"
+      class="topo-edge__cap is-ring"
+    />
+    <circle
+      v-if="state === 'disabled' || state === 'broken'"
+      :cx="geometry.end.x"
+      :cy="geometry.end.y"
+      r="3.2"
+      class="topo-edge__cap is-ring"
+    />
     <!-- 原型「已连接 · 有数据」的线上有流动光点（IFEDGES live → fdot，1440 行） -->
     <circle v-if="state === 'live'" class="topo-edge__dot" r="2.4">
       <animateMotion
@@ -107,12 +121,44 @@ const geometry = computed(() => {
   stroke-opacity: 0.8;
 }
 
-/* 已接线 · 对端不通：err 线 */
+/* 已接线 · 对端不通：err 虚线 */
 .state-broken .topo-edge__line {
   stroke: var(--hig-err);
   stroke-width: 1.4;
   stroke-opacity: 0.85;
   stroke-dasharray: 6 8;
+}
+
+/* 网桥成员关系恒为虚线（原型 IFEDGES dash:1），颜色仍按线态 */
+.is-bridge .topo-edge__line {
+  stroke-dasharray: 6 5;
+  stroke-opacity: 0.7;
+}
+
+.topo-edge__cap {
+  pointer-events: none;
+}
+
+.is-filled {
+  fill: var(--topology-flow-edge-active, currentColor);
+  opacity: 0.9;
+}
+
+.state-idle .is-filled {
+  opacity: 0.32;
+}
+
+.is-ring {
+  fill: none;
+  stroke-width: 1.3;
+}
+
+.state-disabled .is-ring {
+  stroke: var(--hig-warn);
+}
+
+.state-broken .is-ring {
+  stroke: var(--hig-err);
 }
 
 .topo-edge {

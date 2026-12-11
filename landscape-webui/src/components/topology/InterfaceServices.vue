@@ -278,8 +278,9 @@ function pillStyle(status?: ServiceStatus) {
       </span>
       <span
         class="service-state"
-        :style="{ color: get_service_status_color(item.status, theme) }"
-        >{{ get_service_status_label(item.status, t)
+        :style="{ '--svc-dot': get_service_status_color(item.status, theme) }"
+        ><i class="service-dot" aria-hidden="true" />{{
+          get_service_status_label(item.status, t)
         }}<template v-if="item.verdict"> · {{ item.verdict }}</template></span
       >
       <n-icon :component="ChevronRight" aria-hidden="true" />
@@ -423,7 +424,23 @@ function pillStyle(status?: ServiceStatus) {
   color: var(--hig-text3);
 }
 .service-state {
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: v-bind("theme.textColor2");
+  font-size: 11.5px;
+}
+
+.service-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--svc-dot, var(--hig-text3));
+}
+
+.service-row.is-disabled .service-dot {
+  background: var(--hig-text3);
 }
 .service-row .n-icon {
   color: v-bind("theme.textColor3");

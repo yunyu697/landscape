@@ -345,6 +345,14 @@ const relationship_kv = computed(() => {
         : t("topology.panel.no_bridge"),
     },
     {
+      key: "peer",
+      label: t("topology.panel.peer_link"),
+      value:
+        props.node.peer_link_id == null
+          ? t("topology.panel.peer_link_none")
+          : props.node.peer_link_id,
+    },
+    {
       key: "index",
       label: t("topology.panel.ifindex"),
       value: props.node.index,
@@ -366,16 +374,23 @@ const relationship_kv = computed(() => {
         ? t("topology.panel.yes")
         : t("topology.panel.kv_no"),
     },
-    {
-      key: "peer",
-      label: t("topology.panel.peer_link"),
-      value:
-        props.node.peer_link_id == null
-          ? t("topology.panel.peer_link_none")
-          : props.node.peer_link_id,
-    },
   ];
 });
+
+/** 只读接线摘要：接到哪里 + 方向，供原型「接线设置」那一节的位置用。 */
+const wiring_mode_text = computed(() => {
+  if (has_controller.value) {
+    const bridge =
+      controller_dev.value?.name ?? props.node.controller_name ?? "";
+    return `${t("topology.panel.wiring_bridge")}${bridge ? ` ${bridge}` : ""}`;
+  }
+  return t("topology.panel.wiring_core");
+});
+const wiring_dir_text = computed(() =>
+  props.node.zone_type === IfaceZoneType.wan
+    ? t("topology.panel.dir_up")
+    : t("topology.panel.dir_down"),
+);
 
 const can_manage_controller = computed(() =>
   canManageBridgeAttachment(props.node),
@@ -583,6 +598,18 @@ function statusTagType(state: string) {
   }
   return "warning";
 }
+
+/** 原型卡头只有一行元信息：区划 · 类型 · 链路状态（Figma d 皮肤 .ch 下那行 12px text3）。 */
+const meta_line = computed(() => {
+  const zone =
+    props.node.zone_type === IfaceZoneType.undefined
+      ? t("interface.zone_undefined")
+      : props.node.zone_type.toUpperCase();
+  const link = t(`topology.link_state.${props.node.dev_status.t}`);
+  return [zone, device_type_label.value, link]
+    .filter((part) => part !== undefined && part !== "")
+    .join(" · ");
+});
 
 function zoneTagType(zone: IfaceZoneType) {
   if (zone === IfaceZoneType.wan) {
@@ -793,27 +820,19 @@ async function handleDeleteBridge() {
     </div>
 
     <div class="topology-detail">
-      <div class="topology-detail__header">
+      <div v-if="inDrawer" class="topology-detail__header">
         <div class="topology-detail__header-main">
           <div class="topology-detail__title-row">
-            <h3 class="topology-detail__title">
-              {{ node.name
-              }}<span
-                class="topology-detail__title-suffix"
-                :title="t('topology.panel.ifindex')"
-                :style="{ color: themeVars.textColor3 }"
-              >
-                #{{ node.index }}</span
-              >
-            </h3>
+            <div class="topology-detail__title-wrap">
+              <h3 class="topology-detail__title">
+                {{ node.name }}
+                <span class="topology-detail__title-suffix">
+                  · {{ t("topology.detail_title") }}</span
+                >
+              </h3>
+              <div class="topology-detail__meta">{{ meta_line }}</div>
+            </div>
             <div class="topology-detail__title-actions">
-              <n-tag size="small" :type="zoneTagType(node.zone_type)" round>
-                {{
-                  node.zone_type === IfaceZoneType.undefined
-                    ? t("interface.zone_undefined")
-                    : node.zone_type.toUpperCase()
-                }}
-              </n-tag>
               <n-dropdown
                 v-if="inDrawer"
                 trigger="click"
@@ -831,6 +850,7 @@ async function handleDeleteBridge() {
                 }}</n-button>
               </n-dropdown>
               <n-button
+                v-if="inDrawer"
                 quaternary
                 circle
                 size="small"
@@ -841,138 +861,81 @@ async function handleDeleteBridge() {
               </n-button>
             </div>
           </div>
-          <n-flex size="small" wrap align="center">
-            <n-tag
-              size="small"
-              round
-              :type="node.carrier ? 'success' : 'default'"
-            >
-              <span
-                class="topology-detail__carrier-dot"
-                :style="{
-                  backgroundColor: node.carrier
-                    ? themeVars.successColor
-                    : themeVars.borderColor,
-                }"
-              />
-              {{
-                node.carrier
-                  ? t("topology.panel.carrier_connected")
-                  : t("topology.panel.carrier_disconnected")
-              }}
-            </n-tag>
-            <n-tag size="small" :type="statusTagType(node.dev_status.t)" round>
-              {{ t("topology.link_state." + node.dev_status.t) }}
-            </n-tag>
-            <n-tag
-              size="small"
-              round
-              :type="node.enable_in_boot ? 'success' : 'default'"
-            >
-              {{
-                node.enable_in_boot
-                  ? t("topology.panel.boot_enabled")
-                  : t("topology.panel.boot_disabled")
-              }}
-            </n-tag>
-          </n-flex>
-          <n-flex size="small" wrap align="center">
-            <n-tag size="small" tertiary round>
-              {{ device_type_label }}
-            </n-tag>
-            <n-tag v-if="node.wifi_info" size="small" tertiary round>
-              {{ wifiModeLabel(node.wifi_info.wifi_type.t) }}
-            </n-tag>
-            <template v-if="inDrawer">
-              <n-tag v-if="node.mac" size="small" tertiary round>{{
-                maskValue(node.mac)
-              }}</n-tag>
-              <n-tag
-                v-if="node.perm_mac && node.perm_mac !== node.mac"
-                size="small"
-                tertiary
-                round
-                >{{ t("topology.node.perm_mac") }} ·
-                {{ maskValue(node.perm_mac) }}</n-tag
-              >
-            </template>
-            <n-tooltip v-else trigger="hover" placement="bottom-start">
-              <template #trigger>
-                <n-tag size="small" tertiary round>
-                  {{ maskValue(node.mac) }}
-                </n-tag>
-              </template>
-              {{ t("topology.node.perm_mac") }}: {{ maskValue(node.perm_mac) }}
-            </n-tooltip>
-          </n-flex>
         </div>
       </div>
 
       <n-scrollbar class="topology-detail__content nowheel">
         <div class="topology-detail__content-inner">
-          <n-flex vertical size="large">
+          <div class="ifsecs">
+            <section class="ifsec">
+              <h4 class="ifsec-t">
+                {{ t("topology.panel.wiring_title") }}
+                <span class="ifsec-n">{{
+                  t("topology.panel.wiring_note")
+                }}</span>
+              </h4>
+              <div class="ifwire">
+                <div class="ifwire__cell">
+                  <span class="ifwire__k">{{
+                    t("topology.panel.wiring_mode")
+                  }}</span>
+                  <span class="ifwire__v">{{ wiring_mode_text }}</span>
+                </div>
+                <div class="ifwire__cell">
+                  <span class="ifwire__k">{{
+                    t("topology.panel.wiring_direction")
+                  }}</span>
+                  <span class="ifwire__v">{{ wiring_dir_text }}</span>
+                </div>
+              </div>
+            </section>
             <InterfaceServices
               :key="node.name"
               :node="node"
               list
               @refresh="refreshGraph"
             />
-            <n-card
-              v-if="node_link !== undefined"
-              size="small"
-              embedded
-              class="topology-detail__card--plain"
-            >
-              <template #header>
+            <section v-if="node_link !== undefined" class="ifsec">
+              <h4 class="ifsec-t">
                 {{ t("topology.panel.runtime_status") }}
-              </template>
+              </h4>
               <div
                 v-if="runtime_placeholder === undefined"
-                class="topology-detail__runtime-list"
+                class="topology-detail__kv"
               >
                 <div
                   v-for="row in runtime_rows"
                   :key="row.label"
-                  class="topology-detail__runtime-row"
+                  class="topology-detail__kv-item"
                 >
-                  <span class="topology-detail__runtime-label">
-                    {{ row.label }}
+                  <span class="topology-detail__kv-k">{{ row.label }}</span>
+                  <span class="topology-detail__kv-v">
+                    {{ row.display.text
+                    }}<template v-if="row.time !== undefined">
+                      ·
+                      <template v-if="row.time_label">
+                        {{ row.time_label }}:
+                      </template>
+                      <DurationTime :seconds="row.time" mode="detailed"
+                    /></template>
+                    <template v-for="detail in row.details ?? []" :key="detail">
+                      · {{ detail }}</template
+                    >
                   </span>
-                  <div class="topology-detail__runtime-value">
-                    <n-tag
-                      class="topology-detail__runtime-tag"
-                      size="small"
-                      round
-                      :type="row.display.tone"
-                    >
-                      {{ row.display.text
-                      }}<template v-if="row.time !== undefined">
-                        ·
-                        <template v-if="row.time_label">
-                          {{ row.time_label }}:
-                        </template>
-                        <DurationTime :seconds="row.time" mode="detailed"
-                      /></template>
-                    </n-tag>
-                    <span
-                      v-for="detail in row.details ?? []"
-                      :key="detail"
-                      class="topology-detail__runtime-detail"
-                    >
-                      {{ detail }}
-                    </span>
-                  </div>
                 </div>
               </div>
               <span v-else class="topology-detail__runtime-placeholder">
                 {{ runtime_placeholder }}
               </span>
-            </n-card>
+            </section>
 
-            <n-card size="small" embedded class="topology-detail__card--plain">
-              <template #header>
+            <section class="ifsec">
+              <h4 class="ifsec-t">
                 {{ t("topology.panel.relationship") }}
-              </template>
+                <span class="ifsec-n">{{
+                  t("topology.panel.relation_note")
+                }}</span>
+              </h4>
               <div class="topology-detail__relationship">
                 <div class="topology-detail__kv">
                   <div
@@ -1029,8 +992,8 @@ async function handleDeleteBridge() {
                   </n-input-group>
                 </div>
               </div>
-            </n-card>
-          </n-flex>
+            </section>
+          </div>
         </div>
       </n-scrollbar>
     </div>
@@ -1279,6 +1242,74 @@ async function handleDeleteBridge() {
   padding: 12px;
 }
 
+/* 原型详情是无框分节（.ifsect 217）、节标题 12/600 + 11px 副注同行、节距 16 */
+.ifsecs {
+  display: flex;
+  flex-direction: column;
+}
+
+.ifsec {
+  margin-top: 0;
+}
+
+.ifsecs > :first-child {
+  margin-top: 0;
+}
+
+/* 原型节距 16：操作之后的每个分节（接线设置 / 服务入口 / 运行状态 / 拓扑关系） */
+.ifsecs > :not(:first-child) {
+  margin-top: 16px;
+}
+
+.ifsec-t {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 0;
+  color: var(--hig-text2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.ifsec-n {
+  color: var(--hig-text3);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+/* 只读接线摘要：两格键值小块，撑起原型「接线设置」一节的位置 */
+.ifwire {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ifwire__cell {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-ctl);
+  background: var(--hig-card);
+}
+
+.ifwire__k {
+  color: var(--hig-text3);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.ifwire__v {
+  color: var(--hig-text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
 .topology-detail :deep(.n-card) {
   border: 0;
   box-shadow: var(--topology-panel-card-shadow);
@@ -1301,26 +1332,27 @@ async function handleDeleteBridge() {
 .topology-detail__kv {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px 20px;
+  gap: 14px 20px;
 }
 
 .topology-detail__kv-item {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .topology-detail__kv-k {
   color: var(--hig-text3);
   font-size: 11px;
-  line-height: 1.4;
+  line-height: 1.35;
 }
 
 .topology-detail__kv-v {
   color: var(--hig-text);
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
   word-break: break-all;
 }
 

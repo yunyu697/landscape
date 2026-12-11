@@ -164,7 +164,6 @@ const node_style = computed(() => ({
   >
     <div class="topology-node__card-shell">
       <Handle
-        v-if="node.has_target_hook()"
         type="target"
         :position="Position.Left"
         class="topology-node__handle"
@@ -288,7 +287,6 @@ const node_style = computed(() => ({
       </div>
 
       <Handle
-        v-if="node.has_source_hook()"
         type="source"
         :position="Position.Right"
         class="topology-node__handle"

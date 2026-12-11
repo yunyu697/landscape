@@ -367,6 +367,37 @@ export function compute_layout(
     }
   }
 
+  /* 单子节点对父节点垂直居中：原型里桥成员与桥本体的连线是近水平的，
+     按 dagre 的堆叠会把成员压到下一行，连线下坠上百像素，画出来是一条斜挂的弧。 */
+  const parent_of = new Map<string, string>();
+  for (const each of devs) {
+    if (each.controller_id !== undefined) {
+      parent_of.set(id(each.index), id(each.controller_id));
+    }
+  }
+  if (include_core && wan_roots.length === 1) {
+    parent_of.set(CORE_NODE_ID, id(wan_roots[0].index));
+  }
+  const child_count = new Map<string, number>();
+  for (const parent of parent_of.values()) {
+    child_count.set(parent, (child_count.get(parent) ?? 0) + 1);
+  }
+  for (const rank of [...by_rank.keys()].sort((l, r) => l - r)) {
+    for (const item of by_rank.get(rank)!) {
+      const parent_key = parent_of.get(item.id);
+      if (parent_key === undefined || child_count.get(parent_key) !== 1) {
+        continue;
+      }
+      const parent = items.get(parent_key);
+      if (parent === undefined) {
+        continue;
+      }
+      /* 核心块是「圆环在上、标题在下」，环心比块心高 20px：
+         下移 20px 后环心与 WAN 口垂直居中，上联线才是水平的（原型 IFEDGES 的 uplink 即如此）。 */
+      item.y = parent.y + (item.id === CORE_NODE_ID ? 20 : 0);
+    }
+  }
+
   const positions = new Map<string, { x: number; y: number }>();
   let min_x = Infinity;
   let min_y = Infinity;

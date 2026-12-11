@@ -555,6 +555,7 @@ onMounted(() => {
   background: var(--hig-card);
   text-align: start;
 }
+/* 服务入口是并排三列小卡（原型 .ifsrv .s），不需要行间分隔线 */
 .pg-ifdet__body :deep(.service-row + .service-row) {
   border-top: 1px solid var(--hig-separator);
 }
@@ -615,7 +616,7 @@ onMounted(() => {
 .pg-ifdet__body :deep(.topology-detail__rail-caption) {
   display: block;
   width: 100%;
-  padding: 0 0 8px;
+  padding: 0 0 10px;
   color: var(--hig-text2);
   font-size: 12px;
   font-weight: 600;
@@ -625,13 +626,14 @@ onMounted(() => {
 }
 .pg-ifdet__body :deep(.topology-detail__rail-button) {
   width: auto;
-  height: 30px;
-  padding: 0 12px;
+  height: 32px;
+  padding: 0 14px;
   border: 1px solid var(--hig-separator);
   border-radius: var(--hig-r-ctl);
   background: var(--hig-card);
   color: var(--hig-text2);
   font-size: 12px;
+  font-weight: 500;
 }
 .pg-ifdet__body :deep(.topology-detail__rail-button:hover) {
   border-color: var(--hig-accent);
