@@ -30,7 +30,11 @@ import { useRouteLanConfigStore } from "@/stores/status_route_lan";
 import { useRouteWanConfigStore } from "@/stores/status_route_wan";
 import { useWifiConfigStore } from "@/stores/status_wifi";
 
-const { node, list = false } = defineProps<{ node: NetDev; list?: boolean }>();
+const {
+  node,
+  list = false,
+  appManaged = false,
+} = defineProps<{ node: NetDev; list?: boolean; appManaged?: boolean }>();
 const emit = defineEmits<{ refresh: [] }>();
 const { t } = useI18n();
 const theme = useThemeVars();
@@ -112,13 +116,15 @@ const placeholder_services = computed(() => {
   if (node.zone_type === IfaceZoneType.undefined) {
     // 未接入 / 网桥成员：原型 SRVKIND.mem 与 none 都是九张灰卡，
     // 服务实际由网桥或核心提供，这里给出去处而不是把整节藏掉。
-    const reason = !node.enable_in_boot
-      ? t("topology.panel.service_iface_off")
-      : node.controller_name
-        ? t("topology.panel.provided_by_bridge", {
-            bridge: node.controller_name,
-          })
-        : t("topology.panel.service_unavailable");
+    const reason = appManaged
+      ? t("topology.panel.service_app_managed")
+      : !node.enable_in_boot
+        ? t("topology.panel.service_iface_off")
+        : node.controller_name
+          ? t("topology.panel.provided_by_bridge", {
+              bridge: node.controller_name,
+            })
+          : t("topology.panel.service_unavailable");
     return all_nine().map((item) => ({ ...item, note: reason }));
   }
   if (node.zone_type === IfaceZoneType.wan) {

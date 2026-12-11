@@ -1,5 +1,6 @@
 import { ifaces } from "@/api/network";
 import { get_all_wan_links } from "@/api/services/wan_link";
+import { get_app_wirings, type AppWiring } from "@/api/wiring";
 import { NetDev } from "@/lib/network/dev";
 import type { WanLink } from "@/lib/wan/wan_link";
 import { IfaceZoneType } from "@landscape-router/types/api/schemas";
@@ -429,6 +430,17 @@ export const useIfaceNodeStore = defineStore(
   "iface_node",
   () => {
     const net_devs = ref<NetDev[]>([]);
+    /** 应用接线（app_wiring）只读快照：应用 TUN 的归属由应用自己锁定，用户不可编辑。 */
+    const app_wirings = ref<AppWiring[]>([]);
+    const app_wiring_by_iface = computed(() => {
+      const map = new Map<string, AppWiring>();
+      for (const wiring of app_wirings.value) {
+        if (wiring.iface_name) {
+          map.set(wiring.iface_name, wiring);
+        }
+      }
+      return map;
+    });
     const loadState = ref<"pending" | "ready" | "failed">("pending");
     let latestRequest = 0;
     const pppd_links = ref<WanLink[]>([]);
@@ -645,12 +657,14 @@ export const useIfaceNodeStore = defineStore(
     async function UPDATE_INFO() {
       const id = ++latestRequest;
       try {
-        const [devs, wan_links_result] = await Promise.all([
+        const [devs, wan_links_result, app_wiring_result] = await Promise.all([
           ifaces(),
           get_all_wan_links().catch(() => [] as WanLink[]),
+          get_app_wirings().catch(() => [] as AppWiring[]),
         ]);
         if (id !== latestRequest) return;
         pppd_links.value = wan_links_result;
+        app_wirings.value = app_wiring_result;
         net_devs.value = merge_pppd_placeholders(devs, wan_links_result);
         loadState.value = "ready";
       } catch (error) {
@@ -727,6 +741,8 @@ export const useIfaceNodeStore = defineStore(
 
     return {
       net_devs,
+      app_wirings,
+      app_wiring_by_iface,
       loadState,
       pppd_links,
       pppd_link_map,

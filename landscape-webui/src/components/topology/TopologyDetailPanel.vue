@@ -88,6 +88,27 @@ const wiring_bridges = computed(() =>
   })),
 );
 
+/**
+ * 应用接线（mihomo / sing-box / tailscale）由后端 app_wiring 锁定，`readonly` 恒为 true。
+ * 这类 TUN 的归属、子网、端口都是应用安装时生成的，用户只操作应用本身，不能在这里改接线。
+ */
+const app_wiring = computed(() =>
+  ifaceNodeStore.app_wiring_by_iface.get(props.node.name),
+);
+const is_app_wired = computed(() => app_wiring.value !== undefined);
+const app_wiring_state = computed(() => {
+  const state = app_wiring.value?.state;
+  if (!state) {
+    return t("topology.panel.app_wiring_unknown");
+  }
+  return t(`topology.panel.app_wiring_state_${state}`);
+});
+const wiring_section_note = computed(() =>
+  is_app_wired.value
+    ? t("topology.panel.app_wiring_section_note")
+    : t("topology.panel.wiring_note"),
+);
+
 function resetWiringDraft() {
   wiring_draft.value = initialDraft(props.node, wiring_bridges.value);
   wiring_error.value = undefined;
@@ -347,7 +368,9 @@ const relationship_kv = computed(() => {
     {
       key: "parent",
       label: t("topology.panel.parent"),
-      value: controller_name ?? t("topology.panel.no_parent"),
+      value: is_app_wired.value
+        ? t("topology.panel.parent_app_wiring")
+        : (controller_name ?? t("topology.panel.no_parent")),
     },
     {
       key: "children",
@@ -511,6 +534,9 @@ function apiErrorText(error: unknown) {
 }
 
 async function saveWiring() {
+  if (is_app_wired.value) {
+    return;
+  }
   if (wiring_saving.value || wiring_blocked_reason.value) {
     return;
   }
@@ -602,7 +628,7 @@ const action_sections = computed(() => {
     });
   }
 
-  if (show_switch.value.zone_type) {
+  if (show_switch.value.zone_type && !is_app_wired.value) {
     sections.push({
       key: "change_zone",
       menuLabel: t("topology.panel.change_zone"),
@@ -962,276 +988,321 @@ async function handleDeleteBridge() {
             <section class="ifsec">
               <h4 class="ifsec-t">
                 {{ t("topology.panel.wiring_title") }}
-                <span class="ifsec-n">{{
-                  t("topology.panel.wiring_note")
-                }}</span>
+                <span class="ifsec-n">{{ wiring_section_note }}</span>
               </h4>
-              <div class="ifown">
-                <button
-                  type="button"
-                  class="own"
-                  :class="{ on: wiring_draft.own === 'none' }"
-                  data-testid="topology-wiring-own-none"
-                  @click="selectWiringOwn('none')"
-                >
-                  <span class="t"
-                    ><i class="rd" />{{ t("topology.panel.own_none") }}</span
-                  >
-                  <span class="s">{{ t("topology.panel.own_none_desc") }}</span>
-                </button>
-                <button
-                  type="button"
-                  class="own"
-                  :class="{ on: wiring_draft.own === 'core' }"
-                  data-testid="topology-wiring-own-core"
-                  @click="selectWiringOwn('core')"
-                >
-                  <span class="t"
-                    ><i class="rd" />{{ t("topology.panel.own_core") }}</span
-                  >
-                  <span class="s">{{ t("topology.panel.own_core_desc") }}</span>
-                </button>
-                <button
-                  type="button"
-                  class="own"
-                  :class="{
-                    on: wiring_draft.own === 'bridge',
-                    off: node.dev_kind === 'bridge',
-                  }"
-                  :disabled="node.dev_kind === 'bridge'"
-                  data-testid="topology-wiring-own-bridge"
-                  @click="selectWiringOwn('bridge')"
-                >
-                  <span class="t"
-                    ><i class="rd" />{{ t("topology.panel.own_bridge") }}</span
-                  >
-                  <span class="s">
-                    {{
-                      node.dev_kind === "bridge"
-                        ? t("topology.panel.own_bridge_self")
-                        : t("topology.panel.own_bridge_desc")
-                    }}
-                  </span>
-                </button>
-              </div>
-
-              <div v-if="wiring_draft.own === 'core'" class="ownbody">
+              <div
+                v-if="app_wiring"
+                class="ownbody app-wiring-locked"
+                data-testid="topology-wiring-app-locked"
+              >
                 <div class="row">
-                  <span class="lb">{{ t("topology.panel.dir_label") }}</span>
-                  <span class="ownseg">
-                    <button
-                      type="button"
-                      class="oseg"
-                      :class="{ on: wiring_draft.dir === 'up' }"
-                      :disabled="node.dev_kind === 'bridge'"
-                      data-testid="topology-wiring-dir-up"
-                      @click="selectWiringDir('up')"
-                    >
-                      {{ t("topology.panel.dir_up") }}
-                    </button>
-                    <button
-                      type="button"
-                      class="oseg"
-                      :class="{ on: wiring_draft.dir === 'down' }"
-                      data-testid="topology-wiring-dir-down"
-                      @click="selectWiringDir('down')"
-                    >
-                      {{ t("topology.panel.dir_down") }}
-                    </button>
-                  </span>
-                  <span class="lb cur">{{
-                    t("topology.panel.dir_current", {
-                      dir: wiring_current_dir,
-                    })
+                  <span class="lb">{{
+                    t("topology.panel.app_wiring_app")
                   }}</span>
+                  <span class="appname">{{ app_wiring.app_id }}</span>
+                  <span class="lb cur">{{ app_wiring_state }}</span>
                 </div>
                 <div class="onnote">
-                  {{
-                    node.dev_kind === "bridge"
-                      ? t("topology.panel.dir_note_bridge", {
-                          bridge: node.name,
-                        })
-                      : t("topology.panel.dir_note_core")
-                  }}
+                  {{ t("topology.panel.app_wiring_note") }}
                 </div>
-              </div>
-
-              <div v-if="wiring_draft.own === 'bridge'" class="ownbody">
-                <div class="row">
-                  <span class="lb">{{ t("topology.panel.bridge_label") }}</span>
-                  <span class="ownseg">
-                    <button
-                      v-for="bridge in bridge_options"
-                      :key="bridge.name"
-                      type="button"
-                      class="oseg"
-                      :class="{
-                        on: wiring_draft.bridge_name === bridge.name,
-                      }"
-                      :data-testid="`topology-wiring-bridge-${bridge.name}`"
-                      @click="selectWiringBridge(bridge.name)"
-                    >
-                      {{ bridge.name }}
-                    </button>
-                  </span>
-                  <span class="lb cur">
-                    {{
-                      wiring_pending_detach
-                        ? t("topology.panel.bridge_member_count_pending", {
-                            count: selected_bridge_members.length,
-                            pending: wiring_pending_detach,
-                          })
-                        : t("topology.panel.bridge_member_count", {
-                            count: selected_bridge_members.length,
-                          })
-                    }}
-                  </span>
-                </div>
-                <div v-if="selected_bridge_members.length" class="ifmbr">
-                  <div
-                    v-for="member in selected_bridge_members"
-                    :key="member.name"
-                    class="r"
-                    :class="{ cur: member.current }"
-                  >
-                    <b>{{ member.name }}</b>
-                    <span class="lk">
-                      {{
-                        member.carrier
-                          ? t("topology.panel.carrier_connected")
-                          : t("topology.panel.carrier_disconnected")
-                      }}
-                    </span>
-                    <span class="sp" />
-                    <template v-if="member.current">
-                      <span class="chip gray">{{
-                        t("topology.panel.bridge_current")
-                      }}</span>
-                    </template>
-                    <template v-else-if="member.pending_detach">
-                      <span class="chip gray">{{
-                        t("topology.panel.bridge_detached")
-                      }}</span>
-                      <button
-                        type="button"
-                        class="mbtn"
-                        @click="toggleWiringDetach(member.name)"
-                      >
-                        {{ t("topology.panel.bridge_undo") }}
-                      </button>
-                    </template>
-                    <template v-else>
-                      <button
-                        type="button"
-                        class="mbtn"
-                        @click="toggleWiringDetach(member.name)"
-                      >
-                        {{ t("topology.panel.bridge_detach") }}
-                      </button>
-                    </template>
+                <div class="ifchk">
+                  <div class="r">
+                    <span class="k">{{
+                      t("topology.panel.app_wiring_subnet")
+                    }}</span>
+                    <i class="dot mint" />
+                    {{ app_wiring.subnet ?? "—" }}
+                  </div>
+                  <div class="r">
+                    <span class="k">{{
+                      t("topology.panel.app_wiring_ports")
+                    }}</span>
+                    <i class="dot mint" />
+                    mixed {{ app_wiring.mixed_port ?? "—" }} · controller
+                    {{ app_wiring.controller_port ?? "—" }} · DNS
+                    {{ app_wiring.dns_port ?? "—" }}
                   </div>
                 </div>
-                <div
-                  v-if="wiring_needs_break"
-                  class="warnbar"
-                  data-testid="topology-wiring-break-bar"
-                >
-                  <span>{{
-                    t("topology.panel.wiring_break_warn", {
-                      dir:
-                        wiring_saved.dir === "down"
-                          ? t("topology.panel.dir_down")
-                          : t("topology.panel.dir_up"),
-                    })
-                  }}</span>
-                  <span class="sp" />
+              </div>
+              <template v-else>
+                <div class="ifown">
                   <button
                     type="button"
-                    data-testid="topology-wiring-break-parent"
-                    @click="wiring_break_parent = true"
+                    class="own"
+                    :class="{ on: wiring_draft.own === 'none' }"
+                    data-testid="topology-wiring-own-none"
+                    @click="selectWiringOwn('none')"
                   >
-                    {{ t("topology.panel.wiring_break_btn") }}
+                    <span class="t"
+                      ><i class="rd" />{{ t("topology.panel.own_none") }}</span
+                    >
+                    <span class="s">{{
+                      t("topology.panel.own_none_desc")
+                    }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="own"
+                    :class="{ on: wiring_draft.own === 'core' }"
+                    data-testid="topology-wiring-own-core"
+                    @click="selectWiringOwn('core')"
+                  >
+                    <span class="t"
+                      ><i class="rd" />{{ t("topology.panel.own_core") }}</span
+                    >
+                    <span class="s">{{
+                      t("topology.panel.own_core_desc")
+                    }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="own"
+                    :class="{
+                      on: wiring_draft.own === 'bridge',
+                      off: node.dev_kind === 'bridge',
+                    }"
+                    :disabled="node.dev_kind === 'bridge'"
+                    data-testid="topology-wiring-own-bridge"
+                    @click="selectWiringOwn('bridge')"
+                  >
+                    <span class="t"
+                      ><i class="rd" />{{
+                        t("topology.panel.own_bridge")
+                      }}</span
+                    >
+                    <span class="s">
+                      {{
+                        node.dev_kind === "bridge"
+                          ? t("topology.panel.own_bridge_self")
+                          : t("topology.panel.own_bridge_desc")
+                      }}
+                    </span>
                   </button>
                 </div>
-                <div v-else-if="wiring_break_parent" class="onnote">
-                  {{ t("topology.panel.wiring_break_done") }}
-                </div>
-                <div class="onnote">
-                  {{ t("topology.panel.bridge_note") }}
-                </div>
-              </div>
 
-              <div v-if="wiring_draft.own === 'none'" class="ownbody">
-                <div class="onnote">{{ t("topology.panel.none_note") }}</div>
-              </div>
-
-              <div class="ifchk">
-                <div class="r">
-                  <span class="k">{{ t("topology.panel.chk_mutual") }}</span>
-                  <i class="dot mint" />
-                  {{ t("topology.panel.chk_mutual_text") }}
-                </div>
-                <div class="r">
-                  <span class="k">{{ t("topology.panel.chk_uplink") }}</span>
-                  <i
-                    class="dot"
-                    :class="wiring_uplink.kind === 'second' ? 'amber' : 'mint'"
-                  />
-                  <template v-if="wiring_uplink.kind === 'second'">
-                    {{
-                      t("topology.panel.chk_uplink_second", {
-                        other: wiring_uplink.other,
+                <div v-if="wiring_draft.own === 'core'" class="ownbody">
+                  <div class="row">
+                    <span class="lb">{{ t("topology.panel.dir_label") }}</span>
+                    <span class="ownseg">
+                      <button
+                        type="button"
+                        class="oseg"
+                        :class="{ on: wiring_draft.dir === 'up' }"
+                        :disabled="node.dev_kind === 'bridge'"
+                        data-testid="topology-wiring-dir-up"
+                        @click="selectWiringDir('up')"
+                      >
+                        {{ t("topology.panel.dir_up") }}
+                      </button>
+                      <button
+                        type="button"
+                        class="oseg"
+                        :class="{ on: wiring_draft.dir === 'down' }"
+                        data-testid="topology-wiring-dir-down"
+                        @click="selectWiringDir('down')"
+                      >
+                        {{ t("topology.panel.dir_down") }}
+                      </button>
+                    </span>
+                    <span class="lb cur">{{
+                      t("topology.panel.dir_current", {
+                        dir: wiring_current_dir,
                       })
+                    }}</span>
+                  </div>
+                  <div class="onnote">
+                    {{
+                      node.dev_kind === "bridge"
+                        ? t("topology.panel.dir_note_bridge", {
+                            bridge: node.name,
+                          })
+                        : t("topology.panel.dir_note_core")
                     }}
-                  </template>
-                  <template v-else-if="wiring_uplink.kind === 'only'">
-                    {{ t("topology.panel.chk_uplink_only") }}
-                  </template>
-                  <template v-else>
-                    {{ t("topology.panel.chk_uplink_idle") }}
-                  </template>
+                  </div>
                 </div>
-                <div class="r">
-                  <span class="k">{{ t("topology.panel.chk_loop") }}</span>
-                  <i class="dot amber" />
-                  {{ t("topology.panel.chk_loop_text") }}
-                </div>
-              </div>
 
-              <div class="facts wiring-facts">
-                <button
-                  type="button"
-                  class="wbtn pri"
-                  :disabled="
-                    wiring_saving || wiring_blocked_reason !== undefined
-                  "
-                  data-testid="topology-wiring-save"
-                  @click="saveWiring"
-                >
-                  {{
-                    wiring_saving
-                      ? t("topology.panel.save_wiring_saving")
-                      : t("topology.panel.save_wiring")
-                  }}
-                </button>
-                <button
-                  type="button"
-                  class="wbtn"
-                  :disabled="wiring_saving"
-                  data-testid="topology-wiring-cancel"
-                  @click="resetWiringDraft"
-                >
-                  {{ t("topology.panel.cancel_wiring") }}
-                </button>
-                <span class="wiring-note">{{ wiring_save_note }}</span>
-                <span v-if="wiring_error" class="wiring-err">{{
-                  wiring_error
-                }}</span>
-              </div>
+                <div v-if="wiring_draft.own === 'bridge'" class="ownbody">
+                  <div class="row">
+                    <span class="lb">{{
+                      t("topology.panel.bridge_label")
+                    }}</span>
+                    <span class="ownseg">
+                      <button
+                        v-for="bridge in bridge_options"
+                        :key="bridge.name"
+                        type="button"
+                        class="oseg"
+                        :class="{
+                          on: wiring_draft.bridge_name === bridge.name,
+                        }"
+                        :data-testid="`topology-wiring-bridge-${bridge.name}`"
+                        @click="selectWiringBridge(bridge.name)"
+                      >
+                        {{ bridge.name }}
+                      </button>
+                    </span>
+                    <span class="lb cur">
+                      {{
+                        wiring_pending_detach
+                          ? t("topology.panel.bridge_member_count_pending", {
+                              count: selected_bridge_members.length,
+                              pending: wiring_pending_detach,
+                            })
+                          : t("topology.panel.bridge_member_count", {
+                              count: selected_bridge_members.length,
+                            })
+                      }}
+                    </span>
+                  </div>
+                  <div v-if="selected_bridge_members.length" class="ifmbr">
+                    <div
+                      v-for="member in selected_bridge_members"
+                      :key="member.name"
+                      class="r"
+                      :class="{ cur: member.current }"
+                    >
+                      <b>{{ member.name }}</b>
+                      <span class="lk">
+                        {{
+                          member.carrier
+                            ? t("topology.panel.carrier_connected")
+                            : t("topology.panel.carrier_disconnected")
+                        }}
+                      </span>
+                      <span class="sp" />
+                      <template v-if="member.current">
+                        <span class="chip gray">{{
+                          t("topology.panel.bridge_current")
+                        }}</span>
+                      </template>
+                      <template v-else-if="member.pending_detach">
+                        <span class="chip gray">{{
+                          t("topology.panel.bridge_detached")
+                        }}</span>
+                        <button
+                          type="button"
+                          class="mbtn"
+                          @click="toggleWiringDetach(member.name)"
+                        >
+                          {{ t("topology.panel.bridge_undo") }}
+                        </button>
+                      </template>
+                      <template v-else>
+                        <button
+                          type="button"
+                          class="mbtn"
+                          @click="toggleWiringDetach(member.name)"
+                        >
+                          {{ t("topology.panel.bridge_detach") }}
+                        </button>
+                      </template>
+                    </div>
+                  </div>
+                  <div
+                    v-if="wiring_needs_break"
+                    class="warnbar"
+                    data-testid="topology-wiring-break-bar"
+                  >
+                    <span>{{
+                      t("topology.panel.wiring_break_warn", {
+                        dir:
+                          wiring_saved.dir === "down"
+                            ? t("topology.panel.dir_down")
+                            : t("topology.panel.dir_up"),
+                      })
+                    }}</span>
+                    <span class="sp" />
+                    <button
+                      type="button"
+                      data-testid="topology-wiring-break-parent"
+                      @click="wiring_break_parent = true"
+                    >
+                      {{ t("topology.panel.wiring_break_btn") }}
+                    </button>
+                  </div>
+                  <div v-else-if="wiring_break_parent" class="onnote">
+                    {{ t("topology.panel.wiring_break_done") }}
+                  </div>
+                  <div class="onnote">
+                    {{ t("topology.panel.bridge_note") }}
+                  </div>
+                </div>
+
+                <div v-if="wiring_draft.own === 'none'" class="ownbody">
+                  <div class="onnote">{{ t("topology.panel.none_note") }}</div>
+                </div>
+
+                <div class="ifchk">
+                  <div class="r">
+                    <span class="k">{{ t("topology.panel.chk_mutual") }}</span>
+                    <i class="dot mint" />
+                    {{ t("topology.panel.chk_mutual_text") }}
+                  </div>
+                  <div class="r">
+                    <span class="k">{{ t("topology.panel.chk_uplink") }}</span>
+                    <i
+                      class="dot"
+                      :class="
+                        wiring_uplink.kind === 'second' ? 'amber' : 'mint'
+                      "
+                    />
+                    <template v-if="wiring_uplink.kind === 'second'">
+                      {{
+                        t("topology.panel.chk_uplink_second", {
+                          other: wiring_uplink.other,
+                        })
+                      }}
+                    </template>
+                    <template v-else-if="wiring_uplink.kind === 'only'">
+                      {{ t("topology.panel.chk_uplink_only") }}
+                    </template>
+                    <template v-else>
+                      {{ t("topology.panel.chk_uplink_idle") }}
+                    </template>
+                  </div>
+                  <div class="r">
+                    <span class="k">{{ t("topology.panel.chk_loop") }}</span>
+                    <i class="dot amber" />
+                    {{ t("topology.panel.chk_loop_text") }}
+                  </div>
+                </div>
+
+                <div class="facts wiring-facts">
+                  <button
+                    type="button"
+                    class="wbtn pri"
+                    :disabled="
+                      wiring_saving || wiring_blocked_reason !== undefined
+                    "
+                    data-testid="topology-wiring-save"
+                    @click="saveWiring"
+                  >
+                    {{
+                      wiring_saving
+                        ? t("topology.panel.save_wiring_saving")
+                        : t("topology.panel.save_wiring")
+                    }}
+                  </button>
+                  <button
+                    type="button"
+                    class="wbtn"
+                    :disabled="wiring_saving"
+                    data-testid="topology-wiring-cancel"
+                    @click="resetWiringDraft"
+                  >
+                    {{ t("topology.panel.cancel_wiring") }}
+                  </button>
+                  <span class="wiring-note">{{ wiring_save_note }}</span>
+                  <span v-if="wiring_error" class="wiring-err">{{
+                    wiring_error
+                  }}</span>
+                </div>
+              </template>
             </section>
             <InterfaceServices
               :key="node.name"
               :node="node"
+              :app-managed="is_app_wired"
               list
               @refresh="refreshGraph"
             />
@@ -1652,6 +1723,16 @@ async function handleDeleteBridge() {
   border: 1px solid var(--hig-separator);
   border-radius: var(--hig-r-ctl);
   background: var(--hig-subtle);
+}
+
+.app-wiring-locked .appname {
+  color: var(--hig-text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.app-wiring-locked .onnote {
+  margin-top: 8px;
 }
 
 .ownbody .row {

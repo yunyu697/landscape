@@ -232,6 +232,8 @@ body{
 .ownbody{margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--field)}
 .ownbody .row{display:flex;align-items:center;gap:10px}
 .ownbody .lb{font-size:11.5px;color:var(--text2)}
+.app-locked .appname{font-size:12.5px;font-weight:600;color:var(--text)}
+.app-locked .onnote{margin-top:8px}
 .ownseg{display:inline-flex;gap:2px;padding:2px;background:var(--surface);border:1px solid var(--line);border-radius:calc(var(--r-ctl) - 3px)}
 .ownseg button{height:24px;padding:0 10px;border:0;background:transparent;border-radius:calc(var(--r-ctl) - 4px);font:inherit;
   font-size:11.5px;color:var(--text2);cursor:pointer}
@@ -1384,7 +1386,8 @@ const IFDET = {
   'br-lan':{ nm:'br-lan', meta:'LAN · 网桥 · 已连接', saved:'core', dir:'down', idx:3, ty:'网桥',
     mac:'52:54:00:8f:1a:2d', spd:'1000 Mb/s · 全双工', boot:1, srv:'lan', bridge:1 },
   'mihomo-tun':{ nm:'mihomo-tun', meta:'未分区 · TUN · 未启用', saved:'core', dir:'down', idx:186, ty:'TUN',
-    mac:'—', spd:'—', boot:0, srv:'off' },
+    mac:'—', spd:'—', boot:0, srv:'off', app:'mihomo', appState:'运行中',
+    subnet:'198.18.0.1/30', ports:'mixed 7891 · controller 9095 · DNS 1053' },
   ens19:{ nm:'ens19', meta:'未分区 · 以太网 · 已连接', saved:'bridge', br:'br-lan', idx:5, ty:'以太网',
     mac:'52:54:00:8f:1a:2e', spd:'1000 Mb/s · 全双工', boot:1, srv:'mem' },
   ens20:{ nm:'ens20', meta:'未分区 · 以太网 · 未接线', saved:'none', idx:6, ty:'以太网',
@@ -1502,7 +1505,7 @@ function renderIfDetail() {
   const d = IFDET[IFSEL], f = draftOf(IFSEL);
   const acts = `<div class="ifacts">
     <button class="btn">停用网卡</button><button class="btn">取消开机启用</button>
-    <button class="btn">更改区域</button><button class="btn">CPU 平衡</button>
+    ${d.app ? '' : '<button class="btn">更改区域</button>'}<button class="btn">CPU 平衡</button>
     <button class="btn">新建 PPPoE</button></div>`;
   /* 接线设置：唯一入口。归属三选一（互斥），方向/网桥是归属的从属字段，
      画布上不再有拖线 —— 连线只是这份设置的结果 */
@@ -1543,6 +1546,18 @@ function renderIfDetail() {
 
   const noneBody = `<div class="onnote">此口不参与转发，IP 配置 / DHCP / NAT 等服务入口全部不可用，硬件与速率信息仍然保留。保存时会一并释放上级关系与网桥成员身份。</div>`;
 
+  /* 应用接线（mihomo / sing-box / tailscale）：接口、子网、端口都由应用安装时创建并锁定，
+     用户只操作应用本身，拓扑里不给任何可编辑控件（契约 app-wiring-contract.md 4.1 readonly=true） */
+  const appBody = `<div class="ownbody app-locked">
+    <div class="row"><span class="lb">应用</span><span class="appname">${d.app}</span>
+      <span class="lb" style="margin-left:auto">${d.appState}</span></div>
+    <div class="onnote">应用安装时自动创建并锁定这条接线：接口 ${d.nm}、子网 ${d.subnet}、端口 ${d.ports} 都不可手改。启动 / 停止应用只改运行状态，不改接线；应用内部的服务入口也不在拓扑里逐项展开。</div>
+    <div class="ifchk">
+      <div class="r"><span class="k">子网</span><span class="dot mint"></span>${d.subnet}</div>
+      <div class="r"><span class="k">端口</span><span class="dot mint"></span>${d.ports}</div>
+    </div>
+  </div>`;
+
   /* 保存前校验：三条能查的都当场给结果，查不了的明说没实现（不画假绿灯） */
   const chk = `<div class="ifchk">
     <div class="r"><span class="k">归属互斥</span><span class="dot mint"></span>一个口只有一种归属${f.own === 'core' && d.saved === 'bridge' ? ' · 保存会先摘网桥' : ''}</div>
@@ -1554,15 +1569,15 @@ function renderIfDetail() {
   const kind = f.own === 'none' ? 'none'
     : f.own === 'bridge' ? (d.srv === 'bad' ? 'bad' : 'mem')
     : (d.srv === 'mem' || d.srv === 'bad' ? 'lan' : d.srv);
-  const srv = `<div class="ifsrv">${SRVKIND[kind].map(([ab, l, v, tone, dis]) => `
+  const srv = `<div class="ifsrv">${(d.app ? SRVKIND.off : SRVKIND[kind]).map(([ab, l, v, tone, dis]) => `
     <div class="s" ${dis ? 'style="opacity:.55"' : ''}>
       <div class="h"><span class="ab">${ab}</span><span class="l">${l}</span></div>
-      <div class="v"><span class="dot ${tone}"></span>${v}</div>
+      <div class="v"><span class="dot ${tone}"></span>${d.app ? '由应用内部管理' : v}</div>
     </div>`).join('')}</div>`;
 
   const dirty = f.own !== d.saved || (f.own === 'core' && f.dir !== (d.dir || 'up'));
   const rel = `<div class="kvlist" style="grid-template-columns:repeat(4,1fr)">
-    <div class="kv"><div class="k">上级控制设备</div><div class="v">${d.saved === 'core' ? '路由核心' : (d.saved === 'bridge' ? '无（网桥成员）' : '未挂载')}</div></div>
+    <div class="kv"><div class="k">上级控制设备</div><div class="v">${d.app ? '应用接线（自动锁定）' : (d.saved === 'core' ? '路由核心' : (d.saved === 'bridge' ? '无（网桥成员）' : '未挂载'))}</div></div>
     <div class="kv"><div class="k">下级接口</div><div class="v">${d.bridge ? 'ens19 / ens21' : '无'}</div></div>
     <div class="kv"><div class="k">桥接成员</div><div class="v">${d.saved === 'bridge' ? `br-lan · 成员${d.peer === 'down' ? '（对端不通）' : ''}` : (d.bridge ? '2 个 · ens19 / ens21' : '未加入网桥')}</div></div>
     <div class="kv"><div class="k">链路速率</div><div class="v">${d.spd}</div></div>
@@ -1572,15 +1587,19 @@ function renderIfDetail() {
     <div class="kv"><div class="k">开机启用</div><div class="v">${d.boot ? '<span class="dot mint"></span>是' : '<span class="dot gray"></span>否'}</div></div>
   </div>`;
 
-  return `<div class="ifsect"><div class="ifsect-t">操作<span class="ifsect-n">改上级不在这里另开弹窗，就在下面的接线设置里做</div>${acts}</div>
-    <div class="ifsect"><div class="ifsect-t">接线设置<span class="ifsect-n">这台口接到哪里 · 三选一，画布只显示结果</span></div>${own}
+  const wiringSec = d.app
+    ? `<div class="ifsect"><div class="ifsect-t">接线设置<span class="ifsect-n">由应用自动创建并锁定 · 用户不可编辑</span></div>${appBody}</div>`
+    : `<div class="ifsect"><div class="ifsect-t">接线设置<span class="ifsect-n">这台口接到哪里 · 三选一，画布只显示结果</span></div>${own}
     <div class="ownbody" data-ownbody="core" ${f.own === 'core' ? '' : 'hidden'}>${coreBody}</div>
     <div class="ownbody" data-ownbody="bridge" ${f.own === 'bridge' ? '' : 'hidden'}>${bridgeBody}</div>
     <div class="ownbody" data-ownbody="none" ${f.own === 'none' ? '' : 'hidden'}>${noneBody}</div>
     ${chk}
     <div class="facts" style="margin-top:12px"><button class="btn pri" data-save="1" ${blocked ? 'style="opacity:.45;pointer-events:none"' : ''}>保存接线</button><button class="btn">取消</button>
-      <span style="font-size:11px;color:var(--text3);align-self:center">${blocked ? '先断开上级才能加入网桥' : '保存后 1s 内链路中断 · 正在跑的转换不受影响'}</span></div></div>
-    <div class="ifsect"><div class="ifsect-t">服务入口<span class="ifsect-n">点任意一项打开对应配置${dirty ? ' · 下面是按待保存归属预演，保存后才生效' : ''}</span></div>${srv}</div>
+      <span style="font-size:11px;color:var(--text3);align-self:center">${blocked ? '先断开上级才能加入网桥' : '保存后 1s 内链路中断 · 正在跑的转换不受影响'}</span></div></div>`;
+
+  return `<div class="ifsect"><div class="ifsect-t">操作<span class="ifsect-n">改上级不在这里另开弹窗，就在下面的接线设置里做</div>${acts}</div>
+    ${wiringSec}
+    <div class="ifsect"><div class="ifsect-t">服务入口<span class="ifsect-n">${d.app ? '由应用内部管理，拓扑只展示状态与计数' : `点任意一项打开对应配置${dirty ? ' · 下面是按待保存归属预演，保存后才生效' : ''}`}</span></div>${srv}</div>
     <div class="ifsect"><div class="ifsect-t">拓扑关系（只读）<span class="ifsect-n">按已保存的接线推导，改了上面要保存后才动这里</span></div>${rel}</div>`;
 }
 function repaintIfDetail() {

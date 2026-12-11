@@ -11,6 +11,10 @@ vi.mock("@/api/services/wan_link", () => ({
   get_all_wan_links: async () => [],
 }));
 
+vi.mock("@/api/wiring", () => ({
+  get_app_wirings: async () => [],
+}));
+
 vi.stubGlobal("localStorage", {
   getItem: () => null,
   setItem: () => {},
