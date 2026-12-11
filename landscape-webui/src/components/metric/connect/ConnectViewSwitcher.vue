@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useRoute } from "vue-router";
-import { useThemeVars } from "naive-ui";
 import { PulseOutline, TimeOutline } from "@vicons/ionicons5";
 import { useCapabilityStore } from "@/stores/capability";
 
 const route = useRoute();
-const theme = useThemeVars();
 const capability = useCapabilityStore();
 const sections = [
   {
@@ -43,8 +41,10 @@ const views = computed(() =>
 </script>
 
 <template>
-  <nav class="connect-switcher" :aria-label="$t('metric.connect.title')">
-    <div class="sections">
+  <!-- 两枚分段胶囊：维度在左，时间模式在右。样式全由 hig.css 的 .pg-switch 提供，
+       不再在这里写一套下划线导航 + 主题色 v-bind。 -->
+  <div class="conn-switcher">
+    <nav class="pg-switch" :aria-label="$t('metric.connect.title')">
       <RouterLink
         v-for="view in views"
         :key="view.name"
@@ -52,10 +52,10 @@ const views = computed(() =>
       >
         {{ $t(`metric.connect.${view.label}`) }}
       </RouterLink>
-    </div>
-    <div class="modes">
+    </nav>
+    <nav class="pg-switch conn-modes">
       <RouterLink :to="{ name: current.live, query: route.query }">
-        <n-icon :component="PulseOutline" aria-hidden="true" />
+        <n-icon :component="PulseOutline" :size="16" aria-hidden="true" />
         {{ $t("metric.connect.switcher.live") }}
       </RouterLink>
       <RouterLink
@@ -65,81 +65,35 @@ const views = computed(() =>
           query: route.query,
         }"
       >
-        <n-icon :component="TimeOutline" aria-hidden="true" />
+        <n-icon :component="TimeOutline" :size="16" aria-hidden="true" />
         {{ $t("metric.connect.switcher.history") }}
       </RouterLink>
-    </div>
-  </nav>
+    </nav>
+  </div>
 </template>
 
 <style scoped>
-/* 一行导航：维度（连接/网卡/源/目的）在左，时间模式（实时/历史）在右。
-   旧版把两组控件上下各占一层，页面顶部因此常驻两排导航。 */
-.connect-switcher {
+.conn-switcher {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 6px 12px;
+  gap: 8px 12px;
   width: 100%;
   min-width: 0;
 }
-.sections,
-.modes {
-  display: flex;
-  align-items: center;
-}
-.sections {
+.conn-switcher .pg-switch {
   flex-wrap: wrap;
-  gap: 2px;
-}
-.modes {
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid v-bind("theme.dividerColor");
-  border-radius: 6px;
-  background: v-bind("theme.cardColor");
-}
-.connect-switcher a {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 18px;
-  padding: 0 8px;
-  line-height: 18px;
-  border-radius: 5px;
-  color: v-bind("theme.textColor2");
-  text-decoration: none;
-  white-space: nowrap;
-  font-size: 13px;
-}
-.connect-switcher a:hover {
-  background: v-bind("theme.hoverColor");
-}
-.connect-switcher a:focus-visible {
-  outline: 2px solid v-bind("theme.primaryColor");
-}
-.connect-switcher a[aria-current="page"] {
-  color: v-bind("theme.primaryColor");
-  font-weight: 600;
-}
-.sections a[aria-current="page"] {
-  text-decoration: underline;
-  text-underline-offset: 5px;
-}
-.modes a[aria-current="page"] {
-  background: color-mix(in srgb, v-bind("theme.primaryColor") 14%, transparent);
 }
 @media (max-width: 760px) {
-  .connect-switcher {
+  .conn-switcher {
     align-items: flex-start;
   }
-  .modes {
+  .conn-modes {
     width: 100%;
   }
-  .modes a {
+  .conn-modes > a {
     flex: 1;
-    justify-content: center;
   }
 }
 </style>

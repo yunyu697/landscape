@@ -9,8 +9,8 @@ import {
 } from "@/api/metric";
 import { useMetricAutoRefresh } from "@/composables/useMetricAutoRefresh";
 import { useAsyncState } from "@vueuse/core";
-import { formatRate } from "@/lib/util";
-import { useThemeVars } from "naive-ui";
+import { formatRate, formatPackets } from "@/lib/util";
+import { Renew } from "@vicons/carbon";
 import IpStatsList from "@/components/metric/connect/live/IpStatsList.vue";
 import ConnectViewSwitcher from "@/components/metric/connect/ConnectViewSwitcher.vue";
 import FlowSelect from "@/components/flow/FlowSelect.vue";
@@ -34,11 +34,15 @@ const {
 );
 useMetricAutoRefresh(refresh, isLoading);
 
-const themeVars = useThemeVars();
 const route = useRoute();
 
 const ipFilter = ref("");
 const flowFilter = ref<number | null>(null);
+
+function resetFilters() {
+  ipFilter.value = "";
+  flowFilter.value = null;
+}
 
 const stats = computed(() => {
   // 如果没有任何过滤，优先使用后端提供的预聚合数据 (性能更好)
@@ -114,64 +118,117 @@ onMounted(() => {
 </script>
 
 <template>
-  <n-flex vertical style="flex: 1; overflow: hidden">
-    <!-- 系统全局活跃连接统计 -->
-    <n-card
-      size="small"
-      :bordered="false"
-      style="margin-bottom: 12px; background-color: #f9f9f910"
-    >
-      <n-flex align="center" justify="space-between">
-        <ConnectViewSwitcher />
+  <div class="pg-page">
+    <div class="pg-head">
+      <div>
+        <div class="pg-title">
+          {{ $t(`metric.connect.stats.live_${direction}`) }}
+        </div>
+        <div class="pg-lede">{{ $t("metric.connect.page_lede_live") }}</div>
+      </div>
+      <span class="pg-sp" />
+      <div class="pg-actions">
+        <n-button secondary :loading="isLoading" @click="refresh()">
+          <template #icon>
+            <n-icon><Renew /></n-icon>
+          </template>
+          {{ $t("metric.connect.stats.refresh_sample") }}
+        </n-button>
+      </div>
+    </div>
 
-        <n-flex align="center" size="large">
-          <n-flex align="center" size="small">
-            <span style="color: #888; font-size: 13px"
-              >{{ $t("metric.connect.stats.total_active_conns") }}:</span
-            >
-            <span style="font-weight: bold">{{ systemStats.count }}</span>
-          </n-flex>
-          <n-divider vertical />
-          <n-flex align="center" size="small">
-            <span style="color: #888; font-size: 13px"
-              >{{ $t("metric.connect.stats.total_egress") }}:</span
-            >
-            <span :style="{ fontWeight: 'bold', color: themeVars.infoColor }">{{
-              formatRate(systemStats.egressBps)
-            }}</span>
-          </n-flex>
-          <n-divider vertical />
-          <n-flex align="center" size="small">
-            <span style="color: #888; font-size: 13px"
-              >{{ $t("metric.connect.stats.total_ingress") }}:</span
-            >
-            <span
-              :style="{ fontWeight: 'bold', color: themeVars.successColor }"
-              >{{ formatRate(systemStats.ingressBps) }}</span
-            >
-          </n-flex>
-        </n-flex>
-      </n-flex>
-    </n-card>
+    <ConnectViewSwitcher />
 
-    <!-- 过滤器工具栏 -->
-    <n-flex
-      align="center"
-      :wrap="true"
-      style="margin-bottom: 12px"
-      size="small"
-    >
+    <div class="ip-bar">
       <n-input
         v-model:value="ipFilter"
         :placeholder="$t(`metric.connect.filter.search_${direction}`)"
         clearable
-        style="width: 200px"
+        style="width: 220px"
       />
       <FlowSelect v-model="flowFilter" width="150px" />
-      <n-button @click="refresh()" :loading="isLoading">{{
-        $t("metric.connect.stats.refresh_sample")
-      }}</n-button>
-    </n-flex>
+      <n-button
+        v-if="ipFilter || flowFilter !== null"
+        quaternary
+        @click="resetFilters"
+        >{{ $t("metric.connect.reset") }}</n-button
+      >
+    </div>
+
+    <div class="pg-stats">
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico tone-text">
+            <svg viewBox="0 0 24 24">
+              <circle cx="7" cy="8" r="2.5" />
+              <circle cx="17" cy="16" r="2.5" />
+              <path d="M9 9.5 15 14.5" />
+            </svg>
+          </span>
+          <span class="k">{{
+            $t("metric.connect.stats.total_active_conns")
+          }}</span>
+        </div>
+        <div class="v">{{ systemStats.count }}</div>
+        <div class="f">{{ $t("metric.connect.stat_sessions_note") }}</div>
+      </div>
+
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico tone-up">
+            <svg viewBox="0 0 24 24">
+              <path d="M12 19V6M6 11l6-5 6 5" />
+            </svg>
+          </span>
+          <span class="k">{{ $t("metric.connect.stats.total_egress") }}</span>
+        </div>
+        <div class="v">{{ formatRate(systemStats.egressBps) }}</div>
+        <div class="f">
+          {{
+            $t("metric.connect.stat_pps", {
+              v: formatPackets(systemStats.egressPps),
+            })
+          }}
+        </div>
+      </div>
+
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico tone-down">
+            <svg viewBox="0 0 24 24">
+              <path d="M12 5v13M6 13l6 5 6-5" />
+            </svg>
+          </span>
+          <span class="k">{{ $t("metric.connect.stats.total_ingress") }}</span>
+        </div>
+        <div class="v">{{ formatRate(systemStats.ingressBps) }}</div>
+        <div class="f">
+          {{
+            $t("metric.connect.stat_pps", {
+              v: formatPackets(systemStats.ingressPps),
+            })
+          }}
+        </div>
+      </div>
+
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico tone-text">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 8h16M4 16h16" />
+              <circle cx="9" cy="8" r="1.2" />
+              <circle cx="15" cy="16" r="1.2" />
+            </svg>
+          </span>
+          <span class="k">{{ $t("metric.connect.stat_packets") }}</span>
+        </div>
+        <div class="v is-text">
+          ↓ {{ formatPackets(systemStats.ingressPps) }} · ↑
+          {{ formatPackets(systemStats.egressPps) }}
+        </div>
+        <div class="f">{{ $t("metric.connect.stat_packets_note") }}</div>
+      </div>
+    </div>
 
     <IpStatsList
       :stats="stats"
@@ -180,5 +237,24 @@ onMounted(() => {
       :ip-label="$t(`metric.connect.col.${direction}_ip`)"
       @search:ip="(ip) => (ipFilter = ip)"
     />
-  </n-flex>
+  </div>
 </template>
+
+<style scoped>
+.ip-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+/* 与连接表同一套方向语义：上行强调青、下行成功绿。 */
+.tone-up {
+  color: var(--hig-accent);
+}
+.tone-down {
+  color: var(--hig-ok);
+}
+.tone-text {
+  color: var(--hig-text2);
+}
+</style>

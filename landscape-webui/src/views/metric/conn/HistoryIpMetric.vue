@@ -5,7 +5,7 @@ import { useI18n } from "vue-i18n";
 import { useMetricStore } from "@/stores/status_metric";
 import { useHistoryIpStats } from "@/composables/useHistoryIpStats";
 import { formatSize } from "@/lib/util";
-import { useThemeVars } from "naive-ui";
+import { Renew } from "@vicons/carbon";
 import HistoryIpStatsList from "@/components/metric/connect/history/HistoryIpStatsList.vue";
 import ConnectViewSwitcher from "@/components/metric/connect/ConnectViewSwitcher.vue";
 import FlowSelect from "@/components/flow/FlowSelect.vue";
@@ -18,7 +18,6 @@ import { usePreferenceStore } from "@/stores/preference";
 const { direction } = defineProps<{ direction: "src" | "dst" }>();
 
 const metricStore = useMetricStore();
-const themeVars = useThemeVars();
 const prefStore = usePreferenceStore();
 const route = useRoute();
 const { t } = useI18n();
@@ -121,45 +120,16 @@ onMounted(() => {
 </script>
 
 <template>
-  <n-flex vertical style="flex: 1; overflow: hidden">
-    <!-- History global summary -->
-    <n-card
-      size="small"
-      :bordered="false"
-      style="margin-bottom: 12px; background-color: #f9f9f910"
-    >
-      <n-flex align="center" justify="space-between">
-        <ConnectViewSwitcher />
-
-        <n-flex align="center" size="large" v-if="globalStats">
-          <n-flex align="center" size="small">
-            <span style="color: #888; font-size: 13px"
-              >{{ $t("metric.connect.stats.total_history_conns") }}:</span
-            >
-            <span style="font-weight: bold">{{
-              globalStats.total_connect_count
-            }}</span>
-          </n-flex>
-          <n-divider vertical />
-          <n-flex align="center" size="small">
-            <span style="color: #888; font-size: 13px"
-              >{{ $t("metric.connect.stats.total_history_egress") }}:</span
-            >
-            <span :style="{ fontWeight: 'bold', color: themeVars.infoColor }">{{
-              formatSize(globalStats.total_egress_bytes)
-            }}</span>
-          </n-flex>
-          <n-divider vertical />
-          <n-flex align="center" size="small">
-            <span style="color: #888; font-size: 13px"
-              >{{ $t("metric.connect.stats.total_history_ingress") }}:</span
-            >
-            <span
-              :style="{ fontWeight: 'bold', color: themeVars.successColor }"
-              >{{ formatSize(globalStats.total_ingress_bytes) }}</span
-            >
-          </n-flex>
-        </n-flex>
+  <div class="pg-page history-ip-page">
+    <div class="pg-head">
+      <div>
+        <div class="pg-title">
+          {{ $t(`metric.connect.stats.history_${direction}`) }}
+        </div>
+        <div class="pg-lede">{{ $t("metric.connect.page_lede_history") }}</div>
+      </div>
+      <span class="pg-sp" />
+      <div class="pg-actions">
         <n-button
           v-if="metricStore.globalStatsFailed"
           type="error"
@@ -170,16 +140,33 @@ onMounted(() => {
         >
           {{ t("metric.connect.history_state.totals_failed") }}
         </n-button>
-      </n-flex>
-    </n-card>
+        <n-tooltip v-else trigger="hover">
+          <template #trigger>
+            <n-button
+              secondary
+              :loading="metricStore.globalStatsLoading"
+              @click="metricStore.UPDATE_GLOBAL_HISTORY_STATS(true)"
+            >
+              <template #icon>
+                <n-icon><Renew /></n-icon>
+              </template>
+              {{ t("metric.connect.stats.refresh_summary") }}
+            </n-button>
+          </template>
+          {{ t("metric.connect.stats.last_summary_time") }}:
+          <n-time
+            v-if="globalStats && globalStats.last_calculate_time > 0"
+            :time="globalStats.last_calculate_time"
+            format="yyyy-MM-dd HH:mm:ss"
+          />
+          <span v-else>--</span>
+        </n-tooltip>
+      </div>
+    </div>
 
-    <!-- Filter toolbar -->
-    <n-flex
-      align="center"
-      :wrap="true"
-      style="margin-bottom: 12px"
-      size="small"
-    >
+    <ConnectViewSwitcher />
+
+    <div class="ip-bar">
       <n-input
         v-model:value="ipSearch"
         :placeholder="$t(`metric.connect.filter.search_${direction}`)"
@@ -188,7 +175,6 @@ onMounted(() => {
         :disabled="loading"
       />
       <FlowSelect v-model="flowId" :disabled="loading" width="130px" />
-      <n-divider vertical />
       <n-select
         v-model:value="timeRange"
         :options="timeRangeOptions"
@@ -224,7 +210,7 @@ onMounted(() => {
           )
         }}</n-button
       >
-    </n-flex>
+    </div>
 
     <n-spin :show="loading">
       <HistoryIpStatsList
@@ -239,5 +225,24 @@ onMounted(() => {
         @search:ip="(ip) => (ipSearch = ip)"
       />
     </n-spin>
-  </n-flex>
+  </div>
 </template>
+
+<style scoped>
+.ip-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+@media (max-width: 760px) {
+  .ip-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ip-bar > * {
+    width: 100% !important;
+    min-width: 0;
+  }
+}
+</style>

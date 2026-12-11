@@ -35,6 +35,9 @@ const columns = computed(() => [
     title: props.ipLabel,
     key: "ip",
     sorter: "default",
+    // 卡内不再留 20px 内距后各列按比例分配，IP 列会被三个图标挤到 72px 折断地址，
+    // 给它一个下限并禁止换行。
+    minWidth: 190,
     render: (row: any) => {
       return h(
         "div",
@@ -43,7 +46,7 @@ const columns = computed(() => [
           h("div", { style: { display: "flex", flexDirection: "column" } }, [
             h(
               "span",
-              { style: { fontWeight: "500" } },
+              { style: { fontWeight: "500", whiteSpace: "nowrap" } },
               enrolledDeviceStore.GET_NAME_WITH_FALLBACK(row.ip),
             ),
             enrolledDeviceStore.GET_NAME_WITH_FALLBACK(row.ip) !==
@@ -189,22 +192,30 @@ const processedData = computed(() => {
 </script>
 
 <template>
-  <n-flex vertical style="flex: 1; overflow: hidden">
-    <n-flex align="center" justify="space-between" style="margin-bottom: 12px">
-      <n-h3 style="margin: 0">{{ title }}</n-h3>
-      <n-text depth="3">
-        {{ $t("metric.connect.stats.total_nodes", { count: stats.length }) }}
-      </n-text>
-    </n-flex>
+  <div class="pg-sec ip-stats">
+    <div class="pg-sec__head">
+      {{ title }}
+      <span class="pg-sec__note">{{
+        $t("metric.connect.stats.total_nodes", { count: stats.length })
+      }}</span>
+    </div>
 
-    <n-data-table
-      remote
-      size="small"
-      :columns="columns"
-      :data="processedData"
-      :pagination="false"
-      :max-height="'calc(100vh - 350px)'"
-      @update:sorter="handleSort"
-    />
-  </n-flex>
+    <n-card size="small" class="pg-card ip-stats-card">
+      <n-data-table
+        remote
+        size="small"
+        :columns="columns"
+        :data="processedData"
+        :pagination="false"
+        :max-height="'calc(100vh - 420px)'"
+        @update:sorter="handleSort"
+      />
+    </n-card>
+  </div>
 </template>
+
+<style scoped>
+.ip-stats-card :deep(.n-card-content) {
+  padding: 0;
+}
+</style>

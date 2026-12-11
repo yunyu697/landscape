@@ -6,7 +6,6 @@ import { createConnectionFilter } from "@/lib/metric/connectionFilter";
 import { useLatestHistoryQuery } from "@/composables/useLatestHistoryQuery";
 import { get_connect_history } from "@/api/metric";
 import { formatSize, formatCount } from "@/lib/util";
-import { useThemeVars } from "naive-ui";
 import { useMetricStore } from "@/stores/status_metric";
 import { useFrontEndStore } from "@/stores/front_end_config";
 import ConnectList from "@/components/metric/connect/ConnectList.vue";
@@ -21,7 +20,6 @@ const metricStore = useMetricStore();
 const route = useRoute();
 const { t } = useI18n();
 
-const themeVars = useThemeVars();
 const frontEndStore = useFrontEndStore();
 
 // 1. Declare all base reactive states.
@@ -247,74 +245,14 @@ onMounted(() => {
 </script>
 
 <template>
-  <n-flex
-    vertical
-    :wrap="false"
-    class="history-page"
-    style="flex: 1; overflow: hidden"
-  >
-    <!-- History global summary -->
-    <n-card
-      size="small"
-      :bordered="false"
-      style="margin-bottom: 12px; background-color: #f9f9f910"
-    >
-      <n-flex align="center" justify="space-between">
-        <ConnectViewSwitcher />
-
-        <n-flex align="center" size="large" v-if="globalStats">
-          <n-flex align="center" size="small">
-            <span style="color: #888; font-size: 13px"
-              >{{ t("metric.connect.stats.total_history_conns") }}:</span
-            >
-            <span style="font-weight: bold">{{
-              globalStats.total_connect_count
-            }}</span>
-          </n-flex>
-          <n-divider vertical />
-          <n-flex align="center" size="small">
-            <span style="color: #888; font-size: 13px"
-              >{{ t("metric.connect.stats.total_history_egress") }}:</span
-            >
-            <span :style="{ fontWeight: 'bold', color: themeVars.infoColor }">{{
-              formatSize(globalStats.total_egress_bytes)
-            }}</span>
-          </n-flex>
-          <n-divider vertical />
-          <n-flex align="center" size="small">
-            <span style="color: #888; font-size: 13px"
-              >{{ t("metric.connect.stats.total_history_ingress") }}:</span
-            >
-            <span
-              :style="{ fontWeight: 'bold', color: themeVars.successColor }"
-              >{{ formatSize(globalStats.total_ingress_bytes) }}</span
-            >
-          </n-flex>
-
-          <n-tooltip trigger="hover">
-            <template #trigger>
-              <n-button
-                quaternary
-                circle
-                size="tiny"
-                :aria-label="t('common.refresh')"
-                @click="metricStore.UPDATE_GLOBAL_HISTORY_STATS(true)"
-                :loading="metricStore.globalStatsLoading"
-              >
-                <template #icon>
-                  <n-icon><Renew /></n-icon>
-                </template>
-              </n-button>
-            </template>
-            {{ t("metric.connect.stats.last_summary_time") }}:
-            <n-time
-              v-if="globalStats.last_calculate_time > 0"
-              :time="globalStats.last_calculate_time"
-              format="yyyy-MM-dd HH:mm:ss"
-            />
-            <span v-else>--</span>
-          </n-tooltip>
-        </n-flex>
+  <div class="pg-page history-page">
+    <div class="pg-head">
+      <div>
+        <div class="pg-title">{{ t("metric.connect.title") }}</div>
+        <div class="pg-lede">{{ t("metric.connect.page_lede_history") }}</div>
+      </div>
+      <span class="pg-sp" />
+      <div class="pg-actions">
         <n-button
           v-if="metricStore.globalStatsFailed"
           type="error"
@@ -325,29 +263,46 @@ onMounted(() => {
         >
           {{ t("metric.connect.history_state.totals_failed") }}
         </n-button>
-      </n-flex>
-    </n-card>
+        <n-tooltip v-else trigger="hover">
+          <template #trigger>
+            <n-button
+              secondary
+              :loading="metricStore.globalStatsLoading"
+              @click="metricStore.UPDATE_GLOBAL_HISTORY_STATS(true)"
+            >
+              <template #icon>
+                <n-icon><Renew /></n-icon>
+              </template>
+              {{ t("metric.connect.stats.refresh_summary") }}
+            </n-button>
+          </template>
+          {{ t("metric.connect.stats.last_summary_time") }}:
+          <n-time
+            v-if="globalStats && globalStats.last_calculate_time > 0"
+            :time="globalStats.last_calculate_time"
+            format="yyyy-MM-dd HH:mm:ss"
+          />
+          <span v-else>--</span>
+        </n-tooltip>
+      </div>
+    </div>
 
-    <!-- Toolbar for history mode -->
-    <n-flex
-      align="center"
-      :wrap="true"
-      style="margin-bottom: 12px"
-      size="small"
-    >
+    <ConnectViewSwitcher />
+
+    <div class="conn-bar">
       <n-input
         v-model:value="historyFilter.src_ip"
         :placeholder="$t('metric.connect.filter.src_ip')"
         clearable
-        style="width: 150px"
+        style="width: 120px"
       />
       <n-input
         v-model:value="historyFilter.dst_ip"
         :placeholder="$t('metric.connect.filter.dst_ip')"
         clearable
-        style="width: 150px"
+        style="width: 120px"
       />
-      <n-input-group style="width: 220px">
+      <n-input-group style="width: 190px">
         <n-input-number
           v-model:value="historyFilter.port_start"
           :placeholder="$t('metric.connect.filter.port_start')"
@@ -374,16 +329,14 @@ onMounted(() => {
         :placeholder="$t('metric.connect.filter.gress')"
         :options="gressOptions"
         clearable
-        style="width: 110px"
+        style="width: 100px"
       />
-      <FlowSelect v-model="historyFilter.flow_id" width="120px" />
-
-      <n-divider vertical />
+      <FlowSelect v-model="historyFilter.flow_id" width="110px" />
 
       <n-select
         v-model:value="timeRange"
         :options="timeRangeOptions"
-        style="width: 150px"
+        style="width: 140px"
       />
 
       <!-- Custom range picker -->
@@ -415,119 +368,178 @@ onMounted(() => {
           $t("metric.connect.stats.reset")
         }}</n-button>
       </n-button-group>
-    </n-flex>
+    </div>
 
-    <!-- 5 列固定骨架在 390 宽下每列只剩 60px：「本页下载包数」会逐字竖排、
-         数字被拆成 "18 .5 4 M B"。按视口降列。 -->
-    <n-grid
-      v-if="hasResult"
-      x-gap="12"
-      y-gap="12"
-      cols="1 520:2 900:5"
-      style="margin-bottom: 12px"
-    >
-      <n-gi>
-        <n-card
-          size="small"
-          :bordered="false"
-          style="background-color: #f9f9f910; height: 100%"
-        >
-          <n-statistic
-            :label="
-              $t('metric.connect.stats.matches_on_page', {
-                count: historicalData.length,
-              })
-            "
-            :value="matchedTotal"
-          />
-        </n-card>
-      </n-gi>
-      <n-gi>
-        <n-card
-          size="small"
-          :bordered="false"
-          style="background-color: #f9f9f910; height: 100%"
-        >
-          <n-statistic :label="$t('metric.connect.stats.page_egress')">
-            <span :style="{ color: themeVars.infoColor, fontWeight: 'bold' }">
-              {{ formatSize(historyTotalStats.totalEgressBytes) }}
-            </span>
-          </n-statistic>
-        </n-card>
-      </n-gi>
-      <n-gi>
-        <n-card
-          size="small"
-          :bordered="false"
-          style="background-color: #f9f9f910; height: 100%"
-        >
-          <n-statistic :label="$t('metric.connect.stats.page_ingress')">
-            <span
-              :style="{ color: themeVars.successColor, fontWeight: 'bold' }"
-            >
-              {{ formatSize(historyTotalStats.totalIngressBytes) }}
-            </span>
-          </n-statistic>
-        </n-card>
-      </n-gi>
-      <n-gi>
-        <n-card
-          size="small"
-          :bordered="false"
-          style="background-color: #f9f9f910; height: 100%"
-        >
-          <n-statistic :label="$t('metric.connect.stats.page_ingress_pkts')">
-            <span style="color: #888">
-              {{ formatCount(historyTotalStats.totalIngressPkts) }} pkt
-            </span>
-          </n-statistic>
-        </n-card>
-      </n-gi>
-      <n-gi>
-        <n-card
-          size="small"
-          :bordered="false"
-          style="background-color: #f9f9f910"
-        >
-          <n-statistic :label="$t('metric.connect.stats.page_egress_pkts')">
-            <span style="color: #888">
-              {{ formatCount(historyTotalStats.totalEgressPkts) }} pkt
-            </span>
-          </n-statistic>
-        </n-card>
-      </n-gi>
-    </n-grid>
+    <!-- 匹配总数 / 本页上传 / 本页下载 / 上传包 / 下载包：五项按最小宽自动折行，
+         1440 下正好一行五张。 -->
+    <div v-if="hasResult" class="pg-stats pg-stats--5">
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico tone-text">
+            <svg viewBox="0 0 24 24">
+              <circle cx="7" cy="8" r="2.5" />
+              <circle cx="17" cy="16" r="2.5" />
+              <path d="M9 9.5 15 14.5" />
+            </svg>
+          </span>
+          <span class="k">{{ $t("metric.connect.stat_matched") }}</span>
+        </div>
+        <div class="v">{{ matchedTotal }}</div>
+        <div class="f">
+          {{
+            $t("metric.connect.stats.matches_on_page", {
+              count: historicalData.length,
+            })
+          }}
+        </div>
+      </div>
 
-    <ConnectList
-      mode="history"
-      :items="historicalData"
-      :show-empty="hasResult && !loading && !failed && !historicalData.length"
-      v-model:sort-key="frontEndStore.history_conn_sort_key"
-      v-model:sort-order="frontEndStore.history_conn_sort_order"
-      @filter="handleSearchTuple"
-    />
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico tone-up">
+            <svg viewBox="0 0 24 24">
+              <path d="M12 19V6M6 11l6-5 6 5" />
+            </svg>
+          </span>
+          <span class="k">{{ $t("metric.connect.stats.page_egress") }}</span>
+        </div>
+        <div class="v">
+          {{ formatSize(historyTotalStats.totalEgressBytes) }}
+        </div>
+        <div class="f">{{ $t("metric.connect.stat_page_note") }}</div>
+      </div>
+
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico tone-down">
+            <svg viewBox="0 0 24 24">
+              <path d="M12 5v13M6 13l6 5 6-5" />
+            </svg>
+          </span>
+          <span class="k">{{ $t("metric.connect.stats.page_ingress") }}</span>
+        </div>
+        <div class="v">
+          {{ formatSize(historyTotalStats.totalIngressBytes) }}
+        </div>
+        <div class="f">{{ $t("metric.connect.stat_page_note") }}</div>
+      </div>
+
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico tone-text">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 8h16M4 16h16" />
+              <circle cx="9" cy="8" r="1.2" />
+              <circle cx="15" cy="16" r="1.2" />
+            </svg>
+          </span>
+          <span class="k">{{
+            $t("metric.connect.stats.page_ingress_pkts")
+          }}</span>
+        </div>
+        <div class="v is-text">
+          {{ formatCount(historyTotalStats.totalIngressPkts) }} pkt
+        </div>
+        <div class="f">{{ $t("metric.connect.stat_page_note") }}</div>
+      </div>
+
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico tone-text">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 8h16M4 16h16" />
+              <circle cx="9" cy="8" r="1.2" />
+              <circle cx="15" cy="16" r="1.2" />
+            </svg>
+          </span>
+          <span class="k">{{
+            $t("metric.connect.stats.page_egress_pkts")
+          }}</span>
+        </div>
+        <div class="v is-text">
+          {{ formatCount(historyTotalStats.totalEgressPkts) }} pkt
+        </div>
+        <div class="f">{{ $t("metric.connect.stat_page_note") }}</div>
+      </div>
+    </div>
+
+    <n-card size="small" class="pg-card conn-card">
+      <ConnectList
+        mode="history"
+        :items="historicalData"
+        :show-empty="hasResult && !loading && !failed && !historicalData.length"
+        v-model:sort-key="frontEndStore.history_conn_sort_key"
+        v-model:sort-order="frontEndStore.history_conn_sort_order"
+        @filter="handleSearchTuple"
+      />
+    </n-card>
     <n-pagination
       v-if="pagination.itemCount > pagination.pageSize"
       v-bind="pagination"
-      style="align-self: flex-end; margin-top: 12px"
+      class="conn-pager"
     />
-  </n-flex>
+  </div>
 </template>
 
 <style scoped>
+.conn-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.conn-card {
+  flex: 0 0 auto;
+  min-height: 300px;
+  /* 页头 56 + 维度条 34 + 工具栏 32 + 五张统计卡 134 + 四处 16 间距 + 分页条 40
+     ≈ 460，余下给表格卡，保证 900 高视口下分页条不被裁掉。 */
+  height: clamp(300px, calc(100vh - 500px), 720px);
+}
+.conn-card :deep(.n-card-content) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0;
+  box-sizing: border-box;
+  min-height: 0;
+}
+.conn-pager {
+  align-self: flex-end;
+}
+/* 与连接表同一套方向语义：上行强调青、下行成功绿。 */
+.tone-up {
+  color: var(--hig-accent);
+}
+.tone-down {
+  color: var(--hig-ok);
+}
+.tone-text {
+  color: var(--hig-text2);
+}
 /* 390 下统计卡（5 张竖排）与筛选器已占满一屏，根容器原本 overflow:hidden，
    连接表格被 flex 压到 0 高且无法滚动查看——整张表看不见（实测 listH=0、
    tableH=0，而内容宽 1002 仍在）。与 LiveMetric 的 .live-page 对齐：窄屏允许
    纵向滚动、子项不收缩，并给表格一个可用下限。见 LS-36。 */
 @media (max-width: 768px) {
   .history-page {
-    overflow-y: auto !important;
+    overflow-y: auto;
   }
   .history-page > * {
     flex-shrink: 0;
   }
   .history-page :deep(.connection-list) {
     min-height: 240px;
+  }
+  .conn-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .conn-bar > * {
+    width: 100% !important;
+    min-width: 0;
+  }
+  .conn-card {
+    height: 60vh;
   }
 }
 </style>

@@ -38,6 +38,7 @@ const columns = computed(() => [
   {
     title: props.ipLabel,
     key: "ip",
+    minWidth: 190,
     render: (row: IpHistoryStat) => {
       return h(
         "div",
@@ -46,7 +47,7 @@ const columns = computed(() => [
           h("div", { style: { display: "flex", flexDirection: "column" } }, [
             h(
               "span",
-              { style: { fontWeight: "500" } },
+              { style: { fontWeight: "500", whiteSpace: "nowrap" } },
               enrolledDeviceStore.GET_NAME_WITH_FALLBACK(row.ip),
             ),
             enrolledDeviceStore.GET_NAME_WITH_FALLBACK(row.ip) !==
@@ -195,22 +196,30 @@ const handleSort = (sorter: any) => {
 </script>
 
 <template>
-  <n-flex vertical style="flex: 1; overflow: hidden">
-    <n-flex align="center" justify="space-between" style="margin-bottom: 12px">
-      <n-h3 style="margin: 0">{{ title }}</n-h3>
-      <n-text depth="3">
-        {{ $t("metric.connect.stats.total_nodes", { count: stats.length }) }}
-      </n-text>
-    </n-flex>
+  <div class="pg-sec ip-stats">
+    <div class="pg-sec__head">
+      {{ title }}
+      <span class="pg-sec__note">{{
+        $t("metric.connect.stats.total_nodes", { count: stats.length })
+      }}</span>
+    </div>
 
-    <n-data-table
-      remote
-      size="small"
-      :columns="columns"
-      :data="stats"
-      :pagination="false"
-      :max-height="'calc(100vh - 350px)'"
-      @update:sorter="handleSort"
-    />
-  </n-flex>
+    <n-card size="small" class="pg-card ip-stats-card">
+      <n-data-table
+        remote
+        size="small"
+        :columns="columns"
+        :data="stats"
+        :pagination="false"
+        :max-height="'calc(100vh - 300px)'"
+        @update:sorter="handleSort"
+      />
+    </n-card>
+  </div>
 </template>
+
+<style scoped>
+.ip-stats-card :deep(.n-card-content) {
+  padding: 0;
+}
+</style>

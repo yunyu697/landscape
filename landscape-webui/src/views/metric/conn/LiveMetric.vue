@@ -4,14 +4,13 @@ import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 import { get_connects_info } from "@/api/metric";
 import { useMobileLayout } from "@/composables/useMobileLayout";
-import { Filter } from "@vicons/carbon";
+import { Filter, Renew } from "@vicons/carbon";
 import { useMetricAutoRefresh } from "@/composables/useMetricAutoRefresh";
 import { useAsyncState } from "@vueuse/core";
 import { useFrontEndStore } from "@/stores/front_end_config";
 import { createConnectionFilter } from "@/lib/metric/connectionFilter";
 import type { ConnectRealtimeStatus } from "@landscape-router/types/api/schemas";
 import { formatRate, formatPackets } from "@/lib/util";
-import { useThemeVars } from "naive-ui";
 import ConnectList from "@/components/metric/connect/ConnectList.vue";
 import FlowSelect from "@/components/flow/FlowSelect.vue";
 import ConnectViewSwitcher from "@/components/metric/connect/ConnectViewSwitcher.vue";
@@ -25,7 +24,6 @@ const {
 useMetricAutoRefresh(refresh, isLoading);
 
 const frontEndStore = useFrontEndStore();
-const themeVars = useThemeVars();
 const route = useRoute();
 const { t } = useI18n();
 
@@ -182,17 +180,24 @@ onMounted(() => {
 </script>
 
 <template>
-  <n-flex vertical :wrap="false" class="live-page">
-    <!-- System-wide active connection stats -->
-    <n-card
-      size="small"
-      :bordered="false"
-      style="margin-bottom: 12px; background-color: #f9f9f910"
-    >
-      <n-flex align="center">
-        <ConnectViewSwitcher />
-      </n-flex>
-    </n-card>
+  <div class="pg-page live-page">
+    <div class="pg-head">
+      <div>
+        <div class="pg-title">{{ t("metric.connect.title") }}</div>
+        <div class="pg-lede">{{ t("metric.connect.page_lede_live") }}</div>
+      </div>
+      <span class="pg-sp" />
+      <div class="pg-actions">
+        <n-button secondary :loading="isLoading" @click="refresh()">
+          <template #icon>
+            <n-icon><Renew /></n-icon>
+          </template>
+          {{ t("metric.connect.stats.refresh_sample") }}
+        </n-button>
+      </div>
+    </div>
+
+    <ConnectViewSwitcher />
 
     <n-flex v-if="mobile" align="center" size="small">
       <n-button
@@ -219,15 +224,15 @@ onMounted(() => {
         v-model:value="liveFilter.src_ip"
         :placeholder="$t('metric.connect.filter.src_ip')"
         clearable
-        style="width: 170px"
+        style="width: 150px"
       />
       <n-input
         v-model:value="liveFilter.dst_ip"
         :placeholder="$t('metric.connect.filter.dst_ip')"
         clearable
-        style="width: 170px"
+        style="width: 150px"
       />
-      <n-input-group style="width: 220px">
+      <n-input-group style="width: 200px">
         <n-input-number
           v-model:value="liveFilter.port_start"
           :placeholder="$t('metric.connect.filter.port_start')"
@@ -247,122 +252,115 @@ onMounted(() => {
         :placeholder="$t('metric.connect.filter.proto')"
         :options="protocolOptions"
         clearable
-        style="width: 130px"
+        style="width: 120px"
       />
       <n-select
         v-model:value="liveFilter.l3_proto"
         :placeholder="$t('metric.connect.filter.l3_proto')"
         :options="ipTypeOptions"
         clearable
-        style="width: 110px"
+        style="width: 100px"
       />
       <n-select
         v-model:value="liveFilter.gress"
         :placeholder="$t('metric.connect.filter.gress')"
         :options="gressOptions"
         clearable
-        style="width: 110px"
+        style="width: 100px"
       />
-      <FlowSelect v-model="liveFilter.flow_id" width="120px" />
+      <FlowSelect v-model="liveFilter.flow_id" width="110px" />
 
-      <n-button-group>
-        <n-button
-          v-if="!mobile"
-          @click="refresh()"
-          :loading="isLoading"
-          type="primary"
-          >{{ $t("metric.connect.stats.refresh_sample") }}</n-button
-        >
+      <n-button-group v-if="!mobile">
         <n-button @click="resetLiveFilter">{{
           $t("metric.connect.reset")
         }}</n-button>
       </n-button-group>
     </div>
 
-    <n-grid
-      v-if="showFilters"
-      x-gap="8"
-      y-gap="8"
-      cols="2 480:3 820:5"
-      style="margin-bottom: 12px"
-    >
-      <n-gi>
-        <n-card
-          size="small"
-          :bordered="false"
-          style="background-color: #f9f9f910; height: 100%"
-        >
-          <n-statistic
-            :label="$t('metric.connect.stats.filter_total')"
-            :value="totalStats.count"
-          />
-        </n-card>
-      </n-gi>
-      <n-gi>
-        <n-card
-          size="small"
-          :bordered="false"
-          style="background-color: #f9f9f910; height: 100%"
-        >
-          <n-statistic :label="$t('metric.connect.stats.total_egress')">
-            <span :style="{ color: themeVars.infoColor, fontWeight: 'bold' }">
-              {{ formatRate(totalStats.egressBps) }}
-            </span>
-          </n-statistic>
-        </n-card>
-      </n-gi>
-      <n-gi>
-        <n-card
-          size="small"
-          :bordered="false"
-          style="background-color: #f9f9f910; height: 100%"
-        >
-          <n-statistic :label="$t('metric.connect.stats.total_ingress')">
-            <span
-              :style="{ color: themeVars.successColor, fontWeight: 'bold' }"
-            >
-              {{ formatRate(totalStats.ingressBps) }}
-            </span>
-          </n-statistic>
-        </n-card>
-      </n-gi>
-      <n-gi>
-        <n-card
-          size="small"
-          :bordered="false"
-          style="background-color: #f9f9f910; height: 100%"
-        >
-          <n-statistic :label="$t('metric.connect.stats.filter_ingress_pkts')">
-            <span style="color: #888">
-              {{ formatPackets(totalStats.ingressPps) }}
-            </span>
-          </n-statistic>
-        </n-card>
-      </n-gi>
-      <n-gi>
-        <n-card
-          size="small"
-          :bordered="false"
-          style="background-color: #f9f9f910; height: 100%"
-        >
-          <n-statistic :label="$t('metric.connect.stats.filter_egress_pkts')">
-            <span style="color: #888">
-              {{ formatPackets(totalStats.egressPps) }}
-            </span>
-          </n-statistic>
-        </n-card>
-      </n-gi>
-    </n-grid>
+    <div v-if="showFilters" class="pg-stats">
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico tone-text">
+            <svg viewBox="0 0 24 24">
+              <circle cx="7" cy="8" r="2.5" />
+              <circle cx="17" cy="16" r="2.5" />
+              <path d="M9 9.5 15 14.5" />
+            </svg>
+          </span>
+          <span class="k">{{ t("metric.connect.stats.filter_total") }}</span>
+        </div>
+        <div class="v">{{ totalStats.count }}</div>
+        <div class="f">{{ t("metric.connect.stat_sessions_note") }}</div>
+      </div>
 
-    <ConnectList
-      mode="live"
-      :items="filteredConnectMetrics"
-      :show-empty="mobile && isReady && filteredConnectMetrics.length === 0"
-      v-model:sort-key="frontEndStore.conn_sort_key"
-      v-model:sort-order="frontEndStore.conn_sort_order"
-      @filter="handleSearchTuple"
-    />
-  </n-flex>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico tone-up">
+            <svg viewBox="0 0 24 24">
+              <path d="M12 19V6M6 11l6-5 6 5" />
+            </svg>
+          </span>
+          <span class="k">{{ t("metric.connect.stats.total_egress") }}</span>
+        </div>
+        <div class="v">{{ formatRate(totalStats.egressBps) }}</div>
+        <div class="f">
+          {{
+            t("metric.connect.stat_pps", {
+              v: formatPackets(totalStats.egressPps),
+            })
+          }}
+        </div>
+      </div>
+
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico tone-down">
+            <svg viewBox="0 0 24 24">
+              <path d="M12 5v13M6 13l6 5 6-5" />
+            </svg>
+          </span>
+          <span class="k">{{ t("metric.connect.stats.total_ingress") }}</span>
+        </div>
+        <div class="v">{{ formatRate(totalStats.ingressBps) }}</div>
+        <div class="f">
+          {{
+            t("metric.connect.stat_pps", {
+              v: formatPackets(totalStats.ingressPps),
+            })
+          }}
+        </div>
+      </div>
+
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico tone-text">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 8h16M4 16h16" />
+              <circle cx="9" cy="8" r="1.2" />
+              <circle cx="15" cy="16" r="1.2" />
+            </svg>
+          </span>
+          <span class="k">{{ t("metric.connect.stat_packets") }}</span>
+        </div>
+        <div class="v is-text">
+          ↓ {{ formatPackets(totalStats.ingressPps) }} · ↑
+          {{ formatPackets(totalStats.egressPps) }}
+        </div>
+        <div class="f">{{ t("metric.connect.stat_packets_note") }}</div>
+      </div>
+    </div>
+
+    <n-card size="small" class="pg-card conn-card">
+      <ConnectList
+        mode="live"
+        :items="filteredConnectMetrics"
+        :show-empty="mobile && isReady && filteredConnectMetrics.length === 0"
+        v-model:sort-key="frontEndStore.conn_sort_key"
+        v-model:sort-order="frontEndStore.conn_sort_order"
+        @filter="handleSearchTuple"
+      />
+    </n-card>
+  </div>
 </template>
 
 <style scoped>
@@ -371,12 +369,36 @@ onMounted(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  margin-bottom: 12px;
+}
+/* 方向配色沿用连接表既有语义（上行=强调青、下行=成功绿），不在统计卡另起一套。 */
+.tone-up {
+  background: color-mix(in srgb, var(--hig-accent) 12%, transparent);
+  color: var(--hig-accent);
+}
+.tone-down {
+  background: color-mix(in srgb, var(--hig-ok) 12%, transparent);
+  color: var(--hig-ok);
+}
+.tone-text {
+  background: color-mix(in srgb, var(--hig-text3) 12%, transparent);
+  color: var(--hig-text2);
 }
 .live-page {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
+}
+/* 连接表：卡片兜边，正文零内距，表头/分隔线由 ConnectList 自己画。 */
+.conn-card {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.conn-card :deep(.n-card-content) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0;
+  box-sizing: border-box;
+  min-height: 0;
 }
 @media (max-width: 768px) {
   .live-page {
@@ -387,6 +409,10 @@ onMounted(() => {
   }
   .live-page :deep(.connection-list) {
     min-height: 180px;
+  }
+  .conn-card {
+    flex: none;
+    height: 60vh;
   }
   .live-filters {
     display: grid;

@@ -31,21 +31,32 @@ onMounted(load);
     <HistoryIpMetric v-if="direction" :direction="direction" />
     <HistoryMetric v-else />
   </template>
-  <n-flex v-else vertical style="flex: 1">
+  <div v-else class="pg-page history-state">
+    <div class="pg-head">
+      <div>
+        <div class="pg-title">{{ $t("metric.connect.title") }}</div>
+        <div class="pg-lede">{{ $t("metric.connect.page_lede_history") }}</div>
+      </div>
+    </div>
     <ConnectViewSwitcher />
-    <n-spin v-if="state === 'loading'" />
-    <n-empty v-else :description="$t('metric.connect.history_state.' + state)">
-      <template #extra>
-        <n-button v-if="state === 'error'" @click="load">{{
-          $t("metric.connect.history_state.retry")
-        }}</n-button>
-        <RouterLink
-          v-else
-          :to="{ name: 'routes.config', hash: '#connect-metric-config' }"
-        >
-          {{ $t("metric.connect.history_state.settings") }}
-        </RouterLink>
-      </template>
-    </n-empty>
-  </n-flex>
+    <div class="pg-sec__empty">
+      <n-spin v-if="state === 'loading'" />
+      <n-empty
+        v-else
+        :description="$t('metric.connect.history_state.' + state)"
+      >
+        <template #extra>
+          <n-button v-if="state === 'error'" @click="load">{{
+            $t("metric.connect.history_state.retry")
+          }}</n-button>
+          <RouterLink
+            v-else
+            :to="{ name: 'routes.config', hash: '#connect-metric-config' }"
+          >
+            {{ $t("metric.connect.history_state.settings") }}
+          </RouterLink>
+        </template>
+      </n-empty>
+    </div>
+  </div>
 </template>

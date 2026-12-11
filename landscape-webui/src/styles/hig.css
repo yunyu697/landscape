@@ -763,6 +763,34 @@ html[data-skin="hig"] .pg-switch label:has(:checked) {
 html[data-skin="hig"] .pg-switch label:has(:focus-visible) {
   outline: 2px solid var(--hig-accent);
 }
+/* 路由型分段（连接指标的四组维度导航用 RouterLink 而不是 radio） */
+html[data-skin="hig"] .pg-switch > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border-radius: var(--hig-r-8);
+  color: var(--hig-text2);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+}
+html[data-skin="hig"] .pg-switch > a:hover {
+  background: var(--hig-hover);
+}
+html[data-skin="hig"] .pg-switch > a[aria-current="page"] {
+  background: var(--hig-selected);
+  color: var(--hig-accent-on-tint);
+  text-decoration: none;
+}
+html[data-skin="hig"] .pg-switch > a:focus-visible {
+  outline: 2px solid var(--hig-accent);
+}
 
 /* 表格页：一张卡包住表格（原型 .card 304 / .ch 307 / .tbl 327–339）
  * 表头 th 30、行 td 32、横向内距 20 由已存在的 .n-data-table 规则承担，
@@ -829,6 +857,11 @@ html[data-skin="hig"] .pg-stats {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
 }
+/* 历史连接页的统计口径是「匹配总数 / 本页上传 / 本页下载 / 上传包 / 下载包」五项，
+ * 4 列会得出一张孤零零落单，按最小宽度自动折行。 */
+html[data-skin="hig"] .pg-stats--5 {
+  grid-template-columns: repeat(auto-fit, minmax(186px, 1fr));
+}
 html[data-skin="hig"] .pg-stat {
   padding: 16px 18px;
   background: var(--hig-card);
@@ -894,6 +927,18 @@ html[data-skin="hig"] .pg-stat .f {
   gap: 6px;
   font-size: 12px;
   color: var(--hig-text2);
+}
+@media (max-width: 1100px) {
+  html[data-skin="hig"] .pg-stats,
+  html[data-skin="hig"] .pg-stats--5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  html[data-skin="hig"] .pg-stats,
+  html[data-skin="hig"] .pg-stats--5 {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 html[data-skin="hig"] .ov-stack {

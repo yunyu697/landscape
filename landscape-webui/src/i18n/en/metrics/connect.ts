@@ -5,6 +5,18 @@ export default {
   lookup: "IP lookup",
   chart_label: "Chart",
   title: "Connection Metrics",
+  page_lede_live:
+    "Live sampling of active connections, five-second refresh, switchable between connections, interfaces, source and destination IPs.",
+  page_lede_history:
+    "Connections recorded in storage, queried over a time window and aggregated per dimension.",
+  stat_sessions_note: "Counted with the current filters",
+  stat_pps: "{v} packets",
+  stat_packets: "Packet rate",
+  stat_packets_note: "Ingress · Egress",
+  stat_ifaces_note: "Interfaces with traffic this cycle",
+  iface_empty: "No interface carried traffic in this sampling cycle",
+  stat_matched: "Matching connections",
+  stat_page_note: "Page results only",
   all_types: "All",
   reset: "Reset",
   avg: "Avg",
@@ -87,6 +99,7 @@ export default {
     filter_egress_pkts: "Filtered Egress Pkts",
     filter_ingress_pkts: "Filtered Ingress Pkts",
     last_summary_time: "Last summary time",
+    refresh_summary: "Recompute summary",
   },
   col: {
     last_report: "Last reported",
