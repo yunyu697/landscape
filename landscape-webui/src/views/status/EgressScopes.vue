@@ -86,6 +86,24 @@ function egressLabel(id?: string | null): string {
     : id.slice(0, 8);
 }
 
+// 统计卡的大字只放出口名（原型 .v 是 24/700，一屏只放一个词）：
+// 「mihomo · mihomo-tun」这种复合装在 24px 下会吃掉整格宽，网卡与端口退到脚注。
+function egressName(id?: string | null): string {
+  if (!id) return t("wiring.none");
+  const w = wiringMap.value[id];
+  return w ? w.app_id : id.slice(0, 8);
+}
+
+function egressFoot(id?: string | null): string {
+  const w = wiringOf(id);
+  if (!w) return "-";
+  const parts = [w.iface_name ?? t("wiring.none"), w.subnet ?? "-"];
+  if (w.mixed_port !== null && w.mixed_port !== undefined) {
+    parts.push(`:${w.mixed_port}`);
+  }
+  return parts.join(" · ");
+}
+
 function wiringOf(id?: string | null): AppWiring | undefined {
   return id ? wiringMap.value[id] : undefined;
 }
@@ -441,16 +459,14 @@ const updatedText = computed(() =>
               </span>
               <span class="k">{{ t("wiring.state") }}</span>
             </div>
-            <div class="v">
-              <n-tag
-                :type="stateTone(firstScope?.state)"
-                :bordered="false"
-                size="small"
-              >
-                {{ stateLabel(firstScope?.state) }}
-              </n-tag>
+            <div class="v">{{ stateLabel(firstScope?.state) }}</div>
+            <div class="f">
+              <span
+                class="eg-dot"
+                :data-tone="stateTone(firstScope?.state)"
+              ></span>
+              {{ reasonLabel(firstScope?.last_reason) }}
             </div>
-            <div class="f">{{ reasonLabel(firstScope?.last_reason) }}</div>
           </div>
 
           <div class="pg-stat">
@@ -462,13 +478,8 @@ const updatedText = computed(() =>
               </span>
               <span class="k">{{ t("wiring.active") }}</span>
             </div>
-            <div class="v is-text">
-              {{ egressLabel(firstScope?.active_egress) }}
-            </div>
-            <div class="f">
-              {{ t("wiring.revision") }}
-              {{ firstScope?.system_flow?.compiled_revision ?? "-" }}
-            </div>
+            <div class="v">{{ egressName(firstScope?.active_egress) }}</div>
+            <div class="f">{{ egressFoot(firstScope?.active_egress) }}</div>
           </div>
 
           <div class="pg-stat">
@@ -480,7 +491,7 @@ const updatedText = computed(() =>
               </span>
               <span class="k">{{ t("wiring.standby") }}</span>
             </div>
-            <div class="v is-text">{{ standbyLabel(firstScope) }}</div>
+            <div class="v">{{ standbyLabel(firstScope) }}</div>
             <div class="f">{{ policyLabel(firstScope?.failover_policy) }}</div>
           </div>
 
@@ -1093,6 +1104,31 @@ const updatedText = computed(() =>
 
 .egress-error-text {
   overflow-wrap: anywhere;
+}
+
+/* 状态色标：只做 6px 圆点，色调跟着状态走，替掉原先占满 .v 的 n-tag */
+.eg-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex: none;
+  background: var(--hig-text3);
+}
+
+.eg-dot[data-tone="success"] {
+  background: var(--hig-ok);
+}
+
+.eg-dot[data-tone="warning"] {
+  background: var(--hig-warn);
+}
+
+.eg-dot[data-tone="error"] {
+  background: var(--hig-err);
+}
+
+.eg-dot[data-tone="info"] {
+  background: var(--hig-accent);
 }
 
 .egress-empty {

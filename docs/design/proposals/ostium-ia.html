@@ -535,6 +535,49 @@ body{
 /* 环：分段 */
 .ringrow{display:flex;align-items:center;gap:24px;margin-top:12px}
 .ring .seg legend{display:none}
+/* 筛选条：页头下一条横向过滤器，贴页不套卡 */
+.fbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:var(--gap)}
+.fbar .sel,.fbar .ipt2{height:32px;border:1px solid var(--line2);border-radius:var(--r-ctl);background:var(--surface);
+  display:flex;align-items:center;gap:8px;padding:0 10px;font-size:12.5px;min-width:0}
+.fbar .sel{width:228px;flex:none}
+.fbar .sel b{font-weight:500;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fbar .sel .ar{margin-left:auto;color:var(--text3);font-size:11px}
+.fbar .ipt2{flex:1;min-width:220px;color:var(--text3);font-size:12px}
+.fbar .btn.pri{flex:none}
+/* 左右分栏：左条目列表、右规则细节，两卡同列高 */
+.cols2{display:grid;grid-template-columns:2fr 3fr;gap:var(--gap);align-items:start}
+.cols2 .card{margin-bottom:0}
+.lrows{display:flex;flex-direction:column;gap:2px;margin-top:2px}
+.lrow{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 8px;border-radius:var(--r-ctl);cursor:pointer}
+.lrow:hover{background:var(--rowhover)}
+.lrow.sel{background:var(--primary-soft)}
+.lrow b{font-size:13px;font-weight:500;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lrow .sp{flex:1;min-width:8px}
+.lrow em{font-style:normal;font-size:11.5px;color:var(--text3);font-variant-numeric:tabular-nums}
+.lempty{padding:34px 0;text-align:center;color:var(--text3);font-size:12.5px}
+/* 应用大卡：两列，卡内状态胶囊 + 指标标签 + 操作 */
+.agrid{display:grid;grid-template-columns:repeat(2,1fr);gap:var(--gap)}
+.acard{border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface);padding:16px 18px;
+  display:flex;flex-direction:column;gap:12px}
+.acard .ah{display:flex;align-items:flex-start;gap:10px}
+.acard .av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;flex:none;
+  background:var(--primary-soft);color:var(--primary);font-size:14px;font-weight:600}
+.acard .an{font-size:15px;font-weight:600;color:var(--text);line-height:1.3}
+.acard .as{font-size:11.5px;color:var(--text3);margin-top:2px}
+.acard .ah .sp{flex:1}
+.acard .ad{font-size:12.5px;color:var(--text2);line-height:1.6}
+.acard .av2{font-size:12px;color:var(--text3)}
+.acard .av2 b{color:var(--text2);font-weight:500}
+.acard .atags{display:flex;flex-wrap:wrap;gap:6px}
+.acard .atag{height:20px;padding:0 8px;border-radius:var(--r-tag);background:var(--field);color:var(--text3);
+  font-size:10.5px;display:inline-flex;align-items:center;white-space:nowrap}
+.acard .aacts{display:flex;align-items:center;gap:8px;margin-top:2px}
+.acard .del{margin-left:auto;color:var(--coral);font-size:12px;font-weight:500;cursor:pointer}
+.hmeta{display:flex;gap:28px}
+.hmeta .m{text-align:right}
+.hmeta .m .k{font-size:11.5px;color:var(--text3)}
+.hmeta .m .v{font-size:15px;font-weight:600;color:var(--text);margin-top:3px;font-variant-numeric:tabular-nums}
+@media (max-width:1100px){.cols2{grid-template-columns:1fr}.agrid{grid-template-columns:1fr}}
 /* ---------- 竖屏 / 窄屏：左栏收成抽屉，栅格逐级降列 ---------- */
 .scrim{position:fixed;inset:0;z-index:29;background:rgba(7,19,31,.40);display:none}
 .ifnrw{display:none;margin:0 0 10px;padding:7px 10px;border:1px dashed var(--line);border-radius:var(--r-ctl);
@@ -1076,6 +1119,7 @@ P.certs = { t:'证书管理', lede:'证书到期与续期状态。快到期的�
           ['<span class="mono">router.example.com</span>','11-20','01-19',{chip:'40 天',tone:'amber'},{a:'详情'}]] }] };
 
 /* —— Geo 数据 —— */
+/* 两页同构：页头 + 4 指标 + 一条筛选条（不套卡）+ 左条目列表 / 右规则细节两栏 */
 P.geosite = { t:'GeoSite 数据', demo:1, lede:'分类域名库，分流规则按它匹配。',
   stats:[
     { k:'版本', v:'2026-12-08', ic:'globe', tone:'prim', f:'来源 MetaCubeX' },
@@ -1083,7 +1127,13 @@ P.geosite = { t:'GeoSite 数据', demo:1, lede:'分类域名库，分流规则�
     { k:'体积', v:'42.8 MB', ic:'grid', tone:'gray', f:'解压后 96 MB' },
     { k:'下次检查', v:'12-11 03:00', ic:'clock', tone:'gray', f:'每日一次' }
   ],
-  sec:[{ t:'更新', kind:'form', fields:[['数据源','MetaCubeX GeoSite','w'],['自动更新','每日 03:00',''],['保留版本','2','']], acts:['立即更新','回滚上一版'] }] };
+  sec:[{ kind:'filter', a:'全部规则来源', b:'按名称匹配', ph:'输入域名，例如 example.com', act:'查询域名归属' }],
+  split:{
+    left:{ t:'GeoSite 条目', n:'128',
+      rows:[['cn','1,024',1],['geolocation-!cn','2,860',0],['google','1,412',0],['category-ads-all','3,208',0]] },
+    right:{ t:'规则细节', n:'cn',
+      kv:[['条目','cn'],['匹配结果','312 条'],['数据来源','GeoSite'],['更新于','2026-12-08 03:00']],
+      cap:'左侧选中哪条，右侧就展开哪条；未选中时右栏留空等选。' } } };
 
 P.geoip = { t:'GeoIP 数据', demo:1, lede:'IP 归属库，用于按国家/地区分流。',
   stats:[
@@ -1092,7 +1142,13 @@ P.geoip = { t:'GeoIP 数据', demo:1, lede:'IP 归属库，用于按国家/地�
     { k:'体积', v:'61.2 MB', ic:'grid', tone:'gray', f:'解压后 132 MB' },
     { k:'下次检查', v:'12-11 03:00', ic:'clock', tone:'gray', f:'每日一次' }
   ],
-  sec:[{ t:'更新', kind:'form', fields:[['数据源','MetaCubeX GeoIP','w'],['自动更新','每日 03:00',''],['保留版本','2','']], acts:['立即更新','回滚上一版'] }] };
+  sec:[{ kind:'filter', a:'全部规则来源', b:'按国家/地区', ph:'输入 IP，例如 1.1.1.1', act:'查询 IP 归属' }],
+  split:{
+    left:{ t:'GeoIP 条目', n:'248',
+      rows:[['cn','1,286',1],['private','96',0],['jp','742',0],['us','3,410',0]] },
+    right:{ t:'归属细节', n:'cn',
+      kv:[['条目','cn'],['IP 段','1,286 条'],['数据来源','GeoIP'],['更新于','2026-12-08 03:00']],
+      cap:'左侧选中哪条，右侧就展开该条目的 IP 段清单。' } } };
 
 /* —— 平台 —— */
 P.gateway = { t:'服务网关', demo:1, lede:'对外暴露的入口与反代规则。',
@@ -1119,17 +1175,26 @@ P.docker = { t:'Docker 管理', demo:1, lede:'容器清单与端口占用。',
     rows:[['<span class="nm">dns-sinkhole</span>','<span class="mono">adguard:latest</span>',{chip:'运行 3d',tone:'mint'},{a:'日志'}],
           ['<span class="nm">speedtest</span>','<span class="mono">ookla:latest</span>',{chip:'运行 1d',tone:'mint'},{a:'日志'}]] }] };
 
+/* 应用管理：页头右侧三个口径（已启用/运行中/默认策略），下面是两列应用大卡，不设 4 指标行 */
 P.apps = { t:'应用管理', demo:1, lede:'可接入的应用出口与自定义应用。',
-  stats:[
-    { k:'应用', v:'3', ic:'app', tone:'prim', f:'内置 2 · 自定义 1' },
-    { k:'在役', v:'1', ic:'exit', tone:'mint', f:'mihomo' },
-    { k:'未启用', v:'2', ic:'plug', tone:'gray', f:'sing-box · 自定义' },
-    { k:'最近接入', v:'12-06 19:12', ic:'clock', tone:'gray', f:'自定义应用' }
-  ],
-  sec:[{ t:'应用', kind:'grid3', items:[
-    { t:'mihomo', s:'TUN · :7890', chip:'在役', tone:'mint' },
-    { t:'sing-box', s:'订阅无节点', chip:'未启用', tone:'gray' },
-    { t:'自定义应用', s:'等待接线', chip:'未启用', tone:'gray' }
+  metrics:[['已启用','2'],['运行中','2'],['默认策略','全部关闭']],
+  sec:[{ t:'应用', kind:'appcards', cards:[
+    { n:'mihomo', av:'M', as:'应用', chip:'运行中', tone:'mint',
+      d:'接管需要走代理的流量。Ostium 负责把流量送进来，你只需要给它一个出口。',
+      ver:'v1.19.34', tags:['出口可用 127.0.0.1:7891','出口位置','国内域名直连','境外域名走代理'],
+      acts:['停用','详情'], del:'卸载' },
+    { n:'sing-box', av:'S', as:'应用', chip:'运行中', tone:'mint',
+      d:'接管需要走代理的流量。Ostium 负责把流量送进来，你只需要给它一个出口。',
+      ver:'1.14.8', tags:['出口可用 127.0.0.1:7892','出口位置','国内域名直连','境外域名走代理'],
+      acts:['停用','详情'], del:'卸载' },
+    { n:'Tailscale', av:'T', as:'应用', chip:'未安装', tone:'gray',
+      d:'把设备连成一张私有网，不需要公网 IP，也不需要配端口映射。',
+      ver:'默认关闭', tags:['是否已登录','在线设备数','能否连通一个对端'],
+      acts:['启用'] },
+    { n:'自定义应用', av:'自', as:'应用', chip:'未启用', tone:'gray',
+      d:'自定义接入的应用出口，接线完成后才参与分流。',
+      ver:'等待接线', tags:['出口位置','域名规则'],
+      acts:['接线','详情'] }
   ] }] };
 </script>
 
@@ -1760,11 +1825,49 @@ function renderRing(pct, rows, label = '可用出口') {
   </div>`;
 }
 
+function splitCard(o, body) {
+  return `<div class="card"><div class="ch"><div class="t">${o.t}</div>${o.n ? `<span class="n">${o.n}</span>` : ''}</div>
+    <div class="cb">${body}</div></div>`;
+}
+
+function renderSplit(sp) {
+  const rows = sp.left.rows || [];
+  const left = rows.length
+    ? `<div class="lrows">${rows.map(([nm, cnt, on], i) => `<div class="lrow${on || i === 0 ? ' sel' : ''}">
+        <span class="dot ${on || i === 0 ? 'prim' : 'gray'}"></span><b>${nm}</b><span class="sp"></span><em>${cnt}</em></div>`).join('')}</div>`
+    : `<div class="lempty">${sp.left.empty || '暂无条目'}</div>`;
+  const kv = sp.right.kv
+    ? `<div class="kvlist">${sp.right.kv.map(([k, v]) => `<div class="kv"><div class="k">${k}</div>
+        <div class="v">${/^[0-9a-z:/._!-]+$/i.test(v) ? `<span class="mono">${v}</span>` : v}</div></div>`).join('')}</div>`
+    : `<div class="lempty">${sp.right.empty || '请选择一个条目查看详情'}</div>`;
+  const cap = sp.right.cap ? `<div class="cap">${sp.right.cap}</div>` : '';
+  return `<div class="cols2">${splitCard(sp.left, left)}${splitCard(sp.right, kv + cap)}</div>`;
+}
+
 function sectionCard(s) {
   const dsel = s.kind === 'ifdetail' ? IFDET[IFSEL] : null;
   const head = `<div class="ch"><div class="t"${dsel ? ' id="ifdetT"' : ''}>${dsel ? dsel.nm + ' · 接口详情' : s.t}</div>${(dsel || s.n) ? `<span class="n"${dsel ? ' id="ifdetN"' : ''}>${dsel ? dsel.meta : s.n}</span>` : ''}<span class="sp"></span>${s.chips ? s.chips.map(c => `<span class="chip ${c.tone}">${c.chip}</span>`).join('') : ''}</div>`;
   let body = '';
-  if (s.kind === 'table') {
+  /* 筛选条不是卡：页头下一条横向过滤器，和下面两栏之间只隔一个 gap */
+  if (s.kind === 'filter') {
+    return `<div class="fbar">
+      <div class="sel"><b>${s.a}</b><span class="ar">▾</span></div>
+      <div class="sel"><b>${s.b}</b><span class="ar">▾</span></div>
+      <div class="ipt2">${s.ph}</div>
+      <button class="btn pri">${s.act}</button></div>`;
+  }
+  if (s.kind === 'appcards') {
+    /* 应用大卡直接铺在画布上，不再套一层卡，避免卡中卡的灰底感 */
+    return `<div class="agrid">${s.cards.map(c => `<div class="acard">
+      <div class="ah"><span class="av">${c.av}</span>
+        <div><div class="an">${c.n}</div><div class="as">${c.as}</div></div>
+        <span class="sp"></span><span class="chip ${c.tone}">${c.chip}</span></div>
+      <div class="ad">${c.d}</div>
+      <div class="av2">版本 <b>${c.ver}</b></div>
+      <div class="atags">${c.tags.map(t => `<span class="atag">${t}</span>`).join('')}</div>
+      <div class="aacts">${c.acts.map((a, i) => `<button class="btn${i === 0 && c.chip !== '未安装' && c.chip !== '未启用' ? ' pri' : ''}">${a}</button>`).join('')}
+        ${c.del ? `<span class="del">${c.del}</span>` : ''}</div></div>`).join('')}</div>`;
+  } else if (s.kind === 'table') {
     body = `<table class="tbl"><thead><tr>${s.cols.map(c => `<th>${c}</th>`).join('')}</tr></thead>
       <tbody>${s.rows.map(r => `<tr>${r.map(c => `<td>${cell(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
   } else if (s.kind === 'form') {
@@ -1828,10 +1931,12 @@ function render(id) {
       <div class="lede">${p.lede}</div>
     </div>
     <span class="sp"></span>
-    <div class="meta"><span>更新于 11:56:54</span><button class="btn"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.4 5.7"/><path d="M20 6v5h-5"/></svg>刷新</button></div>
+    ${p.metrics
+      ? `<div class="hmeta">${p.metrics.map(([k, v]) => `<div class="m"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>`
+      : `<div class="meta"><span>更新于 11:56:54</span><button class="btn"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.4 5.7"/><path d="M20 6v5h-5"/></svg>刷新</button></div>`}
   </div>`;
 
-  $('#page').innerHTML = head + stats + p.sec.map(sectionCard).join('');
+  $('#page').innerHTML = head + stats + p.sec.map(sectionCard).join('') + (p.split ? renderSplit(p.split) : '');
   $('#page').querySelectorAll('[data-ifmode]').forEach(b => {
     b.onclick = () => { IFMODE = b.dataset.ifmode; IFMODEMAN = 1; render(id); };
   });

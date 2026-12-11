@@ -84,7 +84,11 @@ export default {
     stat_valid_note: "仍在有效期内的前缀",
     stat_expired: "已过期",
     stat_expired_note: "过期后需要重新委派",
-    section: "各链路前缀",
-    section_note: "每条 WAN 链路一张卡",
+    section: "前缀与下发",
+    section_note: "上游 PD 只在光猫透传时可用；未启用不消耗地址池。",
+    no_prefix: "不申请（未获取）",
+    no_prefix_hint: "当前没有任何 WAN 链路拿到上游前缀",
+    prefix_valid: "有效",
+    prefix_expired: "已过期",
   },
 };

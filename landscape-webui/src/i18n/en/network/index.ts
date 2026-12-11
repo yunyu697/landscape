@@ -88,7 +88,12 @@ export default {
     stat_valid_note: "Prefixes still inside their lifetime",
     stat_expired: "Expired",
     stat_expired_note: "Needs a new delegation",
-    section: "Prefixes per link",
-    section_note: "One card per WAN link",
+    section: "Prefixes & delegation",
+    section_note:
+      "Upstream PD only works when the ONT passes it through; disabled consumes no address space.",
+    no_prefix: "Not requested (none acquired)",
+    no_prefix_hint: "No WAN link has acquired an upstream prefix",
+    prefix_valid: "Valid",
+    prefix_expired: "Expired",
   },
 };

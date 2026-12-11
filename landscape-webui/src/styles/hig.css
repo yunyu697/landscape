@@ -954,6 +954,29 @@ html[data-skin="hig"] .pg-stat .ico {
   place-items: center;
   flex: none;
 }
+/* 图标底色与描线由 data-tone 决定（原型实测：prim→accent 10%、mint→ok 10%、
+ * gray→text1 6% 底 + 22% 色的浅灰描线）。之前 data-tone 只是写了没人解析的属性，
+ * 结果所有统计卡的图标都渲染成一团中性灰。 */
+html[data-skin="hig"] .pg-stat .ico {
+  background: color-mix(in srgb, var(--hig-text) 6%, transparent);
+  color: color-mix(in srgb, var(--hig-text) 22%, transparent);
+}
+html[data-skin="hig"] .pg-stat .ico[data-tone="prim"] {
+  background: color-mix(in srgb, var(--hig-accent) 10%, transparent);
+  color: var(--hig-accent);
+}
+html[data-skin="hig"] .pg-stat .ico[data-tone="ok"] {
+  background: color-mix(in srgb, var(--hig-ok) 10%, transparent);
+  color: var(--hig-ok);
+}
+html[data-skin="hig"] .pg-stat .ico[data-tone="warn"] {
+  background: color-mix(in srgb, var(--hig-warn) 10%, transparent);
+  color: var(--hig-warn);
+}
+html[data-skin="hig"] .pg-stat .ico[data-tone="err"] {
+  background: color-mix(in srgb, var(--hig-err) 10%, transparent);
+  color: var(--hig-err);
+}
 html[data-skin="hig"] .pg-stat .ico svg {
   width: 16px;
   height: 16px;
