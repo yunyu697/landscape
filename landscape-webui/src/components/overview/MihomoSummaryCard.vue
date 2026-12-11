@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
+import { useI18n } from "vue-i18n";
 
 import { get_insight, type AppInsight } from "@/api/apps";
 
 defineProps<{ compact?: boolean }>();
 
+const { t } = useI18n({ useScope: "global" });
 const router = useRouter();
 const data = ref<AppInsight>();
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -38,43 +40,44 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <n-card
-    content-style="display: flex; flex-direction: column; height: 100%; padding-top: 22px;"
-  >
+  <n-card>
     <template #header>
-      <n-flex align="center" justify="space-between">
-        <span>mihomo</span>
-        <n-tag
-          v-if="data"
-          size="small"
-          :bordered="false"
-          :type="data.active ? 'success' : 'default'"
-        >
-          {{ data.active ? "运行中" : "未运行" }}
-        </n-tag>
-      </n-flex>
+      <span>
+        mihomo
+        <span v-if="data" class="ov-note">
+          {{
+            data.active ? t("sysinfo.state_running") : t("sysinfo.exit_none")
+          }}
+        </span>
+      </span>
     </template>
 
-    <div v-if="data?.active" class="mh">
-      <div class="mh-row">
-        <span>出口节点</span>
-        <strong class="mh-strong" :title="data.selected ?? ''">
-          {{ data.selected || "未选择" }}
-        </strong>
+    <div v-if="data?.active" class="ov-kv">
+      <div>
+        <div class="k">{{ t("sysinfo.exit_node") }}</div>
+        <div class="v">
+          <n-ellipsis :tooltip="{ width: 420 }" class="mono">
+            {{ data.selected || t("sysinfo.none_selected") }}
+          </n-ellipsis>
+        </div>
       </div>
-      <div class="mh-row">
-        <span>可用节点</span>
-        <strong>{{ alive }} / {{ total }}</strong>
+      <div>
+        <div class="k">{{ t("sysinfo.alive_nodes") }}</div>
+        <div class="v mono">{{ alive }} / {{ total }}</div>
       </div>
-      <div class="mh-row">
-        <span>活动连接</span>
-        <strong>{{ connections }}</strong>
+      <div>
+        <div class="k">{{ t("sysinfo.connections") }}</div>
+        <div class="v mono">{{ connections }}</div>
       </div>
     </div>
 
-    <p v-else class="mh-off">{{ data?.reason || "mihomo 没在运行" }}</p>
+    <p v-else class="mh-off">{{ data?.reason || t("sysinfo.exit_none") }}</p>
 
-    <button class="mh-more" type="button" @click="go">看详细信息</button>
+    <template #footer>
+      <button class="mh-more" type="button" @click="go">
+        {{ t("sysinfo.details") }}
+      </button>
+    </template>
   </n-card>
 </template>
 

@@ -94,18 +94,13 @@ const getCpuIndex = (name: string, index: number) => {
 </script>
 
 <template>
-  <n-card content-style="display: flex; flex-direction: column; height: 100%;">
-    <!-- Header -->
+  <n-card>
     <template #header>
-      <n-flex align="center" justify="space-between">
-        <span>CPU</span>
-        <n-tag
-          v-if="!compact && sysinfo.lastSampleAt !== undefined"
-          size="small"
-          :bordered="false"
-          >{{ cpuCount }} {{ t("sysinfo.cores") }}</n-tag
-        >
-      </n-flex>
+      <span
+        >CPU<span class="ov-note">
+          {{ cpuCount }} {{ t("sysinfo.cores") }} · {{ cpuModel }}</span
+        ></span
+      >
     </template>
 
     <SampleStatus
@@ -126,143 +121,57 @@ const getCpuIndex = (name: string, index: number) => {
         </div>
       </div>
       <template v-else>
-        <!-- CPU Model -->
-        <n-flex v-if="cpuModel" style="margin-bottom: 12px">
-          <n-text depth="3" style="font-size: 12px">
-            <n-ellipsis :tooltip="{ width: 300 }">{{ cpuModel }}</n-ellipsis>
-          </n-text>
-        </n-flex>
-
-        <!-- Global Stats -->
-        <n-flex :size="8" style="margin-bottom: 12px">
-          <n-flex vertical style="flex: 0 0 85px">
-            <n-statistic :label="t('sysinfo.total_cpu_usage')">
-              <template #default>
-                <n-text :style="{ color: getUsageColor(globalUsage) }">
-                  {{ globalUsage.toFixed(1) }}%
-                </n-text>
-              </template>
-            </n-statistic>
-          </n-flex>
-          <n-flex vertical style="flex: 0 0 95px">
-            <n-statistic :label="t('sysinfo.cpu_temp')">
-              <template #default>
-                <n-text
-                  v-if="globalTemp"
-                  :style="{ color: getTempColor(globalTemp) }"
-                >
-                  {{ globalTemp.toFixed(1) }}°C
-                </n-text>
-                <n-tooltip v-else trigger="hover">
-                  <template #trigger>
-                    <span
-                      style="
-                        color: var(--n-text-color-3);
-                        font-size: 0.9em;
-                        cursor: help;
-                      "
-                    >
-                      N/A
-                    </span>
-                  </template>
-                  {{ t("sysinfo.no_sensor") }}
-                </n-tooltip>
-              </template>
-            </n-statistic>
-          </n-flex>
-          <n-flex vertical style="flex: 1; min-width: 0">
-            <n-statistic :label="t('sysinfo.average_load')">
-              <template #default>
-                <div class="load-avg">
-                  <span>
-                    <em>{{ t("sysinfo.load_1m") }}</em
-                    ><b>{{ load_avg.one }}</b>
-                  </span>
-                  <span>
-                    <em>{{ t("sysinfo.load_5m") }}</em
-                    ><b>{{ load_avg.five }}</b>
-                  </span>
-                  <span>
-                    <em>{{ t("sysinfo.load_15m") }}</em
-                    ><b>{{ load_avg.fifteen }}</b>
-                  </span>
-                </div>
-              </template>
-            </n-statistic>
-          </n-flex>
-        </n-flex>
-
-        <n-divider style="margin: 0 0 12px 0" />
-
-        <!-- CPU Cores Visualization -->
-        <div class="cpu-cores-wrapper">
-          <n-scrollbar style="max-height: 100%">
-            <!-- Extra padding wrapper to prevent hover clipping -->
-            <div class="cpu-cores-inner">
-              <div :style="flexStyle">
-                <n-tooltip
-                  v-for="(cpu, index) in cpus"
-                  :key="cpu.name"
-                  trigger="hover"
-                  placement="top"
-                >
-                  <template #trigger>
-                    <div
-                      class="cpu-core-box"
-                      :class="[`mode-${layoutMode}`]"
-                      :style="{
-                        height: `${boxDimensions.height}px`,
-                        flex: '1 1 0',
-                        minWidth: '0',
-                      }"
-                    >
-                      <!-- Fill bar -->
-                      <div
-                        class="cpu-core-fill"
-                        :style="{
-                          height: `${cpu.usage}%`,
-                          backgroundColor: getUsageColor(cpu.usage),
-                        }"
-                      ></div>
-                      <!-- Label overlay (only for large/medium modes) -->
-                      <div
-                        v-if="layoutMode === 'large' || layoutMode === 'medium'"
-                        class="cpu-core-label"
-                      >
-                        <span class="cpu-index">{{
-                          getCpuIndex(cpu.name, index)
-                        }}</span>
-                        <span v-if="layoutMode === 'large'" class="cpu-usage"
-                          >{{ Math.round(cpu.usage) }}%</span
-                        >
-                      </div>
-                    </div>
-                  </template>
-                  <!-- Tooltip Content -->
-                  <div style="text-align: center">
-                    <div style="font-weight: 600; margin-bottom: 4px">
-                      {{ cpu.name }}
-                    </div>
-                    <div style="font-size: 1.1em">
-                      {{ cpu.usage.toFixed(1) }}%
-                    </div>
-                    <div
-                      v-if="cpu.temperature"
-                      style="font-size: 1em; margin-top: 2px"
-                      :style="{ color: getTempColor(cpu.temperature) }"
-                    >
-                      {{ cpu.temperature.toFixed(1) }}°C
-                    </div>
-                    <div
-                      style="font-size: 0.85em; opacity: 0.7; margin-top: 2px"
-                    >
-                      {{ cpu.frequency }} MHz
-                    </div>
-                  </div>
-                </n-tooltip>
-              </div>
+        <div class="ov-metrics">
+          <div class="ov-metric">
+            <div class="k">{{ t("sysinfo.total_cpu_usage") }}</div>
+            <div class="v">
+              {{ globalUsage.toFixed(1) }}<span class="u">%</span>
             </div>
-          </n-scrollbar>
+          </div>
+          <div class="ov-metric">
+            <div class="k">{{ t("sysinfo.cpu_temp") }}</div>
+            <div v-if="globalTemp" class="v">
+              {{ globalTemp.toFixed(1) }}<span class="u">°C</span>
+            </div>
+            <div v-else class="v empty">N/A</div>
+          </div>
+          <div class="ov-metric">
+            <div class="k">
+              {{ t("sysinfo.average_load") }} {{ t("sysinfo.load_1m") }}
+            </div>
+            <div class="v">{{ load_avg.one }}</div>
+          </div>
+          <div class="ov-metric">
+            <div class="k">
+              {{ t("sysinfo.average_load") }} {{ t("sysinfo.load_5m") }}
+            </div>
+            <div class="v">{{ load_avg.five }}</div>
+          </div>
+        </div>
+
+        <div class="ov-sub">
+          <span>{{ t("sysinfo.cores_usage") }}</span>
+          <span class="ov-note"
+            >{{ t("sysinfo.average_load") }} {{ t("sysinfo.load_15m") }}
+            {{ load_avg.fifteen }}</span
+          >
+        </div>
+        <div
+          v-for="(cpu, index) in cpus"
+          :key="cpu.name"
+          class="ov-row"
+          :title="`${cpu.name} · ${cpu.usage.toFixed(1)}%`"
+        >
+          <span class="nm">{{ getCpuIndex(cpu.name, index) }}</span>
+          <div class="ov-bar" aria-hidden="true">
+            <i
+              :style="{
+                width: Math.max(2, cpu.usage) + '%',
+                background: getUsageColor(cpu.usage),
+              }"
+            />
+          </div>
+          <span class="pc">{{ Math.round(cpu.usage) }}%</span>
         </div>
       </template>
     </template>

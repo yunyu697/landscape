@@ -90,21 +90,15 @@ defineExpose({ refresh: loadSummary });
 </script>
 
 <template>
-  <n-card
-    class="dns-status-card"
-    content-style="display: flex; flex-direction: column; height: 100%; padding-top: 26px;"
-  >
+  <n-card class="dns-status-card">
     <template #header>
-      <n-flex align="center" :size="4">
-        <span>DNS</span>
-        <n-text depth="3" style="font-size: 10px">{{
-          t("metric.dns.dash.recent_5m")
-        }}</n-text>
-      </n-flex>
+      <span>
+        DNS
+        <span class="ov-note">{{ t("metric.dns.dash.recent_5m") }}</span>
+      </span>
     </template>
-
-    <template v-if="!compact" #header-extra>
-      <n-flex :size="6" align="center">
+    <template #header-extra>
+      <n-flex v-if="!compact" :size="6" align="center">
         <n-tooltip trigger="hover">
           <template #trigger>
             <n-button
@@ -144,171 +138,85 @@ defineExpose({ refresh: loadSummary });
         t("metric.dns.dash.total_queries")
       }}</n-text>
     </div>
-    <n-flex v-else-if="summary" vertical :size="16">
-      <n-grid :cols="3" :x-gap="12">
-        <!-- Total Queries -->
-        <n-gi>
-          <n-statistic :label="t('metric.dns.dash.total_queries')">
+    <template v-else-if="summary">
+      <div class="ov-metrics">
+        <div class="ov-metric">
+          <div class="k">{{ t("metric.dns.dash.total_queries") }}</div>
+          <div class="v">
             <n-tooltip trigger="hover">
               <template #trigger>
-                <span
-                  ><n-number-animation
-                    :from="0"
-                    :to="summary?.total_queries || 0"
-                /></span>
+                <span>{{ summary.total_queries.toLocaleString() }}</span>
               </template>
-              NX: {{ summary?.nxdomain_count || 0 }} / Err:
-              {{ summary?.error_count || 0 }}
+              NX: {{ summary.nxdomain_count || 0 }} / Err:
+              {{ summary.error_count || 0 }}
             </n-tooltip>
-          </n-statistic>
-        </n-gi>
+          </div>
+        </div>
 
-        <!-- Cache Hit Rate -->
-        <n-gi>
-          <n-statistic>
-            <template #label>
-              <n-flex align="center" :size="4">
-                {{ t("metric.dns.dash.cache_hit_rate_short") }}
-                <n-tooltip trigger="hover" :width="240">
-                  <template #trigger>
-                    <n-icon size="14" depth="3" style="cursor: help">
-                      <HelpCircleOutline />
-                    </n-icon>
-                  </template>
-                  {{ t("metric.dns.dash.cache_hit_tip") }}
-                </n-tooltip>
-              </n-flex>
+        <div class="ov-metric">
+          <div class="k">
+            {{ t("metric.dns.dash.cache_hit_rate_short") }}
+            <n-tooltip trigger="hover" :width="240">
+              <template #trigger>
+                <n-icon size="13" depth="3" style="cursor: help">
+                  <HelpCircleOutline />
+                </n-icon>
+              </template>
+              {{ t("metric.dns.dash.cache_hit_tip") }}
+            </n-tooltip>
+          </div>
+          <div
+            v-if="
+              calculatePercentFromValues(
+                summary.cache_hit_count,
+                summary.total_effective_queries,
+              ) !== null
+            "
+            class="v"
+          >
+            {{
+              calculatePercentFromValues(
+                summary.cache_hit_count,
+                summary.total_effective_queries,
+              )
+            }}<span class="u">%</span>
+          </div>
+          <div v-else class="v empty">—</div>
+        </div>
+
+        <div class="ov-metric">
+          <div class="k">{{ t("metric.dns.dash.block_rate") }}</div>
+          <div v-if="!blockEmpty" class="v">
+            {{ calculatePercent(summary.block_count || 0)
+            }}<span class="u">%</span>
+          </div>
+          <n-tooltip v-else trigger="hover" :width="260">
+            <template #trigger>
+              <div class="v empty">—</div>
             </template>
-            <template
-              #suffix
-              v-if="
-                calculatePercentFromValues(
-                  summary?.cache_hit_count,
-                  summary?.total_effective_queries,
-                ) !== null
-              "
-              >%</template
-            >
-            <n-tooltip
-              v-if="
-                calculatePercentFromValues(
-                  summary?.cache_hit_count,
-                  summary?.total_effective_queries,
-                ) !== null
-              "
-              trigger="hover"
-              :disabled="!summary?.total_v4 && !summary?.total_v6"
-            >
-              <template #trigger>
-                <span>
-                  <n-number-animation
-                    :from="0"
-                    :to="
-                      calculatePercentFromValues(
-                        summary?.cache_hit_count,
-                        summary?.total_effective_queries,
-                      ) || 0
-                    "
-                    :precision="1"
-                  />
-                </span>
-              </template>
-              v4:
-              {{
-                calculatePercentFromValues(
-                  summary?.hit_count_v4,
-                  summary?.total_v4,
-                ) ?? "-"
-              }}% / v6:
-              {{
-                calculatePercentFromValues(
-                  summary?.hit_count_v6,
-                  summary?.total_v6,
-                ) ?? "-"
-              }}%
-            </n-tooltip>
-            <n-tooltip v-else trigger="hover" :width="240">
-              <template #trigger>
-                <span class="stat-empty">—</span>
-              </template>
-              {{ t("metric.dns.dash.cache_hit_na_tip") }}
-            </n-tooltip>
-          </n-statistic>
-        </n-gi>
+            {{ t("metric.dns.dash.latency_na_tip") }}
+          </n-tooltip>
+        </div>
+      </div>
 
-        <!-- Block Rate -->
-        <n-gi>
-          <n-statistic :label="t('metric.dns.dash.block_rate')">
-            <!-- 零基数时 0/0 会算成 0%，与命中率同口径改 —（LS-38）。 -->
-            <template v-if="!blockEmpty" #suffix>%</template>
-            <n-tooltip v-if="blockEmpty" trigger="hover" :width="260">
+      <div class="ov-kv">
+        <div v-for="stat in dnsLatencyStats" :key="stat.field">
+          <div class="k">{{ t(stat.label) }}</div>
+          <div
+            class="v mono"
+            :style="latencyEmpty ? undefined : { color: themeVars[stat.color] }"
+          >
+            <n-tooltip v-if="latencyEmpty" trigger="hover" :width="260">
               <template #trigger>
                 <span class="stat-empty">—</span>
               </template>
               {{ t("metric.dns.dash.latency_na_tip") }}
             </n-tooltip>
-            <n-number-animation
-              v-else
-              :from="0"
-              :to="calculatePercent(summary?.block_count || 0)"
-              :precision="1"
-            />
-          </n-statistic>
-        </n-gi>
-      </n-grid>
-
-      <n-divider style="margin: 0" />
-
-      <!-- Latency Section -->
-      <n-flex vertical :size="8">
-        <n-flex align="center" :size="4">
-          <n-text depth="3" style="font-size: 11px">
-            {{ t("metric.dns.dash.query_latency") }} (ms)
-          </n-text>
-          <n-tooltip trigger="hover" :width="280">
-            <template #trigger>
-              <n-icon size="13" depth="3" style="cursor: help">
-                <HelpCircleOutline />
-              </n-icon>
-            </template>
-            {{ t("metric.dns.dash.latency_tip") }}
-          </n-tooltip>
-        </n-flex>
-        <n-flex justify="space-between">
-          <n-flex
-            vertical
-            align="center"
-            :size="2"
-            v-for="stat in dnsLatencyStats"
-            :key="stat.field"
-          >
-            <n-text
-              depth="3"
-              style="font-size: 10px; text-transform: uppercase"
-              >{{ t(stat.label) }}</n-text
-            >
-            <n-text
-              strong
-              style="font-size: 14px"
-              :style="{ color: themeVars[stat.color] }"
-            >
-              <n-tooltip v-if="latencyEmpty" trigger="hover" :width="260">
-                <template #trigger>
-                  <span class="stat-empty">—</span>
-                </template>
-                {{ t("metric.dns.dash.latency_na_tip") }}
-              </n-tooltip>
-              <n-number-animation
-                v-else
-                :from="0"
-                :to="summary?.[stat.field] ?? 0"
-                :precision="1"
-              />
-            </n-text>
-          </n-flex>
-        </n-flex>
-      </n-flex>
-    </n-flex>
+            <span v-else>{{ (summary[stat.field] ?? 0).toFixed(1) }} ms</span>
+          </div>
+        </div>
+      </div>
+    </template>
 
     <DnsRuleDrawer v-model:show="show_rule_drawer" />
     <WanIpRuleDrawer v-model:show="show_ip_rule" />

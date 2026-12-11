@@ -666,3 +666,251 @@ html[data-skin="hig"] .hig-empty-hint {
   line-height: 18px;
   color: var(--hig-text2);
 }
+
+/* ---------------- 概览页构图 ----------------
+ * 数值出处：docs/design/proposals/ostium-ia.html（d 档 1440）
+ *   .phead 274：flex / gap 12；.h1 275：24/700/1.2/-.2；.lede 278：mt6 14 text2
+ *   .stats 290：4 列 / gap16 / mb16；.stat 291：pad 16 18、r-card、1px 线
+ *   .stat .ico 295：34×34 / r-ctl；.k 299：12 text2；.v 300：mt11 24/700；.f 302：mt8 12
+ *   .ch 307：16 20 0；.t 308：16/600；.n 311：12 text3；.cb 313：12 20 20
+ *   .kvlist 418：3 列 / 14×20 / mt12；.k 419：11 text3；.v 420：mt4 13/500
+ *   .bar 386：6 高 / pill / var(--field) 底
+ */
+html[data-skin="hig"] .ov-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: var(--hig-gutter);
+  min-width: 0;
+  width: 100%;
+  flex: 1 1 auto;
+  box-sizing: border-box;
+}
+html[data-skin="hig"] .ov-phead {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+html[data-skin="hig"] .ov-phead .ov-title {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.2px;
+}
+html[data-skin="hig"] .ov-phead .ov-lede {
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--hig-text2);
+}
+html[data-skin="hig"] .ov-phead .ov-sp {
+  flex: 1;
+}
+html[data-skin="hig"] .ov-phead .ov-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+html[data-skin="hig"] .ov-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+html[data-skin="hig"] .ov-stat {
+  padding: 16px 18px;
+  background: var(--hig-card);
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-card);
+  box-shadow: var(--hig-shadow-card);
+  min-width: 0;
+}
+html[data-skin="hig"] .ov-stat .tp {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+html[data-skin="hig"] .ov-stat .ico {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--hig-r-ctl);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+html[data-skin="hig"] .ov-stat .ico svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+html[data-skin="hig"] .ov-stat .k {
+  font-size: 12px;
+  color: var(--hig-text2);
+}
+html[data-skin="hig"] .ov-stat .v {
+  margin-top: 11px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.3px;
+}
+html[data-skin="hig"] .ov-stat .v .u {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--hig-text3);
+}
+html[data-skin="hig"] .ov-stat .f {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--hig-text2);
+}
+
+html[data-skin="hig"] .ov-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+html[data-skin="hig"] .ov-slot {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+html[data-skin="hig"] .ov-slot > * {
+  flex: 1;
+  min-width: 0;
+}
+
+html[data-skin="hig"] .ov-note {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--hig-text3);
+}
+html[data-skin="hig"] .ov-kv {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 20px;
+  margin-top: 12px;
+}
+html[data-skin="hig"] .ov-kv .k {
+  font-size: 11px;
+  color: var(--hig-text3);
+}
+html[data-skin="hig"] .ov-kv .v {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--hig-text);
+}
+html[data-skin="hig"] .ov-kv .v .mono {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--hig-text2);
+}
+
+html[data-skin="hig"] .ov-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+html[data-skin="hig"] .ov-metric .k {
+  font-size: 11px;
+  color: var(--hig-text3);
+}
+html[data-skin="hig"] .ov-metric .v {
+  margin-top: 4px;
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.3px;
+  color: var(--hig-text);
+}
+html[data-skin="hig"] .ov-metric .v .u {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--hig-text3);
+}
+html[data-skin="hig"] .ov-metric .v.empty {
+  color: var(--hig-text3);
+}
+
+html[data-skin="hig"] .ov-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--hig-subtle);
+  overflow: hidden;
+}
+html[data-skin="hig"] .ov-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--hig-accent);
+}
+html[data-skin="hig"] .ov-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+html[data-skin="hig"] .ov-row .nm {
+  flex: none;
+  width: 64px;
+  font-size: 12px;
+  color: var(--hig-text2);
+}
+html[data-skin="hig"] .ov-row .ov-bar {
+  flex: 1;
+}
+html[data-skin="hig"] .ov-row .pc {
+  flex: none;
+  width: 52px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--hig-text2);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1100px) {
+  html[data-skin="hig"] .ov-stats,
+  html[data-skin="hig"] .ov-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+html[data-skin="hig"] .ov-kv .v .u {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--hig-text3);
+}
+html[data-skin="hig"] .ov-sub {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  font-size: 11px;
+  color: var(--hig-text3);
+}
+html[data-skin="hig"] .ov-bar.muted {
+  opacity: 0.5;
+}

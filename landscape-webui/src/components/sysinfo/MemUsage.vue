@@ -26,6 +26,7 @@ const memData = computed(() => {
   return {
     total: formatGB(mem.total_mem),
     used: formatGB(mem.used_mem),
+    free: formatGB(mem.total_mem - mem.used_mem),
     percentage: mem.total_mem > 0 ? (mem.used_mem / mem.total_mem) * 100 : 0,
   };
 });
@@ -36,6 +37,7 @@ const swapData = computed(() => {
   return {
     total: formatGB(mem.total_swap),
     used: formatGB(mem.used_swap),
+    free: formatGB(mem.total_swap - mem.used_swap),
     percentage: mem.total_swap > 0 ? (mem.used_swap / mem.total_swap) * 100 : 0,
     enabled: mem.total_swap > 0,
   };
@@ -50,38 +52,30 @@ const getUsageColor = (percentage: number) => {
 </script>
 
 <template>
-  <n-card
-    content-style="display: flex; flex-direction: column; height: 100%; padding-top: 22px;"
-  >
-    <!-- Header -->
+  <n-card>
     <template #header>
-      <n-flex align="center" justify="space-between">
-        <n-flex align="center" :size="4">
-          <span>{{ t("sysinfo.mem") }}</span>
-          <n-tooltip v-if="capabilities.HAS('mem_track')" trigger="hover">
-            <template #trigger>
-              <n-button
-                quaternary
-                circle
-                size="tiny"
-                :aria-label="t('self_monitor.mem.title')"
-                @click="router.push('/self-monitor/memory')"
-              >
-                <template #icon>
-                  <n-icon><ChartLine /></n-icon>
-                </template>
-              </n-button>
+      <span>
+        {{ t("sysinfo.mem") }}
+        <span class="ov-note">{{ memData.used }} / {{ memData.total }} GB</span>
+      </span>
+    </template>
+    <template #header-extra>
+      <n-tooltip v-if="capabilities.HAS('mem_track')" trigger="hover">
+        <template #trigger>
+          <n-button
+            quaternary
+            circle
+            size="tiny"
+            :aria-label="t('self_monitor.mem.title')"
+            @click="router.push('/self-monitor/memory')"
+          >
+            <template #icon>
+              <n-icon><ChartLine /></n-icon>
             </template>
-            {{ t("self_monitor.mem.title") }}
-          </n-tooltip>
-        </n-flex>
-        <n-tag
-          v-if="!compact && sysinfo.lastSampleAt !== undefined"
-          size="small"
-          :bordered="false"
-          >{{ memData.total }} GB</n-tag
-        >
-      </n-flex>
+          </n-button>
+        </template>
+        {{ t("self_monitor.mem.title") }}
+      </n-tooltip>
     </template>
 
     <SampleStatus
@@ -104,99 +98,72 @@ const getUsageColor = (percentage: number) => {
         </div>
       </div>
       <template v-else>
-        <!-- Memory Section -->
-        <n-flex vertical :size="8">
-          <n-flex justify="space-between" align="center">
-            <n-text depth="3" style="font-size: 13px">{{
-              t("sysinfo.memory_usage")
-            }}</n-text>
-            <n-text
+        <div class="ov-row">
+          <span class="nm">{{ t("sysinfo.memory_usage") }}</span>
+          <div class="ov-bar" aria-hidden="true">
+            <i
               :style="{
-                color: getUsageColor(memData.percentage),
-                fontWeight: 600,
+                width: Math.max(2, memData.percentage) + '%',
+                background: getUsageColor(memData.percentage),
               }"
-            >
-              {{ memData.percentage.toFixed(1) }}%
-            </n-text>
-          </n-flex>
-
-          <!-- Memory Bar -->
-          <div class="usage-bar-container">
-            <div
-              class="usage-bar-fill"
-              :style="{
-                width: `${memData.percentage}%`,
-                backgroundColor: getUsageColor(memData.percentage),
-              }"
-            ></div>
+            />
           </div>
+          <span class="pc">{{ memData.percentage.toFixed(1) }}%</span>
+        </div>
+        <div class="ov-kv">
+          <div>
+            <div class="k">{{ t("sysinfo.used") }}</div>
+            <div class="v mono">{{ memData.used }} GB</div>
+          </div>
+          <div>
+            <div class="k">{{ t("sysinfo.total") }}</div>
+            <div class="v mono">{{ memData.total }} GB</div>
+          </div>
+          <div>
+            <div class="k">{{ t("sysinfo.free") }}</div>
+            <div class="v mono">{{ memData.free }} GB</div>
+          </div>
+        </div>
 
-          <n-flex justify="space-between">
-            <n-text depth="3" style="font-size: 12px">
-              {{ t("sysinfo.used") }}: {{ memData.used }} GB
-            </n-text>
-            <n-text depth="3" style="font-size: 12px">
-              {{ t("sysinfo.total") }}: {{ memData.total }} GB
-            </n-text>
-          </n-flex>
-        </n-flex>
-
-        <n-divider style="margin: 16px 0" />
-
-        <!-- Swap Section -->
-        <n-flex vertical :size="8">
-          <n-flex justify="space-between" align="center">
-            <n-flex align="center" :size="8">
-              <n-text depth="3" style="font-size: 13px">{{
-                t("sysinfo.swap_usage")
-              }}</n-text>
-              <n-tag
-                v-if="!swapData.enabled"
-                size="tiny"
-                :bordered="false"
-                type="default"
-              >
-                {{ t("sysinfo.disabled") }}
-              </n-tag>
-            </n-flex>
-            <n-text
-              v-if="swapData.enabled"
-              :style="{
-                color: getUsageColor(swapData.percentage),
-                fontWeight: 600,
-              }"
-            >
-              {{ swapData.percentage.toFixed(1) }}%
-            </n-text>
-            <n-text v-else depth="3">--</n-text>
-          </n-flex>
-
-          <!-- Swap Bar -->
+        <div class="ov-row">
+          <span class="nm">{{ t("sysinfo.swap_usage") }}</span>
           <div
-            class="usage-bar-container"
-            :class="{ disabled: !swapData.enabled }"
+            class="ov-bar"
+            :class="{ muted: !swapData.enabled }"
+            aria-hidden="true"
           >
-            <div
+            <i
               v-if="swapData.enabled"
-              class="usage-bar-fill"
               :style="{
-                width: `${swapData.percentage}%`,
-                backgroundColor: getUsageColor(swapData.percentage),
+                width: Math.max(2, swapData.percentage) + '%',
+                background: getUsageColor(swapData.percentage),
               }"
-            ></div>
+            />
           </div>
-
-          <n-flex justify="space-between">
-            <n-text depth="3" style="font-size: 12px">
-              {{ t("sysinfo.used") }}:
+          <span class="pc">
+            {{ swapData.enabled ? swapData.percentage.toFixed(1) + "%" : "--" }}
+          </span>
+        </div>
+        <div class="ov-kv">
+          <div>
+            <div class="k">{{ t("sysinfo.used") }}</div>
+            <div class="v mono">
               {{ swapData.enabled ? swapData.used + " GB" : "--" }}
-            </n-text>
-            <n-text depth="3" style="font-size: 12px">
-              {{ t("sysinfo.total") }}:
+            </div>
+          </div>
+          <div>
+            <div class="k">{{ t("sysinfo.total") }}</div>
+            <div class="v mono">
               {{ swapData.enabled ? swapData.total + " GB" : "--" }}
-            </n-text>
-          </n-flex>
-        </n-flex>
+            </div>
+          </div>
+          <div>
+            <div class="k">{{ t("sysinfo.free") }}</div>
+            <div class="v mono">
+              {{ swapData.enabled ? swapData.free + " GB" : "--" }}
+            </div>
+          </div>
+        </div>
       </template>
     </template>
   </n-card>

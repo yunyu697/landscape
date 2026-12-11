@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { useThemeVars } from "naive-ui";
 import { Add, ChevronDown, ChevronUp, Edit, Close } from "@vicons/carbon";
 
 import CPUUsage from "@/components/sysinfo/CPUUsage.vue";
@@ -9,11 +8,11 @@ import MemUsage from "@/components/sysinfo/MemUsage.vue";
 import DnsStatusCard from "@/components/dns/DnsStatusCard.vue";
 import SystemInfo from "@/components/sysinfo/SystemInfo.vue";
 import MihomoSummaryCard from "@/components/overview/MihomoSummaryCard.vue";
+import OverviewStats from "@/components/overview/OverviewStats.vue";
 import { get_overview_cards, save_overview_cards } from "@/api/prefs";
 import { useMobileLayout } from "@/composables/useMobileLayout";
 
 const { t } = useI18n();
-const theme = useThemeVars();
 const mobile = useMobileLayout();
 const showDetails = ref(false);
 const compact = computed(() => mobile.value && !showDetails.value);
@@ -109,10 +108,14 @@ function removeCard(id: CardId) {
 </script>
 
 <template>
-  <n-flex vertical :wrap="false" class="dashboard">
-    <div class="section-heading">
-      <h2>{{ t("routes.dashboard") }}</h2>
-      <div class="head-actions">
+  <n-flex vertical :wrap="false" class="ov-page">
+    <div class="ov-phead">
+      <div>
+        <div class="ov-title">{{ t("routes.dashboard") }}</div>
+        <div class="ov-lede">{{ t("sysinfo.overview_lede") }}</div>
+      </div>
+      <span class="ov-sp" />
+      <div class="ov-actions">
         <n-dropdown
           v-if="editing"
           trigger="click"
@@ -156,8 +159,10 @@ function removeCard(id: CardId) {
       </div>
     </div>
 
-    <div id="overview-cards" class="overview" :class="{ compact }">
-      <div v-for="id in cards" :key="id" class="overview-slot">
+    <OverviewStats />
+
+    <div id="overview-cards" class="ov-stack">
+      <div v-for="id in cards" :key="id" class="ov-slot">
         <SystemInfo v-if="id === 'system'" :compact="compact" />
         <CPUUsage v-else-if="id === 'cpu'" :compact="compact" />
         <MemUsage v-else-if="id === 'mem'" :compact="compact" />
@@ -183,47 +188,8 @@ function removeCard(id: CardId) {
 </template>
 
 <style scoped>
-.dashboard {
-  width: 100%;
-  min-width: 0;
-  container-type: inline-size;
-  padding: 20px;
-  /* n-flex 会把 gap 写成行内样式（8px 12px），必须用 !important 才压得回定稿的 16 */
-  gap: 16px !important;
-}
-.head-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.section-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.section-heading h2 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.2px;
-}
-.overview {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-.overview-slot {
-  position: relative;
-  min-width: 0;
-  min-height: 280px;
-  display: flex;
-}
-.overview-slot > * {
-  flex: 1;
-  min-width: 0;
-}
+/* 版面骨架（phead / stats / 竖排卡片 / kv / bar）在 hig.css 的「概览页构图」段，
+ * 数值全部取自 d 档原型；这里只留这张画布自己的东西（编辑态与空态）。 */
 .card-remove {
   position: absolute;
   top: 8px;
@@ -232,112 +198,19 @@ function removeCard(id: CardId) {
   height: 24px;
   border: 0;
   border-radius: 999px;
-  background: var(--m3-surface-highest);
-  color: var(--m3-on-surface-variant);
+  background: var(--hig-subtle);
+  color: var(--hig-text2);
   font-size: 12px;
   line-height: 1;
   cursor: pointer;
 }
 .card-remove:hover {
-  background: color-mix(
-    in srgb,
-    var(--m3-error, #b3261e) 16%,
-    var(--m3-surface-lowest)
-  );
-  color: var(--m3-error, #b3261e);
+  background: color-mix(in srgb, var(--hig-err) 16%, var(--hig-card));
+  color: var(--hig-err);
 }
 .overview-empty {
-  grid-column: 1 / -1;
   padding: 40px 0;
   text-align: center;
-  color: var(--m3-on-surface-variant);
-}
-@container (min-width: 1200px) {
-  .overview {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-@container (max-width: 599px) {
-  .overview {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.overview.compact {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0;
-  border: 1px solid v-bind("theme.dividerColor");
-  border-radius: 12px;
-  background: v-bind("theme.cardColor");
-  overflow: hidden;
-}
-.compact .overview-slot {
-  min-height: 0;
-}
-.compact .overview-slot:first-child {
-  grid-column: 1 / -1;
-}
-.compact :deep(.n-card) {
-  border: none;
-  border-radius: 0;
-}
-.compact :deep(.n-card + .n-card) {
-  border-inline-start: 1px solid v-bind("theme.dividerColor");
-}
-.compact :deep(.n-card-header) {
-  padding: 12px 12px 4px;
-}
-.compact :deep(.n-card-header__main) {
-  font-size: 13px;
-}
-.compact :deep(.n-card-content) {
-  padding: 0 12px 14px !important;
-}
-.compact :deep(.overview-value) {
-  display: block;
-  font-size: clamp(18px, 5.4vw, 24px);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-.compact :deep(.overview-meter) {
-  height: 4px;
-  margin-top: 8px;
-  background: v-bind("theme.dividerColor");
-  border-radius: 2px;
-  overflow: hidden;
-}
-.compact :deep(.overview-meter span) {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-}
-/* compact 是固定三列骨架，窄屏每列不到 120px：标签会逐字竖排、节点名被截成
-   「vless-t...」。必须写在这条 .overview.compact 之后，靠顺序而不是特异性取胜。 */
-@container (max-width: 899px) {
-  .overview.compact {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  /* 2×2 刚好装下「系统信息 + CPU + 内存 + DNS」，不再让系统信息独占一行 */
-  .overview.compact > .overview-slot:first-child {
-    grid-column: auto;
-  }
-  /* 第 5 张起是列表型应用卡，跨满整行，免得右边空出半屏 */
-  .overview.compact > .overview-slot:nth-child(n + 5) {
-    grid-column: 1 / -1;
-  }
-}
-@container (max-width: 599px) {
-  .overview.compact {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .compact :deep(.n-card + .n-card) {
-    border-inline-start: 0;
-    border-top: 1px solid v-bind("theme.dividerColor");
-  }
-}
-@media (max-width: 700px) {
-  .dashboard {
-    padding: 16px;
-  }
+  color: var(--hig-text3);
 }
 </style>

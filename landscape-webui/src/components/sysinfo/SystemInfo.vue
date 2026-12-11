@@ -72,75 +72,47 @@ const uptime = computed(() => {
     </div>
     <slot name="details" />
   </div>
-  <n-card
-    v-else
-    content-style="display: flex; flex-direction: column; height: 100%;"
-  >
-    <!-- Header -->
+  <n-card>
     <template #header>
-      <n-flex align="center" justify="space-between">
-        <span>{{ t("sysinfo.system") }}</span>
-        <n-tag v-if="sysinfo.cpu_arch" size="small" :bordered="false">
-          {{ sysinfo.cpu_arch }}
-        </n-tag>
-      </n-flex>
+      <span>
+        {{ t("sysinfo.system_card") }}
+        <span class="ov-note">{{ t("sysinfo.system_card_note") }}</span>
+      </span>
     </template>
 
-    <!-- Main Info Section -->
-    <n-flex vertical :size="12">
-      <!-- Hostname - Featured -->
-      <n-flex vertical :size="4">
-        <n-text depth="3" class="info-label">{{
-          t("sysinfo.hostname")
-        }}</n-text>
-        <n-text class="info-value large">
-          {{ sysinfo.host_name || "--" }}
-        </n-text>
-      </n-flex>
-
-      <!-- OS and Kernel Info Row -->
-      <n-flex :size="12">
-        <!-- OS Info -->
-        <n-flex vertical :size="4" style="flex: 1; min-width: 0">
-          <n-text depth="3" class="info-label">{{
-            t("sysinfo.system")
-          }}</n-text>
-          <n-text class="info-value">
-            {{ sysinfo.system_name || "--" }}
-          </n-text>
-        </n-flex>
-
-        <!-- Kernel -->
-        <n-flex vertical :size="4" style="flex: 1; min-width: 0">
-          <n-text depth="3" class="info-label">{{
-            t("sysinfo.kernel")
-          }}</n-text>
-          <n-ellipsis class="info-value" :tooltip="{ width: 300 }">
+    <div class="ov-kv">
+      <div>
+        <div class="k">{{ t("sysinfo.hostname") }}</div>
+        <div class="v">{{ sysinfo.host_name || "--" }}</div>
+      </div>
+      <div>
+        <div class="k">{{ t("sysinfo.system") }}</div>
+        <div class="v">{{ sysinfo.system_name || "--" }}</div>
+      </div>
+      <div>
+        <div class="k">{{ t("sysinfo.kernel") }}</div>
+        <div class="v">
+          <n-ellipsis :tooltip="{ width: 420 }" class="mono">
             {{ sysinfo.kernel_version || "--" }}
           </n-ellipsis>
-        </n-flex>
-      </n-flex>
-    </n-flex>
-
-    <n-divider style="margin: 12px 0" />
-
-    <!-- Version and Runtime Info -->
-    <n-flex vertical :size="8">
-      <!-- Ostium Version -->
-      <n-flex justify="space-between" align="center">
-        <n-text depth="3" style="font-size: 12px">{{
-          t("sysinfo.landscape_router")
-        }}</n-text>
-        <n-tooltip v-if="isVersionMismatch" trigger="hover" placement="top">
-          <template #trigger>
-            <n-tag size="small" type="error" :bordered="false">
-              {{ sysinfo.landscape_version }}
-              <n-icon size="12" style="margin-left: 4px">
-                <WarningAltFilled></WarningAltFilled>
-              </n-icon>
-            </n-tag>
-          </template>
-          <div>
+        </div>
+      </div>
+      <div>
+        <div class="k">{{ t("sysinfo.arch") }}</div>
+        <div class="v mono">{{ sysinfo.cpu_arch || "--" }}</div>
+      </div>
+      <div>
+        <div class="k">{{ t("sysinfo.version") }}</div>
+        <div class="v">
+          <n-tooltip v-if="isVersionMismatch" trigger="hover" placement="top">
+            <template #trigger>
+              <n-tag size="small" type="error" :bordered="false">
+                {{ sysinfo.landscape_version }}
+                <n-icon size="12" style="margin-left: 4px">
+                  <WarningAltFilled />
+                </n-icon>
+              </n-tag>
+            </template>
             <div style="font-weight: 600; margin-bottom: 4px">
               {{ t("sysinfo.version_mismatch") }}
             </div>
@@ -151,39 +123,28 @@ const uptime = computed(() => {
             <div style="margin-top: 8px; opacity: 0.8; font-size: 12px">
               {{ t("sysinfo.check_browser_cache") }}
             </div>
-          </div>
-        </n-tooltip>
-        <n-tag v-else size="small" type="success" :bordered="false">
-          {{ sysinfo.landscape_version || "--" }}
-        </n-tag>
-      </n-flex>
-
-      <!-- Uptime -->
-      <n-flex justify="space-between" align="center">
-        <n-text depth="3" style="font-size: 12px">{{
-          t("sysinfo.uptime")
-        }}</n-text>
-        <n-flex align="center" :size="6">
-          <n-text class="info-value uptime">{{ uptime || "--" }}</n-text>
-          <n-tooltip trigger="hover" placement="top">
-            <template #trigger>
-              <n-icon size="14" style="opacity: 0.5; cursor: help">
-                <InformationFilled></InformationFilled>
-              </n-icon>
-            </template>
-            <n-flex vertical :size="2">
-              <span>{{ t("sysinfo.started_at") }}:</span>
-              <n-time
-                :time="sysinfo.start_at"
-                format="yyyy-MM-dd HH:mm:ss"
-                unix
-                :time-zone="prefStore.timezone"
-              />
-            </n-flex>
           </n-tooltip>
-        </n-flex>
-      </n-flex>
-    </n-flex>
+          <span v-else class="mono">{{
+            sysinfo.landscape_version || "--"
+          }}</span>
+        </div>
+      </div>
+      <div>
+        <div class="k">{{ t("sysinfo.started_at") }}</div>
+        <div class="v">
+          <n-time
+            v-if="sysinfo.start_at"
+            :time="sysinfo.start_at"
+            format="yyyy-MM-dd HH:mm"
+            unix
+            :time-zone="prefStore.timezone"
+            class="mono"
+          />
+          <span v-else class="mono">--</span>
+          <span class="u">{{ uptime }}</span>
+        </div>
+      </div>
+    </div>
   </n-card>
 </template>
 
