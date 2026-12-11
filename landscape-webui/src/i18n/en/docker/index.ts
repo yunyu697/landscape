@@ -1,4 +1,9 @@
 export default {
+  page_lede:
+    "Containers, images and task progress on one screen; service status refreshes while the page is open",
+  list_empty: "No containers",
+  list_empty_hint:
+    "Containers show up here once the service runs; you can also start one from “Images” in the top right.",
   docker_run: {
     title: "Run Image: {image}",
     container_name: "Container Name",

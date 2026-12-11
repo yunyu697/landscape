@@ -1,4 +1,8 @@
 export default {
+  page_lede: "容器、镜像与任务进度同屏，服务状态随页面轮询刷新",
+  list_empty: "暂无容器",
+  list_empty_hint:
+    "服务跑起来后容器会列在这里；也可以先点右上角「镜像」启动一个。",
   docker_run: {
     title: "运行镜像: {image}",
     container_name: "容器名称",

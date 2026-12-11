@@ -813,6 +813,77 @@ html[data-skin="hig"] .pg-search {
   max-width: 40vw;
 }
 
+/* 分栏页：左侧分区导航 + 右侧单表。
+ * 用于「一组同构表按维度切换」的页（路由状态：v4/v6 × WAN/LAN），
+ * 四张表同屏会把页面拉到 3000px 以上，所以一屏只留一张，靠左栏定位。
+ * 左栏 200 固定、右栏吃满 1152-216=936；导航项沿用侧栏 rail 的形体
+ * （32 高 / 10 圆角 / 选中铺 tint 且字重 590），不另造一套。 */
+html[data-skin="hig"] .pg-split {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+html[data-skin="hig"] .pg-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-card);
+  background: var(--hig-card);
+  box-shadow: var(--hig-shadow-card);
+  box-sizing: border-box;
+}
+html[data-skin="hig"] .pg-nav__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--hig-row-h);
+  min-height: var(--hig-row-h);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--hig-r-ctl);
+  background: transparent;
+  color: var(--hig-text2);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+html[data-skin="hig"] .pg-nav__item:hover {
+  background: var(--hig-hover);
+  color: var(--hig-text);
+}
+html[data-skin="hig"] .pg-nav__item.is-on {
+  background: var(--hig-selected);
+  color: var(--hig-accent-on-tint);
+  font-weight: 590;
+}
+html[data-skin="hig"] .pg-nav__item:focus-visible {
+  outline: 2px solid var(--hig-accent);
+  outline-offset: -2px;
+}
+html[data-skin="hig"] .pg-nav__t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-skin="hig"] .pg-nav__n {
+  flex: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--hig-text3);
+  font-variant-numeric: tabular-nums;
+}
+html[data-skin="hig"] .pg-nav__item.is-on .pg-nav__n {
+  color: var(--hig-accent-on-tint);
+}
+
 /* 网格页：分区标题 + 卡片网格（原型 .p.sec 与 .grid3 411）
  * 卡片本身自带边框与投影，不再套一层卡，避免卡中卡。 */
 html[data-skin="hig"] .pg-sec {
@@ -1064,6 +1135,20 @@ html[data-skin="hig"] .ov-row .pc {
   }
   html[data-skin="hig"] .pg-sec__grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* 分栏页在 1100 以下导航挪到顶部：右栏再压到 850 以下，八列路由表就挤成两行字了 */
+  html[data-skin="hig"] .pg-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-skin="hig"] .pg-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  html[data-skin="hig"] .pg-nav__t {
+    flex: 0 0 auto;
+  }
+  html[data-skin="hig"] .pg-nav__item {
+    padding: 0 12px;
   }
 }
 @media (max-width: 760px) {

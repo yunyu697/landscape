@@ -15,38 +15,50 @@ const showBridge = ref(false);
 </script>
 
 <template>
-  <div class="topology-page">
-    <div v-if="mobile" class="section-heading">
-      <h2>{{ t("topology.interfaces") }}</h2>
-      <div class="network-actions">
+  <div class="pg-page topology-page">
+    <div class="pg-head">
+      <div>
+        <h2 class="pg-title">{{ t("routes.topology") }}</h2>
+        <div class="pg-lede">{{ t("topology.page_lede") }}</div>
+      </div>
+      <span class="pg-sp" />
+      <div class="pg-actions">
+        <div
+          v-if="mobile"
+          class="pg-switch"
+          role="group"
+          :aria-label="t('topology.interfaces')"
+        >
+          <label>
+            <input
+              type="radio"
+              name="topology-view"
+              :checked="!mapOpen"
+              @change="mapOpen = false"
+            />
+            {{ t("topology.list_view") }}
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="topology-view"
+              :checked="mapOpen"
+              @change="mapOpen = true"
+            />
+            {{ t("topology.graph_view") }}
+          </label>
+        </div>
         <n-button
-          quaternary
-          circle
           size="small"
           :aria-label="t('common.create_bridge_device')"
           :title="t('common.create_bridge_device')"
           @click="showBridge = true"
         >
           <template #icon>
-            <n-icon :component="Add" :size="18" />
+            <n-icon :component="Add" :size="16" />
           </template>
+          {{ t("common.create_bridge_device") }}
         </n-button>
-        <div
-          class="view-switch"
-          role="group"
-          :aria-label="t('topology.interfaces')"
-        >
-          <button
-            type="button"
-            :aria-pressed="!mapOpen"
-            @click="mapOpen = false"
-          >
-            {{ t("topology.list_view") }}
-          </button>
-          <button type="button" :aria-pressed="mapOpen" @click="mapOpen = true">
-            {{ t("topology.graph_view") }}
-          </button>
-        </div>
       </div>
     </div>
 
@@ -57,55 +69,9 @@ const showBridge = ref(false);
 </template>
 
 <style scoped>
-.topology-page {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 20px;
-  min-width: 0;
-}
-.section-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.section-heading h2 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.2px;
-}
-.network-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.view-switch {
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 999px;
-  background: var(--m3-surface-container);
-}
-.view-switch button {
-  padding: 4px 10px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--m3-on-surface-variant);
-  font-size: 12px;
-  cursor: pointer;
-}
-.view-switch button[aria-pressed="true"] {
-  background: var(--m3-surface-lowest);
-  color: var(--m3-on-surface);
-}
-@media (max-width: 700px) {
-  .topology-page {
-    padding: 16px;
-  }
+/* 页头由 hig.css 的 .pg-head 统一给；这里只管画布撑满剩余高度 */
+.topology-page > .topology {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 </style>

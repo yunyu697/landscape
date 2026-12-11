@@ -1,4 +1,5 @@
 export default {
+  page_lede: "接口与网桥的分层关系，点节点看实时流量与运行状态",
   interfaces: "网络接口",
   list_view: "列表",
   graph_view: "拓扑图",

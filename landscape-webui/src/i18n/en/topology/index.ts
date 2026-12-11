@@ -1,4 +1,6 @@
 export default {
+  page_lede:
+    "How interfaces and bridges stack up; click a node for live flow and runtime state",
   interfaces: "Network interfaces",
   list_view: "List",
   graph_view: "Map",

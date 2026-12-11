@@ -18,7 +18,7 @@ import {
 import { Settings } from "@vicons/carbon";
 import { useTimeoutPoll } from "@vueuse/core";
 import { useMessage } from "naive-ui";
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 const rules = ref<HttpUpstreamRuleConfig[]>([]);
@@ -84,6 +84,15 @@ function gateway_status_label(statusValue: GatewayStatus | undefined) {
 function gateway_status_tag_type(statusValue: GatewayStatus | undefined) {
   return get_service_status_tag_type(statusValue?.status);
 }
+
+/** 标题行胶囊只借语义色，不再用 n-tag（n-tag 的灰底在画布上比页头轻一档）。 */
+const gw_chip_tone = computed(() => {
+  const kind = gateway_status_tag_type(status.value);
+  if (kind === "success") return "ok";
+  if (kind === "warning") return "warn";
+  if (kind === "error") return "err";
+  return "gray";
+});
 
 async function saveGatewayConfig(showSuccess = true) {
   await update_gateway_config({
@@ -166,21 +175,25 @@ watch(
 );
 </script>
 <template>
-  <n-flex vertical style="flex: 1">
-    <n-flex align="center" justify="space-between">
-      <n-flex>
-        <n-button @click="show_edit_modal = true">{{
-          t("common.create")
-        }}</n-button>
-      </n-flex>
-      <n-flex v-if="status" align="center" :size="16">
-        <n-tag :type="gateway_status_tag_type(status)" size="small">
-          {{ gateway_status_label(status) }}
-        </n-tag>
-        <n-text depth="3" style="font-size: 13px">
-          HTTP: {{ status.http_port }} | HTTPS: {{ status.https_port }} |
-          {{ t("gateway.rule_count") }}: {{ status.rule_count }}
-        </n-text>
+  <div class="pg-page">
+    <div class="pg-head">
+      <div>
+        <div class="gw-title-row">
+          <h2 class="pg-title">{{ t("routes.gateway") }}</h2>
+          <span v-if="status" class="gw-chip" :data-tone="gw_chip_tone">
+            {{ gateway_status_label(status) }}
+          </span>
+        </div>
+        <div class="pg-lede">
+          <template v-if="status">
+            HTTP {{ status.http_port }} · HTTPS {{ status.https_port }} ·
+            {{ t("gateway.rule_count") }} {{ status.rule_count }}
+          </template>
+          <template v-else>—</template>
+        </div>
+      </div>
+      <span class="pg-sp" />
+      <div class="pg-actions">
         <n-popover
           v-model:show="show_settings"
           trigger="click"
@@ -264,8 +277,11 @@ watch(
             </n-flex>
           </n-flex>
         </n-popover>
-      </n-flex>
-    </n-flex>
+        <n-button size="small" type="primary" @click="show_edit_modal = true">
+          {{ t("common.create") }}
+        </n-button>
+      </div>
+    </div>
     <n-alert
       v-if="status?.last_error"
       type="error"
@@ -304,10 +320,41 @@ watch(
       @refresh="refreshAll"
       v-model:show="show_edit_modal"
     />
-  </n-flex>
+  </div>
 </template>
 
 <style scoped>
+/* 页头与卡片壳由 hig.css 统一给，这里只补标题行的状态胶囊和内容区兜底高度 */
+.gw-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.gw-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+  background: var(--hig-subtle);
+  color: var(--hig-text2);
+}
+.gw-chip[data-tone="ok"] {
+  background: color-mix(in srgb, var(--hig-ok) 14%, var(--hig-card));
+  color: color-mix(in srgb, var(--hig-ok) 78%, #000);
+}
+.gw-chip[data-tone="warn"] {
+  background: color-mix(in srgb, var(--hig-warn) 14%, var(--hig-card));
+  color: var(--hig-warn);
+}
+.gw-chip[data-tone="err"] {
+  background: color-mix(in srgb, var(--hig-err) 14%, var(--hig-card));
+  color: var(--hig-err);
+}
 .gateway-content {
   min-height: 180px;
 }
