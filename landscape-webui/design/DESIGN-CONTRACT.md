@@ -1,71 +1,90 @@
 # Ostium — HIG 皮肤设计合同（人读版）
 
-[设计基准确认卡]
+## 0 基准冻结：什么叫「像素级复刻」
 
-| 项       | 值                                                                                                              |
-| -------- | --------------------------------------------------------------------------------------------------------------- |
-| 项目     | Ostium（Rust + Vue3 路由器面板，仓库 7B18，分支 `feat/m3-redesign`）                                            |
-| 设计规范 | Apple HIG（macOS 27 UI Kit）；Fluent 2 本期冻结在结构层，不出数值合同                                           |
-| 标准版本 | DPP-1.0 **1.6.5**（`kits.py check`，2026-12-05，落后 0 提交）                                                   |
-| 设计文件 | `design-baseline/` 四份（`hig.template.html` + `build.mjs` 生成：light/dark × 1440/1100），用户 2026-12-05 认可 |
-| 设计视口 | 1440×900、1100×900                                                                                              |
-| 应用视口 | 1440×1000、1100×900                                                                                             |
-| 状态     | 语言 zh-CN；主题 light / dark；数据 = 真实内核数据只读快照；rail 展开 / 折叠                                    |
-| 门禁命令 | `npm run design:verify` → `e2e/design-audit.mjs`（期望值取自设计稿实测，容差 ±2px）                             |
-| 当前状态 | **active**（2026-12-05 220 实机 36/36 通过、0 项未达标，报告 `design/render-audit/audit.md`）                   |
+**基准只有一份：`docs/design/proposals/ostium-ia.html` 的 d 档，视口 1440×900。** 它就是定稿，不存在第二个候选，也不需要逐轮再确认。以下五条是这个词在本项目里的全部含义：
+
+1. **单源取值**：任何几何、字号、颜色只从这份稿的选择器里读，不引第二份稿、不沿用旧稿、不凭肉眼估。机器可读的那一份是 `design/design-contract.json`（由 d 档回填），人读的是本文。
+2. **可复现的出处**：对稿先写「对象 → 选择器 → 出处行号 → 值」四段，例如「卡片圆角 → `.card` → 304–313 行 → 14px」。同一份稿里同形态组件有多份时必须逐一认对象，不许拿一个值套全部。
+3. **容差**：几何 ±2px；圆角、行高、字号、颜色精确匹配（圆角容 0.5px 取整）。超出即不通过，"看着差不多"不算通过。
+4. **证据**：稿侧渲染图 + 机侧真机截图的**两张原图**，加 `design:audit` 全通过报告。自拼对照板、并排拼图、放大裁图都不作证据（DPP §7.7）。
+5. **冻结后的改法**：改基准的唯一方式是先改 `ostium-ia.html`，同一轮里重跑模板、重生成快照、重跑审计；不通过就退回，不在产品侧「就地微调」凑数。
 
 ---
 
-## 1. 尺寸令牌（全部取自官方 kit 组件状态）
+[设计基准确认卡]
 
-kit 名称：Apple Design Resources — macOS 27 UI Kit
-kit 版本：macOS 27（Sketch 2026.3.1）
-获取地址：https://www.sketch.com/s/57153a31-3379-4737-8ac6-dbfd6525f052
-取值组件：见下表 `来源` 列，逐条对应 `design/hig-kit-values.json` 的 `kitPath`
+| 项       | 值                                                                                                          |
+| -------- | ----------------------------------------------------------------------------------------------------------- |
+| 项目     | Ostium（Rust + Vue3 路由器面板，仓库 MS-7B18，分支 `main`）                                                 |
+| 设计规范 | Apple HIG 结构层；Fluent 2 本期冻结在结构层，不出数值合同                                                   |
+| 标准版本 | DPP-1.0 **1.6.5**（`kits.py check`）                                                                        |
+| 设计文件 | `docs/design/proposals/ostium-ia.html` d 档（唯一基准）；`design-baseline/` 五份由 `hig.template.html` 生成 |
+| 设计视口 | 1440×900                                                                                                    |
+| 应用视口 | 1440×1000、1100×900                                                                                         |
+| 状态     | 语言 zh-CN；主题 light / dark；数据 = 真实内核数据只读快照；rail 展开 / 折叠                                |
+| 门禁命令 | `node e2e/design-audit.mjs`（需 `DESIGN_AUDIT_URL` 指向真机；期望值取自设计稿实测，几何容差 ±2px）          |
+| 当前状态 | **active** — 2026-12-11 220 真机 **74/74 通过**，0 项未达标                                                 |
+
+---
+
+## 1 尺寸令牌
+
+色值与几何的唯一机器可读来源是 `design/design-contract.json`；下表与它逐行一致，冲突时以 json 为准并回来改本文。
 
 ### 控件高度
 
-| 令牌                   | 值 (px) | 来源组件                                 |
-| ---------------------- | ------- | ---------------------------------------- |
-| control.height.mini    | 16      | button.push.mini / field.text.mini       |
-| control.height.small   | 20      | button.push.small / field.text.small     |
-| control.height.regular | 24      | button.push.regular / field.text.regular |
-| control.height.large   | 28      | field.text.large                         |
-| control.height.xlarge  | 36      | field.text.xlarge                        |
+| 令牌                   | 值 (px) | 出处                                                  |
+| ---------------------- | ------- | ----------------------------------------------------- |
+| control.height.mini    | 20      | 标签内小按钮                                          |
+| control.height.small   | 28      | 密集工具条、表内按钮（同阶梯降一档）                  |
+| control.height.regular | 32      | 定稿 `.btn` / `.ib` / `.fld .ipt` 均 32；图标按钮同档 |
+| control.height.large   | 36      | 强调位按钮；产品内暂无消费方                          |
+| control.height.xlarge  | 44      | 预留档，无消费方                                      |
 
 ### 圆角
 
-| 令牌                   | 值 (px)  | 来源组件                            |
-| ---------------------- | -------- | ----------------------------------- |
-| radius.control.mini    | 4        | Text Fields/Light/1 Mn Focus Ring   |
-| radius.control.small   | 5        | Text Fields/Light/2 Sm Focus Ring   |
-| radius.control.regular | 6        | Text Fields/Light/3 Rg Focus Ring   |
-| radius.control.large   | 7        | Text Fields/Light/4 Lg Focus Ring   |
-| radius.control.xlarge  | 9        | Text Fields/Light/5 XL Focus Ring   |
-| radius.pill            | 完全圆角 | Search Fields/Light/3 Rg Focus Ring |
+| 令牌                   | 值 (px) | 出处                               |
+| ---------------------- | ------- | ---------------------------------- |
+| radius.control.mini    | 8       | 定稿 `--r-ctl` 10 收一档给 mini    |
+| radius.control.small   | 10      | 定稿 `--r-ctl` 10                  |
+| radius.control.regular | 10      | 定稿 `--r-ctl` 10（样稿 23–41 行） |
+| radius.control.large   | 10      | 同上                               |
+| radius.control.xlarge  | 10      | 同上                               |
+| radius.card            | 14      | 定稿 `--r-card` 14                 |
+| radius.node            | 10      | 定稿 `--r-node` 10（拓扑节点）     |
+| radius.pill            | 全圆角  | 定稿 `--r-tag` 999（状态胶囊）     |
 
-圆角阶梯 `4 / 5 / 6 / 7 / 9` 由各类控件的 Mask 与 Focus Ring 形状实测而得，每档各 4 处一致；原始路径在 `hig-kit-values.json` 的 `radiusLadderByHeight`。
+圆角不再是 kit 的 4/5/6/7/9 阶梯：HIG 的阶梯由控件高度决定，而定稿把控件整体抬到 32 档、圆角统一到 10，两者不兼容；该决定已登记 **D-HIG-04**（几何整体抬一档）。
 
 ### 字号与行高
 
-| 令牌                 | 字号 / 行高 | 依据                          |
-| -------------------- | ----------- | ----------------------------- |
-| text.control.mini    | 10 / 13     | kit 内 152 处                 |
-| text.control.small   | 11 / 14     | kit 内 80 处                  |
-| text.control.regular | 13 / 16     | kit 内 942 处（控件标签主档） |
-| text.body            | 15 / 20     | kit 内 48 处                  |
-| text.title           | 17 / 22     | kit 内 10 处                  |
-| text.largeTitle      | 24 / 36     | kit 内 68 处                  |
+| 令牌                 | 字号 / 行高   | 出处                                     |
+| -------------------- | ------------- | ---------------------------------------- |
+| text.control.mini    | 10 / 13       | kit 内 152 处                            |
+| text.control.small   | 11 / 14       | kit 内 80 处                             |
+| text.control.regular | 13 / 16       | kit 内 942 处（控件标签主档）            |
+| text.body            | 15 / 20       | kit 内 48 处                             |
+| text.cardTitle       | 16 / 20       | 定稿 `.card .ch .t` 16/600               |
+| text.title           | 17 / 22       | kit 内 10 处；应用页板块小标题           |
+| text.pageTitle       | 24 / 1.2，700 | 定稿 `.h1` 24/700，letter-spacing -0.2px |
+| text.largeTitle      | 24 / 36       | kit 内 68 处                             |
 
 字体：SF Pro（Medium 2457、Semibold 419、Bold 396），回退 `-apple-system, BlinkMacSystemFont, system-ui`。
 
-### 其它控件
+### 其它
 
-| 项             | 值              | 来源                                         |
-| -------------- | --------------- | -------------------------------------------- |
-| 侧栏展开宽     | 256             | Sidebars/Light/Examples/Active/Medium        |
-| 开关           | 54×24，完全圆角 | Toggles - Switches/Light/Content Area/3 Rg   |
-| 复选框（常规） | 16×16           | Toggles - Checkboxes/Light/Content Area/3 Rg |
+| 项             | 值                                   | 出处 / 说明                                  |
+| -------------- | ------------------------------------ | -------------------------------------------- |
+| 侧栏展开宽     | 248                                  | 定稿 `--railw` 248                           |
+| 顶栏高         | 56                                   | 定稿 `.top` 56，内距 0 20                    |
+| 页面内距       | 20                                   | 定稿 `.page` padding `var(--pad)` 20         |
+| 卡片间距       | 16                                   | 定稿 `--gap` 16（纵向与网格通用）            |
+| 卡片内距       | 头 `16 20 0`、正文 `12 20 20`        | 定稿 `.card` 304–313 行                      |
+| 表格           | 表头 30、行 32、横向内距 20          | 定稿 `.tbl` 327–339 行                       |
+| 状态胶囊       | 高 22、内距 0 9、字号 11/500、全圆角 | 定稿 `.chip` 315–320 行                      |
+| 开关           | 54×24，全圆角                        | Toggles - Switches/Light/Content Area/3 Rg   |
+| 复选框（常规） | 16×16                                | Toggles - Checkboxes/Light/Content Area/3 Rg |
 
 ---
 
@@ -80,29 +99,36 @@ kit 版本：macOS 27（Sketch 2026.3.1）
 | 登记表      | 14 个角色 → Lucide 名                                  | `design/icons/icons.gen.json`             |
 | 规则        | `settings` 固定齿轮；禁止手写 path；禁止混用其它图标集 | `design/icons/ICON-SPEC.md`               |
 
-图标来源换成 Lucide 的原因：SF Symbols 不能随 Web 产物分发，而 Lucide 是同一类 24 网格、圆帽描边的几何风格，可 vendored、可校验。**实现阶段必须把侧栏现用的 `@vicons/material` 按角色表换掉**，否则同一侧栏会出现两种笔触。
+图标来源换成 Lucide 的原因：SF Symbols 不能随 Web 产物分发，而 Lucide 是同一类 24 网格、圆帽描边的几何风格，可 vendored、可校验。
 
 ---
 
-## 2. 结构规则
+## 2 结构规则
 
-- 外壳：左侧 rail + 右侧内容区。rail 展开 256、折叠为图标轨；两态是同一元素的宽度变化，不换 DOM。
+- 外壳：左侧 rail + 右侧内容区。rail 展开 248、折叠为图标轨；两态是同一元素的宽度变化，不换 DOM。
 - 密度：档位由**控件用途**决定（常规交互 regular，表格内 small），不做全局密度切换——这点与 M3 的 density 概念不同，不能混用。
 - 行卡：视觉圆角画在 `::before`，真实行保持整宽。
 - 热区：可点击行不低于 32px；表格行高小于 32 时用透明扩展补足，不改行高。
 - 共用层只放结构（布局、对齐、类名语义、行为），不放行高/内距/字号/圆角（DPP §7.1 原则二）。
+- 横向滚动提示：naive 的横向 rail 由 `useHScrollIndicator.ts` 自绘拇指；**静置不绘制**，只在悬停/触摸滚动时显形（拇指贴着底边框画会被读成"多一道横线"，见 DT-728）。
 
-## 3. 颜色
+## 3 颜色
 
-**pending-baseline**。kit 给的是主题色块与 Material 层，本项目配色尚未定稿；按既有偏好不默认上紫，需在定稿设计稿里确定主色后再回填。深浅两套各自独立取值，禁止用一套值套两种主题。
+色值唯一来源是 `src/theme/hig.ts` 的 `HIG_PALETTES`（亮暗两套独立取值，禁止一套值套两种主题），`design-contract.json` 只登记 "gate 口径 + 色名"，不再存第二份副本。`python design/palette-contrast.py` 直接读源码，**20 项 2026-12-11 起全达标**。
 
-## 4. 验收口径
+- 亮色主色 `#0C8072`；选中项文字另用 `accentOnTint #0A766C`——主色压在 10% 同色选中底上只有 4.23:1，靠调底透明度救不回来（见 D-HIG-09）。
+- 暗色主色 `#22D3C5`，`accentOnTint` 与主色同值。
+- 第二数据色（暖橙 `#D07A2C` / `#E8944A`）只做上行/下行等成对语义，不许当装饰色铺开。
+- 本项目的 HIG 皮肤不采用 HIG 系统蓝做强调色：具体色值已被 d 档定稿覆盖，"不用系统蓝"这条决定仍有效（D-HIG-08 修订行）。
 
-- 逐元素比对几何、底色、圆角；几何容差 2px，圆角按合同值精确比较（容 0.5px 取整）。
-- light / dark 各自一份基准；两个断点各自一份基准。
-- 对照顺序：应用实测 → 合同值 → kit 来源节点，三段都要能对上。
-- 状态：`pending-baseline`；拿到定稿设计 HTML 并跑完 P2 才可转 `pending-adopt`，0 未达标才可转 `active`。
+## 4 验收口径
 
-## 5. 允许偏离
+- 逐元素比对几何、底色、圆角、字号；几何容差 2px，其余精确比较（圆角容 0.5px 取整）。
+- light / dark 各自一份基准；两个断点各自一份基准（1440 / 1100）。
+- 对照顺序：应用实测 → 合同值 → d 档出处行号，三段都要能对上。
+- 证据只认两张原图 + 审计全通过；`design/render-audit/` 是脚本产物，每次重跑会覆盖，留证另存后再回退。
+- 状态机：0 未达标才可维持 `active`；出现不符项即回退到 `pending-adopt` 并登记。
 
-见 `design/DEVIATIONS.md`：D-HIG-01（按钮圆角）、D-HIG-02（分段控件圆角）、D-HIG-03（复选框 mini/small），三条均因 **kit 未覆盖**，批准人待定。
+## 5 允许偏离
+
+见 `design/DEVIATIONS.md`（D-HIG-01～09）：kit 未覆盖的圆角/复选框档、几何整体抬一档、选中态专用色等，均需写明批准人与日期。
