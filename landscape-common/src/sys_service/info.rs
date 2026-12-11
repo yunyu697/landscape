@@ -65,6 +65,21 @@ impl LandscapeSystemInfo {
     }
 }
 
+/// Ostium 自己的 systemd 单元状态
+///
+/// 直读 `systemctl is-active` / `is-enabled`，不做缓存：面板重启后第一屏就要看到真状态，
+/// 缓存的「运行中」在一次服务崩溃里会撒谎。
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LandscapeUnitState {
+    /// 单元名（如 landscape.service）
+    pub unit: String,
+    /// `systemctl is-active` 原样输出：active / inactive / failed / unknown
+    pub active: String,
+    /// `systemctl is-enabled` 原样输出：enabled / disabled / static / unknown
+    pub enabled: String,
+}
+
 /// CPU Usage Information
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

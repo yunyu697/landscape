@@ -11,7 +11,8 @@ use landscape_common::dev::{LandscapeInterface, get_interface_index_by_name};
 use landscape_common::service::ServiceConfigError;
 use landscape_common::sys_service::capability::Capability;
 use landscape_common::sys_service::info::{
-    LAND_SYS_BASE_INFO, LandscapeStatus, LandscapeSystemInfo, XdpRedirectAbleInfo,
+    LAND_SYS_BASE_INFO, LandscapeStatus, LandscapeSystemInfo, LandscapeUnitState,
+    XdpRedirectAbleInfo,
 };
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -30,6 +31,7 @@ pub fn build_sysinfo_openapi_router() -> OpenApiRouter<SysStatus> {
         .routes(routes!(get_cpu_count))
         .routes(routes!(net_dev))
         .routes(routes!(get_capabilities))
+        .routes(routes!(service_unit_state))
         .routes(routes!(get_xdp_redirect_able_all))
         .routes(routes!(get_xdp_redirect_able))
 }
@@ -44,6 +46,7 @@ pub fn get_sys_info_route(ebpf_paths: Arc<LandscapeMapPath>) -> Router {
         .route("/info/cpu_count", get(get_cpu_count))
         .route("/info/net_dev", get(net_dev))
         .route("/info/capabilities", get(get_capabilities))
+        .route("/info/service", get(service_unit_state))
         .route("/info/xdp_redirect_able", get(get_xdp_redirect_able_all))
         .route("/info/xdp_redirect_able/{ifname}", get(get_xdp_redirect_able))
         .with_state((watchs, ebpf_paths))
@@ -96,6 +99,36 @@ async fn get_capabilities() -> LandscapeApiResult<Vec<Capability>> {
 )]
 async fn basic_sys_info() -> LandscapeApiResult<LandscapeSystemInfo> {
     LandscapeApiResp::success(LAND_SYS_BASE_INFO.clone())
+}
+
+/// 面板自己的 systemd 单元状态。
+///
+/// 概览的「运行状态」卡以前只看采样是否失败，服务被 systemd 停掉时面板还在跑，
+/// 卡片照样显示正常——这里直接问 systemctl，崩溃/被停用都当场反映出来。
+#[utoipa::path(
+    get,
+    path = "/info/service",
+    tag = "System Info",
+    operation_id = "get_service_unit_state",
+    responses((status = 200, description = "Success", body = CommonApiResp<LandscapeUnitState>))
+)]
+async fn service_unit_state() -> LandscapeApiResult<LandscapeUnitState> {
+    const UNIT: &str = "landscape";
+    let query = |arg: &'static str| async move {
+        match crate::apps::runtime::run_timeout("systemctl", &[arg, UNIT], 10).await {
+            Ok((_, out, _)) => {
+                let v = out.trim();
+                if v.is_empty() { "unknown".to_string() } else { v.to_string() }
+            }
+            Err(_) => "unknown".to_string(),
+        }
+    };
+
+    LandscapeApiResp::success(LandscapeUnitState {
+        unit: format!("{UNIT}.service"),
+        active: query("is-active").await,
+        enabled: query("is-enabled").await,
+    })
 }
 
 #[utoipa::path(

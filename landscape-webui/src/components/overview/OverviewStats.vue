@@ -2,8 +2,17 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { LandscapeSystemInfo } from "@landscape-router/types/api/schemas";
-import { get_sysinfo } from "@/api/sys";
-import { get_insight, type AppInsight } from "@/api/apps";
+import {
+  get_service_state,
+  get_sysinfo,
+  type LandscapeUnitState,
+} from "@/api/sys";
+import {
+  get_insight,
+  list_apps,
+  type AppInsight,
+  type AppSummary,
+} from "@/api/apps";
 import { useSysInfo } from "@/stores/systeminfo";
 
 const { t } = useI18n({ useScope: "global" });
@@ -20,6 +29,8 @@ const info = ref<LandscapeSystemInfo>({
   start_at: 0,
 });
 const mihomo = ref<AppInsight>();
+const service = ref<LandscapeUnitState>();
+const apps = ref<AppSummary[]>([]);
 const now = ref(Date.now());
 let tick: ReturnType<typeof setInterval> | undefined;
 let pollTimer: ReturnType<typeof setInterval> | undefined;
@@ -34,6 +45,16 @@ async function load() {
     mihomo.value = await get_insight("mihomo");
   } catch {
     mihomo.value = undefined;
+  }
+  try {
+    service.value = await get_service_state();
+  } catch {
+    service.value = undefined;
+  }
+  try {
+    apps.value = await list_apps();
+  } catch {
+    apps.value = [];
   }
 }
 
@@ -69,6 +90,35 @@ const startedAt = computed(() => {
 });
 
 const degraded = computed(() => sysinfo.sampleFailed);
+
+/* systemctl 的原始输出是英文短标签，这里只做词表映射，不猜状态。 */
+const serviceState = computed(() => {
+  const active = service.value?.active;
+  if (!active || active === "unknown") return t("sysinfo.state_unknown");
+  if (active === "active") return t("sysinfo.state_running");
+  if (active === "inactive" || active === "failed")
+    return t("sysinfo.state_stopped");
+  return active.toUpperCase();
+});
+
+const serviceHealthy = computed(() => service.value?.active === "active");
+
+/* 应用就绪：启用且在跑，两个口径都给，避免「已启用但没起来」被算成就绪。 */
+const appReady = computed(() => ({
+  ready: apps.value.filter((a) => a.enabled && a.running).length,
+  enabled: apps.value.filter((a) => a.enabled).length,
+}));
+
+const serviceNote = computed(() => {
+  if (degraded.value) return t("sysinfo.state_note_warn");
+  if (!service.value) return "--";
+  return t("sysinfo.state_note_service", {
+    unit: service.value.unit.replace(/\.service$/, ""),
+    ready: appReady.value.ready,
+    total: appReady.value.enabled,
+  });
+});
+
 const exitName = computed(() => (mihomo.value?.active ? "mihomo" : null));
 const exitNote = computed(() => {
   if (!mihomo.value) return "--";
@@ -87,7 +137,7 @@ const uiVersion = __APP_VERSION__;
         <span
           class="ico"
           :style="
-            degraded
+            degraded || !serviceHealthy
               ? 'background:color-mix(in srgb, var(--hig-warn) 12%, transparent);color:var(--hig-warn)'
               : 'background:color-mix(in srgb, var(--hig-ok) 12%, transparent);color:var(--hig-ok)'
           "
@@ -99,12 +149,10 @@ const uiVersion = __APP_VERSION__;
         <span class="k">{{ t("sysinfo.run_state") }}</span>
       </div>
       <div class="v">
-        {{ degraded ? t("sysinfo.state_warn") : t("sysinfo.state_ok") }}
+        {{ degraded ? t("sysinfo.state_warn") : serviceState }}
       </div>
       <div class="f">
-        {{
-          degraded ? t("sysinfo.state_note_warn") : t("sysinfo.state_note_ok")
-        }}
+        {{ serviceNote }}
       </div>
     </div>
 

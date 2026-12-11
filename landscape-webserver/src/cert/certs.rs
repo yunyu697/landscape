@@ -43,8 +43,29 @@ async fn list_cert_tasks(
     responses((status = 200, description = "Success", body = CommonApiResp<Vec<CertConfig>>))
 )]
 async fn list_certs(State(state): State<LandscapeApp>) -> LandscapeApiResult<Vec<CertConfig>> {
-    let result = state.managed.cert_service.list().await?;
+    let mut result = state.managed.cert_service.list().await?;
+    for cert in result.iter_mut() {
+        fill_cert_validity(cert);
+    }
     LandscapeApiResp::success(result)
+}
+
+/// 旧记录可能没存 `issued_at/expires_at`（早期版本只写 PEM），
+/// 读到证书却显示「未知」是展示层的锅——证书本体就在库里，按 PEM 现算一次。
+fn fill_cert_validity(cert: &mut CertConfig) {
+    if cert.issued_at.is_some() && cert.expires_at.is_some() {
+        return;
+    }
+    let Some(pem) = cert.certificate.as_deref() else {
+        return;
+    };
+    let (issued_at, expires_at) = landscape_core::cert::parse_cert_validity_from_pem(pem);
+    if cert.issued_at.is_none() {
+        cert.issued_at = issued_at;
+    }
+    if cert.expires_at.is_none() {
+        cert.expires_at = expires_at;
+    }
 }
 
 #[utoipa::path(
@@ -77,7 +98,8 @@ async fn get_cert(
     Path(id): Path<ConfigId>,
 ) -> LandscapeApiResult<CertConfig> {
     let result = state.managed.cert_service.find_by_id(id).await?;
-    if let Some(config) = result {
+    if let Some(mut config) = result {
+        fill_cert_validity(&mut config);
         LandscapeApiResp::success(config)
     } else {
         Err(CertError::CertNotFound(id))?
