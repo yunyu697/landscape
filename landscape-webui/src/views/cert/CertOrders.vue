@@ -166,8 +166,8 @@ function is_acme(row: CertConfig) {
   return row.cert_type?.t === "acme";
 }
 
-// 后端这个字段实测是毫秒（乘 1000 后年份会跑到 4000+，整列都显示“未知”）；
-// 这里兼容秒/毫秒两种单位，避免整列失效。
+// 后端这个字段实测是秒（157766400 → 2019-12-30），这里兼容秒/毫秒两种单位，
+// 避免哪天上游改成毫秒整列失效。
 function to_ms(ts?: number | null) {
   if (!ts || !Number.isFinite(ts) || ts <= 0) return 0;
   return ts > 1e12 ? ts : ts * 1000;
@@ -175,12 +175,14 @@ function to_ms(ts?: number | null) {
 
 function format_ts(ts?: number | null) {
   const ms = to_ms(ts);
-  if (!ms) return "-";
+  if (!ms) return t("cert.cert_time_unknown");
   const date = new Date(ms);
   const year = date.getFullYear();
-  if (!Number.isFinite(year) || year < 2000 || year > 2100) {
-    return t("cert.cert_time_unknown");
-  }
+  if (!Number.isFinite(year)) return t("cert.cert_time_unknown");
+  // 自动兜底的 rcgen 自签证书：notBefore 是 rcgen 默认的 1975-01-01、notAfter 落在 2126，
+  // 都是证书里真实写的值（不是我们编的占位），照实标成「自签默认 / 长期有效」更好读。
+  if (year < 2000) return t("cert.cert_time_default");
+  if (year > 2100) return t("cert.cert_time_long");
   return date.toLocaleDateString();
 }
 
@@ -267,7 +269,7 @@ const stats = computed(() => {
       0,
       Math.ceil((to_ms(row.expires_at) - now_ms.value) / 86400000),
     );
-    // 后端给自动签发证书的是占位值（notAfter 落在 4000 年后），这种不当作“最近到期”。
+    // 自签兜底证书的有效期就是 100 年（notAfter 2126），不当作「最近到期」。
     if (days > 36500) continue;
     if (!next || days < next.days) {
       next = { days, domain: row.domains?.[0] ?? row.name ?? "" };
