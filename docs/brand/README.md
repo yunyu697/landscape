@@ -6,15 +6,17 @@
 ## 来源
 
 - 资产包：`Ostium-Brand-Assets-v1.1.zip`（2026-12-10 由项目所有者提供）
-- 与 v1.0 的区别：v1.1 删掉了候选方案（`logo/candidates/`）、多配色 `tokens.json` 与预览站点，
-  只保留定稿的 Abyss 单配色（`colors.css`）。**以本目录为准，v1.0 不再使用。**
-- 定稿配色：Abyss——深墨蓝 `#07131F` / 电光青 `#22D3C5` / 次青 `#0E8A80`
+- 与 v1.0 的区别：v1.1 删掉了候选方案（`logo/candidates/`）、多配色 `tokens.json` 与预览站点；
+  **以本目录为准，v1.0 不再使用。**
+- 定稿配色（2026-12-11 定，取代 v1.1 包里的 Abyss）：结构与 HIG 档一致，品牌青只作强调、配额约 10%。
+  亮色主色 `#0C8072`、暗色主色 `#22D3C5`、第二数据序列（上行）`#D07A2C`、亮色画布 `#F5F6F8`。
+  `colors.css` 只是品牌层登记，产品 UI 令牌的唯一色源是 `landscape-webui/src/theme/hig.ts`。
 
 ## 目录
 
 ```
 docs/brand/
-├── colors.css        品牌色令牌（Abyss，唯一主配色）
+├── colors.css        品牌色登记（与 hig.ts 对齐，不参与构建）
 ├── app/              App 与浏览器图标
 │   ├── icon.svg / icon-192.png / icon-512.png       普通图标（深底 + 电光青标记）
 │   ├── maskable.svg / maskable-512.png              Android 自适应图标（内缩留裁切余量）
@@ -52,6 +54,9 @@ docs/brand/
 
 1. 新资产包整包覆盖本目录，并在本文件「来源」段写下包名与日期；
 2. 同步覆盖 `landscape-webui/public/` 的五个图标位（见上表）；
-3. 配色若有变动，改 `colors.css` → 同步 `landscape-webui/src/theme/hig.ts` 的 `HIG_PALETTES` →
-   跑 `python landscape-webui/design/palette-contrast.py` 确认阈值仍达标；
-4. 重新生成 `docs/design/ostium-palette.html` 色卡截图（见该页注释）。
+3. 配色若有变动，只改一处：`landscape-webui/src/theme/hig.ts` 的 `HIG_PALETTES`；
+   顺带把 `docs/brand/colors.css` 的品牌层登记值同步（它不参与构建）；
+4. 改完令牌后按冻结口径走：先改设计稿 `docs/design/proposals/ostium-ia.html`（唯一数值源，d 档），
+   再重生成 `landscape-webui/design/design-baseline/hig.template.html` 及 5 份基线，
+   最后跑 `npm run design:audit`（需 `DESIGN_AUDIT_URL`/`DESIGN_AUDIT_TOKEN`），0 项未达标才算改完。
+   审计产物 `design/render-audit` 跑完要 `git checkout --` 还原。

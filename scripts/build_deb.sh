@@ -72,7 +72,7 @@ if [ "$VARIANT" = "dynamic" ]; then
 Source: landscape-router
 Section: net
 Priority: optional
-Maintainer: Ostium Maintainer <maintainer@landscape.local>
+Maintainer: Ostium Maintainers <yunyu697@users.noreply.github.com>
 Standards-Version: 4.6.2
 
 Package: landscape-router

@@ -1,7 +1,7 @@
 Package: landscape-router
 Version: @VERSION@
 Architecture: @ARCH@
-Maintainer: Ostium Maintainer <maintainer@ostium.local>
+Maintainer: Ostium Maintainers <yunyu697@users.noreply.github.com>
 Installed-Size: @INSTALLED_SIZE@
 Depends: @DEPENDS@
 Recommends: docker.io | docker-ce-cli, python3

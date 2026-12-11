@@ -1,13 +1,19 @@
-/* Ostium — 定稿配色 Abyss（唯一主配色） */
+/* Ostium 品牌色（2026-12-11 定稿：结构照搬 HIG 档，品牌青只作强调，配额约 10%）
+ * 这里只登记「品牌层」几个值，供文档、物料、外部对接使用。
+ * 产品 UI 令牌的唯一色源是 landscape-webui/src/theme/hig.ts 的 HIG_PALETTES；
+ * 两边冲突时以 hig.ts 为准（design-contract.json 与 design:audit 都读它）。 */
 :root{
-  --ostium-ink:#0B1B2B;
-  --ostium-accent:#22D3C5;
-  --ostium-accent-2:#0E8A80;
-  --ostium-accent-soft:#D3F7F3;
-  --ostium-surface:#F4F7F9;
-  --ostium-deep:#07131F;
-  --ostium-deep-2:#0E2130;
-  --ostium-on-deep:#E7F2F5;
-  --ostium-muted:#5B7284;
-  --ostium-line:#DCE5EA;
+  --ostium-accent:#0C8072;          /* 亮色主色：按钮、选中、链接 */
+  --ostium-accent-hover:#0D9081;
+  --ostium-accent-pressed:#096559;
+  --ostium-accent-on-tint:#0A766C;
+  --ostium-accent-dark:#22D3C5;     /* 暗色主色 */
+  --ostium-series-2:#D07A2C;        /* 第二数据序列（上行）；暗色 #E8944A */
+  --ostium-canvas:#F5F6F8;          /* 亮色画布 */
+  --ostium-surface:#FFFFFF;         /* 卡片 / 窗口 */
+  --ostium-canvas-dark:#0D0F11;     /* 暗色画布 */
+  --ostium-surface-dark:#1A1D21;
+  --ostium-ok:#147A44;
+  --ostium-warn:#A16000;
+  --ostium-err:#C02B2B;
 }
