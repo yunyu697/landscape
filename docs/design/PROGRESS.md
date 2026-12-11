@@ -31,6 +31,44 @@
 
 版本标记：**`v0.29.3-phase6`**（2026-12-09 13:05，Phase 1–6 收口；annotated tag，随 tag 记录 220 现役二进制 sha256 `5343f678…77989f1`、63,371,136 B 与门禁数字）。两个已知边界随版本一起声明，不是未完成项：Phase 3.5 的 v6 对称切片（220 无全局 IPv6 出口）、Phase 6 的 UI 片（无定稿设计 HTML，按 DPP-1.0 记 `pending-baseline`）。
 
+## 1.1 对稿顺序（当前有效）
+
+> 口径：一次只改一页，没改好不动下一页。顺序取原型 NAV 的阅读序，唯一例外是把「网络拓扑」提到第 1 页（用户指定先做拓扑）。原型的两条占位入口（应用接线 / 切换记录）不排期，页面实现前两侧都保持灰色不可点。
+
+| # | 页面 | 路由名 | 状态 |
+|---|---|---|---|
+| 0 | 全局外壳（侧栏 / 顶栏 / 页头 / 统计卡字阶 / 更新于+刷新） | — | ✅ `08109646` + `9ff0f362` |
+| 1 | 网络拓扑 | `routes.topology` | 进行中 |
+| 2 | 系统概览 | `routes.dashboard` | 待改 |
+| 3 | 监控分析 | `routes.connect-live` | 待改 |
+| 4 | DNS 指标 | `routes.dns-metric` | 待改 |
+| 5 | 分流策略 | `routes.flow` | 待改 |
+| 6 | 出口与双活 | `routes.egress-scopes` | 待改 |
+| 7 | 设备管理 | `routes.mac-binding` | 待改 |
+| 8 | IP 分配情况 | `routes.lan-devices` | 待改 |
+| 9 | 路由表（实验性） | `routes.routes` | 待改 |
+| 10 | 上游 PD 前缀 | `routes.ipv6-pd` | 待改 |
+| 11 | 防火墙 | `routes.firewall` | 待改 |
+| 12 | IPv4 静态映射 | `routes.nat-v4` | 待改 |
+| 13 | IPv6 静态映射 | `routes.nat-v6` | 待改 |
+| 14 | 上游 DNS 配置 | `routes.dns-upstream` | 待改 |
+| 15 | 重定向 / 广告拦截 | `routes.dns-redirect` | 待改 |
+| 16 | DNS 服务商 | `routes.dns-provider-profiles` | 待改 |
+| 17 | DDNS | `routes.ddns` | 待改 |
+| 18 | ACME 账户 | `routes.cert-accounts` | 待改 |
+| 19 | 证书管理 | `routes.certs` | 待改 |
+| 20 | 应用管理 | `routes.apps` | 待改 |
+| 21 | Docker 管理 | `routes.docker` | 待改 |
+| 22 | 服务网关 | `routes.gateway` | 待改 |
+| 23 | GeoIP 数据 | `routes.geo-ip` | 待改 |
+| 24 | GeoSite 数据 | `routes.geo-domain` | 待改 |
+| 25 | 系统设置 | `routes.config` | 待改 |
+| 26 | 关于 | `routes.about` | 待改 |
+| — | 应用接线（占位） | 未绑路由 | 不排期 |
+| — | 切换记录（占位） | 未绑路由 | 不排期 |
+
+变更记录 2026-12-11 23:40：原表把「网络其余」折叠成一段，现按原型 NAV 逐页展开成 7–24；占位两条单列；系统设置 / 关于从"工具页"提到 25、26 位（原先没进顺序）。
+
 ## 2. 已完成（按轮次，只记结论）
 
 | 日期 | 结论 | 证据指向 |
