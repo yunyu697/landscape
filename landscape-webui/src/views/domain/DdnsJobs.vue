@@ -26,6 +26,7 @@ import { computed, h, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   NButton,
   NFlex,
+  NInput,
   NPopconfirm,
   NTag,
   useMessage,
@@ -370,6 +371,31 @@ function statusLabel(status?: string | null) {
   return t(`ddns.status_${status ?? "idle"}`);
 }
 
+const query = ref("");
+const filtered = computed(() => {
+  const q = query.value.trim().toLowerCase();
+  if (!q) {
+    return items.value;
+  }
+  return items.value.filter((job) =>
+    [job.name, job.zone_name]
+      .filter((part) => part !== undefined && part !== null)
+      .join(" ")
+      .toLowerCase()
+      .includes(q),
+  );
+});
+
+const stats = computed(() => {
+  const list = items.value;
+  return {
+    total: list.length,
+    enabled: list.filter((job) => job.enable !== false).length,
+    syncing: list.filter((job) => aggregateStatus(job) === "syncing").length,
+    error: list.filter((job) => aggregateStatus(job) === "error").length,
+  };
+});
+
 function formatRetry(runtime?: {
   retryable?: boolean;
   next_retry_at?: number | null;
@@ -610,38 +636,38 @@ const columns = computed<DataTableColumns<DdnsJob>>(() => [
   {
     title: t("ddns.job_name"),
     key: "name",
-    minWidth: 120,
+    width: 110,
     render: (row) => frontEndStore.MASK_INFO(row.name),
   },
   {
     title: t("ddns.zone_name"),
     key: "zone_name",
-    minWidth: 160,
+    width: 130,
     render: (row) => frontEndStore.MASK_INFO(row.zone_name),
   },
   {
     title: t("ddns.records"),
     key: "records",
-    minWidth: 220,
+    width: 160,
     render: (row) => recordsSummary(row) || "-",
   },
   {
     title: t("ddns.source"),
     key: "source",
-    minWidth: 140,
+    width: 120,
     render: (row) => sourceTags(row),
   },
   {
     title: t("dns_provider.provider_profile"),
     key: "provider_profile_id",
-    minWidth: 140,
+    width: 120,
     render: (row) =>
       frontEndStore.MASK_INFO(providerName(row.provider_profile_id)),
   },
   {
     title: t("common.enable"),
     key: "enable",
-    width: 90,
+    width: 70,
     render: (row) =>
       h(
         NTag,
@@ -652,7 +678,7 @@ const columns = computed<DataTableColumns<DdnsJob>>(() => [
   {
     title: t("common.status"),
     key: "status",
-    width: 150,
+    width: 110,
     render: (row) => {
       const tag = h(
         NTag,
@@ -674,15 +700,9 @@ const columns = computed<DataTableColumns<DdnsJob>>(() => [
     },
   },
   {
-    title: t("cert.cert_status_message"),
-    key: "status_message",
-    minWidth: 220,
-    render: (row) => formatRuntimeSummary(getJobRuntime(row)),
-  },
-  {
     title: t("common.actions"),
     key: "actions",
-    width: 420,
+    width: 290,
     render: (row) => {
       const buttons: any[] = [
         h(
@@ -786,43 +806,128 @@ onMounted(async () => {
 </script>
 
 <template>
-  <n-flex vertical style="flex: 1" class="table-page">
-    <n-flex justify="space-between">
-      <n-button
-        @click="
-          resetForm();
-          showModal = true;
-        "
-        >{{ t("common.create") }}</n-button
-      >
-      <n-button :loading="loading" @click="refresh">{{
-        t("common.refresh")
-      }}</n-button>
-    </n-flex>
-
-    <div class="table-scroll">
-      <n-spin :show="loading" :description="t('common.loading')">
-        <div v-if="load_error" class="list-loading-placeholder">
-          <n-empty :description="t('common.load_error')" />
-        </div>
-        <n-data-table
-          v-else-if="!loading || items.length > 0"
-          :columns="columns"
-          :data="items"
-          :bordered="false"
-          :single-line="false"
+  <div class="pg-page">
+    <div class="pg-head">
+      <div>
+        <div class="pg-title">{{ t("ddns.ddns_jobs") }}</div>
+        <div class="pg-lede">{{ t("ddns.page_lede") }}</div>
+      </div>
+      <span class="pg-sp" />
+      <div class="pg-actions">
+        <n-button :loading="loading" @click="refresh">{{
+          t("common.refresh")
+        }}</n-button>
+        <n-button
+          type="primary"
+          @click="
+            resetForm();
+            showModal = true;
+          "
+          >{{ t("common.create") }}</n-button
         >
-          <template #empty>
-            <n-empty
-              size="small"
-              class="table-empty"
-              :description="t('ddns.job_empty')"
-            />
-          </template>
-        </n-data-table>
-        <div v-else class="list-loading-placeholder" />
-      </n-spin>
+      </div>
     </div>
+
+    <div class="pg-stats">
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="prim">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path
+                d="M3 12h18M12 3c3 3.4 3 14.6 0 18M12 3c-3 3.4-3 14.6 0 18"
+              />
+            </svg>
+          </span>
+          <span class="k">{{ t("ddns.stat_total") }}</span>
+        </div>
+        <div class="v">{{ stats.total }}</div>
+        <div class="f">{{ t("ddns.stat_total_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="ok">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12l4 4 10-10" />
+            </svg>
+          </span>
+          <span class="k">{{ t("ddns.stat_enabled") }}</span>
+        </div>
+        <div class="v">{{ stats.enabled }}</div>
+        <div class="f">{{ t("ddns.stat_enabled_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="prim">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 12a8 8 0 1 1-2.3-5.6" />
+              <path d="M20 4v4h-4" />
+            </svg>
+          </span>
+          <span class="k">{{ t("ddns.stat_syncing") }}</span>
+        </div>
+        <div class="v">{{ stats.syncing }}</div>
+        <div class="f">{{ t("ddns.stat_syncing_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="warn">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 4l8 14H4z" />
+              <path d="M12 9v4M12 15.5v.5" />
+            </svg>
+          </span>
+          <span class="k">{{ t("ddns.stat_error") }}</span>
+        </div>
+        <div class="v">{{ stats.error }}</div>
+        <div class="f">{{ t("ddns.stat_error_note") }}</div>
+      </div>
+    </div>
+
+    <n-card class="pg-card">
+      <template #header>
+        <span>
+          {{ t("ddns.section_jobs") }}
+          <span class="pg-note">{{
+            t("ddns.count_note", { n: filtered.length })
+          }}</span>
+        </span>
+      </template>
+      <template #header-extra>
+        <n-input
+          v-model:value="query"
+          size="small"
+          clearable
+          class="pg-search"
+          :placeholder="t('ddns.search_ph')"
+        />
+      </template>
+
+      <div class="table-scroll">
+        <n-spin :show="loading" :description="t('common.loading')">
+          <div v-if="load_error" class="list-loading-placeholder">
+            <n-empty :description="t('common.load_error')" />
+          </div>
+          <n-data-table
+            v-else-if="!loading || filtered.length > 0"
+            :columns="columns"
+            :data="filtered"
+            :bordered="false"
+            :single-line="true"
+            :scroll-x="1110"
+          >
+            <template #empty>
+              <n-empty
+                size="small"
+                class="table-empty"
+                :description="t('ddns.job_empty')"
+              />
+            </template>
+          </n-data-table>
+          <div v-else class="list-loading-placeholder" />
+        </n-spin>
+      </div>
+    </n-card>
 
     <n-drawer
       v-model:show="showDetailDrawer"
@@ -1054,7 +1159,7 @@ onMounted(async () => {
         </n-flex>
       </template>
     </ConfigModal>
-  </n-flex>
+  </div>
 </template>
 
 <style scoped>

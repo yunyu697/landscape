@@ -30,4 +30,17 @@ export default {
   source_link_local: "链路本地",
   no_matches: "没有符合条件的设备",
   empty: "尚未观测到局域网设备",
+  title: "局域网设备",
+  page_lede:
+    "从 DHCP、ARP 与静态绑定汇总出当前网内的设备及在线情况，点右侧按钮可直接登记。",
+  section_devices: "设备",
+  count_note: "共 {n} 台",
+  stat_total: "设备总数",
+  stat_total_note: "已观测到的终端",
+  stat_online: "在线",
+  stat_online_note: "当前在线设备数",
+  stat_offline: "离线",
+  stat_offline_note: "暂无响应的设备",
+  stat_enrolled: "已登记",
+  stat_enrolled_note: "已建绑定的设备",
 };

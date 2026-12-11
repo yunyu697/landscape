@@ -65,4 +65,17 @@ export default {
     "一个 DDNS 任务对应一个顶级域名，例如 example.com。子记录请填写相对名称：root 表示根域名，home 表示 home.example.com，* 表示泛域名。保存时会自动把 root 转成 {'@'}。相同子记录不能重复。",
   job_empty:
     "还没有 DDNS 任务。新建一个任务后，它会把 WAN 或指定设备当前的公网地址自动同步到你的域名记录。",
+  page_lede:
+    "把域名解析同步到当前出口地址，每条任务对应一个顶级域名，可分组配置 IPv4 / IPv6。",
+  section_jobs: "任务",
+  count_note: "共 {n} 条",
+  search_ph: "搜索任务或域名",
+  stat_total: "DDNS 任务",
+  stat_total_note: "已配置的同步任务",
+  stat_enabled: "已启用",
+  stat_enabled_note: "参与自动同步的任务",
+  stat_syncing: "同步中",
+  stat_syncing_note: "正在写入解析记录",
+  stat_error: "异常",
+  stat_error_note: "最近一次同步失败",
 };

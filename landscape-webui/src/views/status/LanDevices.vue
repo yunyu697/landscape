@@ -74,6 +74,17 @@ const show_devices = computed<LanDeviceView[]>(() => {
   });
 });
 
+const stats = computed(() => {
+  const list = lanDeviceStore.devices;
+  const online = list.filter((device) => device.online).length;
+  return {
+    total: list.length,
+    online,
+    offline: list.length - online,
+    enrolled: list.filter((device) => device.device_id).length,
+  };
+});
+
 // ── Static-IP mismatch warning (same rule as the retired DHCPv4 table) ──
 function bindingAppliesToIface(
   binding: EnrolledDevice | undefined,
@@ -195,309 +206,398 @@ function quickBind(device: LanDeviceView) {
 </script>
 
 <template>
-  <n-flex vertical style="flex: 1; overflow: hidden; min-height: 0">
-    <div class="device-toolbar">
-      <div class="device-filters">
-        <label>
-          <span>{{ t("lan_device.filter_iface") }}</span>
-          <n-select
-            v-model:value="iface_filter"
-            :options="iface_options"
-            size="small"
-            style="width: 160px"
-          />
-        </label>
-        <label>
-          <span>{{ t("lan_device.filter_online") }}</span>
-          <n-select
-            v-model:value="online_filter"
-            :options="online_options"
-            size="small"
-            style="width: 120px"
-          />
-        </label>
+  <div class="pg-page">
+    <div class="pg-head">
+      <div>
+        <div class="pg-title">{{ t("lan_device.title") }}</div>
+        <div class="pg-lede">{{ t("lan_device.page_lede") }}</div>
       </div>
-      <n-button :loading="loading" @click="refresh">{{
-        t("common.refresh")
-      }}</n-button>
+      <span class="pg-sp" />
+      <div class="pg-actions">
+        <n-button :loading="loading" @click="refresh">{{
+          t("common.refresh")
+        }}</n-button>
+      </div>
     </div>
 
-    <n-scrollbar v-if="show_devices.length > 0" class="table-scroll">
-      <n-table class="device-table" :bordered="true" striped size="small">
-        <thead>
-          <tr>
-            <th class="assign-head">{{ t("lan_device.name") }}</th>
-            <th class="assign-head">{{ t("lan_device.mac_addr") }}</th>
-            <th class="assign-head">{{ t("lan_device.ipv4") }}</th>
-            <th class="assign-head">{{ t("lan_device.ipv6") }}</th>
-            <th class="assign-head">{{ t("lan_device.iface") }}</th>
-            <th class="assign-head">{{ t("lan_device.online") }}</th>
-            <th class="assign-head">{{ t("lan_device.last_active") }}</th>
-            <th class="assign-head" style="width: 168px">
-              {{ t("lan_device.arp_presence") }}
-            </th>
-            <th class="assign-head">{{ t("lan_device.lease_left") }}</th>
-            <th class="assign-head" style="width: 60px">
-              {{ t("lan_device.actions") }}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="device in show_devices"
-            :key="device.entry_id"
-            :class="{ expanded: expandedDevice === device.entry_id }"
-          >
-            <td class="assign-item device-name">
-              <button
-                v-if="mobile"
-                type="button"
-                :aria-expanded="expandedDevice === device.entry_id"
-                @click="
-                  expandedDevice =
-                    expandedDevice === device.entry_id
-                      ? undefined
-                      : device.entry_id
-                "
-              >
-                <n-icon
-                  :component="
-                    expandedDevice === device.entry_id ? ChevronUp : ChevronDown
-                  "
-                />
-                {{ device_name(device) || t("common.unnamed") }}
-              </button>
-              <template v-else>{{ device_name(device) }}</template>
-            </td>
-            <td class="assign-item" :data-label="t('lan_device.mac_addr')">
-              <n-flex justify="center" align="center" size="small">
-                <span>{{ frontEndStore.MASK_INFO(device.mac) }}</span>
-                <n-tag
-                  v-if="device.device_id"
-                  size="tiny"
-                  type="primary"
-                  :bordered="false"
-                >
-                  {{ t("lan_device.enrolled") }}
-                </n-tag>
-              </n-flex>
-            </td>
-            <td
-              class="assign-item device-ipv4"
-              :data-label="t('lan_device.ipv4')"
-            >
-              <n-flex
-                v-if="device.ipv4"
-                justify="center"
-                align="center"
-                size="small"
-              >
-                <span>{{ frontEndStore.MASK_INFO(device.ipv4.ip) }}</span>
-                <n-tag
-                  size="tiny"
-                  :bordered="false"
-                  :type="
-                    device.ipv4.source === 'static'
-                      ? 'info'
-                      : device.ipv4.source === 'arp'
-                        ? 'warning'
-                        : 'default'
-                  "
-                >
-                  {{ t(`lan_device.source_${device.ipv4.source}`) }}
-                </n-tag>
-                <n-tooltip
-                  v-if="
-                    hasConfiguredIpv4Mismatch(
-                      device.ipv4.ip,
-                      device.mac,
-                      device.iface_name,
-                    )
-                  "
-                  trigger="hover"
-                >
-                  <template #trigger>
-                    <n-tag size="tiny" type="warning" :bordered="false"
-                      >IP</n-tag
-                    >
-                  </template>
-                  <div>{{ t("device.lease_ip_mismatch") }}</div>
-                  <div>
-                    {{ t("device.observed_ip") }}:
-                    {{ frontEndStore.MASK_INFO(device.ipv4.ip) }}
-                  </div>
-                  <div>
-                    {{ t("device.configured_ip") }}:
-                    {{
-                      frontEndStore.MASK_INFO(
-                        getConfiguredIpv4(device.mac) || "",
-                      )
-                    }}
-                  </div>
-                </n-tooltip>
-              </n-flex>
-              <span v-else>—</span>
-            </td>
-            <td class="assign-item" :data-label="t('lan_device.ipv6')">
-              <n-flex
-                v-if="device.ipv6_addrs.length > 0"
-                justify="center"
-                align="center"
-                size="small"
-              >
-                <span>{{ frontEndStore.MASK_INFO(primary_ipv6(device)) }}</span>
-                <n-tag
-                  size="tiny"
-                  :bordered="false"
-                  :type="
-                    ['slaac', 'link_local'].includes(
-                      primary_ipv6_source(device),
-                    )
-                      ? 'default'
-                      : 'info'
-                  "
-                >
-                  {{ ipv6_source_label(primary_ipv6_source(device)) }}
-                </n-tag>
-                <template v-if="mobile">
-                  <span v-for="addr in rest_ipv6(device)" :key="addr.ip"
-                    >{{ frontEndStore.MASK_INFO(addr.ip) }} ·
-                    {{ ipv6_source_label(addr.source) }}</span
-                  >
-                </template>
-                <n-tooltip
-                  v-else-if="rest_ipv6(device).length > 0"
-                  trigger="hover"
-                >
-                  <template #trigger>
-                    <n-tag size="tiny" :bordered="false"
-                      >+{{ rest_ipv6(device).length }}</n-tag
-                    >
-                  </template>
-                  <div v-for="addr in rest_ipv6(device)" :key="addr.ip">
-                    {{ frontEndStore.MASK_INFO(addr.ip) }} ·
-                    {{ ipv6_source_label(addr.source) }}
-                  </div>
-                </n-tooltip>
-              </n-flex>
-              <span v-else>—</span>
-            </td>
-            <td class="assign-item" :data-label="t('lan_device.iface')">
-              {{ device.iface_name ?? t("lan_device.unknown") }}
-            </td>
-            <td
-              class="assign-item device-online"
-              :data-label="t('lan_device.online')"
-            >
-              <n-tag
-                size="small"
-                :type="device.online ? 'success' : 'default'"
-                :bordered="false"
-              >
-                {{
-                  device.online
-                    ? t("lan_device.online_yes")
-                    : t("lan_device.online_no")
-                }}
-              </n-tag>
-            </td>
-            <td class="assign-item" :data-label="t('lan_device.last_active')">
-              <n-time
-                v-if="device.last_active > 0"
-                :time="device.last_active"
-                :time-zone="prefStore.timezone"
-              />
-              <span v-else>—</span>
-            </td>
-            <td class="assign-item" :data-label="t('lan_device.arp_presence')">
-              <PresenceDots
-                :presence="device.arp_presence"
-                :last-seen="device.arp_last_seen"
-              />
-            </td>
-            <td class="assign-item" :data-label="t('lan_device.lease_left')">
-              <n-tooltip v-if="device.dhcp_lease" trigger="hover">
-                <template #trigger>
-                  <n-countdown
-                    ref="countdownRefs"
-                    @finish="on_countdown_finish"
-                    :duration="lease_remaining_ms(device)"
-                    :active="true"
-                  />
-                </template>
-                <div>
-                  {{ t("lan_device.lease_ip") }}:
-                  {{ frontEndStore.MASK_INFO(device.dhcp_lease.ip) }}
-                </div>
-                <div>
-                  {{ t("lan_device.lease_last_request") }}:
-                  <n-time
-                    :time="device.dhcp_lease.last_request"
-                    :time-zone="prefStore.timezone"
-                  />
-                </div>
-              </n-tooltip>
-              <span v-else>—</span>
-            </td>
-            <td class="assign-item" :data-label="t('lan_device.actions')">
-              <n-button
-                :size="mobile ? 'small' : 'tiny'"
-                :quaternary="!mobile"
-                :circle="!mobile"
-                :disabled="!device.mac"
-                :aria-label="
-                  t(
-                    enrolledDeviceStore.GET_BINDING_ID(device.mac)
-                      ? 'device.edit_title'
-                      : 'device.add_title',
-                  )
-                "
-                @click="quickBind(device)"
-              >
-                <template #icon>
-                  <n-icon>
-                    <Edit
-                      v-if="enrolledDeviceStore.GET_BINDING_ID(device.mac)"
-                    />
-                    <AddAlt v-else />
-                  </n-icon>
-                </template>
-                <template v-if="mobile">{{
-                  t(
-                    enrolledDeviceStore.GET_BINDING_ID(device.mac)
-                      ? "device.edit_title"
-                      : "device.add_title",
-                  )
-                }}</template>
-              </n-button>
-            </td>
-          </tr>
-        </tbody>
-      </n-table>
-    </n-scrollbar>
-    <n-empty
-      v-else
-      style="flex: 1"
-      :description="
-        t(
-          lanDeviceStore.devices.length
-            ? 'lan_device.no_matches'
-            : 'lan_device.empty',
-        )
-      "
-    >
-      <template v-if="lanDeviceStore.devices.length" #extra>
-        <n-button
-          size="small"
-          @click="
-            iface_filter = 'all';
-            online_filter = 'all';
-          "
-          >{{ t("common.clear_filters") }}</n-button
-        >
+    <div class="pg-stats">
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="prim">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="12" rx="1.5" />
+              <path d="M8 20h8M12 16v4" />
+            </svg>
+          </span>
+          <span class="k">{{ t("lan_device.stat_total") }}</span>
+        </div>
+        <div class="v">{{ stats.total }}</div>
+        <div class="f">{{ t("lan_device.stat_total_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="ok">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 12a8 8 0 0 1 16 0" />
+              <path d="M8 12a4 4 0 0 1 8 0" />
+              <circle cx="12" cy="16" r="1.4" />
+            </svg>
+          </span>
+          <span class="k">{{ t("lan_device.stat_online") }}</span>
+        </div>
+        <div class="v">{{ stats.online }}</div>
+        <div class="f">{{ t("lan_device.stat_online_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="warn">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 4v10" />
+              <path d="M8 10l4 4 4-4" />
+              <path d="M4 19h16" />
+            </svg>
+          </span>
+          <span class="k">{{ t("lan_device.stat_offline") }}</span>
+        </div>
+        <div class="v">{{ stats.offline }}</div>
+        <div class="f">{{ t("lan_device.stat_offline_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="gray">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="8" r="3.2" />
+              <path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6" />
+            </svg>
+          </span>
+          <span class="k">{{ t("lan_device.stat_enrolled") }}</span>
+        </div>
+        <div class="v">{{ stats.enrolled }}</div>
+        <div class="f">{{ t("lan_device.stat_enrolled_note") }}</div>
+      </div>
+    </div>
+
+    <n-card class="pg-card">
+      <template #header>
+        <span>
+          {{ t("lan_device.section_devices") }}
+          <span class="pg-note">{{
+            t("lan_device.count_note", { n: show_devices.length })
+          }}</span>
+        </span>
       </template>
-    </n-empty>
-  </n-flex>
+      <template #header-extra>
+        <div class="device-filters">
+          <label>
+            <span>{{ t("lan_device.filter_iface") }}</span>
+            <n-select
+              v-model:value="iface_filter"
+              :options="iface_options"
+              size="small"
+              style="width: 140px"
+            />
+          </label>
+          <label>
+            <span>{{ t("lan_device.filter_online") }}</span>
+            <n-select
+              v-model:value="online_filter"
+              :options="online_options"
+              size="small"
+              style="width: 104px"
+            />
+          </label>
+        </div>
+      </template>
+
+      <n-scrollbar v-if="show_devices.length > 0" class="table-scroll">
+        <n-table
+          class="device-table"
+          :bordered="false"
+          :single-line="true"
+          size="small"
+        >
+          <thead>
+            <tr>
+              <th class="assign-head">{{ t("lan_device.name") }}</th>
+              <th class="assign-head">{{ t("lan_device.mac_addr") }}</th>
+              <th class="assign-head">{{ t("lan_device.ipv4") }}</th>
+              <th class="assign-head">{{ t("lan_device.ipv6") }}</th>
+              <th class="assign-head">{{ t("lan_device.iface") }}</th>
+              <th class="assign-head">{{ t("lan_device.online") }}</th>
+              <th class="assign-head">{{ t("lan_device.last_active") }}</th>
+              <th class="assign-head" style="width: 168px">
+                {{ t("lan_device.arp_presence") }}
+              </th>
+              <th class="assign-head">{{ t("lan_device.lease_left") }}</th>
+              <th class="assign-head" style="width: 60px">
+                {{ t("lan_device.actions") }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="device in show_devices"
+              :key="device.entry_id"
+              :class="{ expanded: expandedDevice === device.entry_id }"
+            >
+              <td class="assign-item device-name">
+                <button
+                  v-if="mobile"
+                  type="button"
+                  :aria-expanded="expandedDevice === device.entry_id"
+                  @click="
+                    expandedDevice =
+                      expandedDevice === device.entry_id
+                        ? undefined
+                        : device.entry_id
+                  "
+                >
+                  <n-icon
+                    :component="
+                      expandedDevice === device.entry_id
+                        ? ChevronUp
+                        : ChevronDown
+                    "
+                  />
+                  {{ device_name(device) || t("common.unnamed") }}
+                </button>
+                <template v-else>{{ device_name(device) }}</template>
+              </td>
+              <td class="assign-item" :data-label="t('lan_device.mac_addr')">
+                <n-flex justify="center" align="center" size="small">
+                  <span>{{ frontEndStore.MASK_INFO(device.mac) }}</span>
+                  <n-tag
+                    v-if="device.device_id"
+                    size="tiny"
+                    type="primary"
+                    :bordered="false"
+                  >
+                    {{ t("lan_device.enrolled") }}
+                  </n-tag>
+                </n-flex>
+              </td>
+              <td
+                class="assign-item device-ipv4"
+                :data-label="t('lan_device.ipv4')"
+              >
+                <n-flex
+                  v-if="device.ipv4"
+                  justify="center"
+                  align="center"
+                  size="small"
+                >
+                  <span>{{ frontEndStore.MASK_INFO(device.ipv4.ip) }}</span>
+                  <n-tag
+                    size="tiny"
+                    :bordered="false"
+                    :type="
+                      device.ipv4.source === 'static'
+                        ? 'info'
+                        : device.ipv4.source === 'arp'
+                          ? 'warning'
+                          : 'default'
+                    "
+                  >
+                    {{ t(`lan_device.source_${device.ipv4.source}`) }}
+                  </n-tag>
+                  <n-tooltip
+                    v-if="
+                      hasConfiguredIpv4Mismatch(
+                        device.ipv4.ip,
+                        device.mac,
+                        device.iface_name,
+                      )
+                    "
+                    trigger="hover"
+                  >
+                    <template #trigger>
+                      <n-tag size="tiny" type="warning" :bordered="false"
+                        >IP</n-tag
+                      >
+                    </template>
+                    <div>{{ t("device.lease_ip_mismatch") }}</div>
+                    <div>
+                      {{ t("device.observed_ip") }}:
+                      {{ frontEndStore.MASK_INFO(device.ipv4.ip) }}
+                    </div>
+                    <div>
+                      {{ t("device.configured_ip") }}:
+                      {{
+                        frontEndStore.MASK_INFO(
+                          getConfiguredIpv4(device.mac) || "",
+                        )
+                      }}
+                    </div>
+                  </n-tooltip>
+                </n-flex>
+                <span v-else>—</span>
+              </td>
+              <td class="assign-item" :data-label="t('lan_device.ipv6')">
+                <n-flex
+                  v-if="device.ipv6_addrs.length > 0"
+                  justify="center"
+                  align="center"
+                  size="small"
+                >
+                  <span>{{
+                    frontEndStore.MASK_INFO(primary_ipv6(device))
+                  }}</span>
+                  <n-tag
+                    size="tiny"
+                    :bordered="false"
+                    :type="
+                      ['slaac', 'link_local'].includes(
+                        primary_ipv6_source(device),
+                      )
+                        ? 'default'
+                        : 'info'
+                    "
+                  >
+                    {{ ipv6_source_label(primary_ipv6_source(device)) }}
+                  </n-tag>
+                  <template v-if="mobile">
+                    <span v-for="addr in rest_ipv6(device)" :key="addr.ip"
+                      >{{ frontEndStore.MASK_INFO(addr.ip) }} ·
+                      {{ ipv6_source_label(addr.source) }}</span
+                    >
+                  </template>
+                  <n-tooltip
+                    v-else-if="rest_ipv6(device).length > 0"
+                    trigger="hover"
+                  >
+                    <template #trigger>
+                      <n-tag size="tiny" :bordered="false"
+                        >+{{ rest_ipv6(device).length }}</n-tag
+                      >
+                    </template>
+                    <div v-for="addr in rest_ipv6(device)" :key="addr.ip">
+                      {{ frontEndStore.MASK_INFO(addr.ip) }} ·
+                      {{ ipv6_source_label(addr.source) }}
+                    </div>
+                  </n-tooltip>
+                </n-flex>
+                <span v-else>—</span>
+              </td>
+              <td class="assign-item" :data-label="t('lan_device.iface')">
+                {{ device.iface_name ?? t("lan_device.unknown") }}
+              </td>
+              <td
+                class="assign-item device-online"
+                :data-label="t('lan_device.online')"
+              >
+                <n-tag
+                  size="small"
+                  :type="device.online ? 'success' : 'default'"
+                  :bordered="false"
+                >
+                  {{
+                    device.online
+                      ? t("lan_device.online_yes")
+                      : t("lan_device.online_no")
+                  }}
+                </n-tag>
+              </td>
+              <td class="assign-item" :data-label="t('lan_device.last_active')">
+                <n-time
+                  v-if="device.last_active > 0"
+                  :time="device.last_active"
+                  :time-zone="prefStore.timezone"
+                />
+                <span v-else>—</span>
+              </td>
+              <td
+                class="assign-item"
+                :data-label="t('lan_device.arp_presence')"
+              >
+                <PresenceDots
+                  :presence="device.arp_presence"
+                  :last-seen="device.arp_last_seen"
+                />
+              </td>
+              <td class="assign-item" :data-label="t('lan_device.lease_left')">
+                <n-tooltip v-if="device.dhcp_lease" trigger="hover">
+                  <template #trigger>
+                    <n-countdown
+                      ref="countdownRefs"
+                      @finish="on_countdown_finish"
+                      :duration="lease_remaining_ms(device)"
+                      :active="true"
+                    />
+                  </template>
+                  <div>
+                    {{ t("lan_device.lease_ip") }}:
+                    {{ frontEndStore.MASK_INFO(device.dhcp_lease.ip) }}
+                  </div>
+                  <div>
+                    {{ t("lan_device.lease_last_request") }}:
+                    <n-time
+                      :time="device.dhcp_lease.last_request"
+                      :time-zone="prefStore.timezone"
+                    />
+                  </div>
+                </n-tooltip>
+                <span v-else>—</span>
+              </td>
+              <td class="assign-item" :data-label="t('lan_device.actions')">
+                <n-button
+                  :size="mobile ? 'small' : 'tiny'"
+                  :quaternary="!mobile"
+                  :circle="!mobile"
+                  :disabled="!device.mac"
+                  :aria-label="
+                    t(
+                      enrolledDeviceStore.GET_BINDING_ID(device.mac)
+                        ? 'device.edit_title'
+                        : 'device.add_title',
+                    )
+                  "
+                  @click="quickBind(device)"
+                >
+                  <template #icon>
+                    <n-icon>
+                      <Edit
+                        v-if="enrolledDeviceStore.GET_BINDING_ID(device.mac)"
+                      />
+                      <AddAlt v-else />
+                    </n-icon>
+                  </template>
+                  <template v-if="mobile">{{
+                    t(
+                      enrolledDeviceStore.GET_BINDING_ID(device.mac)
+                        ? "device.edit_title"
+                        : "device.add_title",
+                    )
+                  }}</template>
+                </n-button>
+              </td>
+            </tr>
+          </tbody>
+        </n-table>
+      </n-scrollbar>
+      <n-empty
+        v-else
+        style="flex: 1"
+        :description="
+          t(
+            lanDeviceStore.devices.length
+              ? 'lan_device.no_matches'
+              : 'lan_device.empty',
+          )
+        "
+      >
+        <template v-if="lanDeviceStore.devices.length" #extra>
+          <n-button
+            size="small"
+            @click="
+              iface_filter = 'all';
+              online_filter = 'all';
+            "
+            >{{ t("common.clear_filters") }}</n-button
+          >
+        </template>
+      </n-empty>
+    </n-card>
+  </div>
 
   <EnrolledDeviceEditModal
     v-model:show="showQuickBind"
@@ -619,5 +719,26 @@ function quickBind(device: LanDeviceView) {
 }
 .assign-item {
   text-align: center;
+}
+
+.device-filters label span {
+  font-size: 12px;
+  color: var(--hig-text3);
+  white-space: nowrap;
+}
+.device-table :deep(th) {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--hig-text3);
+  border-bottom: 0 !important;
+  box-shadow: inset 0 -1px 0 var(--hig-separator);
+}
+.device-table :deep(td) {
+  height: 32px;
+  padding: 0 12px;
+  border-bottom: 0 !important;
+  box-shadow: inset 0 -1px 0 var(--hig-separator);
 }
 </style>

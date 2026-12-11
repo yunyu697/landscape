@@ -67,4 +67,17 @@ export default {
     "One DDNS job manages one zone such as example.com. Enter relative record names: root for the zone root, home for home.example.com, and * for the wildcard record. The UI will convert root to {'@'} when saving. Duplicate record names are not allowed.",
   job_empty:
     "No DDNS jobs yet. Create one to keep a domain record pointed at the current public address of a WAN or a specific device.",
+  page_lede:
+    "Keep DNS records pointed at the current egress address. One job manages one zone, with IPv4 / IPv6 handled per group.",
+  section_jobs: "Jobs",
+  count_note: "{n} total",
+  search_ph: "Search job or zone",
+  stat_total: "DDNS jobs",
+  stat_total_note: "Sync jobs configured",
+  stat_enabled: "Enabled",
+  stat_enabled_note: "Taking part in sync",
+  stat_syncing: "Syncing",
+  stat_syncing_note: "Writing records now",
+  stat_error: "Errors",
+  stat_error_note: "Last sync failed",
 };

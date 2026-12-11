@@ -13,6 +13,7 @@ import type {
 import { computed, h, onMounted, ref } from "vue";
 import {
   NButton,
+  NInput,
   NPopconfirm,
   NTag,
   useMessage,
@@ -208,6 +209,32 @@ async function remove(id: string) {
   await refresh();
 }
 
+const query = ref("");
+const filtered = computed(() => {
+  const q = query.value.trim().toLowerCase();
+  if (!q) {
+    return items.value;
+  }
+  return items.value.filter((row) =>
+    [row.name, row.remark, providerLabel(row.provider_config)]
+      .filter((part) => part !== undefined && part !== null)
+      .join(" ")
+      .toLowerCase()
+      .includes(q),
+  );
+});
+
+const stats = computed(() => {
+  const list = items.value;
+  const manual = list.filter((row) => row.provider_config === "manual").length;
+  return {
+    total: list.length,
+    manual,
+    cred: list.length - manual,
+    remark: list.filter((row) => (row.remark ?? "").trim().length > 0).length,
+  };
+});
+
 async function validateCredentials() {
   validating.value = true;
   try {
@@ -338,42 +365,127 @@ onMounted(refresh);
 </script>
 
 <template>
-  <n-flex vertical style="flex: 1" class="table-page">
-    <n-flex justify="space-between">
-      <n-button
-        @click="
-          resetForm();
-          showModal = true;
-        "
-        >{{ t("common.create") }}</n-button
-      >
-      <n-button :loading="loading" @click="refresh">{{
-        t("common.refresh")
-      }}</n-button>
-    </n-flex>
-
-    <div class="table-scroll">
-      <n-spin :show="loading" :description="t('common.loading')">
-        <div v-if="load_error" class="list-loading-placeholder">
-          <n-empty :description="t('common.load_error')" />
-        </div>
-        <n-data-table
-          v-else-if="!loading || items.length > 0"
-          :columns="columns"
-          :data="items"
-          :bordered="false"
+  <div class="pg-page">
+    <div class="pg-head">
+      <div>
+        <div class="pg-title">{{ t("dns_provider.provider_profiles") }}</div>
+        <div class="pg-lede">{{ t("dns_provider.page_lede") }}</div>
+      </div>
+      <span class="pg-sp" />
+      <div class="pg-actions">
+        <n-button :loading="loading" @click="refresh">{{
+          t("common.refresh")
+        }}</n-button>
+        <n-button
+          type="primary"
+          @click="
+            resetForm();
+            showModal = true;
+          "
+          >{{ t("common.create") }}</n-button
         >
-          <template #empty>
-            <n-empty
-              size="small"
-              class="table-empty"
-              :description="t('dns_provider.profile_empty')"
-            />
-          </template>
-        </n-data-table>
-        <div v-else class="list-loading-placeholder" />
-      </n-spin>
+      </div>
     </div>
+
+    <div class="pg-stats">
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="prim">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 6h16v12H4z" />
+              <path d="M4 11h16M9 11v7" />
+            </svg>
+          </span>
+          <span class="k">{{ t("dns_provider.stat_total") }}</span>
+        </div>
+        <div class="v">{{ stats.total }}</div>
+        <div class="f">{{ t("dns_provider.stat_total_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="ok">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="8" cy="15" r="3" />
+              <path d="M11 13l7-7M16 6l2 2M14 8l2 2" />
+            </svg>
+          </span>
+          <span class="k">{{ t("dns_provider.stat_cred") }}</span>
+        </div>
+        <div class="v">{{ stats.cred }}</div>
+        <div class="f">{{ t("dns_provider.stat_cred_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="gray">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 8v5l3 2" />
+            </svg>
+          </span>
+          <span class="k">{{ t("dns_provider.stat_manual") }}</span>
+        </div>
+        <div class="v">{{ stats.manual }}</div>
+        <div class="f">{{ t("dns_provider.stat_manual_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="gray">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 5h14v14H5z" />
+              <path d="M8 9h8M8 13h6" />
+            </svg>
+          </span>
+          <span class="k">{{ t("dns_provider.stat_remark") }}</span>
+        </div>
+        <div class="v">{{ stats.remark }}</div>
+        <div class="f">{{ t("dns_provider.stat_remark_note") }}</div>
+      </div>
+    </div>
+
+    <n-card class="pg-card">
+      <template #header>
+        <span>
+          {{ t("dns_provider.section_providers") }}
+          <span class="pg-note">{{
+            t("dns_provider.count_note", { n: filtered.length })
+          }}</span>
+        </span>
+      </template>
+      <template #header-extra>
+        <n-input
+          v-model:value="query"
+          size="small"
+          clearable
+          class="pg-search"
+          :placeholder="t('dns_provider.search_ph')"
+        />
+      </template>
+
+      <div class="table-scroll">
+        <n-spin :show="loading" :description="t('common.loading')">
+          <div v-if="load_error" class="list-loading-placeholder">
+            <n-empty :description="t('common.load_error')" />
+          </div>
+          <n-data-table
+            v-else-if="!loading || filtered.length > 0"
+            :columns="columns"
+            :data="filtered"
+            :bordered="false"
+            :single-line="true"
+            :scroll-x="1000"
+          >
+            <template #empty>
+              <n-empty
+                size="small"
+                class="table-empty"
+                :description="t('dns_provider.profile_empty')"
+              />
+            </template>
+          </n-data-table>
+          <div v-else class="list-loading-placeholder" />
+        </n-spin>
+      </div>
+    </n-card>
 
     <n-modal
       v-model:show="showModal"
@@ -525,7 +637,7 @@ onMounted(refresh);
         </n-flex>
       </template>
     </n-modal>
-  </n-flex>
+  </div>
 </template>
 
 <style scoped>

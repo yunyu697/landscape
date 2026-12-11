@@ -814,7 +814,7 @@ html[data-skin="hig"] .ov-slot > * {
   min-width: 0;
 }
 
-html[data-skin="hig"] .ov-note {
+html[data-skin="hig"] .pg-note {
   margin-left: 8px;
   font-size: 12px;
   font-weight: 400;

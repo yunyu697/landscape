@@ -30,4 +30,17 @@ export default {
   source_link_local: "Link Local",
   no_matches: "No devices match these filters",
   empty: "No LAN devices observed yet",
+  title: "LAN Devices",
+  page_lede:
+    "Devices seen through DHCP, ARP and static bindings, with live online state.",
+  section_devices: "Devices",
+  count_note: "{n} total",
+  stat_total: "Devices",
+  stat_total_note: "Endpoints observed",
+  stat_online: "Online",
+  stat_online_note: "Responding right now",
+  stat_offline: "Offline",
+  stat_offline_note: "No recent response",
+  stat_enrolled: "Enrolled",
+  stat_enrolled_note: "Have a binding",
 };

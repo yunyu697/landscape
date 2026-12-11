@@ -660,7 +660,7 @@ const columns = computed<DataTableColumns<CertConfig>>(() => [
       <template #header>
         <span>
           {{ t("cert.section_certs") }}
-          <span class="ov-note">{{
+          <span class="pg-note">{{
             t("cert.count_note", { n: filtered.length })
           }}</span>
         </span>
