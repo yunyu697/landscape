@@ -1,27 +1,17 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { useRouter, useRoute } from "vue-router";
+import { useRoute } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { parentOf } from "@/router/navigation";
 
-const router = useRouter();
 const route = useRoute();
 const { t, te } = useI18n();
-
-/** 概览永远只有这两页：系统概览是一张可增减卡片的画布，拓扑自己占满一屏 */
-const OVERVIEW_TABS = [
-  { name: "routes.dashboard", path: "/" },
-  { name: "routes.topology", path: "/topology" },
-];
-const OVERVIEW_NAMES = OVERVIEW_TABS.map((tab) => tab.name);
 
 /** 与侧栏同一口径：连接的子视图共用 activeMenu，标题栏也要按它归组，
  *  否则 /metrics/conn/{history,iface,src,dst} 会掉父级只显示一级标题。 */
 const activeMenu = computed(() => String(route.meta.activeMenu ?? route.name));
 
 const currentGroup = computed(() => parentOf(activeMenu.value));
-
-const isOverview = computed(() => OVERVIEW_NAMES.includes(String(route.name)));
 
 const page_parent = computed(() => {
   const group = currentGroup.value;
@@ -38,25 +28,15 @@ const page_title = computed(() => {
 </script>
 
 <template>
+  <!-- 原型顶栏只有一条面包屑（组 › 页），没有「系统概览 / 网络拓扑」页签条：
+       页签把同组页面变成横向 switch，跟左侧栏的操作模型是两套，已撤掉。 -->
   <div class="m3-tabs">
-    <div v-if="!isOverview" class="page-location">
+    <div class="page-location">
       <span v-if="page_parent" class="page-location__parent">{{
         page_parent
       }}</span>
       <span v-if="page_parent" class="page-location__sep">›</span>
       <span class="page-location__current">{{ page_title }}</span>
-    </div>
-    <div v-else class="tabstrip">
-      <button
-        v-for="tab in OVERVIEW_TABS"
-        :key="tab.name"
-        class="m3-tab"
-        :class="{ on: tab.path === route.path }"
-        :aria-current="tab.path === route.path ? 'page' : undefined"
-        @click="router.push(tab.path)"
-      >
-        <span>{{ te(tab.name) ? t(tab.name) : "Dashboard" }}</span>
-      </button>
     </div>
   </div>
 </template>

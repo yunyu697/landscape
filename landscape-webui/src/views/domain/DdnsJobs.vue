@@ -812,6 +812,7 @@ onMounted(async () => {
         <div class="pg-title">{{ t("ddns.ddns_jobs") }}</div>
         <div class="pg-lede">{{ t("ddns.page_lede") }}</div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <n-button :loading="loading" @click="refresh">{{

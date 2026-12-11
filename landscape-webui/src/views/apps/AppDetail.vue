@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageFresh from "@/components/layout/PageFresh.vue";
 import {
   computed,
   nextTick,
@@ -538,6 +539,7 @@ statusTimer = setInterval(pollStatus, 5000);
         </div>
         <div class="pg-lede">{{ headLede }}</div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <n-button

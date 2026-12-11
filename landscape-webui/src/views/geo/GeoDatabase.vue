@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageFresh from "@/components/layout/PageFresh.vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { geoDatabases, type GeoKind } from "@/api/geo";
@@ -88,6 +89,7 @@ const stats = computed(() => ({
         <div class="pg-title">{{ t(`geo.geo_${kind}.page_title`) }}</div>
         <div class="pg-lede">{{ t(`geo.geo_${kind}.page_lede`) }}</div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <n-button @click="showSources = true">{{

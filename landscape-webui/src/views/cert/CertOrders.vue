@@ -547,6 +547,7 @@ const columns = computed<DataTableColumns<CertConfig>>(() => [
         <div class="pg-title">{{ t("cert.cert_title") }}</div>
         <div class="pg-lede">{{ t("cert.page_lede") }}</div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <n-button size="small" secondary @click="refresh">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageFresh from "@/components/layout/PageFresh.vue";
 import {
   delete_static_nat_mapping_v6,
   get_static_nat_mappings_v6,
@@ -180,6 +181,7 @@ onMounted(refresh_rules);
         <div class="pg-title">{{ t("firewall.nat_v6_page_title") }}</div>
         <div class="pg-lede">{{ t("firewall.nat_v6_page_lede") }}</div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <n-button :loading="loading" @click="refresh_rules">{{

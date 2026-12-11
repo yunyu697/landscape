@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageFresh from "@/components/layout/PageFresh.vue";
 import { onMounted, onBeforeUnmount, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useDockerStore } from "@/stores/status_docker";
@@ -38,6 +39,7 @@ onBeforeUnmount(() => {
         <h2 class="pg-title">{{ t("routes.docker") }}</h2>
         <div class="pg-lede">{{ t("docker.page_lede") }}</div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <n-button size="small" :loading="busy" @click="reload">

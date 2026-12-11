@@ -49,6 +49,7 @@ onMounted(async () => {
         <div class="pg-title">{{ t("cert.account_title") }}</div>
         <div class="pg-lede">{{ t("cert.account_page_lede") }}</div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <n-button :loading="loading" @click="refresh">{{

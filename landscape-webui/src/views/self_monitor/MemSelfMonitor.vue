@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageFresh from "@/components/layout/PageFresh.vue";
 import { ref, computed, onMounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useMetricAutoRefresh } from "@/composables/useMetricAutoRefresh";
@@ -327,6 +328,7 @@ onMounted(() => {
         <div class="pg-title">{{ t("self_monitor.mem.title") }}</div>
         <div class="pg-lede">{{ t("self_monitor.mem.page_lede") }}</div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <n-tooltip trigger="hover">

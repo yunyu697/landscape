@@ -1,6 +1,16 @@
 export default {
   page_lede:
-    "How interfaces and bridges stack up; click a node for live flow and runtime state",
+    "Live links between interfaces, bridges and the routing core. Click a node to select an interface; every service entry point is configured on this page.",
+  stat_ifaces: "Interfaces",
+  stat_ifaces_note: "Ethernet {eth} · TUN {tun}",
+  stat_connected: "Connected",
+  stat_services: "Service instances",
+  stat_services_note: "MSS / NAT / FW / PD and more",
+  stat_unzoned: "Unzoned",
+  board_title: "Interface topology",
+  board_note:
+    "Canvas pans and zooms · click a node to open its settings · lines are static and do not redraw after edits · dashed = bridge membership",
+  board_readonly: "Wiring is read-only · edit it in the interface detail below",
   interfaces: "Network interfaces",
   list_view: "List",
   graph_view: "Map",

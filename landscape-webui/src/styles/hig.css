@@ -183,7 +183,7 @@ html[data-skin="hig"]
   .rail-parent {
   background: transparent;
   color: var(--hig-text);
-  font-weight: 590;
+  font-weight: 600;
 }
 html[data-skin="hig"]
   .m3-rail
@@ -237,6 +237,8 @@ html[data-skin="hig"] .m3-rail .rail-group.rail-section {
   margin-top: 8px;
   padding-top: 4px;
   border-top: 1px solid var(--hig-separator);
+  /* 组头到首个子项不留缝（设计稿 .grph 底 91、.it 顶 91） */
+  gap: 0;
 }
 html[data-skin="hig"] .m3-rail .rail-group.rail-section:first-child {
   margin-top: 2px;
@@ -255,8 +257,10 @@ html[data-skin="hig"] .m3-rail .rail-head-btn {
   color: var(--hig-text);
   background: transparent;
 }
+/* 组头不是导航项：设计稿 .grph:hover 只压一档文字色，不铺 hover 底色，
+ * 否则 27 高的层级标题会长成 32 高的可点条目，跟子项抢视线。 */
 html[data-skin="hig"] .m3-rail .rail-head-btn:hover {
-  background: var(--hig-hover);
+  background: transparent;
   color: var(--hig-text2);
 }
 html[data-skin="hig"] .m3-rail .rail-head-btn.on {
@@ -269,7 +273,7 @@ html[data-skin="hig"] .m3-rail .rail-head-btn .rail-caret {
   width: 11px;
   height: 11px;
   flex: 0 0 11px;
-  color: var(--hig-text2);
+  color: var(--hig-text);
   transition: transform 0.18s ease;
 }
 html[data-skin="hig"] .m3-rail .rail-head-btn .rail-caret .app-icon,
@@ -280,10 +284,12 @@ html[data-skin="hig"] .m3-rail .rail-head-btn .rail-caret svg {
 html[data-skin="hig"] .m3-rail .rail-head-btn.is-open .rail-caret {
   transform: rotate(90deg);
 }
+/* 组头与首个子项之间不留缝：设计稿里 .grpbody 紧跟 .grph（组头 64→91，子项 91 起） */
 html[data-skin="hig"] .m3-rail .rail-children {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  margin-top: 0;
   /* 设计稿 .grpbody 不缩进：子项图标左沿 20 = rail 内距 10 + 子项内距 10 */
   padding: 0;
 }
@@ -716,8 +722,11 @@ html[data-skin="hig"] .pg-head {
   display: flex;
   align-items: flex-start;
   gap: 12px;
+  /* 原型 phead 底 132 → stats 顶 152，中间 20；容器 gap 只有 16，补 4 */
+  margin-bottom: 4px;
 }
 html[data-skin="hig"] .pg-head .pg-title {
+  margin: 0;
   font-size: 24px;
   font-weight: 700;
   line-height: 1.2;
@@ -966,6 +975,8 @@ html[data-skin="hig"] .pg-stat .tp {
   display: flex;
   align-items: center;
   gap: 10px;
+  /* 设计稿 .tp 无 line-height，行盒 34 由 .ico 决定；继承 1.6 会把 k 挤偏 */
+  line-height: 16px;
 }
 html[data-skin="hig"] .pg-stat .ico {
   width: 34px;
@@ -1009,6 +1020,9 @@ html[data-skin="hig"] .pg-stat .ico svg {
 }
 html[data-skin="hig"] .pg-stat .k {
   font-size: 12px;
+  /* 设计稿 .k 无 line-height（normal → 16）；继承 body 1.6 会变 19.2，
+   * 标签比稿侧高 3px，整卡内元素被顶上去（t10 实测 172 vs 178）。 */
+  line-height: 16px;
   color: var(--hig-text2);
 }
 html[data-skin="hig"] .pg-stat .v {
@@ -1041,6 +1055,9 @@ html[data-skin="hig"] .pg-stat .f {
   align-items: center;
   gap: 6px;
   font-size: 12px;
+  /* 设计稿 .f 没写 line-height，行盒就是 16（12px 单行 normal）；
+   * 1.35 会得到 16.2，四舍五入后仍按 16 排，但元素内基线会偏 0.2，按 16 定死。 */
+  line-height: 16px;
   color: var(--hig-text2);
 }
 @media (max-width: 1100px) {

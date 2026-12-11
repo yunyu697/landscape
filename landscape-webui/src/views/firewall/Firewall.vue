@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageFresh from "@/components/layout/PageFresh.vue";
 import { get_firewall_blacklists } from "@/api/firewall_blacklist";
 import FirewallBlacklistEditModal from "@/components/firewall/FirewallBlacklistEditModal.vue";
 import FirewallBlacklistCard from "@/components/firewall/FirewallBlacklistCard.vue";
@@ -45,6 +46,7 @@ onMounted(async () => {
         <div class="pg-title">{{ t("firewall.fw_page_title") }}</div>
         <div class="pg-lede">{{ t("firewall.fw_page_lede") }}</div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <n-button :loading="loading" @click="read_configs()">{{

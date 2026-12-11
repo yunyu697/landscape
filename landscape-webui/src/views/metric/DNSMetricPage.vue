@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageFresh from "@/components/layout/PageFresh.vue";
 import { computed, onMounted, ref, shallowRef } from "vue";
 import {
   AlertCircleOutline,
@@ -83,6 +84,7 @@ onMounted(loadConfig);
         <div class="pg-title">{{ t("metric.dns.page_title") }}</div>
         <div class="pg-lede">{{ t("metric.dns.page_lede") }}</div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <FlowSelect v-model="flowId" :placeholder="t('metric.dns.all_flows')" />

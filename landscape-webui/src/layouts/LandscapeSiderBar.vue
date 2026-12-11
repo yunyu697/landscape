@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useWindowSize } from "@vueuse/core";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
@@ -81,6 +81,16 @@ function toggleGroup(group: NavigationItem) {
     [group.name]: !collapsed.value[group.name],
   };
 }
+/**
+ * 原型 renderNav 每次 hashchange 都重建整份 nav，展开态一律回 1。
+ * 这里照同一套手感：换页后所有分组恢复展开，不留上一页的折叠残留。
+ */
+watch(
+  () => route.fullPath,
+  () => {
+    collapsed.value = {};
+  },
+);
 </script>
 
 <template>
@@ -148,7 +158,7 @@ function toggleGroup(group: NavigationItem) {
         <button
           v-if="group.children?.length"
           class="rail-item rail-parent rail-head-btn"
-          :class="{ on: isGroupActive(group), 'is-open': isOpen(group.name) }"
+          :class="{ 'is-open': isOpen(group.name) }"
           :aria-expanded="isOpen(group.name)"
           @click="toggleGroup(group)"
         >

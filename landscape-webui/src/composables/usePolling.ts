@@ -6,6 +6,8 @@ export function usePolling(
   const enable_interval = ref(true);
   const interval_time = ref(3000);
   const error_message = ref<string>();
+  /** 最近一次刷新完成的时刻（页面头部「更新于 HH:MM:SS」用它，别拿初始渲染时间冒充） */
+  const last_update = ref<number>();
   let resetCountdown: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
@@ -24,6 +26,7 @@ export function usePolling(
     const current = generation;
     try {
       await refresh(() => current === generation);
+      if (current === generation) last_update.value = Date.now();
     } catch (error) {
       if (current === generation) {
         error_message.value =
@@ -73,6 +76,7 @@ export function usePolling(
     enable_interval,
     interval_time,
     error_message,
+    last_update,
     start,
     stop,
     refreshNow,

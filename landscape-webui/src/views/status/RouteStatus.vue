@@ -314,6 +314,7 @@ onMounted(refresh);
         <h2 class="pg-title">{{ t("route_status.page_title") }}</h2>
         <div class="pg-lede">{{ lede }}</div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <n-button size="small" :loading="loading" @click="refresh">

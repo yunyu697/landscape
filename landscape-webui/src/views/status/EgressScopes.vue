@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageFresh from "@/components/layout/PageFresh.vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
@@ -423,6 +424,7 @@ const updatedText = computed(() =>
         </div>
         <div class="pg-lede">{{ t("wiring.subtitle") }}</div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <span v-if="updatedText" class="pg-updated">{{

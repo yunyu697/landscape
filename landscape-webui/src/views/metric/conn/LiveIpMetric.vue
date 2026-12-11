@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageFresh from "@/components/layout/PageFresh.vue";
 import { ref, computed, onMounted } from "vue";
 import type { IpRealtimeStat } from "@landscape-router/types/api/schemas";
 import { useRoute } from "vue-router";
@@ -126,6 +127,7 @@ onMounted(() => {
         </div>
         <div class="pg-lede">{{ $t("metric.connect.page_lede_live") }}</div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <n-button secondary :loading="isLoading" @click="refresh()">

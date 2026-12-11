@@ -40,6 +40,7 @@ const show_edit_modal = ref(false);
         <div class="pg-title">{{ t("dns.upstream_page_title") }}</div>
         <div class="pg-lede">{{ t("dns.upstream_page_lede") }}</div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <n-button :loading="loading" @click="refresh_rules">{{

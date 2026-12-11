@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageFresh from "@/components/layout/PageFresh.vue";
 import { ref, computed, reactive, onMounted, onScopeDispose, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
@@ -251,6 +252,7 @@ onMounted(() => {
         <div class="pg-title">{{ t("metric.connect.title") }}</div>
         <div class="pg-lede">{{ t("metric.connect.page_lede_history") }}</div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <n-button

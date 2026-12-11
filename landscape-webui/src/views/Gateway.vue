@@ -192,6 +192,7 @@ watch(
           <template v-else>—</template>
         </div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <n-popover

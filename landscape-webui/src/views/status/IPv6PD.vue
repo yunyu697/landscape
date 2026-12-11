@@ -68,6 +68,7 @@ const count_note = computed(() =>
         <div class="pg-title">{{ t("network.ipv6pd_page.title") }}</div>
         <div class="pg-lede">{{ t("network.ipv6pd_page.lede") }}</div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <n-button :loading="loading" @click="get_info">{{

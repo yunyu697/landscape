@@ -1,5 +1,16 @@
 export default {
-  page_lede: "接口与网桥的分层关系，点节点看实时流量与运行状态",
+  page_lede:
+    "接口、网桥与路由核心的实时链路。点节点选中接口，接口的全部服务入口都在这一页配置。",
+  stat_ifaces: "接口",
+  stat_ifaces_note: "以太网 {eth} · TUN {tun}",
+  stat_connected: "已连接",
+  stat_services: "服务实例",
+  stat_services_note: "MSS / NAT / FW / PD 等",
+  stat_unzoned: "未分区接口",
+  board_title: "接口拓扑",
+  board_note:
+    "画布可拖动缩放 · 点节点进它的设置页 · 连线为静态示意，不随下方改动重画 · 虚线＝桥成员关系",
+  board_readonly: "接线只读 · 在下方接口详情里改",
   interfaces: "网络接口",
   list_view: "列表",
   graph_view: "拓扑图",

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageFresh from "@/components/layout/PageFresh.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { Add, ChevronDown, ChevronUp, Edit, Close } from "@vicons/carbon";
@@ -114,6 +115,7 @@ function removeCard(id: CardId) {
         <div class="pg-title">{{ t("routes.dashboard") }}</div>
         <div class="pg-lede">{{ t("sysinfo.overview_lede") }}</div>
       </div>
+      <PageFresh />
       <span class="pg-sp" />
       <div class="pg-actions">
         <n-dropdown
