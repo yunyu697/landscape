@@ -629,98 +629,104 @@ statusTimer = setInterval(pollStatus, 5000);
       </div>
     </div>
 
-    <!-- 分区导航：一屏把应用的事全铺开，这里只做跳转，不再切页签 -->
-    <nav class="app-secnav" :aria-label="t('apps.sec_nav')">
-      <button
-        v-for="item in tabs"
-        :key="item.id"
-        class="app-secnav__item"
-        :class="{ 'is-on': tab === item.id }"
-        type="button"
-        :disabled="tabOff(item.id)"
-        @click="pick(item.id)"
-      >
-        {{ item.label }}
-      </button>
-    </nav>
+    <!-- 分栏：左边分区导航（sticky 在列内），右边把五个分区上下排开。
+         原来的顶部横排胶囊 + 一条 3800px 的长列表，一屏只能看一段；
+         改成两栏后导航常驻、宽度也不再被长表格顶满。 -->
+    <div class="pg-split app-split">
+      <aside class="pg-nav" :aria-label="t('apps.sec_nav')">
+        <button
+          v-for="item in tabs"
+          :key="item.id"
+          class="pg-nav__item"
+          :class="{ 'is-on': tab === item.id }"
+          type="button"
+          :disabled="tabOff(item.id)"
+          @click="pick(item.id)"
+        >
+          <span class="pg-nav__t">{{ item.label }}</span>
+        </button>
+      </aside>
 
-    <section id="sec-settings" class="app-sec">
-      <n-card class="app-card" :bordered="false">
-        <template #header>
-          <span class="app-card__t">{{ t("apps.sec_settings") }}</span>
-        </template>
-        <AppDrawer
-          inline
-          only="settings"
-          :show="true"
-          :kind="kind"
-          @saved="refresh"
-        />
-      </n-card>
-    </section>
+      <div class="app-split__main">
+        <section id="sec-settings" class="app-sec">
+          <n-card class="app-card" :bordered="false">
+            <template #header>
+              <span class="app-card__t">{{ t("apps.sec_settings") }}</span>
+            </template>
+            <AppDrawer
+              inline
+              only="settings"
+              :show="true"
+              :kind="kind"
+              @saved="refresh"
+            />
+          </n-card>
+        </section>
 
-    <section id="sec-rules" class="app-sec">
-      <n-card class="app-card" :bordered="false">
-        <template #header>
-          <span class="app-card__t">{{ t("apps.sec_rules") }}</span>
-        </template>
-        <AppDrawer
-          inline
-          only="rules"
-          :show="true"
-          :kind="kind"
-          @saved="refresh"
-        />
-      </n-card>
-    </section>
+        <section id="sec-rules" class="app-sec">
+          <n-card class="app-card" :bordered="false">
+            <template #header>
+              <span class="app-card__t">{{ t("apps.sec_rules") }}</span>
+            </template>
+            <AppDrawer
+              inline
+              only="rules"
+              :show="true"
+              :kind="kind"
+              @saved="refresh"
+            />
+          </n-card>
+        </section>
 
-    <section id="sec-config" class="app-sec">
-      <n-card class="app-card" :bordered="false">
-        <template #header>
-          <span class="app-card__t">{{ t("apps.sec_config") }}</span>
-        </template>
-        <AppDrawer
-          inline
-          only="config"
-          :show="true"
-          :kind="kind"
-          @saved="refresh"
-        />
-      </n-card>
-    </section>
+        <section id="sec-config" class="app-sec">
+          <n-card class="app-card" :bordered="false">
+            <template #header>
+              <span class="app-card__t">{{ t("apps.sec_config") }}</span>
+            </template>
+            <AppDrawer
+              inline
+              only="config"
+              :show="true"
+              :kind="kind"
+              @saved="refresh"
+            />
+          </n-card>
+        </section>
 
-    <section id="sec-insight" class="app-sec">
-      <n-card class="app-card" :bordered="false">
-        <template #header>
-          <span class="app-card__t">{{ t("apps.sec_insight") }}</span>
-        </template>
-        <MihomoInsight v-if="caps.insight && running" :kind="kind" />
-        <p v-else-if="!caps.insight" class="panel-empty">
-          {{ t("apps.sec_insight_na") }}
-        </p>
-        <p v-else class="panel-empty">{{ t("apps.sec_insight_off") }}</p>
-      </n-card>
-    </section>
+        <section id="sec-insight" class="app-sec">
+          <n-card class="app-card" :bordered="false">
+            <template #header>
+              <span class="app-card__t">{{ t("apps.sec_insight") }}</span>
+            </template>
+            <MihomoInsight v-if="caps.insight && running" :kind="kind" />
+            <p v-else-if="!caps.insight" class="panel-empty">
+              {{ t("apps.sec_insight_na") }}
+            </p>
+            <p v-else class="panel-empty">{{ t("apps.sec_insight_off") }}</p>
+          </n-card>
+        </section>
 
-    <section id="sec-log" class="app-sec">
-      <n-card class="app-card" :bordered="false">
-        <template #header>
-          <span class="app-card__t">{{ t("apps.sec_log") }}</span>
-        </template>
-        <template #header-extra>
-          <div class="log-tools">
-            <n-checkbox v-model:checked="follow">{{
-              t("apps.log_follow")
-            }}</n-checkbox>
-            <n-button size="tiny" quaternary @click="logText = ''">{{
-              t("apps.log_clear")
-            }}</n-button>
-          </div>
-        </template>
-        <pre v-if="logText.trim()" class="log-box">{{ logText }}</pre>
-        <p v-else class="panel-empty">{{ t("apps.log_empty") }}</p>
-      </n-card>
-    </section>
+        <section id="sec-log" class="app-sec">
+          <n-card class="app-card" :bordered="false">
+            <template #header>
+              <span class="app-card__t">{{ t("apps.sec_log") }}</span>
+            </template>
+            <template #header-extra>
+              <div class="log-tools">
+                <n-checkbox v-model:checked="follow">{{
+                  t("apps.log_follow")
+                }}</n-checkbox>
+                <n-button size="tiny" quaternary @click="logText = ''">{{
+                  t("apps.log_clear")
+                }}</n-button>
+              </div>
+            </template>
+            <pre v-if="logText.trim()" class="log-box">{{ logText }}</pre>
+            <p v-else class="panel-empty">{{ t("apps.log_empty") }}</p>
+          </n-card>
+        </section>
+      </div>
+    </div>
 
     <!-- 内核版本：查上游 → 选通道 → 下载校验 → 换内核 -->
     <!-- 内核版本：查上游 → 选通道 → 下载校验 → 换内核 -->
@@ -1046,45 +1052,24 @@ statusTimer = setInterval(pollStatus, 5000);
   overflow-y: auto;
 }
 
-/* 分区导航：一行小胶囊，只做定位，不做页签切换 */
-.app-secnav {
+/* 分栏：左栏复用全站 .pg-split/.pg-nav（200px + 10 圆角 + 选中铺 tint），
+ * 右栏把五个分区顺序排开；导航 sticky 在自分栏内，滚动时一直可见。 */
+.app-split {
+  margin-top: 16px;
+}
+.app-split .pg-nav {
   position: sticky;
-  top: 0;
-  z-index: 2;
+  top: 8px;
+}
+.app-split__main {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 6px 0;
-  background: var(--hig-canvas);
-}
-.app-secnav__item {
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--hig-separator);
-  border-radius: var(--hig-r-ctl);
-  background: var(--hig-card);
-  color: var(--hig-text2);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.app-secnav__item:hover:not(:disabled) {
-  color: var(--hig-text);
-  background: var(--hig-hover);
-}
-.app-secnav__item.is-on {
-  color: var(--hig-accent-on-tint);
-  background: var(--hig-selected);
-  border-color: transparent;
-  font-weight: 600;
-}
-.app-secnav__item:disabled {
-  opacity: 0.38;
-  cursor: not-allowed;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
 
 .app-sec {
-  scroll-margin-top: 56px;
+  scroll-margin-top: 16px;
 }
 /* 标题行里的状态胶囊：合同 chip = 22 高 / 999 圆角 / 11 字 14 行 */
 .app-title-row {
@@ -1338,7 +1323,14 @@ statusTimer = setInterval(pollStatus, 5000);
   word-break: break-all;
 }
 @media (max-width: 1100px) {
-  .app-secnav {
+  /* 窄屏回单栏：导航变回一条可横滑的胶囊行，避免 200px 左栏把内容挤到 500 以下 */
+  .app-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-split .pg-nav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
     gap: 4px;
   }
 }

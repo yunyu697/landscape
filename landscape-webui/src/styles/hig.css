@@ -198,15 +198,34 @@ html[data-skin="hig"] .m3-rail .rail-item.is-collapsed-only .rail-label {
   display: none;
 }
 html[data-skin="hig"] .m3-rail .rail-child {
-  min-height: 28px;
-  padding-left: 24px;
-  border-radius: var(--hig-r-8);
-  font-size: var(--hig-ts-13);
+  /* 设计稿 .it（d 皮肤侧栏实测）：高 32（--rowh，不是 --childh）、内距 0 10、
+   * 图标 16 + 间距 8、文字 14、圆角 --r-ctl=10；图标左沿落在 20。 */
+  height: var(--hig-row-h);
+  min-height: var(--hig-row-h);
+  padding: 0 10px;
+  gap: 8px;
+  border-radius: var(--hig-r-ctl);
+  font-size: 14px;
+  line-height: 16px;
+  font-weight: 400;
   color: var(--hig-text2);
+}
+html[data-skin="hig"] .m3-rail .rail-child .app-icon {
+  width: 16px;
+  height: 16px;
+  opacity: 0.7;
+}
+html[data-skin="hig"] .m3-rail .rail-child:hover .app-icon {
+  opacity: 0.9;
+}
+html[data-skin="hig"] .m3-rail .rail-child.on .app-icon {
+  opacity: 1;
+  color: var(--hig-accent);
 }
 html[data-skin="hig"] .m3-rail .rail-child.on {
   color: var(--hig-accent-on-tint);
   background: var(--hig-selected);
+  font-weight: 600;
 }
 
 /* 分组头：设计稿 .grph —— 27 高、13/600、内距 5 10、chevron 11，只做层级不做导航。
@@ -265,6 +284,8 @@ html[data-skin="hig"] .m3-rail .rail-children {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  /* 设计稿 .grpbody 不缩进：子项图标左沿 20 = rail 内距 10 + 子项内距 10 */
+  padding: 0;
 }
 html[data-skin="hig"] .m3-rail .rail-foot {
   padding: 8px 12px 12px;

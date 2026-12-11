@@ -8,7 +8,7 @@ export interface NavigationItem {
   hideWhenUnavailable?: boolean;
 }
 
-/** kind → 该应用自己的路由名。侧边栏子菜单按这个挂。 */
+/** kind → 该应用自己的路由名。应用管理页的卡片靠这个跳详情。 */
 export const APP_ROUTE: Record<string, string> = {
   mihomo: "routes.app-mihomo",
   "sing-box": "routes.app-singbox",
@@ -16,112 +16,106 @@ export const APP_ROUTE: Record<string, string> = {
 };
 
 /**
- * 应用组：启用的应用排在前面（顺序由调用方按 orderApps 排好），
- * 「应用管理」永远最后——它是常驻入口，不跟着应用增删动位置。
+ * 侧栏结构按 `docs/design/proposals/ostium-ia.html` 的 NAV 逐组对齐：
+ * 概览 / 分流与出口 / 网络 / 防火墙与 NAT / 解析 / 域名与证书 / 数据与平台。
+ * 分组只负责层级，子项才带图标（16px 线性），行为和原型一致：
+ * 点组头展开收起，点子项导航。
+ *
+ * 与原型的两处差异都是「本仓库没有对应页面」，不编假入口：
+ * - 原型「分流与出口」下的应用接线 / 切换记录本仓库没有独立页；
+ * - 原型「网络」下的 IP 分配情况用局域网设备承接（同一份 LAN 设备数据）。
+ * 系统设置、关于是原型没列的工具页，保留在组之后，避免无处可达。
  */
-export function withApps(
-  base: NavigationItem[],
-  enabled: string[],
-): NavigationItem[] {
-  return base.map((item) => {
-    if (item.name !== "routes.apps") return item;
-    const kids = enabled
-      .filter((kind) => APP_ROUTE[kind])
-      .map((kind) => ({ name: APP_ROUTE[kind] }));
-    return { ...item, children: [...kids, { name: "routes.apps-manage" }] };
-  });
-}
-
 export const navigation: NavigationItem[] = [
   {
-    name: "routes.dashboard",
+    name: "routes.group_overview",
     iconRole: "dashboard",
+    children: [
+      { name: "routes.dashboard", iconRole: "dashboard" },
+      // 监控分析承接连接指标；DNS 指标同属指标域，挂在同一组里才可达
+      { name: "routes.connect-live", iconRole: "metrics" },
+      { name: "routes.dns-metric", iconRole: "dns" },
+    ],
   },
   {
-    name: "routes.flow",
-    iconRole: "flow",
+    name: "routes.group_exit",
+    iconRole: "exit",
+    children: [
+      { name: "routes.flow", iconRole: "split" },
+      { name: "routes.egress-scopes", iconRole: "exit" },
+    ],
   },
   {
-    name: "routes.mac-binding",
-    iconRole: "devices",
-  },
-  {
-    name: "routes.network-status",
+    name: "routes.group_network",
     iconRole: "network",
     children: [
-      { name: "routes.lan-devices" },
-      { name: "routes.egress-scopes" },
-      { name: "routes.routes" },
-      { name: "routes.ipv6-pd" },
+      { name: "routes.topology", iconRole: "network" },
+      { name: "routes.mac-binding", iconRole: "devices" },
+      { name: "routes.lan-devices", iconRole: "ip" },
+      { name: "routes.routes", iconRole: "flow" },
+      { name: "routes.ipv6-pd", iconRole: "prefix" },
     ],
   },
   {
-    name: "routes.firewall-nat",
+    name: "routes.group_firewall",
     iconRole: "firewall",
     children: [
-      { name: "routes.firewall" },
-      { name: "routes.nat-v4" },
-      { name: "routes.nat-v6" },
+      { name: "routes.firewall", iconRole: "firewall" },
+      { name: "routes.nat-v4", iconRole: "nat" },
+      { name: "routes.nat-v6", iconRole: "nat" },
     ],
   },
   {
-    name: "routes.dns",
+    name: "routes.group_resolve",
     iconRole: "dns",
     children: [
-      { name: "routes.dns-upstream" },
-      { name: "routes.dns-redirect" },
+      { name: "routes.dns-upstream", iconRole: "dns" },
+      { name: "routes.dns-redirect", iconRole: "block" },
     ],
   },
   {
-    name: "routes.geo",
-    iconRole: "geo",
-    children: [{ name: "routes.geo-domain" }, { name: "routes.geo-ip" }],
-  },
-  {
-    name: "routes.domains",
+    name: "routes.group_domains",
     iconRole: "domains",
     children: [
-      { name: "routes.dns-provider-profiles" },
-      { name: "routes.ddns" },
-      { name: "routes.cert-accounts" },
-      { name: "routes.certs" },
+      { name: "routes.dns-provider-profiles", iconRole: "server" },
+      { name: "routes.ddns", iconRole: "refresh" },
+      { name: "routes.cert-accounts", iconRole: "acme" },
+      { name: "routes.certs", iconRole: "domains" },
     ],
   },
   {
-    name: "routes.gateway",
-    iconRole: "gateway",
-  },
-  {
-    name: "routes.docker",
-    iconRole: "docker",
-  },
-  {
-    name: "routes.apps",
+    name: "routes.group_platform",
     iconRole: "apps",
-    // 静态占位：侧栏的真实孩子由 withApps 按「已启用的应用」生成。
-    // 标题栏（RouteTabs）读的是这份静态表，缺了 children 就判不出
-    // 「应用 › xxx」这层父子，所以这里必须列全。
     children: [
-      { name: "routes.app-mihomo" },
-      { name: "routes.app-singbox" },
-      { name: "routes.app-tailscale" },
-      { name: "routes.apps-manage" },
+      { name: "routes.apps", iconRole: "apps" },
+      { name: "routes.docker", iconRole: "docker" },
+      { name: "routes.gateway", iconRole: "gateway" },
+      { name: "routes.geo-ip", iconRole: "layers" },
+      { name: "routes.geo-domain", iconRole: "dns" },
     ],
-  },
-  {
-    // 指标只留两个入口：DNS 指标、连接。连接的实时/历史/网卡/源/目的
-    // 由页面顶部的 switcher 切，不再在侧栏重复列一遍。
-    name: "routes.metric-group",
-    iconRole: "metrics",
-    children: [{ name: "routes.dns-metric" }, { name: "routes.connect-live" }],
   },
   {
     name: "routes.config",
     iconRole: "settings",
   },
   {
-    // 以前只能从页脚版权行进，主导航里完全找不到。
     name: "routes.about",
     iconRole: "about",
   },
 ];
+
+/** 递归找某个路由所属的顶层分组，标题栏的「父级 › 页面」靠它。 */
+export function groupOf(name: string): NavigationItem | undefined {
+  const hit = (item: NavigationItem): boolean =>
+    item.name === name || !!item.children?.some(hit);
+  return navigation.find((group) => group.children?.some(hit));
+}
+
+/** 某个路由在侧栏里的直接父项（子项自身没有 children 时就是路由名）。 */
+export function parentOf(name: string): NavigationItem | undefined {
+  for (const group of navigation) {
+    const child = group.children?.find((c) => c.name === name);
+    if (child) return group;
+  }
+  return undefined;
+}

@@ -43,6 +43,18 @@ const ROLE = {
   warning: "triangle-alert",
   error: "circle-x",
   "not-found": "search-x",
+  // 侧栏分组（2026-12-11）：按 ostium-ia.html 原型 d 档的 ic 语义补齐，
+  // 子项不再是圆点，全部走 16px 线性图标。
+  split: "split",
+  exit: "log-out",
+  plug: "plug",
+  ip: "waypoints",
+  nat: "arrow-left-right",
+  block: "ban",
+  server: "server",
+  acme: "key-round",
+  layers: "layers",
+  prefix: "git-branch",
 };
 
 function inner(name) {

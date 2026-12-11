@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { navigation, type NavigationItem } from "@/router/navigation";
+import { parentOf } from "@/router/navigation";
 
 const router = useRouter();
 const route = useRoute();
@@ -19,21 +19,13 @@ const OVERVIEW_NAMES = OVERVIEW_TABS.map((tab) => tab.name);
  *  否则 /metrics/conn/{history,iface,src,dst} 会掉父级只显示一级标题。 */
 const activeMenu = computed(() => String(route.meta.activeMenu ?? route.name));
 
-const currentGroup = computed<NavigationItem | undefined>(() =>
-  navigation.find(
-    (group) =>
-      group.name === activeMenu.value ||
-      group.children?.some((child) => child.name === activeMenu.value),
-  ),
-);
+const currentGroup = computed(() => parentOf(activeMenu.value));
 
 const isOverview = computed(() => OVERVIEW_NAMES.includes(String(route.name)));
 
 const page_parent = computed(() => {
   const group = currentGroup.value;
-  if (!group || group.name === "routes.dashboard") return undefined;
-  if (!group.children?.some((child) => child.name === activeMenu.value))
-    return undefined;
+  if (!group) return undefined;
   return t(group.name);
 });
 

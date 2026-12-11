@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, ref } from "vue";
 import { useWindowSize } from "@vueuse/core";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
@@ -7,15 +7,13 @@ import CopyRight from "@/components/CopyRight.vue";
 import AppIcon from "@/components/icons/AppIcon.vue";
 import LandscapeMark from "@/components/brand/LandscapeMark.vue";
 import { useCapabilityStore } from "@/stores/capability";
-import { useAppsCatalog } from "@/stores/apps_catalog";
-import { navigation, withApps, type NavigationItem } from "@/router/navigation";
+import { navigation, type NavigationItem } from "@/router/navigation";
 
 const props = defineProps<{ mobile: boolean }>();
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
 const capabilityStore = useCapabilityStore();
-const appsCatalog = useAppsCatalog();
 const open = defineModel<boolean>("open", { default: false });
 const { width: window_width } = useWindowSize();
 const is_wide = computed(() => window_width.value >= 1280);
@@ -25,8 +23,8 @@ const show_full = computed(
   () => is_wide.value || expanded.value || props.mobile,
 );
 
-/** 应用组的孩子是动态的：启用了谁就多挂谁，应用管理固定在最后 */
-const nav = computed(() => withApps(navigation, appsCatalog.enabledKinds));
+/** 侧栏结构是静态的七组（对齐原型 NAV）；应用详情从「应用管理」卡片进。 */
+const nav = computed(() => navigation);
 
 function isAvailable(item: NavigationItem): boolean {
   if (item.children) return item.children.some((c) => isAvailable(c));
@@ -44,11 +42,6 @@ const railGroups = computed(() =>
 );
 
 const activeMenu = computed(() => String(route.meta.activeMenu ?? route.name));
-
-onMounted(() => {
-  // 侧边栏要按「启用了哪些应用」长孩子，所以进来先拿一次目录
-  appsCatalog.LOAD();
-});
 
 function isGroupActive(group: NavigationItem) {
   if (group.name === activeMenu.value) return true;
@@ -196,7 +189,8 @@ function toggleGroup(group: NavigationItem) {
             "
             @click="openRoute(child.name)"
           >
-            <span class="rail-child__dot" />
+            <AppIcon v-if="child.iconRole" :role="child.iconRole" :size="16" />
+            <span v-else class="rail-child__dot" />
             <span>{{ t(child.name) }}</span>
           </button>
         </div>
