@@ -735,6 +735,40 @@ html[data-skin="hig"] .pg-search {
   max-width: 40vw;
 }
 
+/* 网格页：分区标题 + 卡片网格（原型 .p.sec 与 .grid3 411）
+ * 卡片本身自带边框与投影，不再套一层卡，避免卡中卡。 */
+html[data-skin="hig"] .pg-sec {
+  display: grid;
+  gap: 12px;
+}
+html[data-skin="hig"] .pg-sec__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--hig-text);
+}
+html[data-skin="hig"] .pg-sec__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+html[data-skin="hig"] .pg-sec__grid > * {
+  display: flex;
+  min-width: 0;
+}
+html[data-skin="hig"] .pg-sec__empty {
+  display: grid;
+  place-items: center;
+  min-height: 180px;
+  background: var(--hig-card);
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-card);
+  box-shadow: var(--hig-shadow-card);
+}
+
 html[data-skin="hig"] .pg-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -918,6 +952,14 @@ html[data-skin="hig"] .ov-row .pc {
   html[data-skin="hig"] .ov-stats,
   html[data-skin="hig"] .ov-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  html[data-skin="hig"] .pg-sec__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  html[data-skin="hig"] .pg-sec__grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

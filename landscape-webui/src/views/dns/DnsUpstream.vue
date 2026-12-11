@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { get_dns_upstreams } from "@/api/dns_rule/upstream";
 import type { DnsUpstreamConfig } from "@landscape-router/types/api/schemas";
-import { ref, onMounted } from "vue";
+import { computed, ref, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 
 const redirect_rules = ref<DnsUpstreamConfig[]>([]);
@@ -19,41 +19,116 @@ async function refresh_rules() {
   }
 }
 
+const stats = computed(() => {
+  const list = redirect_rules.value;
+  return {
+    total: list.length,
+    ips: list.reduce((sum, rule) => sum + (rule.ips?.length ?? 0), 0),
+    check: list.filter((rule) => rule.enable_ip_validation).length,
+    bind: list.filter((rule) => rule.bind_config).length,
+  };
+});
+
 onMounted(refresh_rules);
 
 const show_edit_modal = ref(false);
 </script>
 <template>
-  <n-flex vertical style="flex: 1">
-    <n-flex>
-      <n-button @click="show_edit_modal = true">{{
-        t("common.create")
-      }}</n-button>
-    </n-flex>
-    <n-spin :show="loading" :description="t('common.loading')">
-      <div class="list-content">
-        <n-grid
-          v-if="redirect_rules.length > 0"
-          x-gap="12"
-          y-gap="10"
-          cols="1 600:2 1200:3 1600:3"
-        >
-          <n-grid-item
+  <div class="pg-page">
+    <div class="pg-head">
+      <div>
+        <div class="pg-title">{{ t("dns.upstream_page_title") }}</div>
+        <div class="pg-lede">{{ t("dns.upstream_page_lede") }}</div>
+      </div>
+      <span class="pg-sp" />
+      <div class="pg-actions">
+        <n-button :loading="loading" @click="refresh_rules">{{
+          t("common.refresh")
+        }}</n-button>
+        <n-button type="primary" @click="show_edit_modal = true">{{
+          t("common.create")
+        }}</n-button>
+      </div>
+    </div>
+
+    <div class="pg-stats">
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="prim">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path
+                d="M3 12h18M12 3c3 3.4 3 14.6 0 18M12 3c-3 3.4-3 14.6 0 18"
+              />
+            </svg>
+          </span>
+          <span class="k">{{ t("dns.upstream_stat_total") }}</span>
+        </div>
+        <div class="v">{{ stats.total }}</div>
+        <div class="f">{{ t("dns.upstream_stat_total_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="prim">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 7h16M4 12h16M4 17h10" />
+            </svg>
+          </span>
+          <span class="k">{{ t("dns.upstream_stat_ips") }}</span>
+        </div>
+        <div class="v">{{ stats.ips }}</div>
+        <div class="f">{{ t("dns.upstream_stat_ips_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="ok">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 4l7 3v5c0 4-3 6.4-7 8-4-1.6-7-4-7-8V7z" />
+              <path d="M9 12l2 2 4-4" />
+            </svg>
+          </span>
+          <span class="k">{{ t("dns.upstream_stat_check") }}</span>
+        </div>
+        <div class="v">{{ stats.check }}</div>
+        <div class="f">{{ t("dns.upstream_stat_check_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="gray">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M10 14l4-4" />
+              <path d="M8 12l-2 2a3 3 0 0 0 4 4l2-2" />
+              <path d="M16 12l2-2a3 3 0 0 0-4-4l-2 2" />
+            </svg>
+          </span>
+          <span class="k">{{ t("dns.upstream_stat_bind") }}</span>
+        </div>
+        <div class="v">{{ stats.bind }}</div>
+        <div class="f">{{ t("dns.upstream_stat_bind_note") }}</div>
+      </div>
+    </div>
+
+    <div class="pg-sec">
+      <div class="pg-sec__head">
+        {{ t("dns.upstream_section") }}
+        <span class="pg-note">{{
+          t("dns.upstream_count_note", { n: redirect_rules.length })
+        }}</span>
+      </div>
+      <n-spin :show="loading" :description="t('common.loading')">
+        <div v-if="redirect_rules.length > 0" class="pg-sec__grid">
+          <DnsUpstreamCard
             v-for="rule in redirect_rules"
             :key="rule.id"
-            style="display: flex"
-          >
-            <DnsUpstreamCard @refresh="refresh_rules()" :rule="rule">
-            </DnsUpstreamCard>
-          </n-grid-item>
-        </n-grid>
-        <n-empty
-          v-else-if="!loading"
-          :description="t('dns.upstream_empty')"
-          class="list-empty"
-        />
-      </div>
-    </n-spin>
+            :rule="rule"
+            @refresh="refresh_rules()"
+          />
+        </div>
+        <div v-else-if="!loading" class="pg-sec__empty">
+          <n-empty :description="t('dns.upstream_empty')" />
+        </div>
+      </n-spin>
+    </div>
 
     <UpstreamEditModal
       :rule_id="null"
@@ -61,25 +136,5 @@ const show_edit_modal = ref(false);
       v-model:show="show_edit_modal"
     >
     </UpstreamEditModal>
-  </n-flex>
+  </div>
 </template>
-
-<style scoped>
-.list-content {
-  min-height: 180px;
-  display: flex;
-  flex-direction: column;
-}
-
-.list-empty {
-  flex: 1;
-  display: grid;
-  place-items: center;
-  padding: 48px 0;
-}
-
-.list-empty :deep(.n-empty__description) {
-  max-width: 520px;
-  margin: 0 auto;
-}
-</style>

@@ -31,7 +31,7 @@ export default {
   "dns-metric": "DNS 指标",
   "self-monitor-memory": "自监控-内存",
   "ipv6-pd": "上游 PD 前缀",
-  "lan-devices": "IP 分配情况",
+  "lan-devices": "局域网设备",
   "egress-scopes": "出口与双活",
   routes: "路由表（实验性）",
   "mac-binding": "设备管理",

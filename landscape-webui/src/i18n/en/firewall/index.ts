@@ -23,4 +23,20 @@ export default {
     "No IPv4 static mappings yet. Add one to forward an external port to a port on a specific internal device.",
   static_mapping_v6_empty:
     "No IPv6 static mappings yet. Add one to forward an external port to a port on a specific internal device.",
+  nat_v4_page_title: "IPv4 static mapping",
+  nat_v4_page_lede:
+    "Pin an external port to an internal device, optionally bounded to one WAN link.",
+  nat_v6_page_title: "IPv6 static mapping",
+  nat_v6_page_lede:
+    "Pin an external port to an internal IPv6 device where no NAT is involved.",
+  nat_section: "Mappings",
+  nat_count_note: "{n} total",
+  nat_stat_total: "Mapping rules",
+  nat_stat_total_note: "Mappings configured",
+  nat_stat_enabled: "Enabled",
+  nat_stat_enabled_note: "Forwarding right now",
+  nat_stat_bound: "WAN bound",
+  nat_stat_bound_note: "Limited to one ingress",
+  nat_stat_target: "With target",
+  nat_stat_target_note: "Internal device set",
 };

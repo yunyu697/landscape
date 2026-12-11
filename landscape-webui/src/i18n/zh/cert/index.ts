@@ -139,4 +139,16 @@ export default {
   no_accounts: "暂无 ACME 账户",
   no_certs: "暂无证书",
   no_accounts_hint: "请先创建 ACME 账户",
+  account_page_lede:
+    "ACME 账户决定证书向谁申请：Let's Encrypt、ZeroSSL 或自建 CA，签发前先在这里注册。",
+  account_section: "账户",
+  account_count_note: "共 {n} 个",
+  account_stat_total: "ACME 账户",
+  account_stat_total_note: "已录入的账户",
+  account_stat_used: "已注册",
+  account_stat_used_note: "可正常签发证书",
+  account_stat_unused: "未注册",
+  account_stat_unused_note: "尚未完成注册流程",
+  account_stat_staging: "测试环境",
+  account_stat_staging_note: "指向 CA 测试端点",
 };

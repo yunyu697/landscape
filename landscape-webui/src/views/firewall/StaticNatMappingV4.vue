@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { get_static_nat_mappings_v4 } from "@/api/static_nat_mapping";
 import type { StaticNatMappingV4ConfigView as StaticNatMappingV4Config } from "@landscape-router/types/api/schemas";
-import { ref, onMounted } from "vue";
+import { computed, ref, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 
 const mapping_rules = ref<StaticNatMappingV4Config[]>([]);
@@ -22,68 +22,122 @@ async function refresh_rules() {
   }
 }
 
+const stats = computed(() => {
+  const list = mapping_rules.value;
+  return {
+    total: list.length,
+    enabled: list.filter((rule) => rule.enable).length,
+    bound: list.filter((rule) => rule.wan_link_id).length,
+    target: list.filter((rule) => rule.lan_target).length,
+  };
+});
+
 onMounted(refresh_rules);
 
 const show_edit_modal = ref(false);
 </script>
 <template>
-  <n-flex vertical style="flex: 1" class="mapping-page">
-    <n-flex align="center">
-      <n-button @click="show_edit_modal = true">{{
-        t("common.create")
-      }}</n-button>
-    </n-flex>
-    <n-spin :show="loading" :description="t('common.loading')">
-      <div class="mapping-content">
-        <n-grid
-          v-if="mapping_rules.length > 0"
-          x-gap="12"
-          y-gap="10"
-          cols="1 600:2 1200:3 1600:3"
-        >
-          <n-grid-item
+  <div class="pg-page">
+    <div class="pg-head">
+      <div>
+        <div class="pg-title">{{ t("firewall.nat_v4_page_title") }}</div>
+        <div class="pg-lede">{{ t("firewall.nat_v4_page_lede") }}</div>
+      </div>
+      <span class="pg-sp" />
+      <div class="pg-actions">
+        <n-button :loading="loading" @click="refresh_rules">{{
+          t("common.refresh")
+        }}</n-button>
+        <n-button type="primary" @click="show_edit_modal = true">{{
+          t("common.create")
+        }}</n-button>
+      </div>
+    </div>
+
+    <div class="pg-stats">
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="prim">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="14" rx="2" />
+              <path d="M8 12h8M12 9v6" />
+            </svg>
+          </span>
+          <span class="k">{{ t("firewall.nat_stat_total") }}</span>
+        </div>
+        <div class="v">{{ stats.total }}</div>
+        <div class="f">{{ t("firewall.nat_stat_total_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="ok">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12l4 4 10-10" />
+            </svg>
+          </span>
+          <span class="k">{{ t("firewall.nat_stat_enabled") }}</span>
+        </div>
+        <div class="v">{{ stats.enabled }}</div>
+        <div class="f">{{ t("firewall.nat_stat_enabled_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="gray">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 4v10" />
+              <path d="M8 10l4 4 4-4" />
+              <path d="M4 19h16" />
+            </svg>
+          </span>
+          <span class="k">{{ t("firewall.nat_stat_bound") }}</span>
+        </div>
+        <div class="v">{{ stats.bound }}</div>
+        <div class="f">{{ t("firewall.nat_stat_bound_note") }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="gray">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="8" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </span>
+          <span class="k">{{ t("firewall.nat_stat_target") }}</span>
+        </div>
+        <div class="v">{{ stats.target }}</div>
+        <div class="f">{{ t("firewall.nat_stat_target_note") }}</div>
+      </div>
+    </div>
+
+    <div class="pg-sec">
+      <div class="pg-sec__head">
+        {{ t("firewall.nat_section") }}
+        <span class="pg-note">{{
+          t("firewall.nat_count_note", { n: mapping_rules.length })
+        }}</span>
+      </div>
+      <n-spin :show="loading" :description="t('common.loading')">
+        <div v-if="mapping_rules.length > 0" class="pg-sec__grid">
+          <StaticMappingV4Card
             v-for="rule in mapping_rules"
             :key="rule.id"
-            style="display: flex"
-          >
-            <StaticMappingV4Card @refresh="refresh_rules()" :rule="rule">
-            </StaticMappingV4Card>
-          </n-grid-item>
-        </n-grid>
-        <n-empty
-          v-else-if="load_error && !loading"
-          :description="t('common.load_error')"
-          class="mapping-empty"
-        />
-        <n-empty
-          v-else-if="!loading"
-          :description="t('firewall.static_mapping_v4_empty')"
-          class="mapping-empty"
-        />
-      </div>
-    </n-spin>
+            :rule="rule"
+            @refresh="refresh_rules()"
+          />
+        </div>
+        <div v-else-if="!loading" class="pg-sec__empty">
+          <n-empty
+            :description="
+              load_error
+                ? t('common.load_error')
+                : t('firewall.static_mapping_v4_empty')
+            "
+          />
+        </div>
+      </n-spin>
+    </div>
 
     <MappingEditV4Modal @refresh="refresh_rules" v-model:show="show_edit_modal">
     </MappingEditV4Modal>
-  </n-flex>
+  </div>
 </template>
-
-<style scoped>
-.mapping-content {
-  min-height: 180px;
-  display: flex;
-  flex-direction: column;
-}
-
-.mapping-empty {
-  flex: 1;
-  display: grid;
-  place-items: center;
-  padding: 48px 0;
-}
-
-.mapping-empty :deep(.n-empty__description) {
-  max-width: 520px;
-  margin: 0 auto;
-}
-</style>

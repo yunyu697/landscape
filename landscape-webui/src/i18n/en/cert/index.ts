@@ -141,4 +141,16 @@ export default {
   no_accounts: "No ACME accounts configured",
   no_certs: "No certificates",
   no_accounts_hint: "Please create an ACME account first",
+  account_page_lede:
+    "ACME accounts decide where certificates are issued from: Let's Encrypt, ZeroSSL or your own CA.",
+  account_section: "Accounts",
+  account_count_note: "{n} total",
+  account_stat_total: "ACME accounts",
+  account_stat_total_note: "Accounts on record",
+  account_stat_used: "Registered",
+  account_stat_used_note: "Ready to issue certificates",
+  account_stat_unused: "Not registered",
+  account_stat_unused_note: "Registration not finished",
+  account_stat_staging: "Staging",
+  account_stat_staging_note: "Pointing at the CA test endpoint",
 };

@@ -31,7 +31,7 @@ export default {
   "dns-metric": "DNS Metrics",
   "self-monitor-memory": "Self-Monitor - Memory",
   "ipv6-pd": "Upstream PD Prefix",
-  "lan-devices": "IP Allocation",
+  "lan-devices": "LAN Devices",
   "egress-scopes": "Egress & Failover",
   routes: "Route Tables (Experimental)",
   "mac-binding": "Devices",
