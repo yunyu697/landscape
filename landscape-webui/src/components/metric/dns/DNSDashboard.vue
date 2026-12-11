@@ -387,7 +387,7 @@ defineExpose({ refresh: loadSummary, failed });
 .panel {
   background: v-bind("themeVars.cardColor");
   border: 1px solid v-bind("themeVars.dividerColor");
-  border-radius: var(--hig-r-7, 7px);
+  border-radius: var(--hig-r-card, 14px);
 }
 .summary-strip,
 .analytics-grid,

@@ -154,7 +154,7 @@ onMounted(async () => {
 .config-toc {
   box-sizing: border-box;
   padding: 8px;
-  border-radius: var(--hig-r-7, 7px);
+  border-radius: var(--hig-r-card);
   background: var(--m3-surface-container);
   border: 0;
   max-height: calc(100vh - 120px);
@@ -187,7 +187,7 @@ onMounted(async () => {
 :deep(.n-anchor-link) {
   box-sizing: border-box;
   padding: 10px 14px;
-  border-radius: var(--hig-r-6, 6px);
+  border-radius: var(--hig-r-ctl);
   font-size: 14px;
   transition:
     background-color 0.18s ease,

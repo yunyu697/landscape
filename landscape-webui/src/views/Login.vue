@@ -311,8 +311,8 @@ function back_to_password() {
 
 .login-card {
   overflow: hidden;
-  /* 内容层用哑光卡片：圆角 7、0.5 分隔线、卡片投影，与站内其它卡片同一套 HIG 值 */
-  border-radius: var(--hig-r-7) !important;
+  /* 内容层用哑光卡片：圆角取定稿卡片档 14、0.5 分隔线、卡片投影，与站内其它卡片同一套 HIG 值 */
+  border-radius: var(--hig-r-card) !important;
   background: var(--hig-card) !important;
   border: 0.5px solid var(--hig-separator) !important;
   box-shadow: var(--hig-shadow-card) !important;
@@ -443,7 +443,7 @@ function back_to_password() {
   display: block;
   margin: 0 0 6px;
   padding: 6px 8px;
-  border-radius: var(--hig-r-6);
+  border-radius: var(--hig-r-8);
   background: var(--m3-surface-high);
   color: var(--m3-on-surface);
   font-family: var(--m3-font-mono, ui-monospace, monospace);

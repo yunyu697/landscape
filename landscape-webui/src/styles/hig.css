@@ -10,8 +10,8 @@ html[data-skin="hig"] {
   --hig-rail-collapsed: 76px;
   --hig-head-h: 56px;
   --hig-row-h: 32px;
-  /* 合同 control.height.regular = 24：图标按钮的最小命中区 */
-  --hig-ctl-h: 24px;
+  /* 合同 control.height.regular = 32（样稿 .ib 32×32）：图标按钮的命中区与常规控件同档 */
+  --hig-ctl-h: 32px;
   --hig-r-4: 4px;
   --hig-r-5: 5px;
   --hig-r-6: 6px;
@@ -83,7 +83,7 @@ html[data-skin="hig"] .m3-rail .rail-brand span {
 html[data-skin="hig"] .m3-rail .rail-toggle {
   width: 24px;
   height: 24px;
-  border-radius: var(--hig-r-6);
+  border-radius: var(--hig-r-8);
   color: var(--hig-text2);
 }
 html[data-skin="hig"] .m3-rail .rail-toggle:hover {
@@ -99,6 +99,40 @@ html[data-skin="hig"] .m3-rail .rail-scroll {
 html[data-skin="hig"] .m3-rail .rail-scroll::-webkit-scrollbar {
   width: 0;
   height: 0;
+}
+
+/* 滚动条统一走中性线色：Naive 的 n-scrollbar 默认是深灰半透明，
+ * 在表格下方和卡片里会读成一条压住内容的黑线；原生滚动条同样压成 8px 细条。
+ * 注意：Naive 自己的滚动容器（.n-scrollbar-container，overflow: scroll）必须把原生条藏起来，
+ * 否则会盖住最后一行表格，Naive 的 rail 才是它该显示的那条。 */
+html[data-skin="hig"] .n-scrollbar {
+  --n-scrollbar-color: var(--hig-border);
+  --n-scrollbar-color-hover: var(--hig-text3);
+  --n-scrollbar-color-pressed: var(--hig-text2);
+  --n-scrollbar-rail-color: transparent;
+  --n-scrollbar-rail-color-hover: transparent;
+  --n-scrollbar-rail-color-pressed: transparent;
+}
+html[data-skin="hig"] .n-scrollbar-container {
+  scrollbar-width: none;
+}
+html[data-skin="hig"] .n-scrollbar-container::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+html[data-skin="hig"] ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+html[data-skin="hig"] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+html[data-skin="hig"] ::-webkit-scrollbar-thumb {
+  background: var(--hig-border);
+  border-radius: 999px;
+}
+html[data-skin="hig"] ::-webkit-scrollbar-thumb:hover {
+  background: var(--hig-text3);
 }
 html[data-skin="hig"] .m3-rail .rail-group {
   gap: 2px;
@@ -123,7 +157,7 @@ html[data-skin="hig"] .m3-rail .rail-item:hover {
 html[data-skin="hig"] .m3-rail .rail-item.on,
 html[data-skin="hig"] .m3-rail .rail-item[aria-current="page"] {
   background: var(--hig-selected);
-  color: var(--hig-accent);
+  color: var(--hig-accent-on-tint);
   font-weight: 590;
 }
 html[data-skin="hig"] .m3-rail .rail-item .app-icon {
@@ -163,12 +197,12 @@ html[data-skin="hig"] .m3-rail .rail-item.is-collapsed-only .rail-label {
 html[data-skin="hig"] .m3-rail .rail-child {
   min-height: 28px;
   padding-left: 24px;
-  border-radius: var(--hig-r-5);
+  border-radius: var(--hig-r-8);
   font-size: var(--hig-ts-13);
   color: var(--hig-text2);
 }
 html[data-skin="hig"] .m3-rail .rail-child.on {
-  color: var(--hig-accent);
+  color: var(--hig-accent-on-tint);
   background: var(--hig-selected);
 }
 html[data-skin="hig"] .m3-rail .rail-foot {
@@ -215,7 +249,7 @@ html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-logo {
   width: 24px;
   height: 24px;
   flex: 0 0 24px;
-  border-radius: var(--hig-r-6);
+  border-radius: var(--hig-r-8);
 }
 html[data-skin="hig"] .m3-rail:not(.is-expanded) .rail-item .app-icon {
   /* 与设计基准 hig-1100 一致：折叠态图标仍是 16 */
@@ -387,7 +421,7 @@ html[data-skin="hig"] .m3-tabs .tabstrip {
 html[data-skin="hig"] .m3-tabs .m3-tab {
   height: 24px;
   padding: 0 10px;
-  border-radius: var(--hig-r-7);
+  border-radius: calc(var(--hig-r-ctl) - 3px);
   font-size: 13px;
   line-height: 16px;
   font-weight: 500;
@@ -450,7 +484,7 @@ html[data-skin="hig"]
   border-radius: var(--hig-r-8) !important;
 }
 html[data-skin="hig"] .n-tabs {
-  --n-tab-border-radius: var(--hig-r-7);
+  --n-tab-border-radius: calc(var(--hig-r-ctl) - 3px);
 }
 html[data-skin="hig"] .n-tabs .n-tabs-rail {
   border-radius: var(--hig-r-ctl) !important;
@@ -458,7 +492,7 @@ html[data-skin="hig"] .n-tabs .n-tabs-rail {
 html[data-skin="hig"] .n-tabs .n-tabs-tab,
 html[data-skin="hig"] .n-tabs .n-tabs-tab.n-tabs-tab--active,
 html[data-skin="hig"] .n-tabs .n-tabs-tab--active::before {
-  border-radius: var(--hig-r-7) !important;
+  border-radius: calc(var(--hig-r-ctl) - 3px) !important;
 }
 
 /* ---------------- table rows ----------------
@@ -505,7 +539,8 @@ html[data-theme="dark"][data-skin="hig"] .login-card .n-input {
 }
 
 /* ---------------- icon buttons ----------------
- * 合同：控件常规档 24，图标按钮命中区不得小于 24（自查 AUD-09：16/18/20 命中区）。
+ * 合同：控件常规档 32（`--hig-ctl-h`），图标按钮命中区与常规控件同档，不得小于 32
+ * （自查 AUD-09 的老账：16/18/20 命中区已于 2026-12-11 抬到 32）。
  * 只认带 aria-label 的按钮（图标钮都有、文字钮没有）；表格单元格里的 20 高动作钮由
  * 上面 td 规则以更高特异性压住，输入框后缀钮跟随输入框，不在此列。
  */

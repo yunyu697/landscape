@@ -35,6 +35,12 @@ export interface HigPalette {
   /** 强调色悬停 / 按下：同一色相只改亮度（相近色），不要跟 accent 同值，否则按钮没有反馈 */
   accentHover: string;
   accentPressed: string;
+  /**
+   * 强调色文字落在「选中/浅强调底」（--hig-selected）上时的专用值。
+   * 定稿的 accent 直接压在 .10 的青底上只有 4.23:1，达不到正文 4.5 的下限；
+   * 这一档只把亮度压深一点（同色相、不动主按钮与主色本身），对比度回到 4.76:1。
+   */
+  accentOnTint: string;
   /** 图表第二序列：主色青的互补暖橙，只承担「另一组数据」，不承担成功/警告语义 */
   series2: string;
   /** 主按钮/强调块上的前景色；浅色强调色（如深色模式的电光青）上必须给深色字 */
@@ -78,6 +84,7 @@ export const HIG_PALETTES: Record<HigThemeMode, HigPalette> = {
     accent: "#0c8072",
     accentHover: "#0d9081",
     accentPressed: "#096559",
+    accentOnTint: "#0a766c",
     onAccent: "#ffffff",
     series2: "#d07a2c",
     separator: "#e1e4e9",
@@ -105,6 +112,7 @@ export const HIG_PALETTES: Record<HigThemeMode, HigPalette> = {
     accent: "#22d3c5",
     accentHover: "#3fdfd2",
     accentPressed: "#17b2a7",
+    accentOnTint: "#22d3c5",
     onAccent: "#07131f",
     series2: "#e8944a",
     separator: "#34393f",
@@ -135,6 +143,7 @@ export function applyHigVars(p: HigPalette) {
     "--hig-accent": p.accent,
     "--hig-accent-hover": p.accentHover,
     "--hig-accent-pressed": p.accentPressed,
+    "--hig-accent-on-tint": p.accentOnTint,
     "--hig-series-2": p.series2,
     "--hig-separator": p.separator,
     "--hig-border": p.border,
@@ -168,7 +177,7 @@ export function applyHigVars(p: HigPalette) {
     "--m3-primary": p.accent,
     "--m3-on-primary": p.onAccent,
     "--m3-primary-container": p.selected,
-    "--m3-on-primary-container": p.accent,
+    "--m3-on-primary-container": p.accentOnTint,
     "--m3-secondary-container": p.subtle,
     "--m3-on-secondary-container": p.text,
     "--m3-error": p.err,

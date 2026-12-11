@@ -64,9 +64,9 @@ withDefaults(
   margin-top: 12px;
 }
 .status-page__action :deep(.n-button) {
-  height: 28px;
+  height: var(--hig-ctl-h, 32px);
   padding: 0 14px;
   font-size: var(--hig-ts-13, 13px);
-  border-radius: var(--hig-r-6, 6px);
+  border-radius: var(--hig-r-ctl, 10px);
 }
 </style>

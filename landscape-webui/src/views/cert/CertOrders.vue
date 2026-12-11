@@ -265,14 +265,13 @@ const columns = computed<DataTableColumns<CertConfig>>(() => [
     title: t("cert.cert_domains"),
     key: "domains",
     minWidth: 180,
+    // 行高按合同固定 32：多域名不再换行堆标签（会把行撑到 45），改成单行顿号分隔 + 省略号，
+    // 完整值由 ellipsis 的 tooltip 提供，和 name 列一致。
+    ellipsis: { tooltip: true },
     render(row) {
-      return h(NFlex, { size: "small", wrap: true }, () =>
-        (row.domains ?? []).map((d: string) =>
-          h(NTag, { size: "small", bordered: false }, () =>
-            frontEndStore.MASK_INFO(d),
-          ),
-        ),
-      );
+      return (row.domains ?? [])
+        .map((d: string) => frontEndStore.MASK_INFO(d))
+        .join("、");
     },
   },
   {

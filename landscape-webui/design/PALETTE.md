@@ -1,4 +1,9 @@
-# Ostium 界面配色（Abyss）
+> **历史存档 · 2026-12-11 作废**
+> 本文件记录的是 Abyss 方案（品牌青整层铺 UI），该方案已被否决。当前生效的色板见
+> `design/design-contract.json` 的 `themes.hig.colors` 与 `src/theme/hig.ts` 的 `HIG_PALETTES`，
+> 门槛校验仍由 `design/palette-contrast.py` 承担（它直接读源码，不读本文件）。以下正文只作决策留痕，不要照抄其中的色值。
+
+# Ostium 界面配色（Abyss · 已作废）
 
 - 品牌色唯一事实源：`docs/brand/colors.css`（资产包 v1.1 定稿，Abyss 单配色）
 - 角色映射：本文件；实现落在 `src/theme/hig.ts` 的 `HIG_PALETTES` + `applyHigVars`

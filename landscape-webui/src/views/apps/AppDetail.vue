@@ -960,12 +960,12 @@ statusTimer = setInterval(pollStatus, 5000);
 .app-head__chip {
   display: inline-flex;
   align-items: center;
-  height: 16px;
-  padding: 0 6px;
+  height: 22px;
+  padding: 0 9px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
-  line-height: 13px;
+  line-height: 14px;
   background: var(--hig-subtle);
   color: var(--hig-text2);
 }

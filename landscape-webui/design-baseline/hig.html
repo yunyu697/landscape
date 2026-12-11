@@ -6,23 +6,25 @@
     <style>
       /* ============================================================
    HIG 皮肤 — 设计基准（1440×900）
-   令牌来源：Apple Design Resources macOS 27 UI Kit（Sketch）
-   取值见 design/hig-kit-values.json；偏离见 design/DEVIATIONS.md
+   2026-12-11 起唯一定稿：Ostium「标准」档（d 皮肤）
+   令牌来源：docs/design/proposals/ostium-ia.html 的 d 档（23–41 行）
+             几何与色值同步 design/design-contract.json 的 themes.hig
    ============================================================ */
       :root {
-        /* 控件高度：kit 组件状态值 */
-        --h-mini: 16px; /* button.push.mini / field.text.mini */
-        --h-small: 20px; /* button.push.small / field.text.small */
-        --h-regular: 24px; /* button.push.regular / field.text.regular */
-        --h-large: 28px; /* field.text.large */
-        --h-xlarge: 36px; /* field.text.xlarge */
+        /* 控件高度：定稿阶梯，常规档 32 */
+        --h-mini: 20px;
+        --h-small: 28px;
+        --h-regular: 32px;
+        --h-large: 36px;
+        --h-xlarge: 44px;
 
-        /* 圆角：kit Mask / Focus Ring 实测阶梯 */
-        --r-mini: 4px;
-        --r-small: 5px;
-        --r-regular: 6px;
-        --r-large: 7px;
-        --r-xlarge: 9px;
+        /* 圆角：control 10（mini 8），卡片 14，胶囊 9999 */
+        --r-mini: 8px;
+        --r-small: 10px;
+        --r-regular: 10px;
+        --r-large: 10px;
+        --r-xlarge: 10px;
+        --r-card: 14px;
         --r-pill: 9999px;
 
         /* 字号 / 行高：kit 文本样式统计 */
@@ -31,16 +33,20 @@
         --t-regular: 13px/16px;
         --t-body: 15px/20px;
         --t-title: 17px/22px;
+        --t-page: 24px/29px;
         --t-large: 24px/36px;
 
         /* 布局常量 */
-        --rail-w: 256px; /* kit: Sidebars/Light/Examples/Active/Medium */
+        --rail-w: 248px;
         --rail-w-collapsed: 76px;
-        --row-h: 32px; /* 可点击行 ≥32px（合同 structure.hitArea） */
+        --row-h: 32px; /* 可点击行 32px（合同 structure.hitArea） */
+        --pad: 20px;
+        --gap: 16px;
         --s-1: 4px;
         --s-2: 8px;
         --s-3: 12px;
         --s-4: 16px;
+        --s-5: 20px;
         --s-6: 24px;
         --s-8: 32px;
 
@@ -50,43 +56,50 @@
       }
 
       html[data-theme="light"] {
-        --bg-window: #ececec;
-        --bg-sidebar: rgba(246, 246, 246, 0.86);
+        --bg-window: #f5f6f8;
+        --bg-sidebar: #ffffff;
         --bg-content: #ffffff;
         --bg-card: #ffffff;
-        --bg-subtle: #f5f5f7;
-        --bg-hover: rgba(0, 0, 0, 0.04);
-        --bg-selected: rgba(0, 122, 255, 0.12);
-        --fg-primary: rgba(0, 0, 0, 0.85);
-        --fg-secondary: rgba(0, 0, 0, 0.55);
-        --fg-tertiary: rgba(0, 0, 0, 0.38);
-        --accent: #007aff;
-        --separator: rgba(0, 0, 0, 0.1);
-        --border-control: rgba(0, 0, 0, 0.16);
-        --ok: #1f8b4c;
-        --warn: #b06a00;
+        --bg-subtle: #f4f5f7;
+        --bg-hover: #eaedf2;
+        --bg-selected: rgba(12, 128, 114, 0.1);
+        --fg-primary: #14171a;
+        --fg-secondary: #4a4f57;
+        --fg-tertiary: #6e747c;
+        --accent: #0c8072;
+        --accent-hover: #0d9081;
+        --accent-pressed: #096559;
+        --accent-on-tint: #0a766c;
+        --on-accent: #ffffff;
+        --separator: #e1e4e9;
+        --border-control: #d6dae1;
+        --ok: #147a44;
+        --warn: #a16000;
         --err: #c02b2b;
-        --shadow-card:
-          0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.06);
+        --shadow-card: 0 1px 3px rgba(15, 20, 30, 0.07);
       }
       html[data-theme="dark"] {
-        --bg-window: #1c1c1e;
-        --bg-sidebar: rgba(38, 38, 41, 0.86);
-        --bg-content: #1e1e20;
-        --bg-card: #262629;
-        --bg-subtle: #2c2c2f;
-        --bg-hover: rgba(255, 255, 255, 0.06);
-        --bg-selected: rgba(10, 132, 255, 0.24);
-        --fg-primary: rgba(255, 255, 255, 0.9);
-        --fg-secondary: rgba(255, 255, 255, 0.58);
-        --fg-tertiary: rgba(255, 255, 255, 0.38);
-        --accent: #0a84ff;
-        --separator: rgba(255, 255, 255, 0.12);
-        --border-control: rgba(255, 255, 255, 0.18);
-        --ok: #3ddc84;
+        --bg-window: #0d0f11;
+        --bg-sidebar: #141619;
+        --bg-content: #1a1d21;
+        --bg-card: #24272c;
+        --bg-subtle: #2a2e34;
+        --bg-hover: #30353c;
+        --bg-selected: rgba(34, 211, 197, 0.14);
+        --fg-primary: #f4f5f7;
+        --fg-secondary: #b4b9c0;
+        --fg-tertiary: #8e949c;
+        --accent: #22d3c5;
+        --accent-hover: #3fdfd2;
+        --accent-pressed: #17b2a7;
+        --accent-on-tint: #22d3c5;
+        --on-accent: #07131f;
+        --separator: #34393f;
+        --border-control: #454b52;
+        --ok: #34d07a;
         --warn: #ffb340;
         --err: #ff6961;
-        --shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+        --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45);
       }
 
       * {
@@ -125,13 +138,13 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        height: 52px;
-        padding: 0 12px;
+        height: 56px;
+        padding: 0 14px;
       }
       .rail-logo {
-        width: 24px;
-        height: 24px;
-        border-radius: 6px;
+        width: 34px;
+        height: 34px;
+        border-radius: var(--r-regular);
         background: var(--accent);
         display: grid;
         place-items: center;
@@ -177,7 +190,7 @@
       .rail-nav {
         flex: 1;
         overflow: auto;
-        padding: 4px 8px 8px;
+        padding: 4px 10px 12px;
       }
       .rail-group {
         margin: 0 0 2px;
@@ -275,8 +288,8 @@
         display: flex;
         align-items: center;
         gap: 12px;
-        height: 52px;
-        padding: 0 24px;
+        height: 56px;
+        padding: 0 20px;
         border-bottom: 0.5px solid var(--separator);
         flex: 0 0 auto;
       }
@@ -292,10 +305,10 @@
       .page {
         flex: 1;
         overflow: auto;
-        padding: 16px 24px 24px;
+        padding: 20px;
       }
 
-      /* 分段控件 24 高 / 圆角 6（kit: Segmented Controls 3 Rg） */
+      /* 分段控件 32 高 / 圆角 10（定稿 .skins：32 高、内部块 24 高） */
       .segmented {
         display: inline-flex;
         align-items: center;
@@ -352,14 +365,14 @@
       .cards {
         display: grid;
         grid-template-columns: repeat(4, 1fr);
-        gap: 12px;
+        gap: 16px;
         margin-bottom: 16px;
       }
       .card {
         background: var(--bg-card);
-        border-radius: var(--r-large);
+        border-radius: var(--r-card);
         box-shadow: var(--shadow-card);
-        padding: 12px 12px 10px;
+        padding: 16px 18px 14px;
       }
       .card .k {
         font-size: 11px;
@@ -397,12 +410,12 @@
       .panels {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: 12px;
+        gap: 16px;
         margin-bottom: 16px;
       }
       .panel {
         background: var(--bg-card);
-        border-radius: var(--r-large);
+        border-radius: var(--r-card);
         box-shadow: var(--shadow-card);
         overflow: hidden;
       }
@@ -410,7 +423,7 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        padding: 12px 12px 8px;
+        padding: 16px 20px 0;
       }
       .panel-head h2 {
         margin: 0;
@@ -424,7 +437,7 @@
         line-height: 14px;
       }
       .panel-body {
-        padding: 0 12px 12px;
+        padding: 12px 20px 20px;
       }
 
       .kv {
@@ -457,7 +470,7 @@
       /* 表格：行 32 高可点，行卡圆角画在 ::before（合同 structure.rowCard） */
       .table {
         background: var(--bg-card);
-        border-radius: var(--r-large);
+        border-radius: var(--r-card);
         box-shadow: var(--shadow-card);
         overflow: hidden;
       }
@@ -509,12 +522,12 @@
       .tag {
         display: inline-flex;
         align-items: center;
-        height: 16px;
-        padding: 0 6px;
+        height: 22px;
+        padding: 0 9px;
         border-radius: var(--r-pill);
         background: var(--bg-subtle);
-        font-size: 10px;
-        line-height: 13px;
+        font-size: 11px;
+        line-height: 14px;
         color: var(--fg-secondary);
       }
       .hint {

@@ -46,8 +46,11 @@ body {
     var(--ls-thumb-x, 0) center / var(--ls-thumb-w, 0) 4px no-repeat;
   border-radius: 2px;
   /* 0.5 是 WCAG 1.4.11 的下限：on-surface 50% 叠在表底上，浅色约 3.6:1、
-     深色约 4.4:1；0.38 时浅色只有 2.4:1 不达标。见 LS-35。 */
-  opacity: 0.5;
+     深色约 4.4:1；0.38 时浅色只有 2.4:1 不达标。见 LS-35。
+     但静置态不画：它贴着表格底边框，1440 宽下拇指几乎占满行宽，读起来是
+     「表格下面多了一条深灰横条」而不是滚动提示。改成悬停/触摸滚动时才显形
+     （macOS 覆盖式滚动条的做法）。 */
+  opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s ease;
 }

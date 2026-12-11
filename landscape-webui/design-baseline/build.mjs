@@ -1,6 +1,10 @@
 /**
  * 设计基准构建：hig.template.html + design/icons/icons.gen.json -> hig.html + 四份快照
  * 运行：node design-baseline/build.mjs
+ *
+ * 生成后必须再格式化一遍，否则 `prettier --check` 报脏（HEAD 存的是格式化后的版本，
+ * 本脚本输出没走 prettier）：
+ *   npx --yes pnpm@10.15.1 dlx prettier@3.9.6 --write design-baseline
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

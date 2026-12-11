@@ -5,7 +5,8 @@
     python design/palette-contrast.py          # 打印表格，未达标则退出码 1
     python design/palette-contrast.py --quiet   # 只报结论
 
-阈值：正文/次要文字/强调文字/主按钮字 ≥ 4.5；选中底上的强调文字 ≥ 4.5；
+阈值：正文/次要文字/强调文字/主按钮字 ≥ 4.5；选中底上的强调文字 ≥ 4.5（这一档取 palette 的
+accentOnTint，定稿的 accent 压在 .10 青底上只有 4.23，故单独加深一档）；
 text3 属占位与禁用态，只要求 ≥ 2.0 并单独标记。
 """
 
@@ -79,13 +80,14 @@ def main():
         content = hex2rgb(p["content"])
         card = hex2rgb(p["card"])
         accent = hex2rgb(p["accent"])
+        accent_on_tint = hex2rgb(p["accentOnTint"])
         on_accent = hex2rgb(p["onAccent"])
         selected = over(p["selected"], content)
 
         checks = [
             ("强调色 on content", accent, content, 4.5),
             ("强调色 on card", accent, card, 4.5),
-            ("强调色 on selected", accent, selected, 4.5),
+            ("强调色(选中底专用) on selected", accent_on_tint, selected, 4.5),
             ("onAccent on 强调底", on_accent, accent, 4.5),
             ("text on content", over(p["text"], content), content, 4.5),
             ("text2 on content", over(p["text2"], content), content, 4.5),
