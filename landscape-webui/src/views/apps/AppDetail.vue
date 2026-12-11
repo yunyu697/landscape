@@ -932,7 +932,8 @@ statusTimer = setInterval(pollStatus, 5000);
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 24px;
+  /* 合同 spacing.page = 20（定稿 .page padding: var(--pad)） */
+  padding: 20px;
   min-width: 0;
   min-height: 0;
   overflow-y: auto;

@@ -72,6 +72,22 @@ function handleGroup(group: NavigationItem) {
   }
   openRoute(group.name);
 }
+
+/**
+ * 分组可折叠，对齐设计稿的 .grph + .grpbody 两层结构：
+ * 组头只做层级（chevron + 13/600），导航是组里的项。
+ * 默认全展开，避免进来就看不到入口；点组头才收起，点项才是导航。
+ */
+const collapsed = ref<Record<string, boolean>>({});
+function isOpen(name: string) {
+  return !collapsed.value[name];
+}
+function toggleGroup(group: NavigationItem) {
+  collapsed.value = {
+    ...collapsed.value,
+    [group.name]: !collapsed.value[group.name],
+  };
+}
 </script>
 
 <template>
@@ -131,11 +147,27 @@ function handleGroup(group: NavigationItem) {
         v-for="group in railGroups"
         :key="group.name"
         class="rail-group"
-        :class="{ 'is-active': isGroupActive(group) }"
+        :class="{
+          'is-active': isGroupActive(group),
+          'rail-section': !!group.children?.length,
+        }"
       >
         <button
+          v-if="group.children?.length"
+          class="rail-item rail-parent rail-head-btn"
+          :class="{ on: isGroupActive(group), 'is-open': isOpen(group.name) }"
+          :aria-expanded="isOpen(group.name)"
+          @click="toggleGroup(group)"
+        >
+          <span class="rail-caret">
+            <AppIcon role="chevron-right" :size="11" />
+          </span>
+          <span class="rail-label">{{ t(group.name) }}</span>
+        </button>
+        <button
+          v-else
           class="rail-item rail-parent"
-          :class="{ on: isGroupActive(group) && !group.children?.length }"
+          :class="{ on: isGroupActive(group) }"
           @click="handleGroup(group)"
         >
           <AppIcon
@@ -146,7 +178,10 @@ function handleGroup(group: NavigationItem) {
           <span class="rail-label">{{ t(group.name) }}</span>
         </button>
 
-        <div v-if="show_full && group.children?.length" class="rail-children">
+        <div
+          v-if="show_full && group.children?.length && isOpen(group.name)"
+          class="rail-children"
+        >
           <button
             v-for="child in group.children"
             :key="child.name"
