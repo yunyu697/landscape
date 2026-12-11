@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
 import { useI18n } from "vue-i18n";
 import { useDialog, useMessage } from "naive-ui";
 import { useRoute, useRouter } from "vue-router";
@@ -56,34 +63,65 @@ const phase = computed(() => {
 });
 const running = computed(() => phase.value === "running");
 
-const TABS = ["insight", "settings", "rules", "config", "log"] as const;
+// 分区按功能排：先设置、再规则、再配置文件，运行期信息与日志放后面。
+const TABS = ["settings", "rules", "config", "insight", "log"] as const;
 type TabId = (typeof TABS)[number];
 const tabs = computed(() =>
   TABS.map((id) => ({ id, label: t(`apps.sec_${id}`) })),
 );
-// 信息面只在跑起来之后才有内容，未运行时直接置灰，默认落到设置
+// 信息面只在跑起来之后才有内容，未运行时导航项置灰
 const tabOff = (id: TabId) => id === "insight" && !running.value;
 
-const tab = ref<TabId>((route.query.tab as TabId) || "insight");
+const tab = ref<TabId>((route.query.tab as TabId) || "settings");
+
+function scrollToSec(id: TabId) {
+  const el = document.getElementById(`sec-${id}`);
+  if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
+}
 
 watch(
   () => route.query.tab,
   (v) => {
-    if (typeof v === "string" && (TABS as readonly string[]).includes(v))
+    if (typeof v === "string" && (TABS as readonly string[]).includes(v)) {
       tab.value = v as TabId;
+      scrollToSec(v as TabId);
+    }
   },
 );
 
+/** 分区导航只做定位，不再切页签：全部分区同屏，便于一眼扫完。 */
 function pick(id: TabId) {
   if (tabOff(id)) return;
   tab.value = id;
+  scrollToSec(id);
   router.replace({ query: { ...route.query, tab: id } });
 }
 
-// 掉线之后停在信息面会很空，自动退到设置
-watch(running, (on) => {
-  if (!on && tab.value === "insight") pick("settings");
+// 深链 `?tab=xxx` 进来时首帧还没布局，等挂载后再滚到对应分区。
+onMounted(() => {
+  if (route.query.tab) nextTick(() => scrollToSec(tab.value));
 });
+
+// 页头副标题：状态 · 版本 · 监听
+const verShort = computed(() => {
+  const v = status.value?.version;
+  if (!v) return "—";
+  return (v.match(/\bv?\d+\.\d+\.\d+\b/) ?? [v])[0];
+});
+const binName = computed(() => {
+  const b = status.value?.binary;
+  if (!b) return "—";
+  return b.split("/").filter(Boolean).pop() ?? b;
+});
+const listenText = computed(() =>
+  status.value?.listen
+    ? t("apps.drawer.listening", { addr: status.value.listen })
+    : t("apps.stat_listen_off"),
+);
+const headLede = computed(
+  () =>
+    `${t(`apps.state_${phase.value}`)} · ${verShort.value} · ${listenText.value}`,
+);
 
 async function refresh() {
   try {
@@ -473,20 +511,9 @@ async function loadLogs() {
   }
 }
 
-watch(
-  () => tab.value === "log",
-  (on) => {
-    if (on) {
-      loadLogs();
-      logTimer = setInterval(loadLogs, 3000);
-    } else if (logTimer) {
-      clearInterval(logTimer);
-      logTimer = undefined;
-    }
-  },
-  // 深链 `?tab=log` 时 tab 在初始化阶段就已经是 log，非 immediate 的 watch 永远不会触发
-  { immediate: true },
-);
+// 日志卡常驻在页面上（不再靠页签触发），所以只要页面在就轮询；follow 关闭后不再拉取。
+loadLogs();
+logTimer = setInterval(loadLogs, 3000);
 
 onBeforeUnmount(() => {
   if (logTimer) clearInterval(logTimer);
@@ -498,39 +525,31 @@ statusTimer = setInterval(pollStatus, 5000);
 </script>
 
 <template>
-  <div class="app-page">
-    <header class="app-head">
-      <div class="app-head__id">
-        <h2>{{ t(`routes.app-${kind === "sing-box" ? "singbox" : kind}`) }}</h2>
-        <span class="app-head__chip" :class="`is-${phase}`">{{
-          t(`apps.state_${phase}`)
-        }}</span>
-        <span
-          v-if="status?.version"
-          class="app-head__meta"
-          :title="status.version"
-        >
-          {{
-            (status.version.match(/\bv?\d+\.\d+\.\d+\b/) ?? [status.version])[0]
-          }}
-        </span>
-        <span v-if="status?.listen" class="app-head__meta">{{
-          t("apps.drawer.listening", { addr: status.listen })
-        }}</span>
+  <div class="pg-page app-page">
+    <div class="pg-head">
+      <div>
+        <div class="app-title-row">
+          <h2 class="pg-title">
+            {{ t(`routes.app-${kind === "sing-box" ? "singbox" : kind}`) }}
+          </h2>
+          <span class="app-head__chip" :class="`is-${phase}`">{{
+            t(`apps.state_${phase}`)
+          }}</span>
+        </div>
+        <div class="pg-lede">{{ headLede }}</div>
       </div>
-      <div class="app-head__act">
+      <span class="pg-sp" />
+      <div class="pg-actions">
         <n-button
           v-if="kind !== 'tailscale'"
           size="small"
           quaternary
-          class="app-act"
           @click="openKernel"
         >
           {{ t("apps.kernel.entry") }}
         </n-button>
         <n-button
           size="small"
-          class="app-act"
           :type="running ? 'default' : 'primary'"
           :disabled="phase === 'absent' || phase === 'residual'"
           :loading="busy"
@@ -539,35 +558,97 @@ statusTimer = setInterval(pollStatus, 5000);
           {{ running ? t("apps.stop") : t("apps.start") }}
         </n-button>
       </div>
-    </header>
+    </div>
 
-    <!-- 分区：M3 一级页签，下面挂的全部是这个应用自己的事 -->
-    <nav class="tabs" role="tablist" :aria-label="t('apps.sec_settings')">
+    <!-- 四张 stat：只放真字段，缺值说缺值 -->
+    <div class="pg-stats">
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="ok">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M8 12l3 3 5-6" />
+            </svg>
+          </span>
+          <span class="k">{{ t("apps.stat_state") }}</span>
+        </div>
+        <div class="v">{{ t(`apps.state_${phase}`) }}</div>
+        <div class="f mono">{{ status?.service || "—" }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="prim">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 7h16M4 12h10M4 17h6" />
+            </svg>
+          </span>
+          <span class="k">{{ t("apps.stat_version") }}</span>
+        </div>
+        <div class="v mono">{{ verShort }}</div>
+        <div class="f mono">{{ binName }}</div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="prim">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="4" y="9" width="16" height="7" rx="2" />
+              <path d="M8 12h8" />
+            </svg>
+          </span>
+          <span class="k">{{ t("apps.stat_listen") }}</span>
+        </div>
+        <div class="v mono">{{ listenText }}</div>
+        <div class="f">
+          {{
+            status?.listening
+              ? t("apps.stat_listen_on")
+              : t("apps.stat_listen_off")
+          }}
+        </div>
+      </div>
+      <div class="pg-stat">
+        <div class="tp">
+          <span class="ico" data-tone="warn">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 4v8" />
+              <path d="M7 9a6 6 0 1 0 10 0" />
+            </svg>
+          </span>
+          <span class="k">{{ t("apps.stat_autostart") }}</span>
+        </div>
+        <div class="v">
+          {{ status?.enabled ? t("apps.stat_on") : t("apps.stat_off") }}
+        </div>
+        <div class="f">
+          {{
+            status?.enabled
+              ? t("apps.stat_autostart_on")
+              : t("apps.stat_autostart_off")
+          }}
+        </div>
+      </div>
+    </div>
+
+    <!-- 分区导航：一屏把应用的事全铺开，这里只做跳转，不再切页签 -->
+    <nav class="app-secnav" :aria-label="t('apps.sec_nav')">
       <button
         v-for="item in tabs"
         :key="item.id"
-        role="tab"
-        class="tabs__item"
+        class="app-secnav__item"
         :class="{ 'is-on': tab === item.id }"
-        :aria-selected="tab === item.id"
+        type="button"
         :disabled="tabOff(item.id)"
-        :tabindex="tab === item.id ? 0 : -1"
         @click="pick(item.id)"
       >
         {{ item.label }}
       </button>
     </nav>
 
-    <div class="panels">
-      <section v-if="tab === 'insight'" class="panel" role="tabpanel">
-        <MihomoInsight v-if="caps.insight && running" :kind="kind" />
-        <p v-else-if="!caps.insight" class="panel-empty">
-          {{ t("apps.sec_insight_na") }}
-        </p>
-        <p v-else class="panel-empty">{{ t("apps.sec_insight_off") }}</p>
-      </section>
-
-      <section v-else-if="tab === 'settings'" class="panel" role="tabpanel">
+    <section id="sec-settings" class="app-sec">
+      <n-card class="app-card" :bordered="false">
+        <template #header>
+          <span class="app-card__t">{{ t("apps.sec_settings") }}</span>
+        </template>
         <AppDrawer
           inline
           only="settings"
@@ -575,9 +656,14 @@ statusTimer = setInterval(pollStatus, 5000);
           :kind="kind"
           @saved="refresh"
         />
-      </section>
+      </n-card>
+    </section>
 
-      <section v-else-if="tab === 'rules'" class="panel" role="tabpanel">
+    <section id="sec-rules" class="app-sec">
+      <n-card class="app-card" :bordered="false">
+        <template #header>
+          <span class="app-card__t">{{ t("apps.sec_rules") }}</span>
+        </template>
         <AppDrawer
           inline
           only="rules"
@@ -585,9 +671,14 @@ statusTimer = setInterval(pollStatus, 5000);
           :kind="kind"
           @saved="refresh"
         />
-      </section>
+      </n-card>
+    </section>
 
-      <section v-else-if="tab === 'config'" class="panel" role="tabpanel">
+    <section id="sec-config" class="app-sec">
+      <n-card class="app-card" :bordered="false">
+        <template #header>
+          <span class="app-card__t">{{ t("apps.sec_config") }}</span>
+        </template>
         <AppDrawer
           inline
           only="config"
@@ -595,22 +686,43 @@ statusTimer = setInterval(pollStatus, 5000);
           :kind="kind"
           @saved="refresh"
         />
-      </section>
+      </n-card>
+    </section>
 
-      <section v-else class="panel" role="tabpanel">
-        <div class="log-tools">
-          <n-checkbox v-model:checked="follow">{{
-            t("apps.log_follow")
-          }}</n-checkbox>
-          <n-button size="tiny" quaternary @click="logText = ''">{{
-            t("apps.log_clear")
-          }}</n-button>
-        </div>
+    <section id="sec-insight" class="app-sec">
+      <n-card class="app-card" :bordered="false">
+        <template #header>
+          <span class="app-card__t">{{ t("apps.sec_insight") }}</span>
+        </template>
+        <MihomoInsight v-if="caps.insight && running" :kind="kind" />
+        <p v-else-if="!caps.insight" class="panel-empty">
+          {{ t("apps.sec_insight_na") }}
+        </p>
+        <p v-else class="panel-empty">{{ t("apps.sec_insight_off") }}</p>
+      </n-card>
+    </section>
+
+    <section id="sec-log" class="app-sec">
+      <n-card class="app-card" :bordered="false">
+        <template #header>
+          <span class="app-card__t">{{ t("apps.sec_log") }}</span>
+        </template>
+        <template #header-extra>
+          <div class="log-tools">
+            <n-checkbox v-model:checked="follow">{{
+              t("apps.log_follow")
+            }}</n-checkbox>
+            <n-button size="tiny" quaternary @click="logText = ''">{{
+              t("apps.log_clear")
+            }}</n-button>
+          </div>
+        </template>
         <pre v-if="logText.trim()" class="log-box">{{ logText }}</pre>
         <p v-else class="panel-empty">{{ t("apps.log_empty") }}</p>
-      </section>
-    </div>
+      </n-card>
+    </section>
 
+    <!-- 内核版本：查上游 → 选通道 → 下载校验 → 换内核 -->
     <!-- 内核版本：查上游 → 选通道 → 下载校验 → 换内核 -->
     <n-modal
       v-model:show="kernelOpen"
@@ -927,36 +1039,59 @@ statusTimer = setInterval(pollStatus, 5000);
 </template>
 
 <style scoped>
+/* 页壳（.pg-page/.pg-head/.pg-title/.pg-lede/.pg-stats/.pg-stat）由 hig.css 统一给，
+   这里只管分区块：导航条 + 分区卡片。 */
 .app-page {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  /* 合同 spacing.page = 20（定稿 .page padding: var(--pad)） */
-  padding: 20px;
-  min-width: 0;
   min-height: 0;
   overflow-y: auto;
 }
-.app-head {
-  flex: 0 0 auto;
+
+/* 分区导航：一行小胶囊，只做定位，不做页签切换 */
+.app-secnav {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
   flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 0;
+  background: var(--hig-canvas);
 }
-.app-head__id {
+.app-secnav__item {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-ctl);
+  background: var(--hig-card);
+  color: var(--hig-text2);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.app-secnav__item:hover:not(:disabled) {
+  color: var(--hig-text);
+  background: var(--hig-hover);
+}
+.app-secnav__item.is-on {
+  color: var(--hig-accent-on-tint);
+  background: var(--hig-selected);
+  border-color: transparent;
+  font-weight: 600;
+}
+.app-secnav__item:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.app-sec {
+  scroll-margin-top: 56px;
+}
+/* 标题行里的状态胶囊：合同 chip = 22 高 / 999 圆角 / 11 字 14 行 */
+.app-title-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-}
-.app-head__id h2 {
-  margin: 0;
-  font-size: var(--hig-ts-17);
-  line-height: 22px;
-  font-weight: 600;
 }
 .app-head__chip {
   display: inline-flex;
@@ -978,16 +1113,21 @@ statusTimer = setInterval(pollStatus, 5000);
   background: color-mix(in srgb, var(--hig-warn) 14%, var(--hig-card));
   color: var(--hig-warn);
 }
-/* 只剩一份配置：与列表页同一个记号，加一圈细边 */
 .app-head__chip.is-residual {
   box-shadow: inset 0 0 0 1px var(--hig-border);
 }
-.app-head__meta {
-  color: var(--m3-on-surface-variant);
+.app-card__t {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--hig-text);
+}
+.app-card__n {
+  color: var(--hig-text3);
   font-size: 12px;
+  font-weight: 500;
 }
 .app-act {
-  border-radius: 5px;
+  border-radius: var(--hig-r-ctl);
 }
 
 /* ---- 内核版本弹窗 ---- */
@@ -1172,72 +1312,6 @@ statusTimer = setInterval(pollStatus, 5000);
   color: var(--m3-on-surface-variant);
   font-size: 13px;
 }
-/* M3 primary tabs：下划线指示条，不用胶囊——胶囊留给抽屉里的分段控件 */
-/* HIG 分段控件：24 高、外框 6 圆角、选中块 5 圆角 */
-.tabs {
-  display: inline-flex;
-  gap: 2px;
-  flex: 0 0 auto;
-  padding: 2px;
-  height: 28px;
-  width: fit-content;
-  max-width: 100%;
-  border-radius: 6px;
-  background: var(--hig-subtle);
-  box-shadow: inset 0 0 0 0.5px var(--hig-separator);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.tabs::-webkit-scrollbar {
-  display: none;
-}
-.tabs__item {
-  position: relative;
-  flex: 0 0 auto;
-  height: 24px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 5px !important;
-  background: transparent;
-  color: var(--hig-text2);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  border-radius: 3px 3px 0 0;
-}
-.tabs__item:hover:not(:disabled) {
-  background: var(--hig-hover);
-  color: var(--hig-text);
-}
-.tabs__item.is-on {
-  background: var(--hig-card);
-  color: var(--hig-text);
-  font-weight: 600;
-  box-shadow:
-    0 0 0 0.5px var(--hig-separator),
-    0 1px 1px rgba(0, 0, 0, 0.04);
-}
-.tabs__item.is-on::after {
-  content: none;
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 0;
-  border-radius: 0;
-  background: transparent;
-}
-.tabs__item:disabled {
-  opacity: 0.38;
-  cursor: not-allowed;
-}
-.panels {
-  flex: 1 0 auto;
-  min-width: 0;
-}
-.panel {
-  min-width: 0;
-}
 .panel-empty {
   margin: 0;
   padding: 40px 0;
@@ -1263,13 +1337,9 @@ statusTimer = setInterval(pollStatus, 5000);
   white-space: pre-wrap;
   word-break: break-all;
 }
-@media (max-width: 700px) {
-  .app-page {
-    padding: 16px;
-  }
-  .tabs {
-    margin-inline: -16px;
-    padding-inline: 16px;
+@media (max-width: 1100px) {
+  .app-secnav {
+    gap: 4px;
   }
 }
 </style>
