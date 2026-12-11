@@ -1,4 +1,7 @@
 export default {
+  page_title: "DNS 指标",
+  page_lede:
+    "实时查询速率与 DNS 历史记录，按 Flow 过滤后查看命中、拦截与耗时。",
   live: "实时",
   history: "历史",
   collection_disabled: "DNS 指标采集已关闭。",

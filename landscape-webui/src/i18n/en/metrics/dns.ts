@@ -1,4 +1,7 @@
 export default {
+  page_title: "DNS metrics",
+  page_lede:
+    "Live query rate and DNS history, filterable by flow to inspect hits, blocks and latency.",
   live: "Live",
   history: "History",
   collection_disabled: "DNS metrics collection is disabled.",

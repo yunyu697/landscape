@@ -6,7 +6,6 @@ import {
   Refresh,
   TimeOutline,
 } from "@vicons/ionicons5";
-import { useThemeVars } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import type { DnsMetricConfig } from "@landscape-router/types/api/schemas";
 import { get_metric_config } from "@/api/sys/config";
@@ -16,7 +15,6 @@ import FlowSelect from "@/components/flow/FlowSelect.vue";
 import DNSHistory from "./DNSMetric.vue";
 
 const { t } = useI18n();
-const theme = useThemeVars();
 const views = [
   { value: "live", icon: PulseOutline },
   { value: "history", icon: TimeOutline },
@@ -79,25 +77,14 @@ onMounted(loadConfig);
 </script>
 
 <template>
-  <n-flex vertical :wrap="false" class="dns-metric-page">
-    <n-flex align="center" justify="space-between">
-      <div
-        class="view-switch"
-        role="radiogroup"
-        :aria-label="t('routes.dns-metric')"
-      >
-        <label v-for="view in views" :key="view.value">
-          <input
-            v-model="mode"
-            type="radio"
-            name="dns-view"
-            :value="view.value"
-          />
-          <n-icon :component="view.icon" :size="16" aria-hidden="true" />
-          <span>{{ t(`metric.dns.${view.value}`) }}</span>
-        </label>
+  <div class="pg-page dns-metric-page">
+    <div class="pg-head">
+      <div>
+        <div class="pg-title">{{ t("metric.dns.page_title") }}</div>
+        <div class="pg-lede">{{ t("metric.dns.page_lede") }}</div>
       </div>
-      <n-flex align="center" :wrap="false" size="small">
+      <span class="pg-sp" />
+      <div class="pg-actions">
         <FlowSelect v-model="flowId" :placeholder="t('metric.dns.all_flows')" />
         <n-button
           secondary
@@ -113,8 +100,26 @@ onMounted(loadConfig);
           ></template>
           {{ t("common.refresh") }}
         </n-button>
-      </n-flex>
-    </n-flex>
+      </div>
+    </div>
+
+    <div
+      class="view-switch"
+      role="radiogroup"
+      :aria-label="t('routes.dns-metric')"
+    >
+      <label v-for="view in views" :key="view.value">
+        <input
+          v-model="mode"
+          type="radio"
+          name="dns-view"
+          :value="view.value"
+        />
+        <n-icon :component="view.icon" :size="16" aria-hidden="true" />
+        <span>{{ t(`metric.dns.${view.value}`) }}</span>
+      </label>
+    </div>
+
     <n-spin v-if="loading" />
     <n-empty
       v-else-if="settingsUnavailable"
@@ -158,21 +163,21 @@ onMounted(loadConfig);
       </template>
     </n-empty>
     <DNSHistory v-else ref="historyView" v-model:flow-id="flowId" />
-  </n-flex>
+  </div>
 </template>
 
 <style scoped>
 .dns-metric-page {
-  flex: 1;
   min-width: 0;
 }
 .view-switch {
   display: inline-flex;
+  align-self: flex-start;
   gap: 2px;
   padding: 3px;
-  background: v-bind("theme.cardColor");
-  border: 1px solid v-bind("theme.dividerColor");
-  border-radius: 10px;
+  background: var(--hig-card);
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-ctl);
 }
 .view-switch label {
   position: relative;
@@ -181,12 +186,14 @@ onMounted(loadConfig);
   justify-content: center;
   gap: 6px;
   min-width: 78px;
-  padding: 5px 10px;
+  height: 26px;
+  padding: 0 10px;
   box-sizing: border-box;
-  border-radius: 6px;
-  color: v-bind("theme.textColor2");
+  border-radius: var(--hig-r-8);
+  color: var(--hig-text2);
+  font-size: 13px;
   font-weight: 500;
-  line-height: 20px;
+  line-height: 1;
 }
 .view-switch input {
   position: absolute;
@@ -198,27 +205,28 @@ onMounted(loadConfig);
   cursor: pointer;
 }
 .view-switch label:hover {
-  background: v-bind("theme.hoverColor");
+  background: var(--hig-hover);
 }
 .view-switch label:has(:checked) {
-  background: color-mix(in srgb, v-bind("theme.primaryColor") 14%, transparent);
-  color: v-bind("theme.primaryColor");
+  background: var(--hig-selected);
+  color: var(--hig-accent-on-tint);
 }
 .view-switch label:has(:focus-visible) {
-  outline: 2px solid v-bind("theme.primaryColor");
+  outline: 2px solid var(--hig-accent);
 }
 .dns-metric-page > :deep(.n-empty) {
   box-sizing: border-box;
-  min-height: 230px;
+  min-height: 180px;
   padding: 36px 20px;
   justify-content: center;
   text-align: center;
-  background: v-bind("theme.cardColor");
-  border: 1px solid v-bind("theme.dividerColor");
-  border-radius: 8px;
+  background: var(--hig-card);
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-card);
+  box-shadow: var(--hig-shadow-card);
 }
 .dns-metric-page > :deep(.n-empty .n-empty__description) {
   max-width: 56ch;
-  color: v-bind("theme.textColor2");
+  color: var(--hig-text2);
 }
 </style>

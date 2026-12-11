@@ -399,16 +399,11 @@ defineExpose({ refresh: loadSummary, failed });
 .summary-stat {
   min-width: 0;
   padding: 16px;
-  background: color-mix(
-    in srgb,
-    var(--accent) 7%,
-    v-bind("themeVars.cardColor")
-  );
-  border-color: color-mix(
-    in srgb,
-    var(--accent) 16%,
-    v-bind("themeVars.dividerColor")
-  );
+  /* 页面其余统计卡都是白面 + 投影；这里是页面首屏第一排，不能靠色底区分。
+   * accent 只留在标签圆点与图例上，数值回到正文色，避免一排四个彩块。 */
+  background: v-bind("themeVars.cardColor");
+  border-color: v-bind("themeVars.dividerColor");
+  box-shadow: var(--hig-shadow-card);
 }
 .stat-queries {
   --accent: v-bind("themeVars.successColor");
@@ -419,8 +414,10 @@ defineExpose({ refresh: loadSummary, failed });
 .stat-blocks {
   --accent: v-bind("themeVars.warningColor");
 }
+/* 延迟卡原来用一个固定紫色（#a489df）当 accent：紫不在这套皮肤的强调色里，
+ * 且深色主题下该值不跟随色板。改为全局主色，四张卡只剩成功/信息/警告/主色四支。 */
 .stat-latency {
-  --accent: #a489df;
+  --accent: v-bind("themeVars.primaryColor");
 }
 .stat-label,
 .list-subtitle,
@@ -430,8 +427,21 @@ defineExpose({ refresh: loadSummary, failed });
   color: v-bind("themeVars.textColor3");
   font-size: 12px;
 }
+.stat-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.stat-label::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
 .stat-value {
-  color: color-mix(in srgb, var(--accent) 64%, v-bind("themeVars.textColor1"));
+  color: v-bind("themeVars.textColor1");
   display: block;
   margin: 4px 0;
   font-size: 30px;
