@@ -1,5 +1,11 @@
 export default {
-  title: "自监控 - 内存",
+  title: "自监控 · 内存",
+  page_lede:
+    "面板进程的内存按子系统归属:实时看最近 5 分钟曲线,历史可回查任意时间窗。",
+  rss_note: "面板进程当前驻留内存",
+  vsz_note: "进程地址空间总量,含未驻留页",
+  total_live_note: "{count} 个子系统存活内存之和",
+  untracked_note: "看构成与分配器视角",
   live: "实时",
   history: "历史",
   enabled: "跟踪已启用",

@@ -104,7 +104,7 @@ onMounted(loadConfig);
     </div>
 
     <div
-      class="view-switch"
+      class="pg-switch"
       role="radiogroup"
       :aria-label="t('routes.dns-metric')"
     >
@@ -170,50 +170,7 @@ onMounted(loadConfig);
 .dns-metric-page {
   min-width: 0;
 }
-.view-switch {
-  display: inline-flex;
-  align-self: flex-start;
-  gap: 2px;
-  padding: 3px;
-  background: var(--hig-card);
-  border: 1px solid var(--hig-separator);
-  border-radius: var(--hig-r-ctl);
-}
-.view-switch label {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 78px;
-  height: 26px;
-  padding: 0 10px;
-  box-sizing: border-box;
-  border-radius: var(--hig-r-8);
-  color: var(--hig-text2);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1;
-}
-.view-switch input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-.view-switch label:hover {
-  background: var(--hig-hover);
-}
-.view-switch label:has(:checked) {
-  background: var(--hig-selected);
-  color: var(--hig-accent-on-tint);
-}
-.view-switch label:has(:focus-visible) {
-  outline: 2px solid var(--hig-accent);
-}
+/* .pg-switch 的分段胶囊规则已上移到 hig.css，两页共用。 */
 .dns-metric-page > :deep(.n-empty) {
   box-sizing: border-box;
   min-height: 180px;

@@ -545,7 +545,7 @@ a.contributor-link:focus-visible {
   min-height: 152px;
 }
 
-:deep(.contributor-card > .n-card__content) {
+:deep(.contributor-card > .n-card-content) {
   padding: 20px 14px 16px;
 }
 

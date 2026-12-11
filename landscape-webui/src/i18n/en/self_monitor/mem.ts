@@ -1,5 +1,11 @@
 export default {
-  title: "Self-Monitor - Memory",
+  title: "Self-Monitor · Memory",
+  page_lede:
+    "Panel memory attributed per subsystem: live curves for the last 5 minutes, history for any window you pick.",
+  rss_note: "Current resident set of the panel process",
+  vsz_note: "Total address space, including non-resident pages",
+  total_live_note: "Sum of live memory across {count} subsystems",
+  untracked_note: "Breakdown and allocator view",
   live: "Live",
   history: "History",
   enabled: "Tracking enabled",

@@ -394,6 +394,9 @@ html[data-skin="hig"] .n-card-header .n-card-header__main {
   font-weight: 600;
   color: var(--hig-text);
 }
+/* 注意：naive-ui 2.44 渲染出来的内容层类名是 .n-card-content，
+ * 下面两条写的是 .n-card__content，实际不生效（DT-746）。
+ * 它们一启用会给每张卡加 20px 上内距，属于全站回归，留待单独一轮，别顺手改名。 */
 html[data-skin="hig"] .n-card > .n-card__content {
   padding: 12px var(--hig-gutter) var(--hig-gutter);
 }
@@ -714,10 +717,57 @@ html[data-skin="hig"] .pg-head .pg-actions {
   gap: 6px;
 }
 
+/* 视图切换：分段胶囊（原型 .seg 1051 那类分段控件，圆角 10 外壳 + 8 内块）
+ * 实时/历史这种「同页两种视图」统一用它，别退回 n-tabs 的下划线样式。 */
+html[data-skin="hig"] .pg-switch {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 3px;
+  background: var(--hig-card);
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-ctl);
+}
+html[data-skin="hig"] .pg-switch label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 78px;
+  height: 26px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border-radius: var(--hig-r-8);
+  color: var(--hig-text2);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+}
+html[data-skin="hig"] .pg-switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+html[data-skin="hig"] .pg-switch label:hover {
+  background: var(--hig-hover);
+}
+html[data-skin="hig"] .pg-switch label:has(:checked) {
+  background: var(--hig-selected);
+  color: var(--hig-accent-on-tint);
+}
+html[data-skin="hig"] .pg-switch label:has(:focus-visible) {
+  outline: 2px solid var(--hig-accent);
+}
+
 /* 表格页：一张卡包住表格（原型 .card 304 / .ch 307 / .tbl 327–339）
  * 表头 th 30、行 td 32、横向内距 20 由已存在的 .n-data-table 规则承担，
  * 卡片正文不再加内距，表格与卡边齐平，只留一条顶部分隔线。 */
-html[data-skin="hig"] .pg-card .n-card__content {
+html[data-skin="hig"] .pg-card .n-card-content {
   padding: 0;
 }
 html[data-skin="hig"] .pg-card .n-data-table {

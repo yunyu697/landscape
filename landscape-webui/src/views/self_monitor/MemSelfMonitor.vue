@@ -2,9 +2,12 @@
 import { ref, computed, onMounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useMetricAutoRefresh } from "@/composables/useMetricAutoRefresh";
-import { useThemeVars } from "naive-ui";
 import { Renew } from "@vicons/carbon";
-import { HelpCircleOutline } from "@vicons/ionicons5";
+import {
+  HelpCircleOutline,
+  PulseOutline,
+  TimeOutline,
+} from "@vicons/ionicons5";
 import {
   get_memory_modules,
   get_memory_modules_history,
@@ -22,7 +25,6 @@ import MemLineChart from "@/components/self_monitor/mem/MemLineChart.vue";
 import MemSubsystemTable from "@/components/self_monitor/mem/MemSubsystemTable.vue";
 
 const { t } = useI18n();
-const themeVars = useThemeVars();
 const capabilityStore = useCapabilityStore();
 const prefStore = usePreferenceStore();
 
@@ -319,337 +321,427 @@ onMounted(() => {
 </script>
 
 <template>
-  <n-flex vertical style="flex: 1; overflow: hidden; min-height: 0">
-    <n-empty
-      v-if="trackingDisabled"
-      :description="t('self_monitor.mem.need_mem_track')"
-      style="flex: 1; justify-content: center"
-    />
-    <n-card
-      v-else
-      size="small"
-      :bordered="false"
-      style="margin-bottom: 12px; background-color: #f9f9f910; flex-shrink: 0"
-    >
-      <n-flex align="center" justify="space-between">
-        <n-flex align="center" size="small">
-          <span style="font-weight: 600">{{
-            t("self_monitor.mem.title")
-          }}</span>
-          <n-tooltip trigger="hover">
-            <template #trigger>
-              <n-tag size="small" :bordered="false" type="success">
-                {{ t("self_monitor.mem.enabled") }}
-              </n-tag>
-            </template>
-            {{ t("self_monitor.mem.enabled_tip") }}
-          </n-tooltip>
-        </n-flex>
-      </n-flex>
-      <n-flex align="center" :wrap="true" size="large" style="margin-top: 8px">
-        <n-flex align="center" size="small">
-          <span style="color: #888; font-size: 13px">
-            {{ t("self_monitor.mem.process_rss") }}:
-          </span>
-          <span style="font-weight: bold">
+  <div class="pg-page mem-page">
+    <div class="pg-head">
+      <div>
+        <div class="pg-title">{{ t("self_monitor.mem.title") }}</div>
+        <div class="pg-lede">{{ t("self_monitor.mem.page_lede") }}</div>
+      </div>
+      <span class="pg-sp" />
+      <div class="pg-actions">
+        <n-tooltip trigger="hover">
+          <template #trigger>
+            <n-tag size="small" :bordered="false" type="success">
+              {{ t("self_monitor.mem.enabled") }}
+            </n-tag>
+          </template>
+          {{ t("self_monitor.mem.enabled_tip") }}
+        </n-tooltip>
+      </div>
+    </div>
+
+    <div v-if="trackingDisabled" class="pg-sec__empty">
+      <n-empty :description="t('self_monitor.mem.need_mem_track')" />
+    </div>
+
+    <template v-else>
+      <div class="pg-stats">
+        <div class="pg-stat">
+          <div class="tp">
+            <span
+              class="ico"
+              style="
+                background: color-mix(
+                  in srgb,
+                  var(--hig-accent) 12%,
+                  transparent
+                );
+                color: var(--hig-accent);
+              "
+            >
+              <svg viewBox="0 0 24 24">
+                <rect x="4" y="6" width="16" height="12" rx="2" />
+                <path d="M8 6V4M16 6V4M8 20v-2M16 20v-2" />
+              </svg>
+            </span>
+            <span class="k">{{ t("self_monitor.mem.process_rss") }}</span>
+          </div>
+          <div class="v">
             {{
               meta?.process_rss_bytes != null
                 ? formatSize(meta.process_rss_bytes)
-                : "--"
+                : "—"
             }}
-          </span>
-        </n-flex>
-        <n-divider vertical />
-        <n-flex align="center" size="small">
-          <span style="color: #888; font-size: 13px">
-            {{ t("self_monitor.mem.process_vsz") }}:
-          </span>
-          <span style="font-weight: bold">
+          </div>
+          <div class="f">{{ t("self_monitor.mem.rss_note") }}</div>
+        </div>
+
+        <div class="pg-stat">
+          <div class="tp">
+            <span
+              class="ico"
+              style="
+                background: color-mix(
+                  in srgb,
+                  var(--hig-text3) 12%,
+                  transparent
+                );
+                color: var(--hig-text2);
+              "
+            >
+              <svg viewBox="0 0 24 24">
+                <path d="M12 3 4 7v10l8 4 8-4V7z" />
+                <path d="M4 7l8 4 8-4" />
+              </svg>
+            </span>
+            <span class="k">{{ t("self_monitor.mem.process_vsz") }}</span>
+          </div>
+          <div class="v">
             {{
               meta?.process_virtual_bytes != null
                 ? formatSize(meta.process_virtual_bytes)
-                : "--"
+                : "—"
             }}
-          </span>
-        </n-flex>
-        <n-divider vertical />
-        <n-flex align="center" size="small">
-          <span style="color: #888; font-size: 13px">
-            {{ t("self_monitor.mem.total_live") }}:
-          </span>
-          <span :style="{ fontWeight: 'bold', color: themeVars.successColor }">
-            {{ formatSize(meta?.total_live_bytes ?? 0) }}
-          </span>
-        </n-flex>
-        <n-divider vertical />
-        <n-tooltip trigger="hover">
-          <template #trigger>
-            <n-flex align="center" size="small" style="cursor: help">
-              <span style="color: #888; font-size: 13px">
-                {{ t("self_monitor.mem.untracked") }}:
-              </span>
-              <span
-                :style="{
-                  fontWeight: 'bold',
-                  color:
-                    (meta?.untracked_bytes ?? 0) > 0
-                      ? themeVars.warningColor
-                      : themeVars.textColor1,
-                }"
-              >
-                {{ untracked }}
-              </span>
-              <n-icon size="14" style="color: #888">
-                <HelpCircleOutline />
-              </n-icon>
-            </n-flex>
-          </template>
-          <n-flex vertical size="small">
-            <span>{{ t("self_monitor.mem.untracked_tip") }}</span>
-            <template v-if="compositionRows.length > 0">
-              <n-divider style="margin: 4px 0" />
-              <div style="font-weight: 600; margin-bottom: 2px">
-                {{ t("self_monitor.mem.composition") }}
-              </div>
-              <n-flex
-                v-for="row in compositionRows"
-                :key="row.label"
-                justify="space-between"
-                size="large"
-                style="gap: 24px"
-              >
-                <span>{{ row.label }}</span>
-                <span style="font-weight: 600">{{ row.value }}</span>
-              </n-flex>
-              <n-divider style="margin: 4px 0" />
-              <div v-if="meta?.composition?.pss_bytes != null">
-                {{ t("self_monitor.mem.comp_pss") }}:
-                {{ formatSize(meta.composition.pss_bytes) }}
-              </div>
-              <div v-if="meta?.composition?.bpf_pss_bytes != null">
-                {{ t("self_monitor.mem.comp_bpf_pss") }}:
-                {{ formatSize(meta.composition.bpf_pss_bytes) }}
-              </div>
-              <span>{{ t("self_monitor.mem.comp_pss_tip") }}</span>
-              <template v-if="allocatorRows.length > 0">
-                <n-divider style="margin: 4px 0" />
-                <strong>{{ t("self_monitor.mem.allocator") }}</strong>
-                <span>{{ t("self_monitor.mem.allocator_tip") }}</span>
-                <n-flex
-                  v-for="row in allocatorRows"
-                  :key="row.label"
-                  justify="space-between"
-                  size="large"
-                >
-                  <span>{{ row.label }}</span>
-                  <strong>{{ row.value }}</strong>
-                </n-flex>
-              </template>
-            </template>
-          </n-flex>
-        </n-tooltip>
-      </n-flex>
-    </n-card>
+          </div>
+          <div class="f">{{ t("self_monitor.mem.vsz_note") }}</div>
+        </div>
 
-    <n-tabs
-      v-if="!trackingDisabled"
-      v-model:value="activeTab"
-      type="line"
-      size="small"
-      display-directive="show:lazy"
-      style="flex: 1; min-height: 0; display: flex; flex-direction: column"
-      pane-wrapper-style="flex: 1; min-height: 0"
-      :pane-style="{
-        height: '100%',
-        boxSizing: 'border-box',
-        display: 'flex',
-        flexDirection: 'column',
-      }"
-    >
-      <n-tab-pane name="live" :tab="t('self_monitor.mem.live')">
-        <n-flex vertical :size="12" style="flex: 1; min-height: 0">
-          <n-flex align="center" size="small">
-            <n-select
-              v-model:value="liveWindow"
-              :options="liveWindowOptions"
-              size="small"
-              style="width: 140px"
-              :disabled="liveLoading"
-              @update:value="refreshLive"
-            />
-            <n-button size="small" :loading="liveLoading" @click="refreshLive">
-              <template #icon>
-                <n-icon><Renew /></n-icon>
-              </template>
-              {{ t("self_monitor.mem.refresh") }}
-            </n-button>
-            <n-tooltip trigger="hover">
-              <template #trigger>
-                <n-icon size="15" style="color: #888; cursor: help">
-                  <HelpCircleOutline />
-                </n-icon>
-              </template>
-              {{ t("self_monitor.mem.legend_hint") }}
-            </n-tooltip>
-          </n-flex>
-
-          <n-card
-            size="small"
-            :bordered="false"
-            style="background-color: #f9f9f910"
-            content-style="padding: 8px"
-          >
-            <MemLineChart
-              v-if="liveChartSeries.length > 0"
-              :series="liveChartSeries"
-              :x-axis-title="t('self_monitor.mem.time_window')"
-              :y-axis-title="t('self_monitor.mem.live_bytes')"
-              :value-formatter="formatSize"
-              :hidden-by-default="liveHidden"
-              :dashed-names="[t('self_monitor.mem.process_rss')]"
-            />
-            <n-empty
-              v-else
-              :description="t('self_monitor.mem.live_empty')"
-              style="height: 320px; justify-content: center"
-            />
-          </n-card>
-
-          <n-card
-            size="small"
-            :bordered="false"
-            style="
-              flex: 1;
-              min-height: 0;
-              display: flex;
-              flex-direction: column;
-              background-color: #f9f9f910;
-            "
-            content-style="
-              flex: 1;
-              min-height: 0;
-              display: flex;
-              flex-direction: column;
-              padding: 12px;
-            "
-          >
-            <MemSubsystemTable :modules="snapshot?.modules ?? []" />
-          </n-card>
-        </n-flex>
-      </n-tab-pane>
-
-      <n-tab-pane
-        v-if="hasPersistent"
-        name="history"
-        :tab="t('self_monitor.mem.history')"
-      >
-        <n-flex vertical :size="12" style="flex: 1; min-height: 0">
-          <n-flex align="center" :wrap="true" size="small">
-            <n-select
-              v-model:value="timeRange"
-              :options="timeRangeOptions"
-              size="small"
-              style="width: 140px"
-            />
-            <n-date-picker
-              v-if="useCustomTimeRange"
-              v-model:value="customTimeRange"
-              type="datetimerange"
-              size="small"
-              clearable
-              style="width: 300px"
-              format="yyyy-MM-dd HH:mm"
-              :is-date-disabled="(ts: number) => ts > Date.now()"
-              :time-picker-props="{ timeZone: prefStore.timezone }"
-            />
-            <n-select
-              v-model:value="metricMode"
-              :options="metricModeOptions"
-              size="small"
-              style="width: 160px"
-            />
-            <n-select
-              v-model:value="selectedSubsystems"
-              multiple
-              clearable
-              filterable
-              max-tag-count="responsive"
-              :options="subsystemOptions"
-              :placeholder="t('self_monitor.mem.all_subsystems')"
-              size="small"
-              style="width: 260px"
-            />
-            <n-button
-              size="small"
-              type="primary"
-              :loading="historyLoading"
-              @click="fetchHistory"
-            >
-              {{ t("self_monitor.mem.query") }}
-            </n-button>
-            <n-tooltip trigger="hover">
-              <template #trigger>
-                <n-icon size="15" style="color: #888; cursor: help">
-                  <HelpCircleOutline />
-                </n-icon>
-              </template>
-              <div>{{ t("self_monitor.mem.legend_hint") }}</div>
-              <div>{{ t("self_monitor.mem.zero_fill_tip") }}</div>
-            </n-tooltip>
-          </n-flex>
-
-          <n-card
-            size="small"
-            :bordered="false"
-            style="
-              flex: 1;
-              min-height: 0;
-              display: flex;
-              flex-direction: column;
-              background-color: #f9f9f910;
-            "
-            content-style="
-              flex: 1;
-              min-height: 0;
-              display: flex;
-              flex-direction: column;
-              padding: 8px;
-            "
-          >
-            <MemLineChart
-              v-if="historyChartSeries.length > 0"
-              :series="historyChartSeries"
-              :x-axis-title="t('self_monitor.mem.time_range')"
-              :y-axis-title="
-                metricMode === 'alloc' || metricMode === 'free'
-                  ? t('self_monitor.mem.bytes_per_min')
-                  : t('self_monitor.mem.live_bytes')
+        <div class="pg-stat">
+          <div class="tp">
+            <span
+              class="ico"
+              style="
+                background: color-mix(in srgb, var(--hig-ok) 12%, transparent);
+                color: var(--hig-ok);
               "
-              :value-formatter="formatSize"
-              :hidden-by-default="historyHidden"
-              height="100%"
-            />
-            <n-empty
-              v-else-if="historyError"
-              :description="t('self_monitor.mem.query_failed')"
-              style="flex: 1; justify-content: center"
-            />
-            <n-empty
-              v-else-if="historyLoaded"
-              :description="t('self_monitor.mem.history_empty')"
-              style="flex: 1; justify-content: center"
-            />
-            <n-flex
-              v-else
-              align="center"
-              justify="center"
-              style="flex: 1; min-height: 240px"
             >
-              <n-spin size="small" />
-            </n-flex>
-          </n-card>
-        </n-flex>
-      </n-tab-pane>
-    </n-tabs>
-  </n-flex>
+              <svg viewBox="0 0 24 24">
+                <ellipse cx="12" cy="6" rx="7" ry="3" />
+                <path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" />
+                <path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" />
+              </svg>
+            </span>
+            <span class="k">{{ t("self_monitor.mem.total_live") }}</span>
+          </div>
+          <div class="v" style="color: var(--hig-ok)">
+            {{ formatSize(meta?.total_live_bytes ?? 0) }}
+          </div>
+          <div class="f">
+            {{
+              t("self_monitor.mem.total_live_note", {
+                count: snapshot?.modules?.length ?? 0,
+              })
+            }}
+          </div>
+        </div>
+
+        <div class="pg-stat">
+          <div class="tp">
+            <span
+              class="ico"
+              style="
+                background: color-mix(
+                  in srgb,
+                  var(--hig-warn) 12%,
+                  transparent
+                );
+                color: var(--hig-warn);
+              "
+            >
+              <svg viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="8" />
+                <path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.3c-.7.4-1.1 1-1.1 1.7" />
+                <path d="M12 17h.01" />
+              </svg>
+            </span>
+            <span class="k">{{ t("self_monitor.mem.untracked") }}</span>
+          </div>
+          <div
+            class="v"
+            :style="{
+              color:
+                (meta?.untracked_bytes ?? 0) > 0
+                  ? 'var(--hig-warn)'
+                  : 'var(--hig-text)',
+            }"
+          >
+            {{ untracked }}
+          </div>
+          <div class="f">
+            <n-tooltip trigger="hover">
+              <template #trigger>
+                <span class="mem-help">
+                  <n-icon size="14"><HelpCircleOutline /></n-icon>
+                  {{ t("self_monitor.mem.untracked_note") }}
+                </span>
+              </template>
+              <n-flex vertical size="small">
+                <span>{{ t("self_monitor.mem.untracked_tip") }}</span>
+                <template v-if="compositionRows.length > 0">
+                  <n-divider style="margin: 4px 0" />
+                  <div style="font-weight: 600; margin-bottom: 2px">
+                    {{ t("self_monitor.mem.composition") }}
+                  </div>
+                  <n-flex
+                    v-for="row in compositionRows"
+                    :key="row.label"
+                    justify="space-between"
+                    size="large"
+                    style="gap: 24px"
+                  >
+                    <span>{{ row.label }}</span>
+                    <span style="font-weight: 600">{{ row.value }}</span>
+                  </n-flex>
+                  <n-divider style="margin: 4px 0" />
+                  <div v-if="meta?.composition?.pss_bytes != null">
+                    {{ t("self_monitor.mem.comp_pss") }}:
+                    {{ formatSize(meta.composition.pss_bytes) }}
+                  </div>
+                  <div v-if="meta?.composition?.bpf_pss_bytes != null">
+                    {{ t("self_monitor.mem.comp_bpf_pss") }}:
+                    {{ formatSize(meta.composition.bpf_pss_bytes) }}
+                  </div>
+                  <span>{{ t("self_monitor.mem.comp_pss_tip") }}</span>
+                  <template v-if="allocatorRows.length > 0">
+                    <n-divider style="margin: 4px 0" />
+                    <strong>{{ t("self_monitor.mem.allocator") }}</strong>
+                    <span>{{ t("self_monitor.mem.allocator_tip") }}</span>
+                    <n-flex
+                      v-for="row in allocatorRows"
+                      :key="row.label"
+                      justify="space-between"
+                      size="large"
+                    >
+                      <span>{{ row.label }}</span>
+                      <strong>{{ row.value }}</strong>
+                    </n-flex>
+                  </template>
+                </template>
+              </n-flex>
+            </n-tooltip>
+          </div>
+        </div>
+      </div>
+
+      <div
+        class="pg-switch mem-switch"
+        role="radiogroup"
+        :aria-label="t('self_monitor.mem.title')"
+      >
+        <label>
+          <input
+            v-model="activeTab"
+            type="radio"
+            name="mem-view"
+            value="live"
+          />
+          <n-icon :component="PulseOutline" :size="16" aria-hidden="true" />
+          <span>{{ t("self_monitor.mem.live") }}</span>
+        </label>
+        <label v-if="hasPersistent">
+          <input
+            v-model="activeTab"
+            type="radio"
+            name="mem-view"
+            value="history"
+          />
+          <n-icon :component="TimeOutline" :size="16" aria-hidden="true" />
+          <span>{{ t("self_monitor.mem.history") }}</span>
+        </label>
+      </div>
+
+      <div v-if="activeTab === 'live'" class="mem-pane">
+        <div class="mem-bar">
+          <n-select
+            v-model:value="liveWindow"
+            :options="liveWindowOptions"
+            style="width: 140px"
+            :disabled="liveLoading"
+            @update:value="refreshLive"
+          />
+          <n-button :loading="liveLoading" @click="refreshLive">
+            <template #icon>
+              <n-icon><Renew /></n-icon>
+            </template>
+            {{ t("self_monitor.mem.refresh") }}
+          </n-button>
+          <n-tooltip trigger="hover">
+            <template #trigger>
+              <span class="mem-help">
+                <n-icon :size="14"><HelpCircleOutline /></n-icon>
+              </span>
+            </template>
+            {{ t("self_monitor.mem.legend_hint") }}
+          </n-tooltip>
+        </div>
+
+        <n-card size="small" class="mem-chart">
+          <MemLineChart
+            v-if="liveChartSeries.length > 0"
+            :series="liveChartSeries"
+            :x-axis-title="t('self_monitor.mem.time_window')"
+            :y-axis-title="t('self_monitor.mem.live_bytes')"
+            :value-formatter="formatSize"
+            :hidden-by-default="liveHidden"
+            :dashed-names="[t('self_monitor.mem.process_rss')]"
+            height="280px"
+          />
+          <n-empty
+            v-else
+            :description="t('self_monitor.mem.live_empty')"
+            class="mem-chart__empty"
+          />
+        </n-card>
+
+        <n-card size="small" class="mem-table">
+          <MemSubsystemTable :modules="snapshot?.modules ?? []" />
+        </n-card>
+      </div>
+
+      <div
+        v-else-if="activeTab === 'history' && hasPersistent"
+        class="mem-pane"
+      >
+        <div class="mem-bar">
+          <n-select
+            v-model:value="timeRange"
+            :options="timeRangeOptions"
+            style="width: 140px"
+          />
+          <n-date-picker
+            v-if="useCustomTimeRange"
+            v-model:value="customTimeRange"
+            type="datetimerange"
+            clearable
+            style="width: 300px"
+            format="yyyy-MM-dd HH:mm"
+            :is-date-disabled="(ts: number) => ts > Date.now()"
+            :time-picker-props="{ timeZone: prefStore.timezone }"
+          />
+          <n-select
+            v-model:value="metricMode"
+            :options="metricModeOptions"
+            style="width: 160px"
+          />
+          <n-select
+            v-model:value="selectedSubsystems"
+            multiple
+            clearable
+            filterable
+            max-tag-count="responsive"
+            :options="subsystemOptions"
+            :placeholder="t('self_monitor.mem.all_subsystems')"
+            style="width: 260px"
+          />
+          <n-button
+            type="primary"
+            :loading="historyLoading"
+            @click="fetchHistory"
+          >
+            {{ t("self_monitor.mem.query") }}
+          </n-button>
+          <n-tooltip trigger="hover">
+            <template #trigger>
+              <span class="mem-help">
+                <n-icon :size="14"><HelpCircleOutline /></n-icon>
+              </span>
+            </template>
+            <div>{{ t("self_monitor.mem.legend_hint") }}</div>
+            <div>{{ t("self_monitor.mem.zero_fill_tip") }}</div>
+          </n-tooltip>
+        </div>
+
+        <n-card size="small" class="mem-chart mem-chart--history">
+          <MemLineChart
+            v-if="historyChartSeries.length > 0"
+            :series="historyChartSeries"
+            :x-axis-title="t('self_monitor.mem.time_range')"
+            :y-axis-title="
+              metricMode === 'alloc' || metricMode === 'free'
+                ? t('self_monitor.mem.bytes_per_min')
+                : t('self_monitor.mem.live_bytes')
+            "
+            :value-formatter="formatSize"
+            :hidden-by-default="historyHidden"
+            height="360px"
+          />
+          <n-empty
+            v-else-if="historyError"
+            :description="t('self_monitor.mem.query_failed')"
+            class="mem-chart__empty"
+          />
+          <n-empty
+            v-else-if="historyLoaded"
+            :description="t('self_monitor.mem.history_empty')"
+            class="mem-chart__empty"
+          />
+          <div v-else class="mem-chart__loading">
+            <n-spin size="small" />
+          </div>
+        </n-card>
+      </div>
+    </template>
+  </div>
 </template>
+
+<style scoped>
+.mem-page {
+  min-width: 0;
+}
+/* 一栏到底：工具条 → 曲线卡 → 明细表卡。曲线与表格都给固定高度，
+   页面在 900 高的窗口里滚动，而不是把图挤成一条线（旧版靠 flex:1 撑满）。 */
+.mem-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.mem-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mem-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--hig-text3);
+  font-size: 12px;
+  cursor: help;
+}
+.mem-chart :deep(.n-card-content) {
+  padding: 8px;
+}
+.mem-chart__empty {
+  min-height: 280px;
+  justify-content: center;
+}
+.mem-chart--history :deep(.n-card-content) {
+  min-height: 360px;
+}
+.mem-chart__loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 360px;
+}
+/* 表格卡与其它页的 .pg-card 同口径：卡片兜边、表头表行沿用全局 32 行高、横向内距 20。
+   高度要压在 n-card 根上：内容层给 height 只在不带 flex 的 n-card 里生效，
+   n-card 自身仍是内容高度，表格 flex-height 就塌成表头一条（DT-746）。 */
+.mem-table {
+  height: 380px;
+}
+.mem-table :deep(.n-card-content) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0;
+  box-sizing: border-box;
+  min-height: 0;
+}
+.mem-table :deep(.n-card-content) > * {
+  flex: 1;
+  min-height: 0;
+}
+</style>
