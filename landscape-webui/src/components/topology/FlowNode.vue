@@ -16,11 +16,7 @@ import { IfaceZoneType } from "@landscape-router/types/api/schemas";
 import { formatPackets, formatRate } from "@/lib/util";
 import { ServiceExhibitSwitch } from "@/lib/network/services";
 import { useWanLinkStore } from "@/stores/wan_link";
-import {
-  NODE_WIDTH,
-  useIfaceNodeStore,
-  WAN_NODE_WIDTH,
-} from "@/stores/iface_node";
+import { useIfaceNodeStore, NODE_WIDTH } from "@/stores/iface_node";
 
 const props = withDefaults(
   defineProps<{
@@ -49,16 +45,6 @@ const link_health = computed(() => {
     ? (wanLinkStore.health.get(link.id) ?? "unknown")
     : undefined;
 });
-const health_tag_type = computed(() => {
-  switch (link_health.value) {
-    case "healthy":
-      return "success";
-    case "unhealthy":
-      return "error";
-    default:
-      return "default";
-  }
-});
 
 const is_virtual_pppd = computed(() => props.node.virtual);
 const pppd_link = computed(() =>
@@ -76,17 +62,18 @@ const can_delete_pppd = computed(
     pppd_link.value?.v4.enable !== true,
 );
 
-const status_type = computed(() => {
+/** 原型节点状态徽标只用三色：已连接 mint / 未启用 amber / 断开 err（`.st` 172–179）。 */
+const status_tone = computed(() => {
   if (is_virtual_pppd.value) {
-    return pppd_link.value?.v4.enable ? "warning" : "default";
+    return pppd_link.value?.v4.enable ? "warn" : "cold";
   }
   if (props.node.dev_status.t === "up") {
-    return "success";
+    return "ok";
   }
   if (props.node.dev_status.t === "down") {
-    return "error";
+    return "err";
   }
-  return "warning";
+  return "warn";
 });
 
 const status_text = computed(() => {
@@ -107,16 +94,6 @@ async function delete_pppd_config() {
   await stop_and_del_wan_link(pppd_link.value.id);
   await refreshGraph();
 }
-
-const zone_type = computed(() => {
-  if (props.node.zone_type === IfaceZoneType.wan) {
-    return "warning";
-  }
-  if (props.node.zone_type === IfaceZoneType.lan) {
-    return "info";
-  }
-  return "default";
-});
 
 const role_tags = computed(() => {
   const tags: string[] = [];
@@ -143,13 +120,12 @@ const role_tags = computed(() => {
   return tags.slice(0, 2);
 });
 
-const is_wan_node = computed(() => props.node.zone_type === IfaceZoneType.wan);
-const node_width = computed(() =>
-  is_wan_node.value ? WAN_NODE_WIDTH : NODE_WIDTH,
+const zone_text = computed(() =>
+  props.node.zone_type === IfaceZoneType.undefined
+    ? t("interface.zone_undefined")
+    : props.node.zone_type.toUpperCase(),
 );
-const title_max_width = computed(
-  () => `${Math.max(node_width.value - 126, 140)}px`,
-);
+
 const has_metric = computed(
   () =>
     props.metric !== undefined &&
@@ -163,28 +139,12 @@ async function refreshGraph() {
 }
 
 const node_style = computed(() => ({
-  "--topology-node-width": `${node_width.value}px`,
-  "--topology-node-title-max": title_max_width.value,
+  "--topology-node-width": `${NODE_WIDTH}px`,
   "--topology-node-border": themeVars.value.borderColor,
   "--topology-node-bg": changeColor(themeVars.value.cardColor, { alpha: 0.98 }),
-  "--topology-node-bg-soft": changeColor(themeVars.value.tableColor, {
-    alpha: 0.82,
-  }),
   "--topology-node-shadow": `0 1px 2px ${changeColor(themeVars.value.textColor1, { alpha: 0.08 })}, 0 3px 10px ${changeColor(themeVars.value.textColor1, { alpha: 0.06 })}`,
-  "--topology-node-selected-border": changeColor(themeVars.value.primaryColor, {
-    alpha: 0.5,
-  }),
-  "--topology-node-selected-shadow": `0 10px 24px ${changeColor(themeVars.value.primaryColor, { alpha: 0.14 })}, 0 0 0 2px ${changeColor(themeVars.value.primaryColor, { alpha: 0.42 })}`,
   "--topology-node-text": themeVars.value.textColor1,
   "--topology-node-muted": themeVars.value.textColor3,
-  "--topology-node-carrier-ring": changeColor(themeVars.value.textColor3, {
-    alpha: 0.12,
-  }),
-  "--topology-node-service-bg": changeColor(themeVars.value.bodyColor, {
-    alpha: 0.68,
-  }),
-  "--topology-node-egress": themeVars.value.infoColor,
-  "--topology-node-ingress": themeVars.value.successColor,
   "--topology-node-handle-bg": changeColor(themeVars.value.primaryColor, {
     alpha: 0.9,
   }),
@@ -202,161 +162,136 @@ const node_style = computed(() => ({
     :data-testid="`topology-node-${node.index}`"
     :style="node_style"
   >
-    <div class="topology-node__main">
-      <div class="topology-node__card-shell">
-        <Handle
-          v-if="node.has_target_hook()"
-          type="target"
-          :position="Position.Left"
-          class="topology-node__handle"
-        />
+    <div class="topology-node__card-shell">
+      <Handle
+        v-if="node.has_target_hook()"
+        type="target"
+        :position="Position.Left"
+        class="topology-node__handle"
+      />
 
-        <div class="topology-node__card">
-          <div class="topology-node__title-row">
-            <div class="topology-node__title">
-              <span
-                class="topology-node__carrier"
-                :style="{
-                  backgroundColor: node.carrier
-                    ? themeVars.successColor
-                    : themeVars.borderColor,
-                }"
-              />
-              <n-performant-ellipsis
-                :tooltip="false"
-                style="max-width: var(--topology-node-title-max)"
-              >
-                {{ node.name }}
-              </n-performant-ellipsis>
-            </div>
-            <div class="topology-node__header-actions">
-              <WifiModeChange
-                v-if="show_switch.wifi || show_switch.station"
-                :iface_name="node.name"
-                :wifi_info="node.wifi_mode"
-                :show_switch="show_switch"
-                @refresh="refreshGraph"
-              />
-              <n-popconfirm
-                v-if="can_delete_pppd"
-                @positive-click="delete_pppd_config"
-              >
-                <template #trigger>
-                  <n-button
-                    quaternary
-                    circle
-                    size="tiny"
-                    type="error"
-                    :focusable="false"
-                    data-testid="topology-node-delete-pppd"
-                    :aria-label="t('common.delete')"
-                    @click.stop
-                  >
-                    <template #icon>
-                      <n-icon><TrashCan /></n-icon>
-                    </template>
-                  </n-button>
-                </template>
-                {{ t("common.confirm_delete") }}
-              </n-popconfirm>
-              <n-button
-                v-if="is_virtual_pppd || is_live_pppd"
-                quaternary
-                circle
-                size="tiny"
-                :focusable="false"
-                data-testid="topology-node-edit-pppd"
-                :aria-label="t('topology.node.edit_pppd')"
-                @click.stop="show_pppd_edit_modal = true"
-              >
-                <template #icon>
-                  <n-icon><Edit /></n-icon>
-                </template>
-              </n-button>
-              <n-button
-                v-if="show_switch.pppd"
-                quaternary
-                circle
-                size="tiny"
-                :focusable="false"
-                data-testid="topology-node-open-pppd"
-                :aria-label="t('topology.node.create_pppd')"
-                @click.stop="show_pppd_create_modal = true"
-              >
-                <template #icon>
-                  <n-icon><Link /></n-icon>
-                </template>
-              </n-button>
-              <n-tag size="small" :type="status_type" round>
-                {{ status_text }}
-              </n-tag>
-            </div>
-          </div>
-
-          <div class="topology-node__tags">
-            <n-tag size="tiny" :type="zone_type" round>
-              {{
-                node.zone_type === IfaceZoneType.undefined
-                  ? t("interface.zone_undefined")
-                  : node.zone_type.toUpperCase()
-              }}
-            </n-tag>
-            <n-tag v-if="link_health" size="tiny" :type="health_tag_type" round>
-              {{ t(`route_status.health_${link_health}`) }}
-            </n-tag>
-            <n-tag v-for="tag in role_tags" :key="tag" size="tiny" tertiary>
-              {{ tag }}
-            </n-tag>
-            <n-tag
-              v-if="(is_virtual_pppd || is_live_pppd) && pppd_link"
-              size="tiny"
-              :type="is_virtual_pppd ? 'warning' : 'default'"
-              round
-            >
-              {{
-                t("pppoe.attach_to", {
-                  iface_name: pppd_link.attach_iface_name,
-                })
-              }}
-            </n-tag>
-          </div>
-
-          <div v-if="has_metric && metric" class="topology-node__metric">
-            <div class="topology-node__metric-row">
-              <span
-                class="topology-node__metric-label topology-node__metric-label--egress"
-                >↑</span
-              >
-              <span>{{ formatRate(metric.stats.egress_bps || 0) }}</span>
-              <span class="topology-node__metric-pps">{{
-                formatPackets(metric.stats.egress_pps || 0)
-              }}</span>
-            </div>
-            <div class="topology-node__metric-row">
-              <span
-                class="topology-node__metric-label topology-node__metric-label--ingress"
-                >↓</span
-              >
-              <span>{{ formatRate(metric.stats.ingress_bps || 0) }}</span>
-              <span class="topology-node__metric-pps">{{
-                formatPackets(metric.stats.ingress_pps || 0)
-              }}</span>
-            </div>
-          </div>
+      <div
+        class="topology-node__card"
+        :class="{ 'is-wan': node.zone_type === IfaceZoneType.wan }"
+      >
+        <div class="topology-node__r1">
+          <span class="topology-node__nm" :title="node.name">{{
+            node.name
+          }}</span>
+          <span class="topology-node__lk"><Link /></span>
+          <span
+            class="topology-node__st"
+            :data-tone="status_tone"
+            :title="status_text"
+            >{{ status_text }}</span
+          >
         </div>
 
-        <Handle
-          v-if="node.has_source_hook()"
-          type="source"
-          :position="Position.Right"
-          class="topology-node__handle"
+        <div class="topology-node__tags">
+          <span class="topology-node__tg">{{ zone_text }}</span>
+          <span v-for="tag in role_tags" :key="tag" class="topology-node__tg">{{
+            tag
+          }}</span>
+          <span
+            v-if="link_health"
+            class="topology-node__tg"
+            data-tone="warn"
+            :title="t(`route_status.health_${link_health}`)"
+            >{{ t(`route_status.health_${link_health}`) }}</span
+          >
+          <span
+            v-if="(is_virtual_pppd || is_live_pppd) && pppd_link"
+            class="topology-node__tg"
+            >{{
+              t("pppoe.attach_to", { iface_name: pppd_link.attach_iface_name })
+            }}</span
+          >
+        </div>
+
+        <div v-if="has_metric && metric" class="topology-node__rate">
+          <span>
+            ↑ <b>{{ formatRate(metric.stats.egress_bps || 0) }}</b> ·
+            {{ formatPackets(metric.stats.egress_pps || 0) }}
+          </span>
+          <span>
+            ↓ <b>{{ formatRate(metric.stats.ingress_bps || 0) }}</b> ·
+            {{ formatPackets(metric.stats.ingress_pps || 0) }}
+          </span>
+        </div>
+
+        <InterfaceServices
+          class="topology-node__services"
+          :key="node.name"
+          :node="node"
+          @refresh="refreshGraph"
         />
       </div>
 
-      <InterfaceServices
-        :key="node.name"
-        :node="node"
-        @refresh="refreshGraph"
+      <div class="topology-node__header-actions">
+        <WifiModeChange
+          v-if="show_switch.wifi || show_switch.station"
+          :iface_name="node.name"
+          :wifi_info="node.wifi_mode"
+          :show_switch="show_switch"
+          @refresh="refreshGraph"
+        />
+        <n-popconfirm
+          v-if="can_delete_pppd"
+          @positive-click="delete_pppd_config"
+        >
+          <template #trigger>
+            <n-button
+              quaternary
+              circle
+              size="tiny"
+              type="error"
+              :focusable="false"
+              data-testid="topology-node-delete-pppd"
+              :aria-label="t('common.delete')"
+              @click.stop
+            >
+              <template #icon>
+                <n-icon><TrashCan /></n-icon>
+              </template>
+            </n-button>
+          </template>
+          {{ t("common.confirm_delete") }}
+        </n-popconfirm>
+        <n-button
+          v-if="is_virtual_pppd || is_live_pppd"
+          quaternary
+          circle
+          size="tiny"
+          :focusable="false"
+          data-testid="topology-node-edit-pppd"
+          :aria-label="t('topology.node.edit_pppd')"
+          @click.stop="show_pppd_edit_modal = true"
+        >
+          <template #icon>
+            <n-icon><Edit /></n-icon>
+          </template>
+        </n-button>
+        <n-button
+          v-if="show_switch.pppd"
+          quaternary
+          circle
+          size="tiny"
+          :focusable="false"
+          data-testid="topology-node-open-pppd"
+          :aria-label="t('topology.node.create_pppd')"
+          @click.stop="show_pppd_create_modal = true"
+        >
+          <template #icon>
+            <n-icon><Link /></n-icon>
+          </template>
+        </n-button>
+      </div>
+
+      <Handle
+        v-if="node.has_source_hook()"
+        type="source"
+        :position="Position.Right"
+        class="topology-node__handle"
       />
     </div>
 
@@ -377,6 +312,9 @@ const node_style = computed(() => ({
 </template>
 
 <style scoped>
+/* 节点卡按原型 `.ifnode`（ostium-ia.html 165–196）：
+   定宽 248、9×11 内距、1px 边、r1 高 18、nm 13.5/600、st 10px 徽标、tags 10px、
+   rate 10.5、fchips 9.5/700。 */
 .topology-node {
   position: relative;
   width: var(--topology-node-width);
@@ -386,25 +324,14 @@ const node_style = computed(() => ({
     filter 0.18s ease;
 }
 
+/* 原型节点高是定值：带速率的 WAN 口 120，其余 104（`.ifnode` style height，1452）。 */
+.topology-node__card.is-wan {
+  min-height: 120px;
+}
+
 .topology-node.is-dimmed {
   opacity: 0.34;
   filter: saturate(0.55);
-}
-
-.topology-node.is-dimmed .topology-node__card {
-  box-shadow: none;
-}
-
-.topology-node.is-dimmed :deep(.service-pills) {
-  opacity: 0.7;
-}
-
-.topology-node__main {
-  display: flex;
-  width: var(--topology-node-width);
-  flex-direction: column;
-  gap: 8px;
-  box-sizing: border-box;
 }
 
 .topology-node__card-shell {
@@ -415,113 +342,173 @@ const node_style = computed(() => ({
 
 .topology-node__card {
   width: var(--topology-node-width);
-  min-height: 78px;
-  padding: 10px 12px;
-  border-radius: 16px;
-  border: 0;
-  background: var(--m3-surface-lowest);
-  box-shadow: var(--topology-node-shadow);
+  min-height: 104px;
+  padding: 9px 11px;
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-ctl);
+  background: var(--hig-card);
+  box-shadow: 0 1px 2px rgb(7 19 31 / 6%);
+  box-sizing: border-box;
   transition:
     border-color 0.2s ease,
-    box-shadow 0.2s ease,
-    transform 0.2s ease;
-  box-sizing: border-box;
+    box-shadow 0.2s ease;
+}
+
+.topology-node:hover .topology-node__card {
+  border-color: color-mix(in srgb, var(--hig-accent) 32%, transparent);
 }
 
 .is-selected .topology-node__card {
-  box-shadow: var(--topology-node-selected-shadow);
-  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--hig-accent) 32%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--hig-accent) 10%, transparent);
 }
 
-.topology-node__title-row {
+.topology-node__r1 {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.topology-node__header-actions {
-  display: inline-flex;
   align-items: center;
   gap: 6px;
+  height: 18px;
 }
 
-.topology-node__title {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
+.topology-node__nm {
+  overflow: hidden;
+  color: var(--hig-text);
+  font-size: 13.5px;
   font-weight: 600;
-  color: var(--topology-node-text);
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 0.01em;
 }
 
-.topology-node__carrier {
-  width: 9px;
-  height: 9px;
+.topology-node__lk {
+  display: inline-flex;
   flex: none;
-  border-radius: 999px;
-  box-shadow: 0 0 0 4px var(--topology-node-carrier-ring);
+  color: var(--hig-text3);
+}
+
+.topology-node__lk :deep(svg) {
+  width: 13px;
+  height: 13px;
+}
+
+.topology-node__st {
+  margin-left: auto;
+  flex: none;
+  padding: 3px 6px;
+  border-radius: var(--hig-r-4);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--hig-ok);
+  background: color-mix(in srgb, var(--hig-ok) 12%, transparent);
+}
+
+.topology-node__st[data-tone="warn"] {
+  color: var(--hig-warn);
+  background: color-mix(in srgb, var(--hig-warn) 14%, transparent);
+}
+
+.topology-node__st[data-tone="err"] {
+  color: var(--hig-err);
+  background: color-mix(in srgb, var(--hig-err) 12%, transparent);
+}
+
+.topology-node__st[data-tone="cold"] {
+  color: var(--hig-text2);
+  background: var(--hig-hover);
 }
 
 .topology-node__tags {
   display: flex;
-  margin-top: 8px;
   flex-wrap: wrap;
-  gap: 6px;
-}
-
-.topology-node__metric {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  margin-top: 8px;
-  color: var(--topology-node-text);
-  font-variant-numeric: tabular-nums;
-}
-
-.topology-node__metric-row {
-  display: inline-flex;
-  align-items: center;
   gap: 4px;
-  min-width: 0;
-  padding: 4px 6px;
-  border-radius: 8px;
-  background: var(--topology-node-service-bg);
-  font-size: 11px;
-  font-weight: 650;
-  line-height: 1.1;
+  margin-top: 7px;
+}
+
+.topology-node__tg {
+  padding: 3px 6px;
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-4);
+  color: var(--hig-text2);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.topology-node__tg[data-tone="warn"] {
+  border-color: color-mix(in srgb, var(--hig-warn) 40%, transparent);
+  color: var(--hig-warn);
+}
+
+.topology-node__rate {
+  display: flex;
+  gap: 12px;
+  margin-top: 7px;
+  color: var(--hig-text2);
+  font-size: 10.5px;
+  line-height: 13px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.topology-node__metric-label {
-  font-weight: 800;
+.topology-node__rate b {
+  color: var(--hig-text);
+  font-weight: 600;
 }
 
-.topology-node__metric-label--egress {
-  color: var(--topology-node-egress);
+.topology-node :deep(.service-pills) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 8px;
 }
 
-.topology-node__metric-label--ingress {
-  color: var(--topology-node-ingress);
+.topology-node :deep(.service-pill) {
+  padding: 3px 5px;
+  border-radius: 3px;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
 }
 
-.topology-node__metric-pps {
-  overflow: hidden;
-  color: var(--topology-node-muted);
-  font-size: 10px;
-  text-overflow: ellipsis;
+/* 节点上的改 wifi / PPPoE 编辑删除是实机多出来的能力，常态收进卡面，
+   悬停才浮出，避免在 r1 里挤掉原生型的「名称 + 链路 + 状态」。 */
+.topology-node__header-actions {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 3px;
+  border-radius: var(--hig-r-6);
+  background: var(--hig-card);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.topology-node:hover .topology-node__header-actions,
+.is-selected .topology-node__header-actions {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .topology-node__handle {
-  width: 12px;
-  height: 12px;
-  opacity: 1;
+  width: 10px;
+  height: 10px;
+  opacity: 0;
   z-index: 2;
   cursor: crosshair;
   pointer-events: auto;
   background: var(--topology-node-handle-bg);
   border: 2px solid var(--topology-node-handle-ring);
   box-shadow: var(--topology-node-handle-shadow);
+  transition: opacity 0.15s ease;
+}
+
+.topology-node:hover .topology-node__handle {
+  opacity: 1;
 }
 </style>

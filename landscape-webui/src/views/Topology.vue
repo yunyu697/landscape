@@ -4,7 +4,6 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 import MobileInterfaceList from "@/components/topology/MobileInterfaceList.vue";
-import BridgeCreateModal from "@/components/iface/BridgeCreateModal.vue";
 import NetFlow from "@/components/topology/NetFlow.vue";
 import TopologyDetailPanel from "@/components/topology/TopologyDetailPanel.vue";
 import AppIcon from "@/components/icons/AppIcon.vue";
@@ -27,7 +26,6 @@ const { t, te } = useI18n();
 const mobile = useMobileLayout();
 const mode = ref<"graph" | "list">("graph");
 const selectedIndex = ref<number | null>(null);
-const showBridge = ref(false);
 const ifaceNodeStore = useIfaceNodeStore();
 
 const devs = computed(() => ifaceNodeStore.visible_net_devs);
@@ -278,9 +276,6 @@ onMounted(() => {
           {{ t("topology.link_state." + detailNode.dev_status.t) }}
         </span>
         <span class="pg-sp" />
-        <button type="button" class="pg-ifdet__link" @click="showBridge = true">
-          {{ t("common.create_bridge_device") }}
-        </button>
       </div>
       <div class="pg-ifdet__body">
         <TopologyDetailPanel
@@ -290,8 +285,6 @@ onMounted(() => {
         />
       </div>
     </section>
-
-    <BridgeCreateModal v-model:show="showBridge" />
   </div>
 </template>
 
@@ -334,7 +327,9 @@ onMounted(() => {
   flex: 1 1 auto;
   min-height: 0;
   flex-direction: column;
-  padding: 12px 20px 20px;
+  /* 稿侧卡 A 高 485：head 16+20、分段 32、画布 360 之外，底部留 33。
+     这里按 33 收口，让卡底与原型同高（t20 实测 485）。 */
+  padding: 12px 20px 21px;
 }
 .pg-seg {
   display: inline-flex;
@@ -369,12 +364,19 @@ onMounted(() => {
   min-height: 360px;
   height: 360px;
 }
+
+/* 稿侧 `.ifcanvas` 固定 1080×360（ostium-ia.html 1465），画布比卡内宽窄 30：
+   图例 left 直接由 1080 推出 965，缩略图 left 344 也才有落点。 */
 .pg-board__body :deep(.topology-shell),
 .pg-board__body :deep(.topology-flow) {
   min-height: 360px;
 }
+
 .pg-board__body :deep(.topology-shell) {
-  margin-top: 10px;
+  width: 1080px;
+  max-width: 100%;
+  /* 稿侧 canvas y402 = 分段底 380 + 22（`.ifWrap` margin-top:10 之外还压着 12 的缝） */
+  margin-top: 22px;
   height: 360px;
 }
 

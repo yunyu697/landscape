@@ -13,24 +13,27 @@ interface IfaceOption {
   ifindex: number;
 }
 
-/** Rendered card width of a WAN-zone node; shared with FlowNode. */
-export const WAN_NODE_WIDTH = 275;
-/** Rendered card width of a LAN/other node; shared with FlowNode. */
-export const NODE_WIDTH = 235;
+/**
+ * Rendered card width of a topology node; shared with FlowNode.
+ *
+ * 原型 `IFNODES` 六个口一律 248 宽、等宽成列（`ostium-ia.html` 1347–1361），
+ * 这里不再区分 WAN / LAN：宽度随内容变会让同一列节点参差，连线端点也跟着漂。
+ */
+export const NODE_WIDTH = 248;
+export const WAN_NODE_WIDTH = NODE_WIDTH;
 /**
  * 显式「路由核心」枢纽节点：WAN 口与 LAN/TUN 之间唯一真实存在的 L3 关系
  * （IP 转发/NAT）在内核里没有成对的 IFLA_MASTER 可读，只能由核心本身表达。
  * 所有非桥成员的口都经它接入，图里不再有语义不明的孤立节点。
  */
 export const CORE_NODE_ID = "core";
-export const CORE_NODE_WIDTH = 148;
-export const CORE_NODE_HEIGHT = 104;
-/** 有核心节点时的列间距：多一列，收紧到 112 才能在 1184 内容宽内保持可读。 */
-const CORE_COLUMN_GAP = 112;
+/** 原型 `.ifcore` 是 120 宽的 44px 圆环 + 两行文字，不是一张卡片（ostium-ia.html 159–164、1472）。 */
+export const CORE_NODE_WIDTH = 120;
+export const CORE_NODE_HEIGHT = 92;
 /** Base card height estimate used before the DOM is measured. */
 const NODE_HEIGHT = 136;
-/** Vertical gap between stacked cards: tight rhythm within a column (0.2 × card height). */
-const NODE_SEP = Math.round(NODE_HEIGHT * 0.2);
+/** Vertical gap between stacked cards: 原型同列相邻口只隔 20（ens20 606 vs ens18 594 底，1375）。 */
+const NODE_SEP = 20;
 /** Manually tuned horizontal gap between adjacent columns. */
 const COLUMN_GAP = 152;
 /** Top margin of the graph. */
@@ -305,7 +308,6 @@ export function compute_layout(
   // dagre 会把节点往邻居中位线方向拉（隐形边/子节点），导致同列间隔不均。
   // 同一 rank（同一列）内改为均匀堆叠：间隔恒为 NODE_SEP，整组保持原中点。
   // X 方向同样按列规整：相邻列间固定间隔，与 dagre 的 ranksep 无关。
-  const column_gap = include_core ? CORE_COLUMN_GAP : COLUMN_GAP;
   const by_rank = new Map<number, LayoutItem[]>();
   for (const item of items.values()) {
     const group = by_rank.get(item.rank) ?? [];
@@ -313,17 +315,35 @@ export function compute_layout(
     by_rank.set(item.rank, group);
   }
 
+  /**
+   * 原型三处列缝不同：16|248 → 340|120 → 520|248 → 812|248，即 76 / 60 / 44。
+   * 列序里核心恒在第二列（WAN → core → 根 → 成员），不读 dagre 的 rank 值：
+   * dagre 只在部分节点上回填 rank，读它会让所有列缝退化成 44。
+   */
+  function column_gap_after(column_index: number) {
+    if (!include_core) {
+      return COLUMN_GAP;
+    }
+    if (column_index === 0) {
+      return 76;
+    }
+    if (column_index === 1) {
+      return 60;
+    }
+    return 44;
+  }
+
   const ranks = [...by_rank.keys()].sort((left, right) => left - right);
   let column_cursor = 0;
-  for (const rank of ranks) {
+  ranks.forEach((rank, column_index) => {
     const column = by_rank.get(rank)!;
     const column_width = Math.max(...column.map((item) => item.width));
     const x_center = column_cursor + column_width / 2;
-    column_cursor += column_width + column_gap;
+    column_cursor += column_width + column_gap_after(column_index);
     for (const item of column) {
       item.x = x_center;
     }
-  }
+  });
 
   for (const group of by_rank.values()) {
     if (group.length < 2) {

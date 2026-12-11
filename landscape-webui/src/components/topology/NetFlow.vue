@@ -33,7 +33,8 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  fit_padding: 0.3,
+  // 原型画布内边距只有 16px（节点 x=canvas+16），默认 0.3 会把整图缩进 15% 边距。
+  fit_padding: 0,
   selected: null,
 });
 
@@ -65,8 +66,8 @@ const selectedEdgeId = ref<string | null>(null);
 
 const MOBILE_BREAKPOINT = 960;
 const MIN_READABLE_ZOOM = 0.78;
-const MINIMAP_WIDTH = 180;
-const MINIMAP_HEIGHT = 112;
+const MINIMAP_WIDTH = 150;
+const MINIMAP_HEIGHT = 92;
 const TOP_ALIGN_PADDING = 56;
 
 const isDrawerMode = computed(
@@ -100,6 +101,29 @@ const ifaceStatsByIfindex = computed(
 );
 const flowEdges = computed(() => {
   const highlighted = highlightedIfaces.value;
+  const devs = ifaceNodeStore.visible_net_devs;
+  const by_index = new Map(devs.map((dev) => [dev.index, dev]));
+
+  /**
+   * 连线状态按原型五态取（`linkLegend` + `IFEDGES.st`，ostium-ia.html 1362–1368）：
+   * 上/下联看对端是否 up；桥成员线看成员是否 up（idle 虚线、broken 红虚线）。
+   */
+  function stateOf(edge: { source: string; target: string; data?: any }) {
+    const ids = [Number(edge.source), Number(edge.target)].filter(
+      (id) => !Number.isNaN(id),
+    );
+    const member = ids
+      .map((id) => by_index.get(id))
+      .find((dev) => dev?.controller_id !== undefined);
+    const peer =
+      member ??
+      ids.map((id) => by_index.get(id)).find((dev) => dev !== undefined);
+
+    if (edge.data?.relation === "bridge") {
+      return peer?.dev_status.t === "up" ? "idle" : "broken";
+    }
+    return peer?.dev_status.t === "up" ? "live" : "disabled";
+  }
 
   return ifaceNodeStore.edges.map((edge) => {
     let dimmed = false;
@@ -116,8 +140,10 @@ const flowEdges = computed(() => {
 
     return {
       ...edge,
+      data: { ...edge.data, state: stateOf(edge) },
       class: [
         "normal-edge",
+        `state-${stateOf(edge)}`,
         edge.data?.relation ? `relation-${edge.data.relation}` : "",
         dimmed ? "is-dimmed" : "",
         edge.id === selectedEdgeId.value ? "is-selected" : "",
@@ -181,7 +207,7 @@ async function ensureContentWithinView(mode: "overview" | "readable") {
 
   const viewport = getViewport();
   const shell_rect = shell.getBoundingClientRect();
-  const margin = 24;
+  const margin = 8;
   const rects = nodes.map((node) => node.getBoundingClientRect());
   const left = Math.min(...rects.map((rect) => rect.left));
   const right = Math.max(...rects.map((rect) => rect.right));
@@ -697,27 +723,14 @@ onPaneClick(() => {
   height: 100%;
 }
 
+/* 画布只留卡片底色，不叠对角渐变：原型 `.ifcanvas` 是干净的卡面，
+   绿色氛围光会把节点卡的 1px 边框吃掉（ostium-ia.html 152）。 */
 .topology-flow {
   width: 100%;
   height: 100%;
   min-height: 550px;
-  border-radius: 20px;
-  background:
-    radial-gradient(
-      circle at top left,
-      var(--topology-flow-accent),
-      transparent 24%
-    ),
-    radial-gradient(
-      circle at top right,
-      var(--topology-flow-accent-soft),
-      transparent 22%
-    ),
-    linear-gradient(
-      180deg,
-      var(--topology-flow-bg),
-      var(--topology-flow-bg-soft)
-    );
+  border-radius: var(--hig-r-card);
+  background: var(--topology-flow-bg);
 }
 
 .topology-flow :deep(.vue-flow__node-netflow) {
@@ -735,14 +748,8 @@ onPaneClick(() => {
   padding: 0;
 }
 
-/* L3 关系（上联/下联）用细实线，与 L2 桥成员的虚线动画区分开。 */
-.topology-flow :deep(.vue-flow__edge.relation-uplink .topo-edge__line),
-.topology-flow :deep(.vue-flow__edge.relation-downlink .topo-edge__line) {
-  stroke-width: 1.2;
-  stroke-dasharray: none;
-  animation: none;
-  stroke-opacity: 0.5;
-}
+/* 线态全部落在 TopologyEdge 的 state-* 上（live/idle/disabled/broken），
+   这里不再按 relation 覆写 dasharray，否则会把五种线态压成同一条灰线。 */
 
 .topology-readonly {
   position: absolute;
@@ -761,47 +768,53 @@ onPaneClick(() => {
   white-space: nowrap;
 }
 
+/* 原型 `.iflegend`（ostium-ia.html 194–202）：右 14 / 下 12、三列、字号 11、
+   padding 8×11、gap 5×12，稿侧实测 390×53。 */
 .topology-legend {
   position: absolute;
   right: 14px;
   bottom: 12px;
   z-index: 6;
   display: grid;
-  grid-template-columns: repeat(3, auto);
-  gap: 5px 14px;
-  padding: 0;
-  border: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px 12px;
+  width: 390px;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border: 1px solid var(--hig-separator);
   background: var(--hig-card);
-  font-size: var(--hig-ts-10);
-  line-height: 13px;
-  color: var(--hig-text2);
-  border-radius: var(--hig-r-6);
-  box-shadow: 0 0 0 1px var(--hig-separator);
-  padding: 6px 10px;
+  font-size: var(--hig-ts-11);
+  line-height: 14px;
+  color: var(--hig-text3);
+  border-radius: var(--hig-r-ctl);
+  box-shadow: 0 1px 2px rgb(7 19 31 / 6%);
 }
 
 .topology-legend__item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   white-space: nowrap;
 }
 
 .topology-legend__line {
   width: 18px;
+  flex: none;
   height: 0;
-  border-top-width: 1.5px;
+  border-top-width: 1.6px;
   border-top-style: solid;
   border-top-color: var(--hig-accent);
 }
 
 .topology-legend__line--idle {
   border-top-width: 1.2px;
-  border-top-color: var(--hig-accent);
-  opacity: 0.4;
+  border-top-color: color-mix(in srgb, var(--hig-accent) 32%, transparent);
+  opacity: 1;
 }
 
 .topology-legend__line--disabled {
+  border-top-width: 1.2px;
   border-top-color: var(--hig-warn);
   border-top-style: dotted;
 }
@@ -809,6 +822,7 @@ onPaneClick(() => {
 .topology-legend__line--broken {
   border-top-width: 1.4px;
   border-top-color: var(--hig-err);
+  border-top-style: dashed;
 }
 
 .topology-legend__line--port {
@@ -841,8 +855,11 @@ onPaneClick(() => {
   overflow: hidden;
 }
 
+/* 原型缩略图 `.ifmini`：left 344 / bottom 12、150×92、r10（ostium-ia.html 202）。 */
 .topology-flow :deep(.vue-flow__panel.bottom.left) {
-  margin: 16px;
+  left: 344px;
+  bottom: 12px;
+  margin: 0;
 }
 
 .topology-side-panel {

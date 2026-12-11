@@ -6,7 +6,10 @@ import AppIcon from "@/components/icons/AppIcon.vue";
 /**
  * 显式「路由核心」枢纽：内核里 WAN 口与 LAN/TUN 之间只有 IP 转发关系，
  * 没有成对的 IFLA_MASTER 可读，图若不画这个节点，WAN 口与 tun 就会
- * 永远看起来「没有连线」。这里把它画成一个哑光卡片，上下联计数写在副行。
+ * 永远看起来「没有连线」。
+ *
+ * 形态按原型 `.ifcore`（ostium-ia.html 159–164 / 1472）：44px 圆环 + 13/600
+ * 标题 + 11 副行，不是一张带边框的卡片，避免和接口卡在同一列里抢视觉权重。
  */
 const props = defineProps<{ data?: { wan?: number; down?: number } }>();
 
@@ -18,7 +21,7 @@ const down = computed(() => props.data?.down ?? 0);
 <template>
   <div class="router-core" :aria-label="t('topology.core.title')">
     <span class="router-core__icon">
-      <AppIcon role="gateway" :size="18" />
+      <AppIcon role="gateway" :size="20" />
     </span>
     <span class="router-core__title">{{ t("topology.core.title") }}</span>
     <span class="router-core__meta">
@@ -30,41 +33,38 @@ const down = computed(() => props.data?.down ?? 0);
 <style scoped>
 .router-core {
   box-sizing: border-box;
-  width: 148px;
-  height: 104px;
-  padding: 12px;
+  width: 120px;
+  height: 92px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  border-radius: var(--hig-r-7);
-  border: 0.5px solid var(--hig-separator);
-  background: var(--hig-card);
   color: var(--hig-text);
   user-select: none;
 }
 
 .router-core__icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--hig-r-6);
-  background: var(--hig-subtle);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--hig-accent) 32%, transparent);
+  background: color-mix(in srgb, var(--hig-accent) 10%, transparent);
   color: var(--hig-accent);
 }
 
 .router-core__title {
+  margin-top: 8px;
   font-size: var(--hig-ts-13);
   line-height: 16px;
   font-weight: 600;
 }
 
 .router-core__meta {
-  font-size: var(--hig-ts-10);
-  line-height: 13px;
+  margin-top: 2px;
+  font-size: var(--hig-ts-11);
+  line-height: 14px;
   color: var(--hig-text3);
   font-variant-numeric: tabular-nums;
 }

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Close } from "@vicons/carbon";
 import InterfaceServices from "./InterfaceServices.vue";
+import BridgeCreateModal from "@/components/iface/BridgeCreateModal.vue";
+import PPPDCreateConfigModal from "@/components/pppd/CreatePPPDConfigModal.vue";
 import IfaceChangeZone from "@/components/iface/IfaceChangeZone.vue";
 import IfaceCpuSoftBalance from "@/components/iface/IfaceCpuSoftBalance.vue";
 import IfaceDisableGuardModal from "@/components/iface/IfaceDisableGuardModal.vue";
@@ -54,6 +56,8 @@ const ifaceNodeStore = useIfaceNodeStore();
 const themeVars = useThemeVars();
 const show_zone_change = ref(false);
 const show_cpu_balance_btn = ref(false);
+const show_pppd_create = ref(false);
+const show_bridge_create = ref(false);
 const delete_loading = ref(false);
 const selected_bridge_ifindex = ref<number | null>(null);
 const disable_guard_modal = ref<InstanceType<
@@ -299,6 +303,80 @@ const available_bridge_options = computed(() =>
     .filter((bridge) => bridge.ifindex !== props.node.index)
     .map((bridge) => ({ label: bridge.label, value: bridge.ifindex })),
 );
+function dev_type_text(dev_type: string): string {
+  const known = [
+    "ethernet",
+    "ppp",
+    "tunnel",
+    "tunnel6",
+    "loopback",
+    "unsupport",
+  ];
+  return known.includes(dev_type)
+    ? t(`topology.dev_type.${dev_type}`)
+    : displayValue(dev_type);
+}
+
+const relationship_kv = computed(() => {
+  const controller_name = has_controller.value
+    ? (controller_dev.value?.name ?? props.node.controller_name)
+    : undefined;
+  const bridge = has_controller.value
+    ? controller_dev.value?.dev_kind === "bridge"
+    : false;
+  return [
+    {
+      key: "parent",
+      label: t("topology.panel.parent"),
+      value: controller_name ?? t("topology.panel.no_parent"),
+    },
+    {
+      key: "children",
+      label: t("topology.panel.children"),
+      value: child_devices.value.length
+        ? child_devices.value.map((dev) => dev.name).join(" · ")
+        : t("topology.panel.no_children"),
+    },
+    {
+      key: "bridge",
+      label: t("topology.panel.bridge_member"),
+      value: bridge
+        ? (controller_name ?? t("topology.panel.no_bridge"))
+        : t("topology.panel.no_bridge"),
+    },
+    {
+      key: "index",
+      label: t("topology.panel.ifindex"),
+      value: props.node.index,
+    },
+    {
+      key: "type",
+      label: t("topology.panel.device_type"),
+      value: dev_type_text(props.node.dev_type),
+    },
+    {
+      key: "perm_mac",
+      label: t("topology.node.perm_mac"),
+      value: maskValue(props.node.perm_mac ?? props.node.mac),
+    },
+    {
+      key: "boot",
+      label: t("topology.panel.boot_enabled"),
+      value: props.node.enable_in_boot
+        ? t("topology.panel.yes")
+        : t("topology.panel.kv_no"),
+    },
+    {
+      key: "peer",
+      label: t("topology.panel.peer_link"),
+      value:
+        props.node.peer_link_id == null
+          ? t("topology.panel.peer_link_none")
+          : props.node.peer_link_id,
+    },
+  ];
+});
+
 const can_manage_controller = computed(() =>
   canManageBridgeAttachment(props.node),
 );
@@ -377,6 +455,33 @@ const action_sections = computed(() => {
     short_label: "CPU",
     label: t("topology.panel.action_cpu", { name: props.node.name }),
   });
+
+  // 原型操作行第五项就是「新建 PPPoE」（ostium-ia.html 1503–1506），
+  // 它本来只藏在节点卡右上角小图标里，这里按稿面搬到操作行。
+  if (show_switch.value.pppd) {
+    sections.push({
+      key: "create_pppd",
+      menuLabel: t("topology.panel.action_create_pppoe"),
+      short_label: "PPPoE",
+      label: t("topology.node.create_pppd"),
+    });
+  }
+
+  // 「创建网桥」是实机比稿面多出来的入口：此前挂在详情卡头右侧，
+  // 与操作行同级的功能不该单独占卡头，收进操作行最后一位。
+  // 只给未分区以太网口：WAN 口上开网桥没有语义，稿面 ens18 的操作行就是五项。
+  if (
+    props.node.dev_type === "ethernet" &&
+    props.node.dev_kind !== "bridge" &&
+    props.node.zone_type === IfaceZoneType.undefined
+  ) {
+    sections.push({
+      key: "create_bridge",
+      menuLabel: t("common.create_bridge_device"),
+      short_label: "BR",
+      label: t("common.create_bridge_device"),
+    });
+  }
 
   if (props.node.dev_kind === "bridge" && props.node.name !== "docker0") {
     sections.push({
@@ -551,6 +656,12 @@ function openQuickAction(action_key: string) {
       break;
     case "cpu_balance":
       show_cpu_balance_btn.value = true;
+      break;
+    case "create_pppd":
+      show_pppd_create.value = true;
+      break;
+    case "create_bridge":
+      show_bridge_create.value = true;
       break;
     case "delete_bridge":
       dialog.error({
@@ -863,58 +974,14 @@ async function handleDeleteBridge() {
                 {{ t("topology.panel.relationship") }}
               </template>
               <div class="topology-detail__relationship">
-                <div class="m3-detail-row">
-                  <div class="m3-detail-label">
-                    {{ t("topology.panel.parent") }}
-                  </div>
-                  <div class="m3-detail-value">
-                    <n-flex align="center" justify="space-between" wrap>
-                      <span>
-                        {{
-                          controller_dev?.name ??
-                          (has_controller ? node.controller_name : undefined) ??
-                          t("topology.panel.no_parent")
-                        }}
-                      </span>
-                      <n-button
-                        data-testid="topology-detach-controller"
-                        v-if="has_controller"
-                        tertiary
-                        size="tiny"
-                        @click="removeController"
-                      >
-                        {{ t("topology.node.disconnect") }}
-                      </n-button>
-                    </n-flex>
-                  </div>
-                </div>
-                <div class="m3-detail-row">
-                  <div class="m3-detail-label">
-                    {{ t("topology.panel.children") }}
-                  </div>
-                  <div v-if="child_devices.length" class="m3-detail-chips">
-                    <span
-                      v-for="child in child_devices"
-                      :key="child.index"
-                      class="m3-detail-chip"
-                    >
-                      {{ child.name }}
-                    </span>
-                  </div>
-                  <div v-else class="m3-detail-value">
-                    {{ t("topology.panel.no_children") }}
-                  </div>
-                </div>
-                <div class="m3-detail-row">
-                  <div class="m3-detail-label">
-                    {{ t("topology.panel.peer_link") }}
-                  </div>
-                  <div class="m3-detail-value">
-                    {{
-                      node.peer_link_id == null
-                        ? t("topology.panel.peer_link_none")
-                        : node.peer_link_id
-                    }}
+                <div class="topology-detail__kv">
+                  <div
+                    v-for="item in relationship_kv"
+                    :key="item.key"
+                    class="topology-detail__kv-item"
+                  >
+                    <span class="topology-detail__kv-k">{{ item.label }}</span>
+                    <span class="topology-detail__kv-v">{{ item.value }}</span>
                   </div>
                 </div>
 
@@ -922,9 +989,20 @@ async function handleDeleteBridge() {
                   v-if="can_manage_controller"
                   class="topology-detail__controller-box"
                 >
-                  <n-text depth="3">
-                    {{ controller_hint }}
-                  </n-text>
+                  <n-flex align="center" justify="space-between" wrap>
+                    <n-text depth="3">
+                      {{ controller_hint }}
+                    </n-text>
+                    <n-button
+                      data-testid="topology-detach-controller"
+                      v-if="has_controller"
+                      tertiary
+                      size="tiny"
+                      @click="removeController"
+                    >
+                      {{ t("topology.node.disconnect") }}
+                    </n-button>
+                  </n-flex>
                   <n-input-group
                     v-if="
                       can_attach_bridge &&
@@ -971,6 +1049,13 @@ async function handleDeleteBridge() {
       :iface_name="node.name"
       @refresh="refreshGraph"
     />
+    <PPPDCreateConfigModal
+      v-model:show="show_pppd_create"
+      :attach_iface_name="node.name"
+      :origin_value="undefined"
+      @refresh="refreshGraph"
+    />
+    <BridgeCreateModal v-model:show="show_bridge_create" />
   </div>
 </template>
 
@@ -1210,6 +1295,33 @@ async function handleDeleteBridge() {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+/* 原型 .ifkv：四列、标签在上值在下，八项正好两行 */
+.topology-detail__kv {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 20px;
+}
+
+.topology-detail__kv-item {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.topology-detail__kv-k {
+  color: var(--hig-text3);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.topology-detail__kv-v {
+  color: var(--hig-text);
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-all;
 }
 
 .topology-detail__controller-box {

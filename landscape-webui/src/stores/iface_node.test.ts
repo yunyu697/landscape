@@ -262,7 +262,9 @@ describe("compute_layout", () => {
     const gap_2_3 = column[2].y - (column[1].y + 136);
 
     expect(gap_1_2).toBe(gap_2_3);
-    expect(gap_1_2).toBeGreaterThanOrEqual(24);
+    // 稿面同列卡片间距 ens18→ens20 为 12px；实机卡片带服务药丸后取 20 折中，
+    // 不再沿用旧值 24（24 会把画布纵向撑开）。
+    expect(gap_1_2).toBeGreaterThanOrEqual(20);
   });
 
   it("实测高度参与布局且图高随之增长", () => {

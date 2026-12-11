@@ -5,6 +5,7 @@ import { useThemeVars } from "naive-ui";
 import { ChevronRight } from "@vicons/carbon";
 import { changeColor } from "seemly";
 import type { ServiceStatus } from "@landscape-router/types/api/schemas";
+import { IfaceZoneType } from "@landscape-router/types/api/schemas";
 import type { NetDev } from "@/lib/network/dev";
 import {
   ServiceExhibitSwitch,
@@ -65,6 +66,48 @@ function sectionStatus(
   if (enabled === false) return { t: "disabled" };
   return status;
 }
+
+/** 原型详情里的服务入口恒为九项，界面上不适用的两项画成灰卡而不是消失
+    （SRVKIND wan: DHCPv4 / LAN 路由 = 仅 LAN 侧可用，1403–1412）。 */
+const placeholder_services = computed(() => {
+  if (!list) {
+    return [] as { key: string; short: string; label: string; note: string }[];
+  }
+  const note = (key: string) => t(key);
+  if (node.zone_type === IfaceZoneType.wan) {
+    return [
+      {
+        key: "dhcp_v4",
+        short: "DHCPv4",
+        label: t("topology.panel.open_dhcp_v4"),
+        note: note("topology.panel.only_lan"),
+      },
+      {
+        key: "route_lan",
+        short: "LR",
+        label: t("topology.panel.open_route_lan"),
+        note: note("topology.panel.only_lan"),
+      },
+    ];
+  }
+  if (node.zone_type === IfaceZoneType.lan) {
+    return [
+      {
+        key: "mss_clamp",
+        short: "MSS",
+        label: t("topology.panel.open_mss_clamp"),
+        note: note("topology.panel.only_wan"),
+      },
+      {
+        key: "route_wan",
+        short: "WR",
+        label: t("topology.panel.open_route_wan"),
+        note: note("topology.panel.only_wan"),
+      },
+    ];
+  }
+  return [];
+});
 
 const services = computed(() => {
   const show = new ServiceExhibitSwitch(node);
@@ -225,7 +268,14 @@ function pillStyle(status?: ServiceStatus) {
       :disabled="node.virtual"
       @click="editing = item.key"
     >
-      <span>{{ item.label }}</span>
+      <span class="service-label">
+        <span
+          class="service-ab"
+          :class="{ 'is-off': !item.status || item.status.t === 'disabled' }"
+          >{{ item.short }}</span
+        >
+        <span>{{ item.label }}</span>
+      </span>
       <span
         class="service-state"
         :style="{ color: get_service_status_color(item.status, theme) }"
@@ -234,6 +284,19 @@ function pillStyle(status?: ServiceStatus) {
       >
       <n-icon :component="ChevronRight" aria-hidden="true" />
     </button>
+    <div
+      v-for="item in placeholder_services"
+      :key="`ph-${item.key}`"
+      class="service-row is-disabled"
+      aria-disabled="true"
+    >
+      <span class="service-label">
+        <span class="service-ab is-off">{{ item.short }}</span>
+        <span>{{ item.label }}</span>
+      </span>
+      <span class="service-state">{{ item.note }}</span>
+      <span />
+    </div>
   </section>
   <div v-else-if="!list && services.length" class="service-pills">
     <n-tooltip v-for="item in services" :key="item.key" trigger="hover">
@@ -323,7 +386,41 @@ function pillStyle(status?: ServiceStatus) {
   cursor: pointer;
 }
 .service-row + .service-row {
-  border-top: 1px solid v-bind("theme.dividerColor");
+  border-top: 1px solid var(--hig-separator);
+}
+
+/* 不适用的服务入口：保留卡片占位但不给点击，禁用说明用 text3 */
+.service-row.is-disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.service-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+  color: v-bind("theme.textColor1");
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* 原型服务入口卡左上角的缩写徽标 `.ifsrv .ab`（ostium-ia.html 214）：
+   9.5px/700、pad 3×5、r3、primary-soft 底。 */
+.service-ab {
+  flex: none;
+  padding: 3px 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--hig-accent) 10%, transparent);
+  color: var(--hig-accent);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+.service-ab.is-off {
+  background: var(--hig-hover);
+  color: var(--hig-text3);
 }
 .service-state {
   font-size: 12px;
