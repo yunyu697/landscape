@@ -19,7 +19,6 @@ import RouterCoreNode from "@/components/topology/RouterCoreNode.vue";
 import TopologyEdge from "@/components/topology/TopologyEdge.vue";
 import MobileTopology from "@/components/topology/MobileTopology.vue";
 import TopologyDetailDrawer from "./TopologyDetailDrawer.vue";
-import TopologyDetailPanel from "@/components/topology/TopologyDetailPanel.vue";
 import { NetDev } from "@/lib/network/dev";
 import { getBridgeAttachIssue } from "@/lib/network/topology";
 import { IfaceZoneType } from "@landscape-router/types/api/schemas";
@@ -29,11 +28,16 @@ import { useTopologyMetricsStore } from "@/stores/topologyMetrics";
 
 interface Props {
   fit_padding?: number;
+  /** 选中接口的 ifindex，由页面持有：详情卡画在画布下方，不压在画布上。 */
+  selected?: number | null;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   fit_padding: 0.3,
+  selected: null,
 });
+
+const emit = defineEmits<{ "update:selected": [value: number | null] }>();
 
 const { t } = useI18n();
 const {
@@ -52,7 +56,10 @@ const topologyMetrics = useTopologyMetricsStore();
 const themeVars = useThemeVars();
 const containerRef = ref<HTMLElement | null>(null);
 const { width, height } = useElementSize(containerRef);
-const selectedIfaceId = ref<number | null>(null);
+const selectedIfaceId = computed({
+  get: () => props.selected ?? null,
+  set: (value: number | null) => emit("update:selected", value),
+});
 const connectionLoading = ref(false);
 const selectedEdgeId = ref<string | null>(null);
 
@@ -70,25 +77,8 @@ const selectedIface = computed(() =>
     (dev) => dev.index === selectedIfaceId.value,
   ),
 );
-const highlightedIfaces = computed(() => {
-  if (!selectedIface.value) {
-    return undefined;
-  }
-
-  const highlighted = new Set<number>([selectedIface.value.index]);
-
-  if (selectedIface.value.controller_id !== undefined) {
-    highlighted.add(selectedIface.value.controller_id);
-  }
-
-  for (const dev of ifaceNodeStore.visible_net_devs) {
-    if (dev.controller_id === selectedIface.value.index) {
-      highlighted.add(dev.index);
-    }
-  }
-
-  return highlighted;
-});
+// 原型里选中口只加高亮环，不淡化其余节点；连线也不再按选中态变淡。
+const highlightedIfaces = computed<Set<number> | undefined>(() => undefined);
 const flowNodes = computed(() => {
   const highlighted = highlightedIfaces.value;
 
@@ -148,8 +138,8 @@ const flowStyle = computed(() => ({
   "--topology-flow-accent-soft": changeColor(themeVars.value.infoColor, {
     alpha: 0.08,
   }),
-  "--topology-flow-bg": themeVars.value.bodyColor,
-  "--topology-flow-bg-soft": themeVars.value.bodyColor,
+  "--topology-flow-bg": themeVars.value.cardColor,
+  "--topology-flow-bg-soft": themeVars.value.cardColor,
   "--topology-flow-edge": changeColor(themeVars.value.textColor3, {
     alpha: 0.62,
   }),
@@ -540,7 +530,8 @@ onNodesChange((changes) => {
   });
 });
 
-const panelOpen = computed(() => selectedIfaceId.value !== null);
+/** 详情卡已移到画布下方，画布不再为右侧浮层让宽。 */
+const panelOpen = computed(() => false);
 
 watch(
   width,
@@ -553,11 +544,6 @@ watch(
   },
   { immediate: true },
 );
-
-// 面板开合会改变画布可用宽度，重算一次视图，避免图停在旧比例
-watch(panelOpen, () => {
-  scheduleFitTopology("readable");
-});
 
 watch(selectedIface, (value) => {
   if (!value && selectedIfaceId.value !== null) {
@@ -643,18 +629,27 @@ onPaneClick(() => {
         data-testid="topology-legend"
         :aria-label="t('topology.legend.title')"
       >
-        <span class="topology-legend__item">
-          <i class="topology-legend__line topology-legend__line--l2" />
-          {{ t("topology.legend.l2") }}
+        <span
+          v-for="item in [
+            { key: 'live', cls: 'live' },
+            { key: 'idle', cls: 'idle' },
+            { key: 'disabled', cls: 'disabled' },
+            { key: 'broken', cls: 'broken' },
+            { key: 'port', cls: 'port' },
+          ]"
+          :key="item.key"
+          class="topology-legend__item"
+        >
+          <i
+            class="topology-legend__line"
+            :class="'topology-legend__line--' + item.cls"
+          />
+          {{ t(`topology.legend.${item.key}`) }}
         </span>
-        <span class="topology-legend__item">
-          <i class="topology-legend__line topology-legend__line--up" />
-          {{ t("topology.legend.uplink") }}
-        </span>
-        <span class="topology-legend__item">
-          <i class="topology-legend__line topology-legend__line--down" />
-          {{ t("topology.legend.downlink") }}
-        </span>
+      </div>
+
+      <div v-if="!isDrawerMode" class="topology-readonly nopan">
+        {{ t("topology.board_readonly") }}
       </div>
 
       <MiniMap
@@ -676,16 +671,6 @@ onPaneClick(() => {
         :zoomable="false"
         @click="handleMiniMapClick"
       />
-
-      <transition name="topology-panel">
-        <aside
-          v-if="selectedIface && !isDrawerMode"
-          class="topology-side-panel nopan nowheel"
-          data-testid="topology-side-panel"
-        >
-          <TopologyDetailPanel :node="selectedIface" @close="closePanel" />
-        </aside>
-      </transition>
 
       <TopologyDetailDrawer
         v-if="isDrawerMode"
@@ -759,45 +744,79 @@ onPaneClick(() => {
   stroke-opacity: 0.5;
 }
 
+.topology-readonly {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--hig-hover);
+  color: var(--hig-text3);
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
 .topology-legend {
   position: absolute;
-  left: 212px;
-  bottom: 20px;
+  right: 14px;
+  bottom: 12px;
   z-index: 6;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 10px;
-  border-radius: var(--hig-r-6);
-  border: 0.5px solid var(--hig-separator);
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 5px 14px;
+  padding: 0;
+  border: 0;
   background: var(--hig-card);
   font-size: var(--hig-ts-10);
   line-height: 13px;
   color: var(--hig-text2);
+  border-radius: var(--hig-r-6);
+  box-shadow: 0 0 0 1px var(--hig-separator);
+  padding: 6px 10px;
 }
 
 .topology-legend__item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
 }
 
 .topology-legend__line {
   width: 18px;
   height: 0;
   border-top-width: 1.5px;
-  border-top-style: dashed;
-  border-top-color: var(--topology-flow-edge);
-}
-
-.topology-legend__line--l2 {
-  border-top-style: dashed;
-}
-
-.topology-legend__line--up,
-.topology-legend__line--down {
-  border-top-width: 1.2px;
   border-top-style: solid;
+  border-top-color: var(--hig-accent);
+}
+
+.topology-legend__line--idle {
+  border-top-width: 1.2px;
+  border-top-color: var(--hig-accent);
+  opacity: 0.4;
+}
+
+.topology-legend__line--disabled {
+  border-top-color: var(--hig-warn);
+  border-top-style: dotted;
+}
+
+.topology-legend__line--broken {
+  border-top-width: 1.4px;
+  border-top-color: var(--hig-err);
+}
+
+.topology-legend__line--port {
+  width: 12px;
+  border: 1px solid var(--hig-err);
+  border-radius: 999px;
+  height: 12px;
+  background: transparent;
 }
 
 .topology-flow :deep(.vue-flow__edge-path) {

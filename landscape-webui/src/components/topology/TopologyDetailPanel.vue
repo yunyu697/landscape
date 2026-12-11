@@ -672,7 +672,7 @@ async function handleDeleteBridge() {
               @click="openQuickAction(section.key)"
             >
               <span class="topology-detail__rail-label">
-                {{ section.short_label }}
+                {{ inDrawer ? section.short_label : section.menuLabel }}
               </span>
             </button>
           </template>
@@ -801,7 +801,6 @@ async function handleDeleteBridge() {
         <div class="topology-detail__content-inner">
           <n-flex vertical size="large">
             <InterfaceServices
-              v-if="inDrawer"
               :key="node.name"
               :node="node"
               list

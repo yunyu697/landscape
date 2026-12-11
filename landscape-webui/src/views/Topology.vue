@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import PageFresh from "@/components/layout/PageFresh.vue";
-import { computed, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { Add } from "@vicons/carbon";
 
 import MobileInterfaceList from "@/components/topology/MobileInterfaceList.vue";
 import BridgeCreateModal from "@/components/iface/BridgeCreateModal.vue";
 import NetFlow from "@/components/topology/NetFlow.vue";
+import TopologyDetailPanel from "@/components/topology/TopologyDetailPanel.vue";
 import AppIcon from "@/components/icons/AppIcon.vue";
 import { useMobileLayout } from "@/composables/useMobileLayout";
 import { useIfaceNodeStore } from "@/stores/iface_node";
@@ -23,13 +23,14 @@ interface TopoStat {
   tone: string;
 }
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 const mobile = useMobileLayout();
-const mapOpen = ref(false);
+const mode = ref<"graph" | "list">("graph");
+const selectedIndex = ref<number | null>(null);
 const showBridge = ref(false);
 const ifaceNodeStore = useIfaceNodeStore();
 
-const devs = computed(() => ifaceNodeStore.net_devs);
+const devs = computed(() => ifaceNodeStore.visible_net_devs);
 
 /** 页头四卡：数量全部由画布同一份节点派生，不另起一套口径。 */
 const stats = computed<TopoStat[]>(() => {
@@ -96,6 +97,68 @@ const stats = computed<TopoStat[]>(() => {
     },
   ];
 });
+
+const detailNode = computed(
+  () => devs.value.find((d) => d.index === selectedIndex.value) ?? null,
+);
+
+function zoneLabel(zone: IfaceZoneType): string {
+  return zone === IfaceZoneType.undefined
+    ? t("interface.zone_undefined")
+    : zone.toUpperCase();
+}
+
+function typeLabel(dev: (typeof devs.value)[number]): string {
+  const key = `topology.dev_type.${String(dev.dev_type)}`;
+  return te(key) ? t(key) : String(dev.dev_type);
+}
+
+function attachPoint(dev: (typeof devs.value)[number]): string {
+  if (dev.dev_kind === "bridge") {
+    return t("topology.core.relation_downlink");
+  }
+  if (dev.controller_id !== undefined) {
+    return dev.zone_type === IfaceZoneType.wan
+      ? t("topology.core.relation_uplink")
+      : t("topology.core.relation_downlink");
+  }
+  return t("topology.list_detached");
+}
+
+function serviceEntry(dev: (typeof devs.value)[number]): string {
+  const s = new ServiceExhibitSwitch(dev as never);
+  const list = [
+    s.mss_clamp ? "MSS" : "",
+    s.nat_config ? "NAT" : "",
+    s.firewall ? "FW" : "",
+    s.ipv6pd ? "PD" : "",
+  ].filter(Boolean);
+  return list.length ? list.join(" · ") : "—";
+}
+
+function selectDev(dev: (typeof devs.value)[number]) {
+  selectedIndex.value = dev.index;
+}
+
+// 首次进来落到第一个已连接口；原型默认就停在 WAN 的详情上。
+watch(
+  devs,
+  (list) => {
+    if (
+      selectedIndex.value !== null &&
+      list.some((d) => d.index === selectedIndex.value)
+    ) {
+      return;
+    }
+    const preferred = list.find((d) => d.dev_status.t === "up") ?? list[0];
+    selectedIndex.value = preferred?.index ?? null;
+  },
+  { immediate: true },
+);
+
+onMounted(() => {
+  ifaceNodeStore.UPDATE_INFO();
+});
 </script>
 
 <template>
@@ -107,44 +170,6 @@ const stats = computed<TopoStat[]>(() => {
       </div>
       <PageFresh />
       <span class="pg-sp" />
-      <div class="pg-actions">
-        <div
-          v-if="mobile"
-          class="pg-switch"
-          role="group"
-          :aria-label="t('topology.interfaces')"
-        >
-          <label>
-            <input
-              type="radio"
-              name="topology-view"
-              :checked="!mapOpen"
-              @change="mapOpen = false"
-            />
-            {{ t("topology.list_view") }}
-          </label>
-          <label>
-            <input
-              type="radio"
-              name="topology-view"
-              :checked="mapOpen"
-              @change="mapOpen = true"
-            />
-            {{ t("topology.graph_view") }}
-          </label>
-        </div>
-        <n-button
-          size="small"
-          :aria-label="t('common.create_bridge_device')"
-          :title="t('common.create_bridge_device')"
-          @click="showBridge = true"
-        >
-          <template #icon>
-            <n-icon :component="Add" :size="16" />
-          </template>
-          {{ t("common.create_bridge_device") }}
-        </n-button>
-      </div>
     </div>
 
     <div class="pg-stats topology-stats">
@@ -165,10 +190,105 @@ const stats = computed<TopoStat[]>(() => {
         <strong>{{ t("topology.board_title") }}</strong>
         <span class="pg-board__note">{{ t("topology.board_note") }}</span>
         <span class="pg-sp" />
-        <span class="pg-board__hint">{{ t("topology.board_readonly") }}</span>
       </div>
-      <MobileInterfaceList v-if="mobile && !mapOpen" />
-      <NetFlow v-else class="topology" />
+      <div class="pg-board__body">
+        <div class="pg-seg" role="group" :aria-label="t('topology.interfaces')">
+          <button
+            type="button"
+            :class="{ on: mode === 'graph' }"
+            :aria-pressed="mode === 'graph'"
+            @click="mode = 'graph'"
+          >
+            {{ t("topology.graph_view") }}
+          </button>
+          <button
+            type="button"
+            :class="{ on: mode === 'list' }"
+            :aria-pressed="mode === 'list'"
+            @click="mode = 'list'"
+          >
+            {{ t("topology.list_view") }}
+          </button>
+        </div>
+
+        <MobileInterfaceList v-if="mobile && mode === 'list'" />
+        <table
+          v-else-if="mode === 'list'"
+          class="pg-iftbl"
+          data-testid="topology-list"
+        >
+          <thead>
+            <tr>
+              <th>{{ t("topology.list_iface") }}</th>
+              <th>{{ t("topology.list_zone") }}</th>
+              <th>{{ t("topology.list_type") }}</th>
+              <th>{{ t("topology.list_attach") }}</th>
+              <th>{{ t("topology.list_link") }}</th>
+              <th>{{ t("topology.list_services") }}</th>
+              <th>{{ t("topology.list_ops") }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="d in devs"
+              :key="d.index"
+              :class="{ sel: d.index === selectedIndex }"
+              @click="selectDev(d)"
+            >
+              <td>
+                <span class="nm">{{ d.name }}</span>
+              </td>
+              <td>{{ zoneLabel(d.zone_type) }}</td>
+              <td>{{ typeLabel(d) }}</td>
+              <td class="dim">{{ attachPoint(d) }}</td>
+              <td>
+                <span
+                  class="chip"
+                  :data-tone="d.dev_status.t === 'up' ? 'mint' : 'gray'"
+                >
+                  <i class="dot" />
+                  {{ t("topology.link_state." + d.dev_status.t) }}
+                </span>
+              </td>
+              <td class="dim">{{ serviceEntry(d) }}</td>
+              <td class="ops">
+                <button type="button" @click.stop="selectDev(d)">
+                  {{ t("topology.list_wiring") }}
+                </button>
+                <span class="sep">·</span>
+                <button type="button" @click.stop="selectDev(d)">
+                  {{ t("topology.list_config") }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        <NetFlow v-else v-model:selected="selectedIndex" class="topology" />
+      </div>
+    </section>
+
+    <section v-if="detailNode" class="pg-card pg-ifdet">
+      <div class="pg-ifdet__head">
+        <strong
+          >{{ detailNode.name }} · {{ t("topology.detail_title") }}</strong
+        >
+        <span class="pg-ifdet__meta">
+          {{ zoneLabel(detailNode.zone_type) }} · {{ typeLabel(detailNode) }} ·
+          {{ t("topology.link_state." + detailNode.dev_status.t) }}
+        </span>
+        <span class="pg-sp" />
+        <button type="button" class="pg-ifdet__link" @click="showBridge = true">
+          {{ t("common.create_bridge_device") }}
+        </button>
+      </div>
+      <div class="pg-ifdet__body">
+        <TopologyDetailPanel
+          :key="detailNode.index"
+          :node="detailNode"
+          @close="selectedIndex = null"
+        />
+      </div>
     </section>
 
     <BridgeCreateModal v-model:show="showBridge" />
@@ -176,16 +296,15 @@ const stats = computed<TopoStat[]>(() => {
 </template>
 
 <style scoped>
-/* 画布按原型「接口拓扑」卡：卡头 16/600 + 12 说明，正文才放画布 */
+/* 画布卡：卡头 16/600 + 12 说明；正文先放「拓扑图 / 列表」分段，再放画布 */
 .pg-board {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
-  margin-bottom: 0;
-  background: var(--hig-card);
   border: 1px solid var(--hig-separator);
   border-radius: var(--hig-r-card);
+  background: var(--hig-card);
   overflow: hidden;
 }
 .pg-board__head {
@@ -210,14 +329,311 @@ const stats = computed<TopoStat[]>(() => {
 .pg-board__hint {
   white-space: nowrap;
 }
-.pg-board > .topology,
-.pg-board > :deep(.topology-shell) {
+.pg-board__body {
+  display: flex;
   flex: 1 1 auto;
   min-height: 0;
-  height: 100%;
+  flex-direction: column;
+  padding: 12px 20px 20px;
 }
-.pg-board :deep(.topology-shell),
-.pg-board :deep(.topology-flow) {
+.pg-seg {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-ctl);
+  background: var(--hig-field);
+  flex: 0 0 auto;
+}
+.pg-seg button {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: calc(var(--hig-r-ctl) - 4px);
+  background: transparent;
+  color: var(--hig-text2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pg-seg button.on {
+  background: var(--hig-card);
+  color: var(--hig-text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(7 19 31 / 8%);
+}
+.pg-board > .topology,
+.pg-board__body > .topology {
+  flex: 0 0 auto;
+  min-height: 360px;
+  height: 360px;
+}
+.pg-board__body :deep(.topology-shell),
+.pg-board__body :deep(.topology-flow) {
+  min-height: 360px;
+}
+.pg-board__body :deep(.topology-shell) {
+  margin-top: 10px;
+  height: 360px;
+}
+
+/* 接口列表：原型同款七列，行高 32，操作两处都落到下面详情卡 */
+.pg-iftbl {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+  color: var(--hig-text2);
+}
+.pg-iftbl th {
+  height: 30px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--hig-separator);
+  color: var(--hig-text3);
+  font-weight: 500;
+  text-align: left;
+}
+.pg-iftbl td {
+  height: 32px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--hig-separator);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pg-iftbl tr.sel td {
+  background: var(--hig-selected);
+}
+.pg-iftbl .nm {
+  color: var(--hig-text);
+  font-weight: 600;
+}
+.pg-iftbl .dim {
+  color: var(--hig-text3);
+}
+.pg-iftbl .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--hig-hover);
+  color: var(--hig-text2);
+  font-size: 11px;
+}
+.pg-iftbl .chip[data-tone="mint"] {
+  background: color-mix(in srgb, var(--hig-ok) 12%, transparent);
+  color: var(--hig-ok);
+}
+.pg-iftbl .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+.pg-iftbl .ops button {
+  border: 0;
+  background: transparent;
+  color: var(--hig-accent);
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.pg-iftbl .sep {
+  padding: 0 4px;
+  color: var(--hig-text3);
+}
+.pg-iftbl th:nth-child(1) {
+  width: 130px;
+}
+.pg-iftbl th:nth-child(2) {
+  width: 88px;
+}
+.pg-iftbl th:nth-child(3) {
+  width: 88px;
+}
+.pg-iftbl th:nth-child(4) {
+  width: 148px;
+}
+.pg-iftbl th:nth-child(5) {
+  width: 108px;
+}
+.pg-iftbl th:nth-child(6) {
+  width: 172px;
+}
+.pg-iftbl th:nth-child(7) {
+  width: 92px;
+}
+
+/* 接口详情卡：标题+元信息在卡头，正文整幅铺开，不再是右侧浮层 */
+.pg-ifdet {
+  flex: 0 0 auto;
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-card);
+  background: var(--hig-card);
+  overflow: hidden;
+}
+.pg-ifdet__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 20px 0;
+}
+.pg-ifdet__head > strong {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--hig-text);
+}
+.pg-ifdet__meta {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--hig-text3);
+}
+.pg-ifdet__link {
+  border: 0;
+  background: transparent;
+  color: var(--hig-accent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pg-ifdet__body {
+  padding: 12px 20px 20px;
+}
+.pg-ifdet__body :deep(.service-list) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+.pg-ifdet__body :deep(.service-list h4) {
+  display: block;
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0;
+  color: var(--hig-text2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.pg-ifdet__body :deep(.n-card.topology-detail__card--plain) {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.pg-ifdet__body :deep(.n-card.topology-detail__card--plain > .n-card-header) {
+  padding: 0 0 10px;
+  border: 0;
+}
+.pg-ifdet__body :deep(.n-card-header__main) {
+  color: var(--hig-text2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.pg-ifdet__body :deep(.n-card.topology-detail__card--plain > .n-card__content) {
+  padding: 0;
+}
+.pg-ifdet__body :deep(.service-row) {
+  display: flex;
   min-height: 0;
+  height: auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-ctl);
+  background: var(--hig-card);
+  text-align: start;
+}
+.pg-ifdet__body :deep(.service-row + .service-row) {
+  border-top: 1px solid var(--hig-separator);
+}
+.pg-ifdet__body :deep(.service-row .n-icon) {
+  display: none;
+}
+.pg-ifdet__body :deep(.service-state) {
+  font-size: 11.5px;
+}
+.pg-ifdet__body :deep(.topology-detail__content-inner) {
+  padding: 0;
+}
+
+.pg-ifdet__body :deep(.topology-detail-shell) {
+  display: block;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.pg-ifdet__body :deep(.topology-detail) {
+  width: 100%;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+  overflow: visible;
+}
+.pg-ifdet__body :deep(.topology-detail__header) {
+  display: none;
+}
+.pg-ifdet__body :deep(.topology-detail__content) {
+  height: auto;
+  max-height: none;
+  overflow: visible;
+}
+.pg-ifdet__body :deep(.topology-detail__content-inner) {
+  width: auto;
+}
+.pg-ifdet__body :deep(.topology-detail__rail-shell) {
+  display: flex;
+  width: 100%;
+  height: auto;
+  padding: 0;
+  border-right: 0;
+  background: transparent;
+  margin-bottom: 12px;
+}
+.pg-ifdet__body :deep(.topology-detail__rail) {
+  width: 100%;
+  height: auto;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+.pg-ifdet__body :deep(.topology-detail__rail-caption) {
+  display: block;
+  width: 100%;
+  padding: 0 0 8px;
+  color: var(--hig-text2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: left;
+  letter-spacing: 0;
+}
+.pg-ifdet__body :deep(.topology-detail__rail-button) {
+  width: auto;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-ctl);
+  background: var(--hig-card);
+  color: var(--hig-text2);
+  font-size: 12px;
+}
+.pg-ifdet__body :deep(.topology-detail__rail-button:hover) {
+  border-color: var(--hig-accent);
+  color: var(--hig-text);
+  transform: none;
 }
 </style>
