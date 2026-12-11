@@ -62,8 +62,20 @@ const can_delete_pppd = computed(
     pppd_link.value?.v4.enable !== true,
 );
 
+/** 应用 TUN 的启停由应用进程决定，内核网卡的 `unknown` 不能当作未启用。 */
+const app_wiring = computed(() =>
+  ifaceNodeStore.app_wiring_by_iface.get(props.node.name),
+);
+
 /** 原型节点状态徽标只用三色：已连接 mint / 未启用 amber / 断开 err（`.st` 172–179）。 */
 const status_tone = computed(() => {
+  if (app_wiring.value !== undefined) {
+    return app_wiring.value.state === "active"
+      ? "ok"
+      : app_wiring.value.state === "degraded"
+        ? "err"
+        : "warn";
+  }
   if (is_virtual_pppd.value) {
     return pppd_link.value?.v4.enable ? "warn" : "cold";
   }
@@ -77,6 +89,10 @@ const status_tone = computed(() => {
 });
 
 const status_text = computed(() => {
+  if (app_wiring.value !== undefined) {
+    const key = `topology.panel.app_wiring_state_${app_wiring.value.state}`;
+    return te(key) ? t(key) : t("topology.panel.app_wiring_unknown");
+  }
   if (is_virtual_pppd.value) {
     return pppd_link.value?.v4.enable
       ? t("pppoe.status_not_dialed")
