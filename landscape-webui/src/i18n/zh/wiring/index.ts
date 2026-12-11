@@ -128,6 +128,7 @@ export default {
   reason_maintenance_fallback: "维护期兜底",
   reason_unknown: "其他原因",
   reason_app_start: "应用启动",
+  reason_app_start_reattach: "启动后重新接管出口",
   reason_create_scope: "新建作用域",
   reason_delete_scope: "删除作用域",
   result: "结果",

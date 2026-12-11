@@ -322,7 +322,9 @@ function eventTypeTone(type: string): TagType {
 function reasonLabel(reason?: string | null): string {
   if (!reason) return "-";
   const key = `wiring.reason_${reason}`;
-  return te(key) ? t(key) : reason;
+  // 未登记的原因不回裸枚举值：界面上出现 `app_start_reattach` 这类内部标识
+  // 既不可读也暴露实现细节，统一落到「其他原因」。
+  return te(key) ? t(key) : t("wiring.reason_unknown");
 }
 
 function actorLabel(actor?: string | null): string {
@@ -387,26 +389,28 @@ const updatedText = computed(() =>
 </script>
 
 <template>
-  <n-flex vertical class="egress-page">
-    <div class="egress-hero">
-      <div class="egress-intro">
-        <n-flex align="center" :size="8">
-          <h2>{{ t("wiring.title") }}</h2>
+  <div class="pg-page">
+    <div class="pg-head">
+      <div>
+        <div class="pg-title">
+          {{ t("wiring.title") }}
           <n-tag
             v-if="membership === 'source_cidr'"
             size="small"
             type="info"
             :bordered="false"
+            class="pg-title__tag"
             >{{ t("wiring.membership_source_cidr") }}</n-tag
           >
-        </n-flex>
-        <p>{{ t("wiring.subtitle") }}</p>
+        </div>
+        <div class="pg-lede">{{ t("wiring.subtitle") }}</div>
       </div>
-      <div class="egress-meta">
-        <span v-if="updatedText">{{
+      <span class="pg-sp" />
+      <div class="pg-actions">
+        <span v-if="updatedText" class="pg-updated">{{
           t("wiring.updated", { time: updatedText })
         }}</span>
-        <n-button size="small" :loading="loading" @click="load()">
+        <n-button :loading="loading" @click="load()">
           {{ t("common.refresh") }}
         </n-button>
       </div>
@@ -427,67 +431,82 @@ const updatedText = computed(() =>
       />
 
       <n-flex v-else vertical :size="16">
-        <n-grid cols="2 760:4" x-gap="12" y-gap="12">
-          <n-grid-item>
-            <n-card size="small" class="metric-card">
-              <div class="metric-label">{{ t("wiring.state") }}</div>
-              <div class="metric-value">
-                <n-tag
-                  :type="stateTone(firstScope?.state)"
-                  :bordered="false"
-                  size="small"
-                >
-                  {{ stateLabel(firstScope?.state) }}
-                </n-tag>
-              </div>
-              <div class="metric-sub">
-                {{ reasonLabel(firstScope?.last_reason) }}
-              </div>
-            </n-card>
-          </n-grid-item>
+        <div class="pg-stats">
+          <div class="pg-stat">
+            <div class="tp">
+              <span class="ico" data-tone="prim">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 7h16M4 12h10M4 17h6" />
+                </svg>
+              </span>
+              <span class="k">{{ t("wiring.state") }}</span>
+            </div>
+            <div class="v">
+              <n-tag
+                :type="stateTone(firstScope?.state)"
+                :bordered="false"
+                size="small"
+              >
+                {{ stateLabel(firstScope?.state) }}
+              </n-tag>
+            </div>
+            <div class="f">{{ reasonLabel(firstScope?.last_reason) }}</div>
+          </div>
 
-          <n-grid-item>
-            <n-card size="small" class="metric-card">
-              <div class="metric-label">{{ t("wiring.active") }}</div>
-              <div class="metric-value">
-                {{ egressLabel(firstScope?.active_egress) }}
-              </div>
-              <div class="metric-sub">
-                {{ t("wiring.revision") }}
-                {{ firstScope?.system_flow?.compiled_revision ?? "-" }}
-              </div>
-            </n-card>
-          </n-grid-item>
+          <div class="pg-stat">
+            <div class="tp">
+              <span class="ico" data-tone="ok">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 12h14M13 6l6 6-6 6" />
+                </svg>
+              </span>
+              <span class="k">{{ t("wiring.active") }}</span>
+            </div>
+            <div class="v is-text">
+              {{ egressLabel(firstScope?.active_egress) }}
+            </div>
+            <div class="f">
+              {{ t("wiring.revision") }}
+              {{ firstScope?.system_flow?.compiled_revision ?? "-" }}
+            </div>
+          </div>
 
-          <n-grid-item>
-            <n-card size="small" class="metric-card">
-              <div class="metric-label">{{ t("wiring.standby") }}</div>
-              <div class="metric-value">
-                {{ standbyLabel(firstScope) }}
-              </div>
-              <div class="metric-sub">
-                {{ policyLabel(firstScope?.failover_policy) }}
-              </div>
-            </n-card>
-          </n-grid-item>
+          <div class="pg-stat">
+            <div class="tp">
+              <span class="ico" data-tone="gray">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4" />
+                </svg>
+              </span>
+              <span class="k">{{ t("wiring.standby") }}</span>
+            </div>
+            <div class="v is-text">{{ standbyLabel(firstScope) }}</div>
+            <div class="f">{{ policyLabel(firstScope?.failover_policy) }}</div>
+          </div>
 
-          <n-grid-item>
-            <n-card size="small" class="metric-card">
-              <div class="metric-label">{{ t("wiring.switch_budget") }}</div>
-              <div class="metric-value">
-                {{
-                  t("wiring.budget_value", {
-                    n: firstScope?.switch_count_1h ?? 0,
-                  })
-                }}
-              </div>
-              <div class="metric-sub">
-                {{ t("wiring.last_switch") }}:
-                {{ formatTime(firstScope?.last_switch_at) }}
-              </div>
-            </n-card>
-          </n-grid-item>
-        </n-grid>
+          <div class="pg-stat">
+            <div class="tp">
+              <span class="ico" data-tone="gray">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8" />
+                  <path d="M12 7v5l3 2" />
+                </svg>
+              </span>
+              <span class="k">{{ t("wiring.switch_budget") }}</span>
+            </div>
+            <div class="v">
+              {{
+                t("wiring.budget_value", {
+                  n: firstScope?.switch_count_1h ?? 0,
+                })
+              }}
+            </div>
+            <div class="f">
+              {{ t("wiring.last_switch") }}:
+              {{ formatTime(firstScope?.last_switch_at) }}
+            </div>
+          </div>
+        </div>
 
         <n-card class="m3-detail-card egress-card">
           <template #header>
@@ -1058,42 +1077,16 @@ const updatedText = computed(() =>
         </div>
       </n-drawer-content>
     </n-drawer>
-  </n-flex>
+  </div>
 </template>
 
 <style scoped>
-.egress-page {
-  gap: 16px;
-  padding-bottom: 24px;
+.pg-title__tag {
+  margin-left: 8px;
+  vertical-align: middle;
 }
 
-.egress-hero {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.egress-intro h2 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-
-.egress-intro p {
-  margin: 6px 0 0;
-  max-width: 760px;
-  color: var(--n-text-color-3);
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-.egress-meta {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.pg-updated {
   color: var(--n-text-color-3);
   font-size: 12px;
 }
@@ -1104,30 +1097,6 @@ const updatedText = computed(() =>
 
 .egress-empty {
   padding: 56px 0;
-}
-
-.metric-card {
-  height: 100%;
-}
-
-.metric-label {
-  color: var(--n-text-color-3);
-  font-size: 12px;
-}
-
-.metric-value {
-  margin-top: 6px;
-  font-size: 18px;
-  font-weight: 650;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.metric-sub {
-  margin-top: 4px;
-  color: var(--n-text-color-3);
-  font-size: 11px;
-  overflow-wrap: anywhere;
 }
 
 .egress-card {
@@ -1143,8 +1112,8 @@ const updatedText = computed(() =>
 }
 
 .section-title strong {
-  font-size: 15px;
-  font-weight: 650;
+  font-size: 16px;
+  font-weight: 600;
 }
 
 .section-hint {

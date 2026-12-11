@@ -749,6 +749,11 @@ html[data-skin="hig"] .pg-sec__head {
   font-weight: 600;
   color: var(--hig-text);
 }
+html[data-skin="hig"] .pg-sec__note {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--hig-text3);
+}
 html[data-skin="hig"] .pg-sec__grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -822,6 +827,15 @@ html[data-skin="hig"] .pg-stat .v .u {
   font-size: 12px;
   font-weight: 400;
   color: var(--hig-text3);
+}
+/* 取值本身是文案（出口名、链路名）而不是数字时，24/700 会撑破半列；
+ * 降到 16/600 与分区标题同级，仍比 k/f 重一档。 */
+html[data-skin="hig"] .pg-stat .v.is-text {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
 }
 html[data-skin="hig"] .pg-stat .f {
   margin-top: 8px;

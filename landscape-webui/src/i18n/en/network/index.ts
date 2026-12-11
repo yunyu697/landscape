@@ -77,4 +77,18 @@ export default {
   },
   ipv6pd_empty:
     "No IPv6 PD prefix delegated by the upstream yet. This needs an ISP that supports prefix delegation and DHCPv6-PD enabled on the WAN interface.",
+  ipv6pd_page: {
+    title: "Upstream PD prefixes",
+    lede: "IPv6 prefixes delegated over DHCPv6-PD, with the length and lifetime of each WAN link.",
+    stat_total: "Prefixes",
+    stat_total_note: "WAN links that got a prefix",
+    stat_len_ok: "Length ok",
+    stat_len_ok_note: "Delegated length matches the expectation",
+    stat_valid: "Valid",
+    stat_valid_note: "Prefixes still inside their lifetime",
+    stat_expired: "Expired",
+    stat_expired_note: "Needs a new delegation",
+    section: "Prefixes per link",
+    section_note: "One card per WAN link",
+  },
 };

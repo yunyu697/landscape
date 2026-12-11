@@ -73,4 +73,18 @@ export default {
   },
   ipv6pd_empty:
     "还没有上游下发 IPv6 PD 前缀。需要运营商支持前缀委派，并在 WAN 口开启 DHCPv6-PD 后这里才会出现内容。",
+  ipv6pd_page: {
+    title: "上游 PD 前缀",
+    lede: "运营商通过 DHCPv6-PD 下发的 IPv6 前缀，以及每条 WAN 链路上的长度与有效期。",
+    stat_total: "前缀",
+    stat_total_note: "已拿到前缀的 WAN 链路",
+    stat_len_ok: "长度达标",
+    stat_len_ok_note: "委派长度符合期望",
+    stat_valid: "有效",
+    stat_valid_note: "仍在有效期内的前缀",
+    stat_expired: "已过期",
+    stat_expired_note: "过期后需要重新委派",
+    section: "各链路前缀",
+    section_note: "每条 WAN 链路一张卡",
+  },
 };

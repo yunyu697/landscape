@@ -133,6 +133,7 @@ export default {
   reason_maintenance_fallback: "Maintenance fallback",
   reason_unknown: "Other reason",
   reason_app_start: "App started",
+  reason_app_start_reattach: "Re-attached the egress after start",
   reason_create_scope: "Scope created",
   reason_delete_scope: "Scope deleted",
   result: "Result",
