@@ -10,10 +10,9 @@
    - 版式 / 卡片 / 控件 / 字阶：DashStack Design Language v0.8.0
      （spec/tokens.css，卡片 16、控件 8、body 14、title 32、
        elevation 6px 6px 54px rgba(0,0,0,.05)）
-   - 品牌：Ostium Brand Assets v1.1
-     （深墨 #07131f、电光青 #22d3c5、亮色主色 #0c8072）
-   - 不使用 DashStack 的品牌蓝，不把登录页染成模板色；
-     主色只用于按钮、焦点、状态点，面积压在 10% 内。
+   - 品牌：Ostium Brand Assets v1.1；2026-12-12 按用户定稿改为黑白透明图形
+   - 主色：DashStack 品牌蓝 #4880ff / #5088ff / #4c61cc；
+     只用于按钮、焦点、状态点，面积压在 10% 内。
    ============================================================ */
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:100%;height:100%}
@@ -36,13 +35,13 @@ body{
   --line:#dfe3ea;
   --line-strong:#c8ced8;
   --control:#848484;
-  --brand:#0c8072;
-  --brand-hover:#0d9081;
-  --brand-pressed:#096559;
-  --brand-soft:rgba(12,128,114,.10);
-  --brand-line:rgba(12,128,114,.32);
-  --cyan:#22d3c5;
-  --focus:rgba(12,128,114,.36);
+  --brand:#4880ff;
+  --brand-hover:#5088ff;
+  --brand-pressed:#4c61cc;
+  --brand-soft:rgba(72,128,255,.10);
+  --brand-line:rgba(72,128,255,.32);
+  --cyan:#4880ff;
+  --focus:rgba(72,128,255,.36);
   --danger:#c02b2b;
   --ghost:rgba(32,34,36,.04);
   --shadow-card:6px 6px 54px rgba(0,0,0,.05);
@@ -67,8 +66,8 @@ body[data-v="c"] .v-c{display:block}
 /* ---------- 共享：品牌与卡片 ---------- */
 .brand-tile{
   display:grid;place-items:center;flex:none;
-  background:var(--ink-deep);color:var(--cyan);
-  box-shadow:0 10px 26px rgba(7,19,31,.18);
+  background:transparent;color:var(--ink);
+  box-shadow:none;
 }
 .brand-tile svg{display:block;width:56%;height:56%}
 .brand-tile use{fill:currentColor}
@@ -141,11 +140,11 @@ body[data-v="c"] .v-c{display:block}
 .btn:active{transform:translateY(1px)}
 .btn-primary{
   width:100%;background:var(--brand);color:#fff;
-  box-shadow:0 6px 18px rgba(12,128,114,.18);
+  box-shadow:0 6px 18px rgba(72,128,255,.18);
 }
 .btn-primary:hover{background:var(--brand-hover)}
 .btn-primary:active{background:var(--brand-pressed)}
-.btn-primary:focus-visible{outline:0;box-shadow:0 0 0 3px var(--focus),0 6px 18px rgba(12,128,114,.18)}
+.btn-primary:focus-visible{outline:0;box-shadow:0 0 0 3px var(--focus),0 6px 18px rgba(72,128,255,.18)}
 .btn-primary svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8}
 .btn-text{
   border:0;background:none;color:var(--ink-2);font-size:13px;line-height:18px;font-weight:600;
@@ -196,7 +195,7 @@ body[data-v="c"] .v-c{display:block}
 /* ---------- A：DashStack 居中卡 ---------- */
 .v-a{
   background:
-    radial-gradient(620px 420px at 78% 8%,rgba(34,211,197,.12),rgba(34,211,197,0) 70%),
+    radial-gradient(620px 420px at 78% 8%,rgba(72,128,255,.12),rgba(72,128,255,0) 70%),
     radial-gradient(560px 400px at 12% 96%,rgba(7,19,31,.055),rgba(7,19,31,0) 72%),
     var(--page);
 }
@@ -206,7 +205,8 @@ body[data-v="c"] .v-c{display:block}
   gap:30px;padding:28px 24px 24px;
 }
 .a-brand{display:flex;align-items:center;gap:15px}
-.a-brand .brand-tile{width:50px;height:50px;border-radius:12px}
+.a-brand .brand-tile{width:46px;height:46px;border-radius:0}
+.a-brand .brand-tile svg{width:46px;height:46px}
 .a-brand .wordmark{height:34px}
 .a-brandtext{display:flex;flex-direction:column;gap:5px;justify-content:center}
 .a-card{width:min(440px,calc(100vw - 40px))}
@@ -229,7 +229,7 @@ body[data-v="b"] .v-b{display:grid;grid-template-columns:minmax(400px,38%) 1fr}
 }
 .b-brand:before{
   content:"";position:absolute;inset:auto auto -160px -120px;width:520px;height:520px;
-  border:1px solid rgba(34,211,197,.17);border-radius:50%;
+  border:1px solid rgba(72,128,255,.17);border-radius:50%;
 }
 .b-brand:after{
   content:"";position:absolute;inset:-180px -230px auto auto;width:520px;height:520px;
@@ -237,8 +237,8 @@ body[data-v="b"] .v-b{display:grid;grid-template-columns:minmax(400px,38%) 1fr}
 }
 .b-lock{position:relative;z-index:1;display:flex;align-items:center;gap:18px}
 .b-lock .brand-tile{
-  width:78px;height:78px;border-radius:18px;background:rgba(255,255,255,.045);
-  border:1px solid rgba(34,211,197,.24);box-shadow:none;color:var(--cyan);
+  width:78px;height:78px;border-radius:18px;background:transparent;
+  border:0;box-shadow:none;color:#fff;
 }
 .b-lock .wordmark{height:48px}
 .b-tag{
@@ -310,7 +310,7 @@ body[data-v="b"] .v-b{display:grid;grid-template-columns:minmax(400px,38%) 1fr}
 .reviewbar button.on{background:var(--cyan);color:#06201e}
 .reviewbar .sp{width:1px;height:18px;background:rgba(255,255,255,.16);margin:0 3px}
 .reviewbar .state{min-width:82px}
-.reviewbar .state.on{background:rgba(34,211,197,.16);color:var(--cyan)}
+.reviewbar .state.on{background:rgba(72,128,255,.16);color:var(--cyan)}
 body.clean .reviewbar{display:none}
 
 /* ---------- 窄屏 ---------- */
@@ -438,7 +438,7 @@ body.clean .reviewbar{display:none}
       <div class="a-meta">
         <span>© 2026 Ostium</span><span class="dot"></span>
         <span>分流路由器</span><span class="dot"></span>
-        <span class="secure"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.2 2.8 7.6 7 9 4.2-1.4 7-4.8 7-9V6l-7-3Z"/></svg>10.0.0.220</span>
+        <span>基于 GPL-3.0 许可证</span>
       </div>
     </div>
   </section>

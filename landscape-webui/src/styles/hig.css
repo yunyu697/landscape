@@ -58,17 +58,18 @@ html[data-skin="hig"] .m3-rail .rail-logo {
   height: 34px;
   flex: 0 0 34px;
   border-radius: var(--hig-r-ctl);
-  /* 品牌铭牌不跟随皮肤强调色，保持 Ostium 图标同款深底 + 电光青。 */
-  background: var(--ostium-deep);
-  box-shadow: 0 2px 8px rgba(7, 19, 31, 0.18);
+  /* 品牌图形改为黑白单色 + 透明底，跟随当前主题文字色；不复用深墨铭牌。 */
+  background: transparent;
+  color: var(--hig-text);
+  box-shadow: none;
 }
 html[data-skin="hig"] .m3-rail .rail-logo .landscape-mark {
-  width: 20px;
-  height: 20px;
+  width: 28px;
+  height: 28px;
 }
 html[data-skin="hig"] .m3-rail .rail-logo .landscape-mark svg {
-  width: 20px;
-  height: 20px;
+  width: 28px;
+  height: 28px;
 }
 html[data-skin="hig"] .m3-rail .rail-brand strong {
   font-size: 16px;

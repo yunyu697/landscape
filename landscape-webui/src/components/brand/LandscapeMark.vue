@@ -1,6 +1,7 @@
 <!-- Ostium brand mark — 定稿图形，取自 Ostium-Brand-Assets-v1.1/logo/ostium-mark.svg
      （外环 + 底部垂足，evenodd 内孔透明）。颜色由容器 currentColor 决定，
-     侧栏铭牌为深墨蓝 #07131f 底 + 电光青 #22d3c5 标记。文件名沿用技术标识不改。 -->
+     现在统一为黑白单色、透明底：浅色主题取深墨字色，深色主题取近白字色。
+     文件名沿用技术标识不改。 -->
 <template>
   <svg
     class="landscape-mark"

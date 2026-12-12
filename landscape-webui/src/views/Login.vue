@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { nextTick, ref, watch } from "vue";
 import { do_login } from "@/api/auth";
 import type { LoginInfo } from "@landscape-router/types/api/schemas";
-import { useRouter, useRoute } from "vue-router";
+import { useRouter } from "vue-router";
 import { useMessage } from "naive-ui";
 import CopyRight from "@/components/CopyRight.vue";
+import LandscapeMark from "@/components/brand/LandscapeMark.vue";
+import wordmarkUrl from "@/assets/brand/ostium-wordmark.svg";
 import { LANDSCAPE_TOKEN_KEY } from "@/lib/common";
 import { useFrontEndStore } from "@/stores/front_end_config";
 import { useI18n } from "vue-i18n";
 import { api_error_text } from "@/lib/error_text";
-import { drawLoginBackdrop, stopLoginBackdrop } from "@/lib/loginBackdrop";
-import { useLoginBgStore } from "@/stores/login_bg";
 
 const { t } = useI18n();
 const login_info = ref<LoginInfo>({ username: "", password: "" });
@@ -20,61 +20,21 @@ const step = ref<"password" | "totp">("password");
 const challenge = ref("");
 const code = ref("");
 const pending = ref(false);
+const showPassword = ref(false);
+const showLostHelp = ref(false);
 
 const router = useRouter();
-const route = useRoute();
 const frontEndStore = useFrontEndStore();
 const message = useMessage();
 
-// 验证器丢了又没有恢复码时的自救入口。默认收起：登录页要保持干净，
-// 只在用户真的被卡在这一步时才展开（这一步也是唯一会被卡住的地方）。
-const showLostHelp = ref(false);
+const codeRef = ref<HTMLInputElement | null>(null);
 
-// ---- 背景 ----
-// 由 canvas 逐帧绘制（lib/loginBackdrop.ts 里的 requestAnimationFrame 循环），
-// 配色从 root 上的 --m3-* 现读，所以五套配色 × 亮暗都能跟着走，
-// 不需要预生成 10 份静态资源。首帧主题变量可能还没挂上，paint() 会短重试几次；
-// 组件卸载时 stopLoginBackdrop() 停掉循环。
-const bgCanvas = ref<HTMLCanvasElement | null>(null);
-const bg = useLoginBgStore();
-let raf = 0;
-let retry = 0;
-let observer: MutationObserver | null = null;
-
-function paint() {
-  cancelAnimationFrame(raf);
-  raf = requestAnimationFrame(() => {
-    if (!bgCanvas.value) return;
-    // 首帧时主题变量可能还没挂上，短重试几次即可
-    if (!drawLoginBackdrop(bgCanvas.value, bg.cfg) && retry < 4) {
-      retry += 1;
-      window.setTimeout(paint, 120);
-    }
-  });
-}
-
-onMounted(() => {
-  paint();
-  // 先按本地缓存画，拿到后端存的摆法再重画一次：两帧同构图，切过去不闪
-  bg.load().then(() => paint());
-  window.addEventListener("resize", paint);
-  // 切明暗（data-theme）时重绘；applyHigVars 在同一个 watchEffect 里先写完变量
-  observer = new MutationObserver(paint);
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-theme"],
-  });
+watch(step, async (value) => {
+  if (value === "totp") {
+    await nextTick();
+    codeRef.value?.focus();
+  }
 });
-
-onBeforeUnmount(() => {
-  cancelAnimationFrame(raf);
-  stopLoginBackdrop();
-  window.removeEventListener("resize", paint);
-  observer?.disconnect();
-  observer = null;
-});
-
-const codeRef = ref<any>(null);
 
 function error_text(e: any): string {
   return api_error_text(e, t("config.totp_login_failed"));
@@ -162,130 +122,175 @@ function back_to_password() {
 
 <template>
   <div class="login-page">
-    <!-- 背景：等轴测立方体群。右密左疏，从实心块墙沿一条走廊散成雾点，远处带景深虚化。
-         用 canvas 现场画而不是贴图，是因为配色必须跟着 M3 主题走：五套配色 × 亮暗，
-         全部从 --m3-* 变量现取，切主题只重绘一次。 -->
-    <canvas ref="bgCanvas" class="login-bg lg-bg" aria-hidden="true"></canvas>
+    <div class="login-shell">
+      <div class="a-brand" aria-label="Ostium">
+        <LandscapeMark class="a-mark" />
+        <div class="a-brandtext">
+          <img class="a-wordmark" :src="wordmarkUrl" alt="Ostium" />
+          <span class="a-kicker">ROUTER CONSOLE</span>
+        </div>
+      </div>
 
-    <header class="login-chrome login-head">
-      <n-flex align="center" class="login-brand">Ostium</n-flex>
-    </header>
+      <div class="ax-card" :data-step="step">
+        <div class="ax-head">
+          <h1>
+            {{
+              step === "password"
+                ? t("common.login")
+                : t("config.totp_login_title")
+            }}
+          </h1>
+          <p>
+            {{
+              step === "password"
+                ? t("common.login_subtitle")
+                : t("config.totp_login_hint")
+            }}
+          </p>
+          <div v-if="step === 'totp'" class="ax-accountline">
+            <span>{{
+              t("common.login_account_verified", {
+                username: login_info.username,
+              })
+            }}</span>
+          </div>
+        </div>
 
-    <main class="login-chrome login-main">
-      <n-card
-        class="login-card lg-card"
-        :title="t('common.login')"
-        style="width: min(400px, calc(100vw - 32px))"
-      >
-        <!-- 重置 2FA 的唯一入口：卡片右上角一个问号，只在第二步出现。
-             不放任何常驻文案，点开才在输入框下方展开步骤。 -->
-        <template #header-extra>
-          <button
-            v-if="step === 'totp'"
-            type="button"
-            class="totp-help-entry"
-            :class="{ open: showLostHelp }"
-            :aria-expanded="showLostHelp"
-            aria-controls="totp-lost-help"
-            :aria-label="t('config.totp_lost_title')"
-            :title="t('config.totp_lost_title')"
-            @click="showLostHelp = !showLostHelp"
-          >
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-              <circle
-                cx="8"
-                cy="8"
-                r="6.6"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.4"
+        <form
+          v-if="step === 'password'"
+          class="ax-form"
+          @submit.prevent="login"
+        >
+          <div class="ax-field">
+            <label for="login-user">{{
+              t("common.login_admin_username")
+            }}</label>
+            <input
+              id="login-user"
+              v-model="login_info.username"
+              class="ax-input"
+              type="text"
+              autocomplete="username"
+              :placeholder="t('common.username')"
+            />
+          </div>
+
+          <div class="ax-field">
+            <label for="login-pass">{{ t("common.password") }}</label>
+            <div class="ax-inputwrap">
+              <input
+                id="login-pass"
+                v-model="login_info.password"
+                class="ax-input has-action"
+                :type="showPassword ? 'text' : 'password'"
+                autocomplete="current-password"
+                :placeholder="t('common.password')"
               />
-              <path
-                d="M6.2 6.3a1.9 1.9 0 1 1 2.55 1.78c-.42.15-.65.47-.65.9v.2"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.4"
-                stroke-linecap="round"
-              />
-              <circle cx="8" cy="11.5" r="0.8" fill="currentColor" />
+              <button
+                type="button"
+                class="ax-eye"
+                :aria-label="
+                  showPassword
+                    ? t('common.hide_password')
+                    : t('common.show_password')
+                "
+                :title="
+                  showPassword
+                    ? t('common.hide_password')
+                    : t('common.show_password')
+                "
+                @click="showPassword = !showPassword"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6S2.5 12 2.5 12Z"
+                  />
+                  <circle cx="12" cy="12" r="2.8" />
+                  <path v-if="showPassword" d="M4 4l16 16" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <button class="ax-primary" type="submit" :disabled="pending">
+            <span v-if="pending" class="ax-spinner" aria-hidden="true"></span>
+            <span>{{ t("common.login") }}</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12h14M13 6l6 6-6 6" />
             </svg>
           </button>
-        </template>
-        <n-form
-          v-if="step === 'password'"
-          label-placement="top"
-          :show-feedback="false"
-        >
-          <n-form-item-row :label="t('common.username')">
-            <n-input v-model:value="login_info.username" />
-          </n-form-item-row>
-          <n-form-item-row :label="t('common.password')">
-            <n-input
-              type="password"
-              show-password-on="click"
-              @keyup.enter="login()"
-              v-model:value="login_info.password"
-            />
-          </n-form-item-row>
-        </n-form>
-        <n-form v-else label-placement="top" :show-feedback="false">
-          <n-form-item-row :label="t('config.totp_code')">
-            <n-input
+        </form>
+
+        <form v-else class="ax-form" @submit.prevent="verify">
+          <div class="ax-field">
+            <label for="login-code">{{ t("config.totp_code") }}</label>
+            <input
+              id="login-code"
               ref="codeRef"
-              v-model:value="code"
-              class="totp-input"
+              v-model="code"
+              class="ax-input ax-totp"
+              inputmode="numeric"
+              autocomplete="one-time-code"
               maxlength="9"
               :placeholder="t('config.totp_code_placeholder')"
-              :input-props="{
-                inputmode: 'numeric',
-                autocomplete: 'one-time-code',
-                'aria-label': t('config.totp_code'),
-              }"
-              @keyup.enter="verify()"
+              :aria-label="t('config.totp_code')"
             />
-          </n-form-item-row>
-          <div class="totp-hint">{{ t("config.totp_login_hint") }}</div>
+            <p class="ax-hint">{{ t("common.login_code_hint") }}</p>
+          </div>
+
+          <button
+            class="ax-primary"
+            type="submit"
+            :disabled="pending || !code.trim()"
+          >
+            <span v-if="pending" class="ax-spinner" aria-hidden="true"></span>
+            <span>{{ t("common.login_verify_enter") }}</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12h14M13 6l6 6-6 6" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            class="ax-text"
+            :disabled="pending"
+            @click="back_to_password"
+          >
+            {{ t("common.login_back_password") }}
+          </button>
+
+          <button
+            type="button"
+            class="ax-lost-entry"
+            :aria-expanded="showLostHelp"
+            aria-controls="totp-lost-help"
+            @click="showLostHelp = !showLostHelp"
+          >
+            {{ t("config.totp_lost_title") }}
+          </button>
+
           <n-collapse-transition :show="showLostHelp">
-            <div id="totp-lost-help" class="totp-lost">
+            <div id="totp-lost-help" class="ax-lost">
               <p>{{ t("config.totp_lost_desc") }}</p>
-              <code class="totp-lost-cmd"
-                >rm -f /root/.landscape-router/totp.json</code
-              >
+              <code>rm -f /root/.landscape-router/totp.json</code>
               <p>{{ t("config.totp_lost_after") }}</p>
             </div>
           </n-collapse-transition>
-        </n-form>
-        <div class="login-actions">
-          <n-button
-            v-if="step === 'password'"
-            type="primary"
-            strong
-            :loading="pending"
-            @click="login"
-          >
-            {{ t("common.login") }}
-          </n-button>
-          <template v-else>
-            <n-button
-              type="primary"
-              strong
-              :loading="pending"
-              :disabled="!code.trim()"
-              @click="verify"
-            >
-              {{ t("config.totp_login_verify") }}
-            </n-button>
-            <n-button text :disabled="pending" @click="back_to_password">
-              {{ t("config.totp_login_back") }}
-            </n-button>
-          </template>
-        </div>
-      </n-card>
-    </main>
+        </form>
 
-    <footer class="login-chrome login-foot">
-      <CopyRight></CopyRight>
-    </footer>
+        <div v-if="step === 'password'" class="ax-note">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4" y="10" width="16" height="10" rx="2" />
+            <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+          </svg>
+          <span>{{ t("common.login_secure_note") }}</span>
+        </div>
+      </div>
+
+      <footer class="login-foot">
+        <CopyRight></CopyRight>
+      </footer>
+    </div>
   </div>
 </template>
 
@@ -293,164 +298,391 @@ function back_to_password() {
 .login-page {
   position: absolute;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--m3-surface);
-}
-.login-bg {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  display: block;
-  width: 100%;
-  height: 100%;
-  /* 画布还没画上来时露出的一层底，和画布底色同一个 surface，不会闪白 */
-  background: var(--m3-surface);
+  min-height: 100%;
+  overflow-y: auto;
+  background:
+    radial-gradient(
+      620px 420px at 78% 8%,
+      color-mix(in srgb, var(--hig-accent) 12%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      560px 400px at 12% 96%,
+      color-mix(in srgb, var(--hig-text) 5.5%, transparent),
+      transparent 72%
+    ),
+    var(--hig-canvas);
+  color: var(--hig-text);
 }
 
-.login-card {
-  overflow: hidden;
-  /* 内容层用哑光卡片：圆角取定稿卡片档 14、0.5 分隔线、卡片投影，与站内其它卡片同一套 HIG 值 */
-  border-radius: var(--hig-r-card) !important;
-  background: var(--hig-card) !important;
-  border: 0.5px solid var(--hig-separator) !important;
-  box-shadow: var(--hig-shadow-card) !important;
-  backdrop-filter: none;
-}
-.login-card :deep(.n-card-header) {
-  padding: 16px 16px 8px !important;
-}
-.login-card :deep(.n-card-header__main) {
-  font-size: 17px !important;
-  line-height: 22px !important;
-  font-weight: 600;
-  color: var(--hig-text);
-}
-.login-card :deep(.n-card-content) {
-  padding: 0 16px 16px !important;
-}
-.login-card :deep(.n-form) {
+.login-shell {
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 28px 20px 24px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  align-items: center;
+  justify-content: safe center;
+  gap: 30px;
 }
-.login-card :deep(.n-form-item) {
-  margin-bottom: 0;
-}
-.login-card :deep(.n-form-item-label) {
-  font-size: 13px !important;
-  line-height: 16px !important;
-  color: var(--hig-text2);
-}
-.login-actions {
+
+.a-brand {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 12px;
-}
-.login-actions :deep(.n-button) {
-  min-width: 88px;
-}
-.login-brand {
-  font-size: 13px;
-  line-height: 16px;
-  font-weight: 600;
+  gap: 15px;
   color: var(--hig-text);
 }
-.login-chrome {
-  position: relative;
-  z-index: 1;
+.a-brand :deep(.landscape-mark) {
+  width: 46px;
+  height: 46px;
+  flex: none;
 }
-.login-head {
-  flex: 0 0 32px;
-  height: 32px;
-  padding: 0 16px;
+.a-brandtext {
   display: flex;
-  align-items: center;
-}
-.login-main {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  /* safe：展开说明后卡片比视口高时，顶部不会被裁掉（居中改为可滚动） */
-  align-items: safe center;
+  flex-direction: column;
+  gap: 5px;
   justify-content: center;
-  padding: 16px;
-  overflow-y: auto;
 }
-.login-foot {
-  flex: 0 0 32px;
-  height: 32px;
-  font-size: 11px;
+.a-wordmark {
+  display: block;
+  width: auto;
+  height: 34px;
+}
+html[data-theme="dark"] .a-wordmark {
+  filter: invert(1) brightness(1.12);
+}
+.a-kicker {
+  font-size: 10px;
+  line-height: 12px;
+  font-weight: 700;
+  letter-spacing: 1.6px;
   color: var(--hig-text3);
 }
-.totp-input :deep(input) {
-  font-family: var(--m3-font-mono, ui-monospace, monospace);
-  font-size: 20px;
-  letter-spacing: 0.28em;
-  text-align: center;
-  padding-left: 0.28em;
+
+.ax-card {
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 40px));
+  padding: 36px 38px 34px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--hig-text) 6%, transparent);
+  background: var(--hig-card);
+  box-shadow: 6px 6px 54px rgba(0, 0, 0, 0.05);
 }
-.totp-hint {
-  margin: -4px 0 14px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--m3-on-surface-variant);
+html[data-theme="dark"] .ax-card {
+  border-color: var(--hig-separator);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
 }
 
-/* 右上角问号：收起态页面上只有这一个小图标，不占文案行 */
-.totp-help-entry {
+.ax-head h1 {
+  margin: 0;
+  font-size: 32px;
+  line-height: 40px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  color: var(--hig-text);
+}
+.ax-head p {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--hig-text2);
+}
+.ax-accountline {
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--hig-text3);
+}
+
+.ax-form {
+  margin-top: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.ax-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ax-field label {
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--hig-text);
+}
+.ax-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--hig-text3);
+}
+
+.ax-inputwrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.ax-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--hig-text3);
+  border-radius: 8px;
+  background: var(--hig-card);
+  color: var(--hig-text);
+  font: inherit;
+  font-size: 15px;
+  line-height: 20px;
+  outline: none;
+  transition:
+    border-color 180ms cubic-bezier(0.2, 0, 0.2, 1),
+    box-shadow 180ms cubic-bezier(0.2, 0, 0.2, 1);
+}
+.ax-input::placeholder {
+  color: var(--hig-text3);
+}
+.ax-input:hover {
+  border-color: var(--hig-text2);
+}
+.ax-input:focus {
+  border-color: var(--hig-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--hig-accent) 36%, transparent);
+}
+.ax-input.has-action {
+  padding-right: 52px;
+}
+.ax-eye {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  bottom: 6px;
+  width: 38px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--hig-text2);
+  cursor: pointer;
+}
+.ax-eye:hover {
+  background: color-mix(in srgb, var(--hig-text) 4%, transparent);
+  color: var(--hig-text);
+}
+.ax-eye svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+}
+
+.ax-totp {
+  height: 54px;
+  text-align: center;
+  font-size: 22px;
+  line-height: 26px;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  padding: 0 18px 0 calc(18px + 0.28em);
+  font-variant-numeric: tabular-nums;
+}
+
+.ax-primary {
+  box-sizing: border-box;
+  width: 100%;
+  height: 46px;
+  border: 0;
+  border-radius: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  margin: -3px -4px -3px 0;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  color: var(--m3-on-surface-variant);
+  gap: 8px;
+  background: var(--hig-accent);
+  color: var(--hig-on-accent, #fff);
+  font: inherit;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 700;
+  letter-spacing: 0.1px;
   cursor: pointer;
   transition:
-    color 0.15s ease,
-    background-color 0.15s ease;
+    background 180ms cubic-bezier(0.2, 0, 0.2, 1),
+    transform 80ms ease,
+    box-shadow 180ms cubic-bezier(0.2, 0, 0.2, 1);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--hig-accent) 18%, transparent);
 }
-.totp-help-entry:hover,
-.totp-help-entry.open {
-  color: var(--m3-primary);
-  background: var(--m3-surface-high);
+.ax-primary:hover:not(:disabled) {
+  background: var(--hig-accent-hover);
 }
-.totp-help-entry:focus-visible {
-  outline: 2px solid var(--m3-primary);
+.ax-primary:active:not(:disabled) {
+  background: var(--hig-accent-pressed);
+  transform: translateY(1px);
+}
+.ax-primary:focus-visible {
+  outline: 0;
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--hig-accent) 36%, transparent),
+    0 6px 18px color-mix(in srgb, var(--hig-accent) 18%, transparent);
+}
+.ax-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.ax-primary svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+}
+
+.ax-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-top-color: currentColor;
+  animation: ax-spin 700ms linear infinite;
+}
+@keyframes ax-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ax-text {
+  align-self: center;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 2px;
+  background: none;
+  color: var(--hig-text2);
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ax-text:hover {
+  color: var(--hig-accent);
+}
+.ax-text:focus-visible {
+  outline: 2px solid var(--hig-accent);
   outline-offset: 2px;
 }
-.totp-lost {
-  margin: -6px 0 12px;
+
+.ax-lost-entry {
+  align-self: flex-start;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--hig-text3);
+  font: inherit;
   font-size: 12px;
   line-height: 18px;
-  color: var(--m3-on-surface-variant);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
-.totp-lost p {
-  margin: 0 0 6px;
+.ax-lost-entry:hover {
+  color: var(--hig-text2);
 }
-.totp-lost p:last-child {
-  margin-bottom: 0;
+
+.ax-lost {
+  margin-top: 2px;
+  padding: 12px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--hig-separator);
+  background: var(--hig-subtle);
 }
-.totp-lost-cmd {
-  display: block;
-  margin: 0 0 6px;
-  padding: 6px 8px;
-  border-radius: var(--hig-r-8);
-  background: var(--m3-surface-high);
-  color: var(--m3-on-surface);
-  font-family: var(--m3-font-mono, ui-monospace, monospace);
+.ax-lost p {
+  margin: 0;
   font-size: 12px;
+  line-height: 18px;
+  color: var(--hig-text2);
+}
+.ax-lost p + p {
+  margin-top: 6px;
+}
+.ax-lost code {
+  display: block;
+  margin: 7px 0;
+  padding: 8px 9px;
+  border: 1px solid var(--hig-separator);
+  border-radius: 7px;
+  background: var(--hig-card);
+  color: var(--hig-text);
+  font-family: var(--m3-font-mono, ui-monospace, monospace);
+  font-size: 11px;
   line-height: 16px;
   white-space: nowrap;
-  overflow-x: auto;
+  overflow: auto;
   user-select: all;
+}
+
+.ax-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 14px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--hig-text3);
+}
+.ax-note svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+}
+
+.login-foot {
+  font-size: 11px;
+  color: var(--hig-text3);
+}
+.login-foot :deep(.n-button) {
+  color: var(--hig-text3) !important;
+  font-size: 11px !important;
+}
+.login-foot :deep(.n-button:hover) {
+  color: var(--hig-accent) !important;
+}
+
+@media (max-width: 560px) {
+  .login-shell {
+    gap: 24px;
+    padding: 24px 16px 20px;
+  }
+  .ax-card {
+    width: calc(100vw - 32px);
+    padding: 26px 22px 24px;
+  }
+  .ax-head h1 {
+    font-size: 27px;
+    line-height: 34px;
+  }
+  .ax-head p {
+    font-size: 13px;
+  }
+  .a-brand {
+    gap: 12px;
+  }
+  .a-brand :deep(.landscape-mark) {
+    width: 38px;
+    height: 38px;
+  }
+  .a-wordmark {
+    height: 28px;
+  }
+  .a-kicker {
+    font-size: 9px;
+    letter-spacing: 1.3px;
+  }
 }
 </style>

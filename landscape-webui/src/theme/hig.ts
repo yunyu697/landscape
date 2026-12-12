@@ -37,13 +37,13 @@ export interface HigPalette {
   accentPressed: string;
   /**
    * 强调色文字落在「选中/浅强调底」（--hig-selected）上时的专用值。
-   * 定稿的 accent 直接压在 .10 的青底上只有 4.23:1，达不到正文 4.5 的下限；
-   * 这一档只把亮度压深一点（同色相、不动主按钮与主色本身），对比度回到 4.76:1。
+   * DashStack 的 on-container #2f5bd7 放在 #e2eaf8 上足够深，不用再压亮度；
+   * 这一档只承担浅蓝底上的文字，不改主按钮与主色本身。
    */
   accentOnTint: string;
-  /** 图表第二序列：主色青的互补暖橙，只承担「另一组数据」，不承担成功/警告语义 */
+  /** 图表第二序列：主色蓝的互补暖橙，只承担「另一组数据」，不承担成功/警告语义 */
   series2: string;
-  /** 主按钮/强调块上的前景色；浅色强调色（如深色模式的电光青）上必须给深色字 */
+  /** 主按钮/强调块上的前景色；浅色强调色（如深色模式的浅蓝）上必须给深色字 */
   onAccent: string;
   separator: string;
   border: string;
@@ -53,22 +53,20 @@ export interface HigPalette {
 }
 
 /*
- * 色相分工（2026-12-11，方案 A）：
- *   - 主色 青 H≈174（#0A766C / #22D3C5）。它的「相近色」只用在主色自己的状态上：
- *     hover 提亮 8%、pressed 压暗 12%，同一色相不换色 → 按钮有反馈但不出现第二种颜色。
- *   - 「互补色」暖红 H≈356 与青正对，只用在不允许与主色混淆的地方：危险 / 删除 / 熔断。
- *   - 提醒用琥珀 H≈36（分裂互补），与青冷暖相对，面积留在 5% 以内。
- *   - 成功绿 H≈145 与青相邻，靠明度与饱和度区分；两色不在同一控件里并排使用。
- *   - 图表两序列：主色青 + 暖橙 H≈26（补色族）。两者色相差 ~150° 且明度差 ≥12 L*，
- *     同屏并排时任一条线都不靠「猜色相」读出来 —— 只靠色相区分（同明度）会读得很累。
- *   - 中性阶是「无彩色」：不掺青，避免整屏被主色相染色后显脏；但相邻面值必须差 ≥3 档明度，
- *     差半档会把整片读成一块灰。
+ * 色相分工（2026-12-12，改回 DashStack 蓝）：
+ *   - 主色蓝 H≈220（#4880ff / 暗色 #7ba0ff）。状态色直接取 DashStack token：
+ *     soft #5088ff（hover）、active #4c61cc（pressed）、on-container #2f5bd7（浅底文字）。
+ *   - 「互补色」暖红只用在危险 / 删除 / 熔断；它不与主色蓝在同一控件里争语义。
+ *   - 提醒用琥珀，成功绿保留既有语义；两色面积都压在 5% 以内。
+ *   - 图表两序列：主色蓝 + 暖橙。两者明度差 ≥12 L*，不只靠色相区分。
+ *   - 中性阶保持无彩色：不掺蓝，避免整屏被主色染色；相邻面仍差 ≥3 档明度。
  */
 export const HIG_PALETTES: Record<HigThemeMode, HigPalette> = {
   light: {
     dark: false,
     // 方案 A / light：外壳（顶栏+rail）纯白，内容场提到近白 #f5f6f8，卡片纯白 + 1px 线 + 3px 近投影。
     // 场不能压深：白壳—深场—白卡一层一层跳，每张卡的边都是一次明暗反转，整屏看着烦。
+    // 主色改为 DashStack 蓝 #4880ff；selected 用品牌蓝 8% 底，与 DashStack token 对齐。
     window: "#ffffff",
     sidebar: "#ffffff",
     canvas: "#f5f6f8",
@@ -77,14 +75,14 @@ export const HIG_PALETTES: Record<HigThemeMode, HigPalette> = {
     subtle: "#f4f5f7",
     hover: "#eaedf2",
     pressed: "#e2e5ec",
-    selected: "rgba(12, 128, 114, 0.10)",
+    selected: "rgba(72, 128, 255, 0.08)",
     text: "#14171a",
     text2: "#4a4f57",
     text3: "#6e747c",
-    accent: "#0c8072",
-    accentHover: "#0d9081",
-    accentPressed: "#096559",
-    accentOnTint: "#0a766c",
+    accent: "#4880ff",
+    accentHover: "#5088ff",
+    accentPressed: "#4c61cc",
+    accentOnTint: "#2f5bd7",
     onAccent: "#ffffff",
     series2: "#d07a2c",
     separator: "#e1e4e9",
@@ -96,7 +94,7 @@ export const HIG_PALETTES: Record<HigThemeMode, HigPalette> = {
   dark: {
     dark: true,
     // 方案 A / dark：外壳比内容场亮一档（顶栏/rail 是 #141619，场是 #0d0f11），卡片再亮两档；
-    // 电光青只做强调（#22D3C5 上配 #07131F 字，9.98:1）。
+    // 暗色主色取 DashStack brand-strong-dark #7ba0ff，按钮字用深色底 #1b2431。
     window: "#141619",
     sidebar: "#141619",
     canvas: "#0d0f11",
@@ -105,15 +103,15 @@ export const HIG_PALETTES: Record<HigThemeMode, HigPalette> = {
     subtle: "#2a2e34",
     hover: "#30353c",
     pressed: "#383e45",
-    selected: "rgba(34, 211, 197, 0.14)",
+    selected: "rgba(72, 128, 255, 0.16)",
     text: "#f4f5f7",
     text2: "#b4b9c0",
     text3: "#8e949c",
-    accent: "#22d3c5",
-    accentHover: "#3fdfd2",
-    accentPressed: "#17b2a7",
-    accentOnTint: "#22d3c5",
-    onAccent: "#07131f",
+    accent: "#7ba0ff",
+    accentHover: "#8fb0ff",
+    accentPressed: "#6890e6",
+    accentOnTint: "#8fb0ff",
+    onAccent: "#1b2431",
     series2: "#e8944a",
     separator: "#34393f",
     border: "#454b52",
@@ -144,6 +142,7 @@ export function applyHigVars(p: HigPalette) {
     "--hig-accent-hover": p.accentHover,
     "--hig-accent-pressed": p.accentPressed,
     "--hig-accent-on-tint": p.accentOnTint,
+    "--hig-on-accent": p.onAccent,
     "--hig-series-2": p.series2,
     "--hig-separator": p.separator,
     "--hig-border": p.border,
@@ -278,7 +277,7 @@ export function higThemeOverrides(p: HigPalette): GlobalThemeOverrides {
       paddingMedium: "0 14px",
       paddingSmall: "0 10px",
       border: `0.5px solid ${p.border}`,
-      // 主按钮：底色走强调色，字色走 onAccent（深色模式下电光青上是深墨蓝，不是白字）
+      // 主按钮：底色走强调色，字色走 onAccent（深色模式下浅蓝底上是深墨蓝，不是白字）
       // hover / pressed 用同一色相的提亮与压暗（相近色），不再与静止态同值
       colorPrimary: p.accent,
       colorHoverPrimary: p.accentHover,

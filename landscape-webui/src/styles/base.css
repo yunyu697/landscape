@@ -17,9 +17,9 @@
   --m3-radius-card: 16px;
   --m3-radius-block: 20px;
   --m3-radius-chip: 999px;
-  /* Ostium 定稿品牌色（资产包 v1.1 colors.css，Abyss 为唯一主配色）。 */
-  --ostium-deep: #07131f;
-  --ostium-accent: #22d3c5;
+  /* Ostium 品牌色（2026-12-12 改为黑白图形 + DashStack 蓝强调）。 */
+  --ostium-deep: #202224;
+  --ostium-accent: #4880ff;
 }
 
 html[data-theme="light"] {
@@ -158,14 +158,13 @@ html[data-theme="dark"] {
   height: 44px;
   flex: 0 0 44px;
   border-radius: 14px;
-  /* 品牌铭牌：取资产包 v1.1 的 Abyss 定稿色（深墨蓝底 + 电光青标记），
-     与 App 图标同一套，不随皮肤主色变化。 */
-  background: var(--ostium-deep);
-  color: var(--ostium-accent);
+  /* 品牌图形保持黑白单色，透明底；颜色跟随当前主题文字，不再加深墨底铭牌。 */
+  background: transparent;
+  color: var(--m3-on-surface);
   display: grid;
   place-items: center;
   margin: 0 auto;
-  box-shadow: 0 4px 10px color-mix(in srgb, var(--ostium-deep) 32%, transparent);
+  box-shadow: none;
 }
 .m3-rail.is-expanded .rail-logo {
   margin: 0;
