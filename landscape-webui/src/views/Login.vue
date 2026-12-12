@@ -171,7 +171,7 @@ function back_to_password() {
               class="ax-input"
               type="text"
               autocomplete="username"
-              :placeholder="t('common.username')"
+              :placeholder="t('common.login_username_placeholder')"
             />
           </div>
 

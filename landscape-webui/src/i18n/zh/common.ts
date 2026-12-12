@@ -75,6 +75,7 @@ export default {
   login: "登录",
   login_subtitle: "使用管理员账号进入 Ostium 控制台",
   login_admin_username: "管理员账号",
+  login_username_placeholder: "请输入管理员账号",
   login_account_verified: "管理员账号 {username} · 密码已验证",
   login_secure_note: "仅限本机管理员，连接经 HTTPS 加密",
   login_back_password: "返回账号密码",

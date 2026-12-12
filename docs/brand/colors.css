@@ -1,13 +1,20 @@
-/* Ostium 品牌色（2026-12-11 定稿：结构照搬 HIG 档，品牌青只作强调，配额约 10%）
+/* Ostium 品牌色（2026-12-12 定稿：产品 UI 改 DashStack 蓝，登录页铭牌保留深墨 + 电光青）
  * 这里只登记「品牌层」几个值，供文档、物料、外部对接使用。
  * 产品 UI 令牌的唯一色源是 landscape-webui/src/theme/hig.ts 的 HIG_PALETTES；
- * 两边冲突时以 hig.ts 为准（design-contract.json 与 design:audit 都读它）。 */
+ * 两边冲突时以 hig.ts 为准（design-contract.json 与 design:audit 都读它）。
+ * 使用边界见同目录 README.md「标记使用边界」。 */
 :root{
-  --ostium-accent:#0C8072;          /* 亮色主色：按钮、选中、链接 */
-  --ostium-accent-hover:#0D9081;
-  --ostium-accent-pressed:#096559;
-  --ostium-accent-on-tint:#0A766C;
-  --ostium-accent-dark:#22D3C5;     /* 暗色主色 */
+  /* 产品 UI 强调色：DashStack 品牌蓝 */
+  --ostium-accent:#4880FF;          /* 亮色主色：按钮、选中、链接 */
+  --ostium-accent-hover:#5088FF;
+  --ostium-accent-pressed:#4C61CC;
+  --ostium-accent-on-tint:#2F5BD7;
+  --ostium-accent-dark:#7BA0FF;     /* 暗色主色 */
+
+  /* 品牌标记：只用于登录页铭牌与 App 图标，不当 UI 强调色 */
+  --ostium-brand-deep:#07131F;      /* 登录页铭牌底 */
+  --ostium-brand-cyan:#22D3C5;      /* 登录页铭牌图形 */
+
   --ostium-series-2:#D07A2C;        /* 第二数据序列（上行）；暗色 #E8944A */
   --ostium-canvas:#F5F6F8;          /* 亮色画布 */
   --ostium-surface:#FFFFFF;         /* 卡片 / 窗口 */

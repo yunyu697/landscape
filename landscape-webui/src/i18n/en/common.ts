@@ -77,6 +77,7 @@ export default {
   login: "Login",
   login_subtitle: "Sign in with your admin account",
   login_admin_username: "Username",
+  login_username_placeholder: "Enter username",
   login_account_verified: "Admin {username} · Password verified",
   login_secure_note: "Local administrators only · Encrypted over HTTPS",
   login_back_password: "Back to password",
