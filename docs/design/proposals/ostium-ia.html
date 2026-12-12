@@ -143,15 +143,29 @@ body{
 .it.on .cnt{color:var(--primary)}
 .railft{padding:6px 16px 12px;font-size:11px;color:var(--text3)}
 /* ---------- 接口拓扑（网络拓扑页） ---------- */
-.ifWrap{overflow:hidden;margin-top:10px}
+.ifWrap{position:relative;overflow:auto;overflow-y:hidden;margin-top:0;border:1px solid var(--line2);border-radius:var(--r-ctl);
+  background-color:var(--field);background-image:radial-gradient(circle at 1px 1px,var(--line) 1px,transparent 0);
+  background-size:18px 18px;box-shadow:inset 0 1px 0 var(--surface);overscroll-behavior:contain}
+.ifWrap::-webkit-scrollbar{height:8px}
+.ifWrap::-webkit-scrollbar-track{background:transparent}
+.ifWrap::-webkit-scrollbar-thumb{background:var(--edge);border-radius:4px}
+.ifWrap::-webkit-scrollbar-thumb:hover{background:var(--text3)}
 .ifseg{display:inline-flex;gap:2px;padding:2px;background:var(--field);border:1px solid var(--line);border-radius:var(--r-ctl);margin-bottom:12px}
 .ifseg button{height:26px;padding:0 12px;border:0;background:transparent;border-radius:calc(var(--r-ctl) - 3px);
   font:inherit;font-size:12px;color:var(--text2);cursor:pointer;transition:background var(--t2) var(--ease),color var(--t2) var(--ease)}
 .ifseg button:hover{color:var(--text)}
 .ifseg button.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(7,19,31,.08)}
-.ifcanvas{position:relative}
-.iftools{position:absolute;left:14px;top:14px;z-index:4;display:flex;gap:4px;padding:5px;background:var(--surface);
-  border:1px solid var(--line);border-radius:var(--r-ctl);box-shadow:var(--sh)}
+.ifpan{position:relative;overflow:hidden}
+.ifcanvas{position:relative;cursor:grab}
+.ifcanvas.dragging{cursor:grabbing}
+/* 常驻控件与提示放在画布视口之外，画布可拖动时不会互相遮挡 */
+.iftopo-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 8px}
+.ifcanvas-tag{display:inline-flex;align-items:center;gap:6px;padding-right:10px;border-right:1px solid var(--line);
+  font-size:11px;color:var(--text3);white-space:nowrap}
+.ifcanvas-tag b{font-size:12px;font-weight:600;color:var(--text);letter-spacing:.01em}
+.ifcanvas-tag .ic{width:14px;height:14px;color:var(--text3)}
+.ifcanvas-tag .ic svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6}
+.iftools{display:flex;gap:3px;padding:3px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-ctl);box-shadow:none}
 .iftools b{width:28px;height:28px;border-radius:calc(var(--r-ctl) - 2px);display:grid;place-items:center;
   color:var(--text2);cursor:pointer;transition:background var(--t2) var(--ease),color var(--t2) var(--ease)}
 .iftools b:hover{background:var(--hover);color:var(--text)}
@@ -243,10 +257,16 @@ body{
   font-size:11.5px;color:var(--text2);cursor:pointer}
 .ownseg button.on{background:var(--primary-soft);color:var(--primary);font-weight:600}
 .ownbody .onnote{font-size:11px;color:var(--text3);margin-top:8px;line-height:1.55}
-.ifhint{position:absolute;right:14px;top:14px;z-index:4;height:24px;display:inline-flex;align-items:center;gap:6px;
-  padding:0 9px;border-radius:var(--r-tag);background:var(--field);border:1px solid var(--line);
-  font-size:11px;color:var(--text3);white-space:nowrap}
+.ifhint{margin-left:auto;min-height:24px;display:inline-flex;align-items:center;gap:6px;
+  padding:3px 8px;border-radius:var(--r-tag);background:transparent;border:1px solid transparent;
+  font-size:11px;color:var(--text3);line-height:1.5}
 .ifhint svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.7;flex:none}
+/* 图例与缩略图移到画布视口外，不随画布拖动 */
+.iftopo-foot{display:flex;align-items:flex-start;flex-wrap:wrap;gap:14px;margin-top:9px}
+.iftopo-foot .iflegend{position:static;flex:1 1 380px;min-width:0;box-shadow:none}
+.iftopo-foot .ifpan-note{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--text3);line-height:1.5}
+.iftopo-foot .ifpan-note svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.6;flex:none}
+.iftopo-foot .ifmini{position:relative;left:auto;bottom:auto;flex:none;width:150px;height:76px}
 /* 网桥成员行（断开就在这一行尾，不再靠画布上的线） */
 .ifmbr{margin-top:10px;display:flex;flex-direction:column;gap:6px}
 .ifmbr .r{display:flex;align-items:center;gap:8px;min-height:30px;padding:0 10px;border:1px solid var(--line);
@@ -1768,27 +1788,33 @@ function renderIfTopo() {
   const { defs, body } = linkEdges(IFEDGES, 'i');
   const flow = IFEDGES.filter(e => e.st === 'live').map((e, i) =>
     `<i class="fdot" style="offset-path:path('${pe(e)}');animation-delay:${i * 1.2}s"></i>`).join('');
-  return head + IFNARROW_NOTE + `<div class="ifWrap" data-w="1080" data-h="360"><div class="ifcanvas" style="width:1080px;height:360px">
-    <svg viewBox="0 0 1080 360" width="1080" height="360" style="position:absolute;left:0;top:0">${defs}${body}</svg>
+  return head + IFNARROW_NOTE + `<div class="iftopo-bar">
+    <div class="ifcanvas-tag"><span class="ic">${sv('topo')}</span><b>拓扑画布</b><span>1080 × 360</span></div>
     <div class="iftools">
-      <b title="适配全图">${sv('fit')}</b>
+      <b title="适配全图" data-ifit>${sv('fit')}</b>
       <b title="隐藏未启用设备">${sv('eyeoff')}</b><b title="锁定画布">${sv('lock')}</b>
     </div>
-    <div class="ifhint">${sv('link')}点节点在下方看只读详情 · 改配置走 <a class="lnk" href="#/netset">内外网设置</a> · 应用接线不可编辑</div>
+    <div class="ifhint">${sv('link')}拖动空白处平移画布 · 点节点看下方只读详情 · 改配置走 <a class="lnk" href="#/netset">内外网设置</a> · 应用接线不可编辑</div>
+  </div>
+  <div class="ifWrap" data-w="1080" data-h="360"><div class="ifpan"><div class="ifcanvas" style="width:1080px;height:360px">
+    <svg viewBox="0 0 1080 360" width="1080" height="360" style="position:absolute;left:0;top:0">${defs}${body}</svg>
     <div class="ifcore" style="left:340px;top:150px">
       <span class="ic">${sv('topo')}</span><span class="t">路由核心</span><span class="s">上联 1 · 下联 3</span>
     </div>
     ${nodes}
     ${flow}
+  </div></div></div>
+  <div class="iftopo-foot">
+    <div class="iflegend">${linkLegend('', true, IFEDGES)}</div>
+    <div class="ifpan-note">${sv('fit')}画布边界内可拖动 · 超出部分横向滚动</div>
     <div class="ifmini">
       <div class="vp"></div>
-      <i style="left:20px;top:34px;width:26px;background:var(--mint)"></i>
-      <i style="left:72px;top:16px;width:26px;background:var(--text3)"></i>
-      <i style="left:72px;top:44px;width:26px;background:var(--amber)"></i>
-      <i style="left:104px;top:26px;width:24px;background:var(--mint)"></i>
+      <i style="left:20px;top:30px;width:26px;background:var(--mint)"></i>
+      <i style="left:72px;top:14px;width:26px;background:var(--text3)"></i>
+      <i style="left:72px;top:40px;width:26px;background:var(--amber)"></i>
+      <i style="left:104px;top:22px;width:24px;background:var(--mint)"></i>
     </div>
-    <div class="iflegend">${linkLegend('', true, IFEDGES)}</div>
-  </div></div>`;
+  </div>`;
 }
 
 /* 拓扑页下方的接口详情：只读视图，任何修改都回到内外网设置 */
@@ -2853,6 +2879,7 @@ function render(id) {
   bindCharts();
   markScroll();
   fitTopo();
+  bindIfPan();
 }
 
 /* 表格在窄屏靠横向滚动，滚得动但看不出来——给个只在真溢出时出现的提示 */
@@ -2915,8 +2942,9 @@ function bindCharts() {
 
 function fitTopo() {
   document.querySelectorAll('.topoWrap,.ifWrap').forEach(w => {
-    const inner = w.firstElementChild;
+    const inner = w.querySelector('.ifcanvas') || w.firstElementChild;
     if (!inner) return;
+    const pan = w.querySelector('.ifpan');
     const cw = Number(w.dataset.w || 1080), ch = Number(w.dataset.h || 236);
     let s = Math.min(1, w.clientWidth / cw);
     /* 窄屏：缩到 0.55 以下节点字就看不清了，改为保底缩放 + 横向拖动 */
@@ -2924,7 +2952,49 @@ function fitTopo() {
     if (s < MIN) s = MIN;
     inner.style.transform = `scale(${s})`;
     inner.style.transformOrigin = 'top left';
-    w.style.height = Math.round(ch * s) + 'px';
+    /* transform 不改变布局尺寸，直接放在滚动容器里会让 scrollWidth 恒为 1080：
+       900 宽明明放得下却能拖进空白。用 .ifpan 把布局尺寸收成缩放后的真实尺寸，
+       只有真溢出时才出现横向滚动条。 */
+    if (pan) {
+      pan.style.width = Math.round(cw * s) + 'px';
+      pan.style.height = Math.round(ch * s) + 'px';
+    }
+    /* 画布视口有 1px 描边；真溢出时再加 8px 横向滚动条，否则下缘会被裁掉 */
+    const bar = pan && (Math.round(cw * s) > w.clientWidth) ? 8 : 0;
+    w.style.height = Math.round(ch * s) + 2 + bar + 'px';
+  });
+}
+/* 画布拖动 = 在边框内平移滚动；节点、核心、缩略图保持点击，不参与拖动 */
+function bindIfPan() {
+  document.querySelectorAll('.ifWrap').forEach(w => {
+    const inner = w.querySelector('.ifcanvas');
+    if (!inner) return;
+    let down = false, moved = false, sx = 0, sy = 0, sl = 0, st = 0;
+    const stop = () => { down = false; inner.classList.remove('dragging'); };
+    w.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      if (e.target.closest('.ifnode,.ifcore,.ifmini,a,button')) return;
+      down = true; moved = false; sx = e.clientX; sy = e.clientY; sl = w.scrollLeft; st = w.scrollTop;
+      try { w.setPointerCapture(e.pointerId); } catch {}
+    });
+    w.addEventListener('pointermove', e => {
+      if (!down) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (!moved && Math.abs(dx) + Math.abs(dy) > 3) { moved = true; inner.classList.add('dragging'); }
+      if (!moved) return;
+      w.scrollLeft = sl - dx; w.scrollTop = st - dy;
+      e.preventDefault();
+    });
+    w.addEventListener('pointerup', stop);
+    w.addEventListener('pointercancel', stop);
+    w.addEventListener('dragstart', e => e.preventDefault());
+  });
+  $('#page').querySelectorAll('[data-ifit]').forEach(b => {
+    b.onclick = () => {
+      fitTopo();
+      const w = b.closest('.iftopo-bar')?.nextElementSibling;
+      if (w && w.classList.contains('ifWrap')) w.scrollLeft = 0;
+    };
   });
 }
 window.addEventListener('resize', () => { if (fitTopo) fitTopo(); });
