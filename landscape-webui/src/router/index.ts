@@ -2,6 +2,7 @@ import { createRouter, createWebHistory, RouteRecordRaw } from "vue-router";
 
 import Landscape from "@/views/Landscape.vue";
 import Topology from "@/views/Topology.vue";
+import NetSettings from "@/views/NetSettings.vue";
 import MainLayout from "@/layouts/MainLayout.vue";
 import Flow from "@/views/Flow.vue";
 import Docker from "@/views/Docker.vue";
@@ -37,6 +38,11 @@ const inner_zone: Array<RouteRecordRaw> = [
     path: "/",
     name: "routes.dashboard",
     component: Landscape,
+  },
+  {
+    path: "/net-settings",
+    name: "routes.net-settings",
+    component: NetSettings,
   },
   {
     path: "/topology",

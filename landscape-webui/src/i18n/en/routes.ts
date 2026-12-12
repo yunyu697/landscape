@@ -18,6 +18,7 @@ export default {
   docker: "Docker Management",
   apps: "Apps Management",
   topology: "Topology",
+  "net-settings": "Interfaces",
   "apps-manage": "App management",
   "app-mihomo": "mihomo",
   "app-singbox": "sing-box",

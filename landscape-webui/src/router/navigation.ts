@@ -55,6 +55,7 @@ export const navigation: NavigationItem[] = [
     name: "routes.group_network",
     iconRole: "network",
     children: [
+      { name: "routes.net-settings", iconRole: "plug" },
       { name: "routes.topology", iconRole: "network" },
       { name: "routes.mac-binding", iconRole: "devices" },
       { name: "routes.lan-devices", iconRole: "ip" },

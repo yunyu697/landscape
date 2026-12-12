@@ -49,10 +49,15 @@ import { changeColor } from "seemly";
 import { computed, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-const props = defineProps<{
-  node: NetDev;
-  inDrawer?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    node: NetDev;
+    inDrawer?: boolean;
+    readonly?: boolean;
+    show_readonly_banner?: boolean;
+  }>(),
+  { show_readonly_banner: true },
+);
 
 const emit = defineEmits(["close"]);
 
@@ -608,6 +613,10 @@ const action_sections = computed(() => {
     label: string;
   }> = [];
 
+  if (props.readonly) {
+    return sections;
+  }
+
   // 应用 TUN 的一切都由应用自身托管：不提供启用/停用、开机启用、改区域、CPU 平衡等入口，
   // 否则用户会在拓扑里误操作地把应用数据面弄坏（app-wiring-contract.md 第 9–20 行）。
   if (is_app_wired.value) {
@@ -919,7 +928,7 @@ async function handleDeleteBridge() {
     :style="panelStyle"
   >
     <div
-      v-if="!inDrawer && action_sections.length"
+      v-if="!inDrawer && !readonly && action_sections.length"
       class="topology-detail__rail-shell"
     >
       <div class="topology-detail__rail">
@@ -1035,7 +1044,22 @@ async function handleDeleteBridge() {
           </div>
 
           <div class="ifsecs">
-            <section v-if="!app_wiring" class="ifsec">
+            <div
+              v-if="readonly && show_readonly_banner"
+              class="readonly-banner"
+            >
+              <span>{{
+                is_app_wired
+                  ? t("topology.panel.app_managed_title")
+                  : t("topology.panel.readonly_banner")
+              }}</span>
+              <router-link
+                class="readonly-link"
+                :to="`/net-settings?iface=${encodeURIComponent(node.name)}`"
+                >{{ t("topology.panel.manage_in_net_settings") }}</router-link
+              >
+            </div>
+            <section v-if="!app_wiring && !readonly" class="ifsec">
               <h4 class="ifsec-t">
                 {{ t("topology.panel.wiring_title") }}
                 <span class="ifsec-n">{{ wiring_section_note }}</span>
@@ -1307,6 +1331,7 @@ async function handleDeleteBridge() {
               :key="node.name"
               :node="node"
               :app-managed="is_app_wired"
+              :readonly="readonly"
               list
               @refresh="refreshGraph"
             />
@@ -1405,6 +1430,34 @@ async function handleDeleteBridge() {
   border-radius: 22px;
   background: var(--topology-panel-bg);
   box-shadow: var(--topology-panel-shadow);
+}
+
+.readonly-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0 2px;
+  padding: 9px 12px;
+  border-left: 3px solid var(--hig-accent);
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, var(--hig-accent) 7%, var(--hig-card));
+  color: var(--hig-text-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.readonly-banner span {
+  flex: 1;
+  min-width: 0;
+}
+.readonly-link {
+  flex: none;
+  color: var(--hig-accent);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.readonly-link:hover {
+  text-decoration: underline;
 }
 
 .topology-detail {

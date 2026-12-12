@@ -563,16 +563,20 @@ const node_style = computed(() => ({
   height: 10px;
   opacity: 0;
   z-index: 2;
-  cursor: crosshair;
-  pointer-events: auto;
+  cursor: default;
+  pointer-events: none;
   background: var(--topology-node-handle-bg);
   border: 2px solid var(--topology-node-handle-ring);
   box-shadow: var(--topology-node-handle-shadow);
   transition: opacity 0.15s ease;
 }
 
-.topology-node:hover .topology-node__handle {
-  opacity: 1;
+/* 拓扑页只读：连接锚点只用于既有边定位，任何状态都不显示、不可抓。
+   接口的接线与网桥成员调整统一在「内外网设置」里做。 */
+.topology-node:hover .topology-node__handle,
+.topology-node.is-selected .topology-node__handle {
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* 应用托管口不参与拖线：连接锚点保留给既有边定位，但任何状态都不显示、不可抓 */

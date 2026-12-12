@@ -1,6 +1,6 @@
 export default {
   page_lede:
-    "Live links between interfaces, bridges and the routing core. Click a node to select an interface; every service entry point is configured on this page.",
+    "Live links between interfaces, bridges and the routing core. The topology and its detail are read-only; manage interfaces in Interfaces.",
   stat_ifaces: "Interfaces",
   stat_ifaces_note: "Ethernet {eth} · TUN {tun}",
   stat_connected: "Connected",
@@ -9,8 +9,11 @@ export default {
   stat_unzoned: "Unzoned",
   board_title: "Interface topology",
   board_note:
-    "Canvas pans and zooms · click a node to open its settings · lines are derived from the current wiring and relaid out after save · dashed = bridge membership",
-  board_readonly: "Wiring is edited in the interface detail below",
+    "Canvas pans and zooms · click a node or row to inspect read-only detail below · lines are derived from the current wiring · dashed = bridge membership",
+  board_readonly: "Read-only view · manage interfaces in Interfaces",
+  canvas_title: "Topology canvas",
+  canvas_hint: "Display only · drag to pan; nodes and wiring cannot be edited",
+  canvas_tools: "Canvas view tools",
   interfaces: "Network interfaces",
   list_view: "List",
   graph_view: "Map",
@@ -110,6 +113,11 @@ export default {
     wiring_note:
       "One entry · three mutually exclusive owners; the canvas only shows the result",
     app_managed_title: "Managed by app · read only",
+    readonly_banner:
+      "This view only shows the current links. Actions and wiring saves live in Interfaces.",
+    manage_in_net_settings: "Manage interfaces in Interfaces →",
+    app_managed_banner:
+      "App-managed interfaces are read-only; start, stop and ports belong to the app.",
     app_managed_note:
       "This interface is created and locked by the app. Topology and interface settings offer no enable, disable, boot or wiring changes; start, stop and ports are handled in Apps.",
     app_managed_badge_title:

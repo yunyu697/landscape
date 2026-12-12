@@ -1,26 +1,15 @@
 <script setup lang="ts">
-import {
-  type Connection,
-  VueFlow,
-  useVueFlow,
-  type Padding,
-} from "@vue-flow/core";
-import { MiniMap } from "@vue-flow/minimap";
+import { VueFlow, useVueFlow, type Padding } from "@vue-flow/core";
 import { useElementSize } from "@vueuse/core";
-import { useDialog, useMessage, useThemeVars } from "naive-ui";
+import { useThemeVars } from "naive-ui";
 import { changeColor } from "seemly";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import { useI18n } from "vue-i18n";
 
-import { add_controller, set_controller } from "@/api/network";
-import FlowHeaderExtra from "@/components/topology/FlowHeaderExtra.vue";
 import FlowNode from "@/components/topology/FlowNode.vue";
 import RouterCoreNode from "@/components/topology/RouterCoreNode.vue";
 import TopologyEdge from "@/components/topology/TopologyEdge.vue";
 import MobileTopology from "@/components/topology/MobileTopology.vue";
 import TopologyDetailDrawer from "./TopologyDetailDrawer.vue";
-import { NetDev } from "@/lib/network/dev";
-import { getBridgeAttachIssue } from "@/lib/network/topology";
 import { IfaceZoneType } from "@landscape-router/types/api/schemas";
 import { useIfaceNodeStore } from "@/stores/iface_node";
 import { CORE_NODE_ID } from "@/stores/iface_node";
@@ -40,18 +29,14 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{ "update:selected": [value: number | null] }>();
 
-const { t } = useI18n();
 const {
   fitView,
   getViewport,
   onNodeClick,
   onNodesChange,
   onPaneClick,
-  setCenter,
   setViewport,
 } = useVueFlow();
-const message = useMessage();
-const dialog = useDialog();
 const ifaceNodeStore = useIfaceNodeStore();
 const topologyMetrics = useTopologyMetricsStore();
 const themeVars = useThemeVars();
@@ -61,13 +46,9 @@ const selectedIfaceId = computed({
   get: () => props.selected ?? null,
   set: (value: number | null) => emit("update:selected", value),
 });
-const connectionLoading = ref(false);
-const selectedEdgeId = ref<string | null>(null);
 
 const MOBILE_BREAKPOINT = 960;
 const MIN_READABLE_ZOOM = 0.78;
-const MINIMAP_WIDTH = 150;
-const MINIMAP_HEIGHT = 92;
 const TOP_ALIGN_PADDING = 56;
 
 const isDrawerMode = computed(
@@ -146,17 +127,10 @@ const flowEdges = computed(() => {
         `state-${stateOf(edge)}`,
         edge.data?.relation ? `relation-${edge.data.relation}` : "",
         dimmed ? "is-dimmed" : "",
-        edge.id === selectedEdgeId.value ? "is-selected" : "",
       ],
     };
   });
 });
-const miniMapMaskColor = computed(() =>
-  changeColor(themeVars.value.primaryColor, { alpha: 0.08 }),
-);
-const miniMapMaskStrokeColor = computed(() =>
-  changeColor(themeVars.value.primaryColor, { alpha: 0.4 }),
-);
 const flowStyle = computed(() => ({
   "--topology-flow-accent": changeColor(themeVars.value.primaryColor, {
     alpha: 0.16,
@@ -369,156 +343,9 @@ function handleFitOverview() {
   scheduleFitTopology("overview");
 }
 
-function handleMiniMapClick(params: { position: { x: number; y: number } }) {
-  const viewport = getViewport();
-
-  void setCenter(params.position.x, params.position.y, {
-    duration: 180,
-    zoom: viewport.zoom,
-  });
-}
-
-function miniMapNodeColor(node: any) {
-  const dev = node?.data;
-
-  if (dev?.dev_kind === "bridge") {
-    return changeColor(themeVars.value.textColor3, { alpha: 0.78 });
-  }
-
-  if (dev?.zone_type === IfaceZoneType.wan) {
-    return changeColor(themeVars.value.warningColor, { alpha: 0.88 });
-  }
-
-  if (dev?.zone_type === IfaceZoneType.lan) {
-    return changeColor(themeVars.value.infoColor, { alpha: 0.88 });
-  }
-
-  return changeColor(themeVars.value.successColor, { alpha: 0.84 });
-}
-
-function miniMapNodeStrokeColor() {
-  return changeColor(themeVars.value.bodyColor, { alpha: 0.96 });
-}
-
-function findDeviceByNodeId(nodeId?: string | null) {
-  if (!nodeId) {
-    return undefined;
-  }
-
-  const ifindex = Number(nodeId);
-  if (Number.isNaN(ifindex)) {
-    return undefined;
-  }
-
-  return ifaceNodeStore.FIND_DEV_BY_IFINDEX(ifindex);
-}
-
-function getConnectionWarning(
-  controller: NetDev | undefined,
-  child: NetDev | undefined,
-) {
-  const issue = getBridgeAttachIssue(controller, child);
-
-  switch (issue) {
-    case "device_not_found":
-      return t("topology.device_not_found");
-    case "bridge_connection_rule":
-      return t("topology.bridge_connection_rule");
-    case "device_has_parent":
-      return t("topology.device_has_parent");
-    case "connect_unavailable":
-      return t("topology.panel.connect_unavailable");
-    case "wifi_client_mode_warning":
-      return t("topology.wifi_client_mode_warning");
-  }
-}
-
-async function handleConnect(connection: Connection) {
-  if (connectionLoading.value) {
-    return;
-  }
-
-  const controller = findDeviceByNodeId(connection.source);
-  const child = findDeviceByNodeId(connection.target);
-  const warning = getConnectionWarning(controller, child);
-
-  if (warning) {
-    message.warning(warning);
-    return;
-  }
-
-  connectionLoading.value = true;
-
-  try {
-    await add_controller({
-      link_name: child!.name,
-      link_ifindex: child!.index,
-      master_name: controller!.name,
-      master_ifindex: controller!.index,
-    });
-    await ifaceNodeStore.UPDATE_INFO();
-    selectedIfaceId.value = child!.index;
-  } finally {
-    connectionLoading.value = false;
-  }
-}
-
-async function detachFromBridge(controller: NetDev, child: NetDev) {
-  await set_controller({
-    link_name: child.name,
-    link_ifindex: child.index,
-    master_name: null,
-    master_ifindex: null,
-  });
-  selectedEdgeId.value = null;
-  await ifaceNodeStore.UPDATE_INFO();
-  selectedIfaceId.value = child.index;
-  message.success(
-    t("topology.panel.detach_success", {
-      child: child.name,
-      bridge: controller.name,
-    }),
-  );
-}
-
-function handleEdgeClick(payload: {
-  edge?: { id: string; source: string; target: string };
-}) {
-  const edge = payload?.edge;
-  if (!edge) return;
-
-  const controller = findDeviceByNodeId(edge.source);
-  const child = findDeviceByNodeId(edge.target);
-
-  if (!controller || !child) return;
-  if (controller.dev_kind !== "bridge") {
-    message.warning(t("topology.panel.detach_bridge_only"));
-    return;
-  }
-  if (child.controller_id !== controller.index) {
-    message.warning(t("topology.panel.detach_not_member"));
-    return;
-  }
-
-  selectedEdgeId.value = edge.id;
-  dialog.warning({
-    title: t("topology.panel.detach_title"),
-    content: t("topology.panel.detach_content", {
-      child: child.name,
-      bridge: controller.name,
-    }),
-    positiveText: t("topology.panel.detach_confirm"),
-    negativeText: "取消",
-    positiveButtonProps: { type: "error", tertiary: true },
-    onPositiveClick: async () => {
-      try {
-        await detachFromBridge(controller, child);
-      } catch (error: any) {
-        message.error(error?.message ?? t("topology.panel.detach_failed"));
-      }
-    },
-  });
-}
+defineExpose({
+  fit_view: handleFitOverview,
+});
 
 ifaceNodeStore.SETTING_CALL_BACK(() => {
   scheduleFitTopology(isDrawerMode.value ? "overview" : "readable");
@@ -600,7 +427,6 @@ onNodeClick(({ node }) => {
 });
 
 onPaneClick(() => {
-  selectedEdgeId.value = null;
   closePanel();
 });
 </script>
@@ -615,7 +441,7 @@ onPaneClick(() => {
       :nodes="flowNodes"
       :edges="flowEdges"
       :nodes-draggable="false"
-      :nodes-connectable="true"
+      :nodes-connectable="false"
       :elements-selectable="false"
       :connect-on-click="false"
       :zoom-on-scroll="false"
@@ -623,8 +449,6 @@ onPaneClick(() => {
       @nodes-initialized="isDrawerMode && scheduleFitTopology('overview')"
       :min-zoom="isDrawerMode ? 0.15 : 0.5"
       :pane-click-distance="4"
-      @connect="handleConnect"
-      @edge-click="handleEdgeClick"
     >
       <template #edge-topo="edgeProps">
         <TopologyEdge v-bind="edgeProps" />
@@ -646,57 +470,6 @@ onPaneClick(() => {
           "
         />
       </template>
-
-      <FlowHeaderExtra @fit-view="handleFitOverview" />
-
-      <div
-        v-if="!isDrawerMode"
-        class="topology-legend nopan"
-        data-testid="topology-legend"
-        :aria-label="t('topology.legend.title')"
-      >
-        <span
-          v-for="item in [
-            { key: 'live', cls: 'live' },
-            { key: 'idle', cls: 'idle' },
-            { key: 'disabled', cls: 'disabled' },
-            { key: 'broken', cls: 'broken' },
-            { key: 'port', cls: 'port' },
-          ]"
-          :key="item.key"
-          class="topology-legend__item"
-        >
-          <i
-            class="topology-legend__line"
-            :class="'topology-legend__line--' + item.cls"
-          />
-          {{ t(`topology.legend.${item.key}`) }}
-        </span>
-      </div>
-
-      <div v-if="!isDrawerMode" class="topology-readonly nopan">
-        {{ t("topology.board_readonly") }}
-      </div>
-
-      <MiniMap
-        v-if="!isDrawerMode"
-        class="topology-minimap"
-        position="bottom-left"
-        :aria-label="t('topology.minimap')"
-        :height="MINIMAP_HEIGHT"
-        :mask-border-radius="10"
-        :mask-color="miniMapMaskColor"
-        :mask-stroke-color="miniMapMaskStrokeColor"
-        :mask-stroke-width="1.25"
-        :node-border-radius="6"
-        :node-color="miniMapNodeColor"
-        :node-stroke-color="miniMapNodeStrokeColor"
-        :node-stroke-width="1"
-        :pannable="true"
-        :width="MINIMAP_WIDTH"
-        :zoomable="false"
-        @click="handleMiniMapClick"
-      />
 
       <TopologyDetailDrawer
         v-if="isDrawerMode"

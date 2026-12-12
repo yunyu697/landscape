@@ -36,6 +36,7 @@ import selfMonitorUi from "./self_monitor/index";
 import natUi from "./nat/index";
 import natErr from "./nat/error";
 import networkUi from "./network/index";
+import netsetUi from "./netset/index";
 import notFoundUi from "./not_found/index";
 import unavailableUi from "./unavailable/index";
 import pppoeUi from "./pppoe/index";
@@ -73,6 +74,7 @@ export default {
   lan_device: lanDeviceUi,
   nat: natUi,
   network: networkUi,
+  netset: netsetUi,
   not_found: notFoundUi,
   unavailable: unavailableUi,
   pppoe: pppoeUi,

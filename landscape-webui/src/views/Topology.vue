@@ -27,6 +27,15 @@ const mobile = useMobileLayout();
 const mode = ref<"graph" | "list">("graph");
 const selectedIndex = ref<number | null>(null);
 const ifaceNodeStore = useIfaceNodeStore();
+const flowRef = ref<{ fit_view: () => void } | null>(null);
+
+function fit_view() {
+  flowRef.value?.fit_view();
+}
+
+function toggle_down() {
+  ifaceNodeStore.HIDE_DOWN(!ifaceNodeStore.hide_down_dev);
+}
 
 const devs = computed(() => ifaceNodeStore.visible_net_devs);
 
@@ -204,31 +213,99 @@ onMounted(() => {
         <span class="pg-sp" />
       </div>
       <div class="pg-board__body">
-        <div class="pg-seg" role="group" :aria-label="t('topology.interfaces')">
-          <button
-            type="button"
-            :class="{ on: mode === 'graph' }"
-            :aria-pressed="mode === 'graph'"
-            @click="mode = 'graph'"
+        <div class="pg-toolbar">
+          <div
+            class="pg-seg"
+            role="group"
+            :aria-label="t('topology.interfaces')"
           >
-            {{ t("topology.graph_view") }}
-          </button>
-          <button
-            type="button"
-            :class="{ on: mode === 'list' }"
-            :aria-pressed="mode === 'list'"
-            @click="mode = 'list'"
+            <button
+              type="button"
+              :class="{ on: mode === 'graph' }"
+              :aria-pressed="mode === 'graph'"
+              @click="mode = 'graph'"
+            >
+              {{ t("topology.graph_view") }}
+            </button>
+            <button
+              type="button"
+              :class="{ on: mode === 'list' }"
+              :aria-pressed="mode === 'list'"
+              @click="mode = 'list'"
+            >
+              {{ t("topology.list_view") }}
+            </button>
+          </div>
+
+          <span class="pg-sp" />
+
+          <span class="pg-toolbar__hint">{{
+            t("topology.board_readonly")
+          }}</span>
+          <div
+            v-if="mode === 'graph'"
+            class="pg-tools"
+            role="toolbar"
+            :aria-label="t('topology.canvas_tools')"
           >
-            {{ t("topology.list_view") }}
-          </button>
+            <button
+              type="button"
+              data-testid="topology-fit-view"
+              @click="fit_view"
+            >
+              {{ t("topology.fit_view") }}
+            </button>
+            <button type="button" @click="toggle_down">
+              {{
+                ifaceNodeStore.hide_down_dev
+                  ? t("topology.show_down_devices")
+                  : t("topology.hide_down_devices")
+              }}
+            </button>
+            <button type="button" @click="ifaceNodeStore.TOGGLE_VIEW_LOCK">
+              {{
+                ifaceNodeStore.view_locked
+                  ? t("topology.unlock_view")
+                  : t("topology.lock_view")
+              }}
+            </button>
+          </div>
+        </div>
+
+        <div v-if="mode === 'graph'" class="pg-canvas-head">
+          <span>{{ t("topology.canvas_title") }}</span>
+          <em>{{ t("topology.canvas_hint") }}</em>
+        </div>
+        <div
+          v-if="mode === 'graph'"
+          class="pg-canvas"
+          :class="{ 'is-locked': ifaceNodeStore.view_locked }"
+        >
+          <NetFlow
+            ref="flowRef"
+            v-model:selected="selectedIndex"
+            class="topology"
+          />
+        </div>
+        <div v-if="mode === 'graph'" class="pg-legend-row">
+          <span
+            v-for="item in [
+              { key: 'live', cls: 'live' },
+              { key: 'idle', cls: 'idle' },
+              { key: 'disabled', cls: 'disabled' },
+              { key: 'broken', cls: 'broken' },
+              { key: 'port', cls: 'port' },
+            ]"
+            :key="item.key"
+            class="pg-legend-row__item"
+          >
+            <i :class="'pg-legend-row__line is-' + item.cls" />
+            {{ t(`topology.legend.${item.key}`) }}
+          </span>
         </div>
 
         <MobileInterfaceList v-if="mobile && mode === 'list'" />
-        <table
-          v-else-if="mode === 'list'"
-          class="pg-iftbl"
-          data-testid="topology-list"
-        >
+        <table v-else class="pg-iftbl" data-testid="topology-list">
           <thead>
             <tr>
               <th>{{ t("topology.list_iface") }}</th>
@@ -265,18 +342,12 @@ onMounted(() => {
               <td class="dim">{{ serviceEntry(d) }}</td>
               <td class="ops">
                 <button type="button" @click.stop="selectDev(d)">
-                  {{ t("topology.list_wiring") }}
-                </button>
-                <span class="sep">·</span>
-                <button type="button" @click.stop="selectDev(d)">
-                  {{ t("topology.list_config") }}
+                  {{ t("topology.detail_title") }}
                 </button>
               </td>
             </tr>
           </tbody>
         </table>
-
-        <NetFlow v-else v-model:selected="selectedIndex" class="topology" />
       </div>
     </section>
 
@@ -295,6 +366,7 @@ onMounted(() => {
         <TopologyDetailPanel
           :key="detailNode.index"
           :node="detailNode"
+          readonly
           @close="selectedIndex = null"
         />
       </div>
@@ -341,9 +413,118 @@ onMounted(() => {
   flex: 1 1 auto;
   min-height: 0;
   flex-direction: column;
-  /* 稿侧卡 A 高 485：head 16+20、分段 32、画布 360 之外，底部留 33。
-     这里按 33 收口，让卡底与原型同高（t20 实测 485）。 */
-  padding: 12px 20px 21px;
+  padding: 12px 20px 16px;
+}
+.pg-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 32px;
+}
+.pg-toolbar__hint {
+  color: var(--hig-text3);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.pg-tools {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--hig-separator);
+  border-radius: var(--hig-r-ctl);
+  background: var(--hig-field);
+}
+.pg-tools button {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(var(--hig-r-ctl) - 4px);
+  background: transparent;
+  color: var(--hig-text2);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pg-tools button:hover {
+  background: var(--hig-card);
+  color: var(--hig-text);
+}
+.pg-canvas-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 12px;
+  flex: 0 0 auto;
+}
+.pg-canvas-head span {
+  color: var(--hig-text2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.pg-canvas-head em {
+  color: var(--hig-text3);
+  font-size: 11px;
+  font-style: normal;
+}
+.pg-canvas {
+  position: relative;
+  flex: 0 0 auto;
+  height: 380px;
+  margin-top: 6px;
+  border: 1px solid var(--hig-separator);
+  border-radius: 12px;
+  background:
+    radial-gradient(
+        circle at 1px 1px,
+        color-mix(in srgb, var(--hig-text3) 18%, transparent) 1px,
+        transparent 0
+      )
+      0 0 / 18px 18px,
+    var(--hig-field);
+  overflow: hidden;
+  box-shadow: inset 0 1px 3px rgb(7 19 31 / 5%);
+}
+.pg-canvas.is-locked {
+  border-color: color-mix(in srgb, var(--hig-accent) 34%, var(--hig-separator));
+}
+.pg-legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 10px 2px 0;
+  color: var(--hig-text3);
+  font-size: 11px;
+}
+.pg-legend-row__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.pg-legend-row__line {
+  width: 18px;
+  height: 0;
+  flex: none;
+  border-top: 1.6px solid var(--hig-accent);
+}
+.pg-legend-row__line.is-idle {
+  border-top-width: 1.2px;
+  border-top-color: color-mix(in srgb, var(--hig-accent) 32%, transparent);
+}
+.pg-legend-row__line.is-disabled {
+  border-top: 1.2px dotted var(--hig-warn);
+}
+.pg-legend-row__line.is-broken {
+  border-top: 1.6px dashed var(--hig-err);
+}
+.pg-legend-row__line.is-port {
+  width: 7px;
+  height: 7px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--hig-accent);
 }
 .pg-seg {
   display: inline-flex;
@@ -372,26 +553,33 @@ onMounted(() => {
   font-weight: 600;
   box-shadow: 0 1px 2px rgb(7 19 31 / 8%);
 }
-.pg-board > .topology,
-.pg-board__body > .topology {
-  flex: 0 0 auto;
-  min-height: 360px;
-  height: 360px;
+.pg-canvas > .topology {
+  width: 100%;
+  height: 100%;
 }
 
-/* 稿侧 `.ifcanvas` 固定 1080×360（ostium-ia.html 1465），画布比卡内宽窄 30：
-   图例 left 直接由 1080 推出 965，缩略图 left 344 也才有落点。 */
-.pg-board__body :deep(.topology-shell),
-.pg-board__body :deep(.topology-flow) {
-  min-height: 360px;
+.pg-canvas :deep(.topology-shell) {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin-top: 0;
 }
 
-.pg-board__body :deep(.topology-shell) {
-  width: 1080px;
-  max-width: 100%;
-  /* 稿侧 canvas y402 = 分段底 380 + 22（`.ifWrap` margin-top:10 之外还压着 12 的缝） */
-  margin-top: 22px;
-  height: 360px;
+.pg-canvas :deep(.topology-flow) {
+  min-height: 0;
+  background: transparent;
+}
+
+@media (max-width: 900px) {
+  .pg-canvas {
+    height: 320px;
+  }
+  .pg-toolbar {
+    flex-wrap: wrap;
+  }
+  .pg-toolbar__hint {
+    white-space: normal;
+  }
 }
 
 /* 接口列表：原型同款七列，行高 32，操作两处都落到下面详情卡 */

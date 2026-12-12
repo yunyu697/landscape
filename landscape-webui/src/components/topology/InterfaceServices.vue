@@ -34,7 +34,13 @@ const {
   node,
   list = false,
   appManaged = false,
-} = defineProps<{ node: NetDev; list?: boolean; appManaged?: boolean }>();
+  readonly = false,
+} = defineProps<{
+  node: NetDev;
+  list?: boolean;
+  appManaged?: boolean;
+  readonly?: boolean;
+}>();
 const emit = defineEmits<{ refresh: [] }>();
 const { t } = useI18n();
 const theme = useThemeVars();
@@ -318,9 +324,9 @@ function pillStyle(status?: ServiceStatus) {
       :key="item.key"
       type="button"
       class="service-row"
-      :class="{ 'is-disabled': appManaged }"
-      :disabled="node.virtual || appManaged"
-      @click="!appManaged && (editing = item.key)"
+      :class="{ 'is-disabled': appManaged || readonly }"
+      :disabled="node.virtual || appManaged || readonly"
+      @click="!appManaged && !readonly && (editing = item.key)"
     >
       <span class="service-label">
         <span
@@ -337,7 +343,11 @@ function pillStyle(status?: ServiceStatus) {
           get_service_status_label(item.status, t)
         }}<template v-if="item.verdict"> · {{ item.verdict }}</template></span
       >
-      <n-icon v-if="!appManaged" :component="ChevronRight" aria-hidden="true" />
+      <n-icon
+        v-if="!appManaged && !readonly"
+        :component="ChevronRight"
+        aria-hidden="true"
+      />
       <span v-else />
     </button>
     <div

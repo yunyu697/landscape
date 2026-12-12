@@ -1,6 +1,6 @@
 export default {
   page_lede:
-    "接口、网桥与路由核心的实时链路。点节点选中接口，接口的全部服务入口都在这一页配置。",
+    "接口、网桥与路由核心的实时链路。拓扑和下方详情都只读；接口管理统一走「内外网设置」。",
   stat_ifaces: "接口",
   stat_ifaces_note: "以太网 {eth} · TUN {tun}",
   stat_connected: "已连接",
@@ -9,8 +9,11 @@ export default {
   stat_unzoned: "未分区接口",
   board_title: "接口拓扑",
   board_note:
-    "画布可拖动缩放 · 点节点进它的设置页 · 连线按当前接线推导，保存后重新排布 · 虚线＝桥成员关系",
-  board_readonly: "接线在下方接口详情里改",
+    "画布可拖动缩放 · 点节点或列表行在下方看只读详情 · 连线按当前接线推导 · 虚线＝桥成员关系",
+  board_readonly: "只读视图 · 接口管理在「内外网设置」",
+  canvas_title: "拓扑画布",
+  canvas_hint: "仅展示当前链路；拖动画布平移，节点与接线不可改",
+  canvas_tools: "画布视图工具",
   interfaces: "网络接口",
   list_view: "列表",
   graph_view: "拓扑图",
@@ -108,6 +111,9 @@ export default {
     wiring_title: "接线设置",
     wiring_note: "一个入口 · 三种归属，画布只显示结果",
     app_managed_title: "应用托管 · 只读",
+    readonly_banner: "此处只展示当前链路，不提供操作与接线保存。",
+    manage_in_net_settings: "去内外网设置管理接口 →",
+    app_managed_banner: "应用托管的接口只读；启停与端口由应用管理。",
     app_managed_note:
       "这条接口由应用创建并锁定，拓扑与接口设置里不提供启用、停用、开机启用或接线修改。启停应用、改端口请到「应用管理」里操作。",
     app_managed_badge_title: "应用托管，只读；请到应用管理中操作",
