@@ -1,13 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useMessage } from "naive-ui";
 import { IfaceZoneType } from "@landscape-router/types/api/schemas";
 
 import PageFresh from "@/components/layout/PageFresh.vue";
 import AppIcon from "@/components/icons/AppIcon.vue";
-import TopologyDetailPanel from "@/components/topology/TopologyDetailPanel.vue";
-import { add_controller, create_bridge } from "@/api/network";
+import IfaceSettingsForm from "@/components/iface/IfaceSettingsForm.vue";
+import {
+  add_controller,
+  change_zone,
+  create_bridge,
+  create_vlan,
+} from "@/api/network";
+import { create_wan_link } from "@/api/services/wan_link";
+import { default_ethernet_link } from "@/lib/wan/wan_link";
 import { NetDev } from "@/lib/network/dev";
 import { useIfaceNodeStore } from "@/stores/iface_node";
 
@@ -20,9 +27,15 @@ const showAdd = ref(false);
 const addType = ref<"bridge" | "vlan" | "pppoe">("bridge");
 const bridgeName = ref("");
 const initialMembers = ref<Set<string>>(new Set());
+const vlanParent = ref("");
+const vlanId = ref<number | null>(null);
+const vlanZone = ref<IfaceZoneType>(IfaceZoneType.undefined);
+const pppoeAttach = ref("");
+const pppoeUsername = ref("");
+const pppoePassword = ref("");
+const pppoeDefaultRoute = ref(true);
 const creating = ref(false);
 const createError = ref("");
-const memberBusy = ref<string | null>(null);
 
 const devs = computed(() =>
   store.visible_net_devs.filter(
@@ -82,44 +95,40 @@ const selected = computed(
 const selectedIsApp = computed(
   () => !!selected.value && appMap.value.has(selected.value.name),
 );
-const selectedIsBridge = computed(() => selected.value?.dev_kind === "bridge");
-const selectedParent = computed(() => {
-  const parent = selected.value?.controller_name;
-  if (!parent) return null;
-  return devs.value.find((d) => d.name === parent) ?? null;
-});
-const selectedIsMember = computed(
-  () => !selectedIsBridge.value && selectedParent.value !== null,
-);
-const siblings = computed(() => {
-  const parent = selected.value?.controller_name;
-  if (!parent) return [];
-  return devs.value.filter(
-    (d) => d.controller_name === parent && d.name !== selected.value?.name,
-  );
-});
-const members = computed(() =>
-  selectedIsBridge.value
-    ? devs.value.filter((d) => d.controller_name === selected.value?.name)
-    : [],
-);
-const memberNames = computed(() => new Set(members.value.map((d) => d.name)));
-const availablePorts = computed(() =>
-  selectedIsBridge.value
-    ? devs.value.filter(
-        (d) =>
-          d.dev_kind !== "bridge" &&
-          !appMap.value.has(d.name) &&
-          !memberNames.value.has(d.name),
-      )
-    : [],
-);
 
 const memberOptions = computed(() =>
   devs.value.filter(
     (d) => d.dev_kind !== "bridge" && !appMap.value.has(d.name),
   ),
 );
+
+/** VLAN 父口与 PPPoE 拨号口都只能选没有挂在网桥上的物理口。 */
+const physicalPorts = computed(() =>
+  devs.value.filter(
+    (d) =>
+      d.dev_kind !== "bridge" &&
+      d.dev_kind !== "vlan" &&
+      !d.controller_name &&
+      !appMap.value.has(d.name),
+  ),
+);
+
+const vlanName = computed(() =>
+  vlanParent.value && vlanId.value ? `${vlanParent.value}.${vlanId.value}` : "",
+);
+
+const physicalOptions = computed(() =>
+  physicalPorts.value.map((port) => ({
+    label: `${port.name} · ${portRole(port)}`,
+    value: port.name,
+  })),
+);
+
+const vlanZoneOptions = computed(() => [
+  { label: t("netset.zone_unassigned"), value: IfaceZoneType.undefined },
+  { label: "WAN", value: IfaceZoneType.wan },
+  { label: "LAN", value: IfaceZoneType.lan },
+]);
 
 const summary = computed(() => ({
   total: devs.value.length,
@@ -167,6 +176,7 @@ function memberRole(dev: NetDev) {
 
 function typeLabel(dev: NetDev) {
   if (dev.dev_kind === "bridge") return t("topology.bridge");
+  if (dev.dev_kind === "vlan") return "VLAN";
   if (dev.wifi_info) return "Wi-Fi";
   if (dev.dev_kind === "tun") return "TUN";
   return dev.dev_type || "—";
@@ -198,12 +208,97 @@ function openAdd() {
   addType.value = "bridge";
   bridgeName.value = "";
   initialMembers.value = new Set();
+  vlanParent.value = physicalPorts.value[0]?.name ?? "";
+  vlanId.value = null;
+  vlanZone.value = IfaceZoneType.undefined;
+  pppoeAttach.value = physicalPorts.value[0]?.name ?? "";
+  pppoeUsername.value = "";
+  pppoePassword.value = "";
+  pppoeDefaultRoute.value = true;
   createError.value = "";
   showAdd.value = true;
 }
 
 async function submitAdd() {
-  if (addType.value !== "bridge") return;
+  createError.value = "";
+  if (addType.value === "vlan") {
+    if (!vlanParent.value) {
+      createError.value = t("netset.vlan_parent_required");
+      return;
+    }
+    if (!vlanId.value || vlanId.value < 1 || vlanId.value > 4094) {
+      createError.value = t("netset.vlan_id_invalid");
+      return;
+    }
+    if (vlanName.value.length > 15) {
+      createError.value = t("netset.vlan_name_too_long");
+      return;
+    }
+    creating.value = true;
+    try {
+      await create_vlan({
+        name: vlanName.value,
+        parent: vlanParent.value,
+        vlan_id: vlanId.value,
+        zone_type: vlanZone.value,
+        enable_in_boot: true,
+      });
+      await store.UPDATE_INFO();
+      selectedName.value = vlanName.value;
+      showAdd.value = false;
+    } catch (e: any) {
+      createError.value = t("netset.create_failed", {
+        message: e?.response?.data?.message || e?.message || "",
+      });
+    } finally {
+      creating.value = false;
+    }
+    return;
+  }
+
+  if (addType.value === "pppoe") {
+    if (!pppoeAttach.value) {
+      createError.value = t("netset.pppoe_attach_required");
+      return;
+    }
+    if (!pppoeUsername.value.trim()) {
+      createError.value = t("netset.pppoe_username_required");
+      return;
+    }
+    creating.value = true;
+    try {
+      const link = default_ethernet_link(pppoeAttach.value);
+      link.kind = {
+        t: "pppoe_native",
+        username: pppoeUsername.value.trim(),
+        password: pppoePassword.value,
+        requested_mru: 1492,
+        ac_name: null,
+        lcp_echo_interval: null,
+        redial_backoff_base_secs: null,
+      };
+      link.v4 = {
+        enable: true,
+        model: { t: "ipcp", default_router: pppoeDefaultRoute.value },
+      };
+      await create_wan_link(link);
+      await change_zone({
+        iface_name: pppoeAttach.value,
+        zone: IfaceZoneType.wan,
+      });
+      await store.UPDATE_INFO();
+      selectedName.value = pppoeAttach.value;
+      showAdd.value = false;
+    } catch (e: any) {
+      createError.value = t("netset.create_failed", {
+        message: e?.response?.data?.message || e?.message || "",
+      });
+    } finally {
+      creating.value = false;
+    }
+    return;
+  }
+
   const name = bridgeName.value.trim();
   if (!name) {
     createError.value = t("netset.name_required");
@@ -214,7 +309,6 @@ async function submitAdd() {
     return;
   }
   creating.value = true;
-  createError.value = "";
   try {
     await create_bridge(name);
     await store.UPDATE_INFO();
@@ -242,60 +336,32 @@ async function submitAdd() {
     creating.value = false;
   }
 }
-
-async function addMember(port: NetDev) {
-  if (!selected.value) return;
-  memberBusy.value = port.name;
-  try {
-    await add_controller({
-      link_name: port.name,
-      link_ifindex: port.index,
-      master_name: selected.value.name,
-      master_ifindex: selected.value.index,
-    });
-    await store.UPDATE_INFO();
-    message.success(t("netset.member_added", { name: port.name }));
-  } catch (e: any) {
-    message.error(
-      t("netset.member_failed", {
-        message: e?.response?.data?.message || e?.message || "",
-      }),
-    );
-  } finally {
-    memberBusy.value = null;
-  }
+async function refreshAll() {
+  await store.UPDATE_INFO();
 }
 
-async function removeMember(port: NetDev) {
-  memberBusy.value = port.name;
-  try {
-    await add_controller({
-      link_name: port.name,
-      link_ifindex: port.index,
-      master_name: null,
-      master_ifindex: null,
-    });
-    await store.UPDATE_INFO();
-    message.success(t("netset.member_removed", { name: port.name }));
-  } catch (e: any) {
-    message.error(
-      t("netset.member_failed", {
-        message: e?.response?.data?.message || e?.message || "",
-      }),
-    );
-  } finally {
-    memberBusy.value = null;
-  }
-}
+const queryIface = new URLSearchParams(window.location.search).get("iface");
+
+watch(
+  devs,
+  (list) => {
+    if (!list.length) return;
+    if (queryIface && list.some((d) => d.name === queryIface)) {
+      selectedName.value = queryIface;
+      return;
+    }
+    if (
+      !selectedName.value ||
+      !list.some((d) => d.name === selectedName.value)
+    ) {
+      selectedName.value = list[0].name;
+    }
+  },
+  { immediate: true },
+);
 
 onMounted(async () => {
   await store.UPDATE_INFO();
-  const query = new URLSearchParams(window.location.search).get("iface");
-  if (query && devs.value.some((d) => d.name === query)) {
-    selectedName.value = query;
-  } else {
-    selectedName.value = devs.value[0]?.name ?? null;
-  }
 });
 </script>
 
@@ -423,125 +489,18 @@ onMounted(async () => {
         </span>
       </div>
 
-      <div v-if="selectedIsBridge" class="bridge-members">
-        <div class="bridge-members__head">
-          <b>{{ t("netset.members_title") }}</b>
-          <span>{{ t("netset.members_desc") }}</span>
-        </div>
-        <div v-if="members.length" class="member-grid">
-          <div v-for="port in members" :key="port.name" class="member-port on">
-            <div class="member-port__id">
-              <span class="mono">{{ port.name }}</span>
-              <span class="chip" :data-tone="zoneTone(port.zone_type)">
-                <i class="dot" />{{ memberRole(port) }}
-              </span>
-            </div>
-            <n-button
-              size="tiny"
-              secondary
-              :loading="memberBusy === port.name"
-              @click="removeMember(port)"
-              >{{ t("netset.remove_member") }}</n-button
-            >
-          </div>
-        </div>
-        <div v-else class="bridge-empty">{{ t("netset.members_empty") }}</div>
-
-        <div class="bridge-members__sub">
-          {{ t("netset.available_ports") }}
-        </div>
-        <div v-if="availablePorts.length" class="member-grid">
-          <div
-            v-for="port in availablePorts"
-            :key="port.name"
-            class="member-port"
-          >
-            <div class="member-port__id">
-              <span class="mono">{{ port.name }}</span>
-              <span class="chip" :data-tone="zoneTone(port.zone_type)">
-                <i class="dot" />{{ memberRole(port) }}
-              </span>
-              <span v-if="port.controller_name" class="member-port__parent">
-                {{ port.controller_name }}
-              </span>
-            </div>
-            <n-button
-              size="tiny"
-              tertiary
-              :loading="memberBusy === port.name"
-              @click="addMember(port)"
-              >{{ t("netset.add_member") }}</n-button
-            >
-          </div>
-        </div>
-        <div v-else class="bridge-empty">
-          {{ t("netset.available_ports_empty") }}
-        </div>
-      </div>
-
-      <div v-if="selectedIsMember" class="bridge-members peer-members">
-        <div class="bridge-members__head">
-          <b>{{ t("netset.parent_members_title") }}</b>
-          <span>{{ t("netset.parent_members_desc") }}</span>
-        </div>
-        <div class="member-grid">
-          <button
-            v-if="selectedParent"
-            type="button"
-            class="member-port on"
-            @click="selectNode(selectedParent)"
-          >
-            <div class="member-port__id">
-              <span class="mono">{{ selectedParent.name }}</span>
-              <span
-                class="chip"
-                :data-tone="zoneTone(selectedParent.zone_type)"
-              >
-                <i class="dot" />{{ memberRole(selectedParent) }}
-              </span>
-              <span class="member-port__parent">{{
-                t("netset.member_of_bridge")
-              }}</span>
-            </div>
-            <span class="peer-arrow">{{ t("netset.open_bridge") }}</span>
-          </button>
-          <button
-            v-for="port in siblings"
-            :key="port.name"
-            type="button"
-            class="member-port"
-            @click="selectNode(port)"
-          >
-            <div class="member-port__id">
-              <span class="mono">{{ port.name }}</span>
-              <span class="chip" :data-tone="zoneTone(port.zone_type)">
-                <i class="dot" />{{ memberRole(port) }}
-              </span>
-              <span class="member-port__parent">{{
-                t("netset.sibling_member")
-              }}</span>
-            </div>
-            <span class="peer-arrow">{{ t("netset.open_port") }}</span>
-          </button>
-        </div>
-        <div v-if="!siblings.length" class="bridge-empty">
-          {{ t("netset.no_siblings") }}
-        </div>
-        <div class="bridge-members__sub netset-safety">
-          {{ t("netset.member_edit_hint") }}
-        </div>
-      </div>
-
       <div class="netset-detail__body">
-        <TopologyDetailPanel
+        <IfaceSettingsForm
           :key="selected.index"
           :node="selected"
+          :devs="devs"
+          :app-map="appMap"
           :readonly="selectedIsApp"
-          :show-readonly-banner="false"
+          @refresh="refreshAll"
+          @select="selectNode"
         />
       </div>
     </section>
-
     <n-modal v-model:show="showAdd" :mask-closable="!creating">
       <n-card
         class="add-card"
@@ -557,7 +516,7 @@ onMounted(async () => {
             :key="kind"
             type="button"
             class="add-type"
-            :class="{ on: addType === kind, planned: kind !== 'bridge' }"
+            :class="{ on: addType === kind }"
             @click="addType = kind"
           >
             <span class="add-type__t"
@@ -570,8 +529,7 @@ onMounted(async () => {
                       : "netset.type_pppoe",
                 )
               }}</b>
-              <em v-if="kind !== 'bridge'">{{ t("netset.planned") }}</em></span
-            >
+            </span>
             <span class="add-type__d">{{
               t(
                 kind === "bridge"
@@ -616,7 +574,76 @@ onMounted(async () => {
           </div>
           <div v-if="createError" class="add-err">{{ createError }}</div>
         </div>
-        <div v-else class="planned-note">{{ t("netset.planned_hint") }}</div>
+        <div v-else-if="addType === 'vlan'" class="add-form">
+          <label class="add-row">
+            <span>{{ t("netset.vlan_parent") }}</span>
+            <n-select
+              v-model:value="vlanParent"
+              size="small"
+              :options="physicalOptions"
+              :placeholder="t('netset.vlan_parent_ph')"
+            />
+          </label>
+          <label class="add-row">
+            <span>{{ t("netset.vlan_id") }}</span>
+            <n-input-number
+              v-model:value="vlanId"
+              size="small"
+              :min="1"
+              :max="4094"
+              :placeholder="t('netset.vlan_id_ph')"
+            />
+          </label>
+          <label class="add-row">
+            <span>{{ t("netset.vlan_zone") }}</span>
+            <n-select
+              v-model:value="vlanZone"
+              size="small"
+              :options="vlanZoneOptions"
+            />
+          </label>
+          <div class="add-preview">
+            {{ t("netset.vlan_name") }}：
+            <b>{{ vlanName || "—" }}</b>
+          </div>
+          <div v-if="createError" class="add-err">{{ createError }}</div>
+        </div>
+        <div v-else class="add-form">
+          <label class="add-row">
+            <span>{{ t("netset.pppoe_attach") }}</span>
+            <n-select
+              v-model:value="pppoeAttach"
+              size="small"
+              :options="physicalOptions"
+              :placeholder="t('netset.pppoe_attach_ph')"
+            />
+          </label>
+          <label class="add-row">
+            <span>{{ t("netset.pppoe_username") }}</span>
+            <n-input
+              v-model:value="pppoeUsername"
+              size="small"
+              :placeholder="t('netset.pppoe_username_ph')"
+            />
+          </label>
+          <label class="add-row">
+            <span>{{ t("netset.pppoe_password") }}</span>
+            <n-input
+              v-model:value="pppoePassword"
+              type="password"
+              size="small"
+              show-password-on="click"
+            />
+          </label>
+          <label class="add-row">
+            <span>{{ t("netset.address_default_route") }}</span>
+            <n-switch v-model:value="pppoeDefaultRoute" size="small" />
+          </label>
+          <div class="add-preview">
+            {{ t("netset.pppoe_hint") }}
+          </div>
+          <div v-if="createError" class="add-err">{{ createError }}</div>
+        </div>
 
         <template #footer>
           <n-flex justify="end">
@@ -626,7 +653,11 @@ onMounted(async () => {
             <n-button
               type="primary"
               :loading="creating"
-              :disabled="addType !== 'bridge' || !bridgeName.trim()"
+              :disabled="
+                (addType === 'bridge' && !bridgeName.trim()) ||
+                (addType === 'vlan' && (!vlanParent || !vlanId)) ||
+                (addType === 'pppoe' && (!pppoeAttach || !pppoeUsername.trim()))
+              "
               @click="submitAdd"
             >
               {{ creating ? t("netset.creating") : t("netset.create") }}
@@ -858,201 +889,6 @@ onMounted(async () => {
   padding: 12px 20px 20px;
 }
 
-.bridge-members {
-  margin: 12px 20px 0;
-  padding: 14px;
-  border: 1px solid var(--hig-separator);
-  border-radius: var(--hig-r-card);
-  background: var(--hig-field);
-}
-.bridge-members__head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-.bridge-members__head b {
-  color: var(--hig-text);
-  font-size: 13px;
-  font-weight: 600;
-}
-.bridge-members__head span {
-  color: var(--hig-text3);
-  font-size: 11px;
-}
-.member-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: 8px;
-  margin-top: 10px;
-}
-.member-port {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--hig-separator);
-  border-radius: var(--hig-r-ctl);
-  background: var(--hig-card);
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.member-port.on {
-  border-color: color-mix(in srgb, var(--hig-accent) 32%, var(--hig-separator));
-  box-shadow: inset 3px 0 0 var(--hig-accent);
-}
-.member-port__id {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-}
-.member-port__id .mono {
-  color: var(--hig-text);
-  font-size: 12px;
-  font-weight: 600;
-}
-.member-port__id .chip {
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--hig-field);
-  color: var(--hig-text3);
-  font-size: 9.5px;
-}
-.member-port__parent {
-  color: var(--hig-text3);
-  font-size: 10px;
-}
-.peer-arrow {
-  flex: none;
-  color: var(--hig-accent);
-  font-size: 10.5px;
-}
-.netset-safety {
-  margin-top: 12px;
-  border-top-style: solid;
-  color: var(--hig-text3);
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 1.55;
-}
-.bridge-members__sub {
-  margin-top: 14px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--hig-separator);
-  color: var(--hig-text2);
-  font-size: 11.5px;
-  font-weight: 600;
-}
-.bridge-empty {
-  margin-top: 8px;
-  padding: 9px 10px;
-  border-radius: 8px;
-  background: var(--hig-card);
-  color: var(--hig-text3);
-  font-size: 11.5px;
-}
-
-/* 详情面板复用拓扑页的「内联卡片」形态 */
-.netset-detail__body :deep(.topology-detail-shell) {
-  display: block;
-  height: auto;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  overflow: visible;
-}
-.netset-detail__body :deep(.topology-detail) {
-  width: 100%;
-  height: auto;
-  border-radius: 0;
-  background: transparent;
-  backdrop-filter: none;
-  overflow: visible;
-}
-.netset-detail__body :deep(.topology-detail__content) {
-  height: auto;
-  max-height: none;
-  overflow: visible;
-}
-.netset-detail__body :deep(.topology-detail__content-inner) {
-  width: auto;
-  padding: 0;
-}
-.netset-detail__body :deep(.topology-detail__header) {
-  display: none;
-}
-.netset-detail__body :deep(.topology-detail__rail-shell) {
-  display: flex;
-  width: 100%;
-  height: auto;
-  margin-bottom: 12px;
-  padding: 0;
-  border-right: 0;
-  background: transparent;
-}
-.netset-detail__body :deep(.topology-detail__rail) {
-  width: 100%;
-  height: auto;
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.netset-detail__body :deep(.topology-detail__rail-caption) {
-  display: block;
-  width: 100%;
-  padding-bottom: 8px;
-  color: var(--hig-text2);
-  font-size: 12px;
-  font-weight: 600;
-  text-align: left;
-}
-.netset-detail__body :deep(.topology-detail__rail-button) {
-  width: auto;
-  height: 32px;
-  padding: 0 14px;
-  border: 1px solid var(--hig-separator);
-  border-radius: var(--hig-r-ctl);
-  background: var(--hig-card);
-  color: var(--hig-text2);
-  font-size: 12px;
-}
-.netset-detail__body :deep(.service-list) {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  padding: 0;
-  border: 0;
-}
-.netset-detail__body :deep(.service-list h4) {
-  grid-column: 1 / -1;
-  margin: 0;
-  color: var(--hig-text2);
-  font-size: 12px;
-  font-weight: 600;
-}
-.netset-detail__body :deep(.service-row) {
-  height: auto;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 10px 12px;
-  border: 1px solid var(--hig-separator);
-  border-radius: var(--hig-r-ctl);
-  background: var(--hig-card);
-  text-align: start;
-}
-.netset-detail__body :deep(.service-row + .service-row) {
-  border-top: 1px solid var(--hig-separator);
-}
-.netset-detail__body :deep(.service-row .n-icon) {
-  display: none;
-}
-
 .add-desc {
   color: var(--hig-text3);
   font-size: 11.5px;
@@ -1080,9 +916,6 @@ onMounted(async () => {
   border-color: var(--hig-accent);
   background: color-mix(in srgb, var(--hig-accent) 7%, var(--hig-card));
   box-shadow: inset 3px 0 0 var(--hig-accent);
-}
-.add-type.planned {
-  opacity: 0.72;
 }
 .add-type__t {
   display: flex;
@@ -1172,17 +1005,6 @@ onMounted(async () => {
   padding: 4px 0;
   color: var(--hig-danger, #d64545);
   font-size: 11.5px;
-}
-.planned-note {
-  margin-top: 14px;
-  padding: 10px 12px;
-  border: 1px solid
-    color-mix(in srgb, var(--hig-amber, #b8860b) 35%, var(--hig-separator));
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--hig-amber, #b8860b) 8%, var(--hig-card));
-  color: var(--hig-text2);
-  font-size: 11.5px;
-  line-height: 1.55;
 }
 .add-card {
   width: min(720px, calc(100vw - 32px));

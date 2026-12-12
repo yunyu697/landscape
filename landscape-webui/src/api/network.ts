@@ -1,4 +1,5 @@
 import { NetDev } from "@/lib/network/dev";
+import { IfaceZoneType } from "@landscape-router/types/api/schemas";
 import axios from "axios";
 import {
   getIfacesOld,
@@ -32,6 +33,20 @@ export async function ifaces(): Promise<NetDev[]> {
 
 export async function create_bridge(name: string) {
   return createBridge({ name });
+}
+
+export async function create_vlan(payload: {
+  name: string;
+  parent: string;
+  vlan_id: number;
+  zone_type: IfaceZoneType;
+  enable_in_boot: boolean;
+}) {
+  return networkAxios.post("/vlan", payload);
+}
+
+export async function delete_vlan(name: string) {
+  return networkAxios.delete(`/vlan/${encodeURIComponent(name)}`);
 }
 
 export async function change_iface_boot_status(

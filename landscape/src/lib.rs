@@ -41,7 +41,7 @@ pub use netlink::convert::{
     convert_link_kind, convert_link_state, convert_link_type, parse_link_message,
 };
 pub use netlink::link::{
-    change_dev_status, create_bridge, delete_bridge, get_all_devices, set_controller,
+    change_dev_status, create_bridge, create_vlan, delete_bridge, get_all_devices, set_controller,
 };
 pub use netlink::wifi::{convert_wifi_type, get_all_wifi_devices, parse_wifi_message};
 
@@ -141,6 +141,27 @@ pub async fn init_devs(network_config: Vec<NetworkIfaceConfig>) {
                         handle.link().add(LinkBridge::new(&ifconfig.name).build()).execute().await
                     {
                         tracing::error!("create bridge error: {e:?}");
+                    }
+                } else if matches!(&ifconfig.create_dev_type, CreateDevType::Vlan) {
+                    use rtnetlink::LinkVlan;
+                    let (Some(parent), Some(vlan_id)) =
+                        (ifconfig.vlan_parent.as_ref(), ifconfig.vlan_id)
+                    else {
+                        tracing::error!("skip VLAN {}: missing parent/vlan_id", ifconfig.name);
+                        continue;
+                    };
+                    let Some(parent_iface) = get_iface_by_name(parent).await else {
+                        // 父口尚未就绪，下一轮再试。
+                        dev_tx.send((time + 1, ifconfig)).unwrap();
+                        continue;
+                    };
+                    if let Err(e) = handle
+                        .link()
+                        .add(LinkVlan::new(&ifconfig.name, parent_iface.index, vlan_id).build())
+                        .execute()
+                        .await
+                    {
+                        tracing::error!("create vlan {} error: {e:?}", ifconfig.name);
                     }
                 }
                 // 创建后重新进行获取, 如果获取不到 进行下一轮

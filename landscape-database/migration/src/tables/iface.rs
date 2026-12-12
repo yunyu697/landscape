@@ -6,6 +6,8 @@ pub enum NetIfaceConfigs {
     Name, // 主键
     CreateDevType,
     ControllerName,
+    VlanParent,
+    VlanId,
     ZoneType,
     EnableInBoot,
     WifiMode,

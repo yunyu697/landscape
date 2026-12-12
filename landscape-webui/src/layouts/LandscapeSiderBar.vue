@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { useWindowSize } from "@vueuse/core";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import CopyRight from "@/components/CopyRight.vue";
@@ -15,13 +14,8 @@ const router = useRouter();
 const { t } = useI18n();
 const capabilityStore = useCapabilityStore();
 const open = defineModel<boolean>("open", { default: false });
-const { width: window_width } = useWindowSize();
-const is_wide = computed(() => window_width.value >= 1280);
-const expanded = ref(false);
-// 移动端复用同一份 rail DOM：抽屉打开时按展开态渲染，关掉就滑出屏幕。
-const show_full = computed(
-  () => is_wide.value || expanded.value || props.mobile,
-);
+// 原型只在 900 以下收成抽屉：900 以上恒为完整 248px 侧栏，没有图标栏中间态。
+// 移动抽屉打开时同样按完整态渲染，关掉就滑出屏幕。
 
 /** 侧栏结构是静态的七组（对齐原型 NAV）；应用详情从「应用管理」卡片进。 */
 const nav = computed(() => navigation);
@@ -40,7 +34,10 @@ const railGroups = computed(() =>
     .map((item) => ({
       ...item,
       children: item.children?.filter((c) => isAvailable(c)),
-    })),
+    }))
+    // 能力过滤后子项可能全空：有 children 字段但被清空的组不再渲染，
+    // 否则会留下一个点了没有对应路由的空组头。
+    .filter((item) => item.children === undefined || item.children.length > 0),
 );
 
 const activeMenu = computed(() => String(route.meta.activeMenu ?? route.name));
@@ -53,18 +50,11 @@ function isGroupActive(group: NavigationItem) {
 function openRoute(name: string) {
   open.value = false;
   router.push({ name });
-  if (!is_wide.value) expanded.value = false;
 }
 
 function handleGroup(group: NavigationItem) {
-  if (group.children?.length) {
-    if (!show_full.value) {
-      expanded.value = true;
-      return;
-    }
-    openRoute(group.children[0].name);
-    return;
-  }
+  // 只有没有 children 的叶子入口会走到这里；有 children 的组头统一走
+  // toggleGroup，组头永远不导航，避免误把「展开/收起」当跳转。
   openRoute(group.name);
 }
 
@@ -78,11 +68,6 @@ function isOpen(name: string) {
   return !collapsed.value[name];
 }
 function toggleGroup(group: NavigationItem) {
-  // 折叠成图标栏时，点组图标先把 rail 展开，否则这一下只会改一个看不见的折叠态。
-  if (!show_full.value) {
-    expanded.value = true;
-    return;
-  }
   collapsed.value = {
     ...collapsed.value,
     [group.name]: !collapsed.value[group.name],
@@ -114,7 +99,7 @@ watch(
     id="primary-navigation"
     tabindex="-1"
     :class="{
-      'is-expanded': show_full,
+      'is-expanded': true,
       'is-mobile': mobile,
       'is-open': mobile && open,
     }"
@@ -123,33 +108,10 @@ watch(
   >
     <div class="rail-head">
       <div class="rail-logo" aria-hidden="true"><LandscapeMark /></div>
-      <div v-if="show_full" class="rail-brand">
+      <div class="rail-brand">
         <strong>Ostium</strong>
         <span>Router Console</span>
       </div>
-      <button
-        v-if="!is_wide && !mobile"
-        class="rail-toggle"
-        :aria-label="
-          show_full ? t('common.collapse_nav') : t('common.expand_nav')
-        "
-        :title="show_full ? t('common.collapse_nav') : t('common.expand_nav')"
-        @click="expanded = !expanded"
-      >
-        <AppIcon
-          :role="show_full ? 'chevron-left' : 'chevron-right'"
-          :size="14"
-        />
-      </button>
-      <button
-        v-if="expanded && !mobile"
-        class="rail-toggle"
-        :aria-label="t('common.close_nav')"
-        :title="t('common.close_nav')"
-        @click="expanded = false"
-      >
-        <AppIcon role="chevron-left" :size="14" />
-      </button>
       <button
         v-if="mobile"
         class="rail-toggle"
@@ -178,14 +140,9 @@ watch(
           :aria-expanded="isOpen(group.name)"
           @click="toggleGroup(group)"
         >
-          <span v-if="show_full" class="rail-caret">
+          <span class="rail-caret">
             <AppIcon role="chevron-right" :size="11" />
           </span>
-          <AppIcon
-            v-else-if="group.iconRole"
-            :role="group.iconRole"
-            :size="20"
-          />
           <span class="rail-label">{{ t(group.name) }}</span>
         </button>
         <button
@@ -194,16 +151,12 @@ watch(
           :class="{ on: isGroupActive(group) }"
           @click="handleGroup(group)"
         >
-          <AppIcon
-            v-if="group.iconRole"
-            :role="group.iconRole"
-            :size="show_full ? 16 : 20"
-          />
+          <AppIcon v-if="group.iconRole" :role="group.iconRole" :size="16" />
           <span class="rail-label">{{ t(group.name) }}</span>
         </button>
 
         <div
-          v-if="show_full && group.children?.length && isOpen(group.name)"
+          v-if="group.children?.length && isOpen(group.name)"
           class="rail-children"
         >
           <button
@@ -233,7 +186,7 @@ watch(
       </div>
     </div>
 
-    <div v-if="show_full" class="rail-foot">
+    <div class="rail-foot">
       <CopyRight v-if="mobile" :icon="true" />
       <template v-else>Ostium</template>
     </div>

@@ -13,6 +13,11 @@ pub struct NetworkIfaceConfig {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub create_dev_type: CreateDevType,
     pub controller_name: Option<String>,
+    /// VLAN 子接口的父网口与 VID；仅 `create_dev_type = vlan` 时有值。
+    #[serde(default)]
+    pub vlan_parent: Option<String>,
+    #[serde(default)]
+    pub vlan_id: Option<u16>,
     #[serde(default)]
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub zone_type: IfaceZoneType,
@@ -63,6 +68,28 @@ impl NetworkIfaceConfig {
             name,
             create_dev_type: CreateDevType::Bridge,
             controller_name: None,
+            vlan_parent: None,
+            vlan_id: None,
+            enable_in_boot: true,
+            zone_type: zone_type.unwrap_or_default(),
+            wifi_mode: WifiMode::default(),
+            xps_rps: None,
+            update_at: get_f64_timestamp(),
+        }
+    }
+
+    pub fn crate_vlan(
+        name: String,
+        parent: String,
+        vlan_id: u16,
+        zone_type: Option<IfaceZoneType>,
+    ) -> NetworkIfaceConfig {
+        NetworkIfaceConfig {
+            name,
+            create_dev_type: CreateDevType::Vlan,
+            controller_name: None,
+            vlan_parent: Some(parent),
+            vlan_id: Some(vlan_id),
             enable_in_boot: true,
             zone_type: zone_type.unwrap_or_default(),
             wifi_mode: WifiMode::default(),
@@ -81,6 +108,7 @@ pub enum CreateDevType {
     #[default]
     NoNeedToCreate,
     Bridge,
+    Vlan,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash, Default)]

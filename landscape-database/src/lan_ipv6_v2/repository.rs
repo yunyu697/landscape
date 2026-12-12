@@ -89,6 +89,8 @@ mod tests {
             name: name.to_string(),
             create_dev_type: Default::default(),
             controller_name: None,
+            vlan_parent: None,
+            vlan_id: None,
             zone_type: IfaceZoneType::Lan,
             enable_in_boot: true,
             wifi_mode: Default::default(),

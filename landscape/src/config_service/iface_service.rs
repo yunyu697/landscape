@@ -6,7 +6,7 @@ use landscape_common::service::controller::ConfigStoreController;
 use landscape_common::{
     config_service::iface::{IfaceCpuSoftBalance, IfaceZoneType, NetworkIfaceConfig, WifiMode},
     database::store::ConfigStore,
-    dev::iface::{AddController, BridgeCreate, ChangeZone},
+    dev::iface::{AddController, BridgeCreate, ChangeZone, VlanCreate},
 };
 use landscape_database::iface::repository::NetIfaceRepository;
 use landscape_database::provider::LandscapeDBServiceProvider;
@@ -113,6 +113,31 @@ impl IfaceManagerService {
         }
     }
 
+    pub async fn create_vlan(&self, vlan_config: VlanCreate) -> Result<(), ServiceConfigError> {
+        let VlanCreate { name, parent, vlan_id, zone_type, enable_in_boot } = vlan_config;
+        if !(1..=4094).contains(&vlan_id) {
+            return Err(ServiceConfigError::InvalidConfig {
+                reason: format!("VLAN id {vlan_id} is outside 1..=4094"),
+            });
+        }
+        if self.get_iface_config(name.clone()).await.is_some() {
+            return Err(ServiceConfigError::InvalidConfig {
+                reason: format!("interface '{name}' already exists in config"),
+            });
+        }
+        if crate::create_vlan(name.clone(), parent.clone(), vlan_id).await {
+            let mut vlan_info =
+                NetworkIfaceConfig::crate_vlan(name.clone(), parent, vlan_id, Some(zone_type));
+            vlan_info.enable_in_boot = enable_in_boot;
+            self.set_iface_config(vlan_info).await;
+            Ok(())
+        } else {
+            Err(ServiceConfigError::InvalidConfig {
+                reason: format!("failed to create VLAN '{name}' on '{parent}'"),
+            })
+        }
+    }
+
     pub async fn delete_bridge(&self, name: String) -> Result<(), ServiceConfigError> {
         if !crate::delete_bridge(name.clone()).await {
             return Err(ServiceConfigError::InvalidConfig {
@@ -131,6 +156,18 @@ impl IfaceManagerService {
             }
         }
 
+        let _ = self.delete(name).await;
+        Ok(())
+    }
+
+    pub async fn delete_vlan(&self, name: String) -> Result<(), ServiceConfigError> {
+        // VLAN 子接口同样是普通 link，内核删除路径与网桥一致；区别只在
+        // 持久化侧没有成员需要解绑。
+        if !crate::delete_bridge(name.clone()).await {
+            return Err(ServiceConfigError::InvalidConfig {
+                reason: format!("failed to delete VLAN '{name}'"),
+            });
+        }
         let _ = self.delete(name).await;
         Ok(())
     }

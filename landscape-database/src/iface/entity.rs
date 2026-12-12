@@ -20,6 +20,8 @@ pub struct Model {
     pub name: String,
     pub create_dev_type: CreateDevType,
     pub controller_name: Option<String>,
+    pub vlan_parent: Option<String>,
+    pub vlan_id: Option<u16>,
     pub zone_type: IfaceZoneType,
     pub enable_in_boot: bool,
     pub wifi_mode: WifiMode,
@@ -39,6 +41,8 @@ impl From<Model> for NetworkIfaceConfig {
             name: entity.name,
             create_dev_type: entity.create_dev_type,
             controller_name: entity.controller_name,
+            vlan_parent: entity.vlan_parent,
+            vlan_id: entity.vlan_id,
             zone_type: entity.zone_type,
             enable_in_boot: entity.enable_in_boot,
             wifi_mode: entity.wifi_mode,
@@ -60,6 +64,8 @@ impl UpdateActiveModel<ActiveModel> for NetworkIfaceConfig {
     fn update(self, active: &mut ActiveModel) {
         active.create_dev_type = Set(self.create_dev_type);
         active.controller_name = Set(self.controller_name);
+        active.vlan_parent = Set(self.vlan_parent);
+        active.vlan_id = Set(self.vlan_id);
         active.zone_type = Set(self.zone_type);
         active.enable_in_boot = Set(self.enable_in_boot);
         active.wifi_mode = Set(self.wifi_mode);

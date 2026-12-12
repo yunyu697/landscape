@@ -66,6 +66,7 @@ mod m20261208_010000_scope_action_switch_to_primary;
 mod m20261208_230000_scope_cidr;
 mod m20261209_010000_app_tun_iface_names;
 mod m20261210_120000_scope_cidr_family;
+mod m20261212_150000_iface_vlan;
 mod tables;
 
 pub struct Migrator;
@@ -138,6 +139,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261208_230000_scope_cidr::Migration),
             Box::new(m20261209_010000_app_tun_iface_names::Migration),
             Box::new(m20261210_120000_scope_cidr_family::Migration),
+            Box::new(m20261212_150000_iface_vlan::Migration),
         ]
     }
 }

@@ -32,6 +32,8 @@ pub fn from_phy_dev_with_wifi_info(
         name: iface.name.clone(),
         create_dev_type: create_from(iface),
         controller_name: None,
+        vlan_parent: None,
+        vlan_id: None,
         enable_in_boot: matches!(iface.dev_status, DevState::Up),
         zone_type,
         wifi_mode,

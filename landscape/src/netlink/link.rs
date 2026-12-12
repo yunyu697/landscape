@@ -50,6 +50,29 @@ pub async fn create_bridge(name: String) -> bool {
     create_result.is_ok()
 }
 
+/// 在 `parent` 物理网口上创建 802.1Q 子接口。
+pub async fn create_vlan(name: String, parent: String, vlan_id: u16) -> bool {
+    use rtnetlink::LinkVlan;
+
+    let handle = match create_handle() {
+        Ok(h) => h,
+        Err(_) => return false,
+    };
+    let Some(parent_iface) = get_iface_by_name_with_handle(&handle, &parent).await else {
+        tracing::error!("create vlan {name}: parent {parent} not found");
+        return false;
+    };
+    let create_result = handle
+        .link()
+        .add(LinkVlan::new(&name, parent_iface.index, vlan_id).build())
+        .execute()
+        .await;
+    if let Err(err) = &create_result {
+        tracing::error!("create vlan {name} on {parent} ({vlan_id}) error: {err:?}");
+    }
+    create_result.is_ok()
+}
+
 pub async fn delete_bridge(name: String) -> bool {
     let handle = match create_handle() {
         Ok(h) => h,

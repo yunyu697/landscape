@@ -12,6 +12,23 @@ pub struct BridgeCreate {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct VlanCreate {
+    /// 新建 VLAN 子接口名，例如 `eth0.100`。
+    pub name: String,
+    /// 父物理网口名，例如 `eth0`。
+    pub parent: String,
+    /// 802.1Q VID，1..=4094。
+    pub vlan_id: u16,
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub zone_type: IfaceZoneType,
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub enable_in_boot: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct AddController {
     pub link_name: String,
     pub link_ifindex: u32,
