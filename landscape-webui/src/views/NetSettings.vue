@@ -34,6 +34,7 @@ const pppoeAttach = ref("");
 const pppoeUsername = ref("");
 const pppoePassword = ref("");
 const pppoeDefaultRoute = ref(true);
+const pppoeAcknowledged = ref(false);
 const creating = ref(false);
 const createError = ref("");
 
@@ -113,9 +114,33 @@ const physicalPorts = computed(() =>
   ),
 );
 
+/** 未分配物理口优先做 VLAN 父口；已承载 WAN/LAN 的网口仍可选，但要先给风险提示。 */
+const freePhysicalPorts = computed(() =>
+  physicalPorts.value.filter((d) => d.zone_type === IfaceZoneType.undefined),
+);
+const vlanParentDev = computed(
+  () => physicalPorts.value.find((d) => d.name === vlanParent.value) ?? null,
+);
+const vlanParentOccupied = computed(
+  () =>
+    !!vlanParentDev.value &&
+    vlanParentDev.value.zone_type !== IfaceZoneType.undefined,
+);
+const pppoeAttachDev = computed(
+  () => physicalPorts.value.find((d) => d.name === pppoeAttach.value) ?? null,
+);
+const pppoeWillDisconnect = computed(
+  () =>
+    !!pppoeAttachDev.value &&
+    pppoeAttachDev.value.zone_type !== IfaceZoneType.undefined,
+);
+
 const vlanName = computed(() =>
   vlanParent.value && vlanId.value ? `${vlanParent.value}.${vlanId.value}` : "",
 );
+watch(pppoeAttach, () => {
+  pppoeAcknowledged.value = false;
+});
 
 const physicalOptions = computed(() =>
   physicalPorts.value.map((port) => ({
@@ -208,13 +233,15 @@ function openAdd() {
   addType.value = "bridge";
   bridgeName.value = "";
   initialMembers.value = new Set();
-  vlanParent.value = physicalPorts.value[0]?.name ?? "";
+  // VLAN 默认落在未分配物理口；没有空闲口就不预选，强制用户显式选择并看到风险提示。
+  vlanParent.value = freePhysicalPorts.value[0]?.name ?? "";
   vlanId.value = null;
   vlanZone.value = IfaceZoneType.undefined;
   pppoeAttach.value = physicalPorts.value[0]?.name ?? "";
   pppoeUsername.value = "";
   pppoePassword.value = "";
   pppoeDefaultRoute.value = true;
+  pppoeAcknowledged.value = false;
   createError.value = "";
   showAdd.value = true;
 }
@@ -263,6 +290,10 @@ async function submitAdd() {
     }
     if (!pppoeUsername.value.trim()) {
       createError.value = t("netset.pppoe_username_required");
+      return;
+    }
+    if (pppoeWillDisconnect.value && !pppoeAcknowledged.value) {
+      createError.value = t("netset.pppoe_ack_required");
       return;
     }
     creating.value = true;
@@ -606,6 +637,12 @@ onMounted(async () => {
             {{ t("netset.vlan_name") }}：
             <b>{{ vlanName || "—" }}</b>
           </div>
+          <div v-if="!freePhysicalPorts.length" class="add-warn">
+            {{ t("netset.vlan_no_free_parent") }}
+          </div>
+          <div v-if="vlanParentOccupied" class="add-warn">
+            {{ t("netset.vlan_parent_occupied") }}
+          </div>
           <div v-if="createError" class="add-err">{{ createError }}</div>
         </div>
         <div v-else class="add-form">
@@ -642,6 +679,17 @@ onMounted(async () => {
           <div class="add-preview">
             {{ t("netset.pppoe_hint") }}
           </div>
+          <div v-if="pppoeWillDisconnect" class="add-warn">
+            {{ t("netset.pppoe_disconnect_warning") }}
+          </div>
+          <div
+            v-if="pppoeWillDisconnect && pppoeAttach && pppoeUsername.trim()"
+            class="add-ack"
+          >
+            <n-checkbox v-model:checked="pppoeAcknowledged">
+              {{ t("netset.pppoe_ack") }}
+            </n-checkbox>
+          </div>
           <div v-if="createError" class="add-err">{{ createError }}</div>
         </div>
 
@@ -656,7 +704,10 @@ onMounted(async () => {
               :disabled="
                 (addType === 'bridge' && !bridgeName.trim()) ||
                 (addType === 'vlan' && (!vlanParent || !vlanId)) ||
-                (addType === 'pppoe' && (!pppoeAttach || !pppoeUsername.trim()))
+                (addType === 'pppoe' &&
+                  (!pppoeAttach ||
+                    !pppoeUsername.trim() ||
+                    (pppoeWillDisconnect && !pppoeAcknowledged)))
               "
               @click="submitAdd"
             >
@@ -1005,6 +1056,23 @@ onMounted(async () => {
   padding: 4px 0;
   color: var(--hig-danger, #d64545);
   font-size: 11.5px;
+}
+.add-warn {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--hig-warning, #c58a1c);
+  border-radius: 4px;
+  background: color-mix(
+    in srgb,
+    var(--hig-warning, #c58a1c) 8%,
+    var(--hig-card)
+  );
+  color: var(--hig-text2);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.add-ack {
+  margin-top: 8px;
 }
 .add-card {
   width: min(720px, calc(100vw - 32px));

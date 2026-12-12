@@ -130,6 +130,14 @@ export default {
   pppoe_username_ph: "运营商给的拨号账号",
   pppoe_password: "宽带密码",
   pppoe_hint: "创建后会把这个网口划到 WAN，并建立原生 PPPoE 链路。",
+  pppoe_disconnect_warning:
+    "这个网口当前承载 WAN / LAN 链路。创建 PPPoE 会重建拨号，当前网络连接会中断，管理页面可能暂时打不开。",
+  pppoe_ack: "我确认会中断当前网络，继续创建",
+  pppoe_ack_required: "请先确认会中断当前网络",
+  vlan_no_free_parent:
+    "当前没有未分配的物理网口。若要先腾出父口，请把成员网口从网桥里移出；也可以直接选已承载 WAN / LAN 的网口，但子接口会与现有链路并存。",
+  vlan_parent_occupied:
+    "所选父网口当前已承载 WAN / LAN。新建子接口只会新增一个 VLAN，不会迁移现有服务；需要时请在子接口上单独配置地址与服务。",
   vlan_parent_required: "请选择父网口",
   vlan_id_invalid: "VLAN ID 必须是 1 – 4094",
   vlan_name_too_long:

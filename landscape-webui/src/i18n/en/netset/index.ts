@@ -142,6 +142,14 @@ export default {
   pppoe_password: "Password",
   pppoe_hint:
     "On create this port is moved to WAN and a native PPPoE link is built.",
+  pppoe_disconnect_warning:
+    "This port currently carries a WAN / LAN link. Creating PPPoE rebuilds the dial link and interrupts the current network; the console may briefly become unreachable.",
+  pppoe_ack: "I understand the current network will be interrupted",
+  pppoe_ack_required: "Confirm the network interruption first",
+  vlan_no_free_parent:
+    "No unassigned physical port is available. Remove a member port from its bridge to free one, or select a port already carrying WAN / LAN — the sub-interface will coexist with the existing link.",
+  vlan_parent_occupied:
+    "The selected parent already carries WAN / LAN. Creating a VLAN only adds a sub-interface; it does not migrate existing services. Configure addresses and services on the sub-interface separately.",
   vlan_parent_required: "Select a parent port",
   vlan_id_invalid: "VLAN ID must be 1 – 4094",
   vlan_name_too_long:
