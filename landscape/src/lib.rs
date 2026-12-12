@@ -6,7 +6,7 @@ use landscape_common::concurrency::{spawn_task, task_label};
 use landscape_common::config_service::iface::{
     CreateDevType, IfaceZoneType, NetworkIfaceConfig, WifiMode,
 };
-use landscape_common::dev::{DevState, LandscapeInterface};
+use landscape_common::dev::LandscapeInterface;
 use tracing::error;
 
 pub mod boot;
@@ -165,21 +165,12 @@ pub async fn init_devs(network_config: Vec<NetworkIfaceConfig>) {
                     }
                 }
                 // 创建后重新进行获取, 如果获取不到 进行下一轮
-                let Some(mut current_iface) = get_iface_by_name(&ifconfig.name).await else {
+                let Some(current_iface) = get_iface_by_name(&ifconfig.name).await else {
                     dev_tx.send((time + 1, ifconfig)).unwrap();
                     continue;
                 };
-                // 启动刚刚创建的 bridge
-                {
-                    use netlink_packet_route::link::{LinkFlags, LinkMessage};
-                    let mut msg = LinkMessage::default();
-                    msg.header.index = current_iface.index;
-                    msg.header.flags = LinkFlags::Up;
-                    msg.header.change_mask = LinkFlags::Up;
-                    if handle.link().change(msg).execute().await.is_ok() {
-                        current_iface.dev_status = DevState::Up;
-                    }
-                }
+                // 虚拟接口在这里只负责创建；是否拉起统一由下方 enable_in_boot 决定，
+                // 否则「开机启用」为关闭的 VLAN / 网桥会在重启后被无条件拉起。
                 current_iface
             };
 
