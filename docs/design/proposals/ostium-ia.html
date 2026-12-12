@@ -1689,10 +1689,10 @@ function renderIfTopo() {
   return head + IFNARROW_NOTE + `<div class="ifWrap" data-w="1080" data-h="360"><div class="ifcanvas" style="width:1080px;height:360px">
     <svg viewBox="0 0 1080 360" width="1080" height="360" style="position:absolute;left:0;top:0">${defs}${body}</svg>
     <div class="iftools">
-      <b title="新建接口">${sv('plus')}</b><b title="适配全图">${sv('fit')}</b>
+      <b title="适配全图">${sv('fit')}</b>
       <b title="隐藏未启用设备">${sv('eyeoff')}</b><b title="锁定画布">${sv('lock')}</b>
     </div>
-    <div class="ifhint">${sv('link')}点节点在下方看只读详情 · 改配置走「内外网设置」· 应用接线不可编辑</div>
+    <div class="ifhint">${sv('link')}点节点在下方看只读详情 · 改配置走 <a class="lnk" href="#/netset">内外网设置</a> · 应用接线不可编辑</div>
     <div class="ifcore" style="left:340px;top:150px">
       <span class="ic">${sv('topo')}</span><span class="t">路由核心</span><span class="s">上联 1 · 下联 3</span>
     </div>
