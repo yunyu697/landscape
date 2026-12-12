@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Ostium · 登录页设计备选</title>
+<style>
+/* ============================================================
+   基准
+   - 版式 / 卡片 / 控件 / 字阶：DashStack Design Language v0.8.0
+     （spec/tokens.css，卡片 16、控件 8、body 14、title 32、
+       elevation 6px 6px 54px rgba(0,0,0,.05)）
+   - 品牌：Ostium Brand Assets v1.1
+     （深墨 #07131f、电光青 #22d3c5、亮色主色 #0c8072）
+   - 不使用 DashStack 的品牌蓝，不把登录页染成模板色；
+     主色只用于按钮、焦点、状态点，面积压在 10% 内。
+   ============================================================ */
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+  font-variant-numeric:tabular-nums;
+  -webkit-font-smoothing:antialiased;
+  color:var(--ink);
+  background:#e9edf2;
+  overflow:hidden;
+}
+:root{
+  --page:#f5f6fa;
+  --surface:#ffffff;
+  --subtle:#fafbfd;
+  --ink:#202224;
+  --ink-deep:#07131f;
+  --ink-2:#5b6678;
+  --ink-3:#8a94a6;
+  --line:#dfe3ea;
+  --line-strong:#c8ced8;
+  --control:#848484;
+  --brand:#0c8072;
+  --brand-hover:#0d9081;
+  --brand-pressed:#096559;
+  --brand-soft:rgba(12,128,114,.10);
+  --brand-line:rgba(12,128,114,.32);
+  --cyan:#22d3c5;
+  --focus:rgba(12,128,114,.36);
+  --danger:#c02b2b;
+  --ghost:rgba(32,34,36,.04);
+  --shadow-card:6px 6px 54px rgba(0,0,0,.05);
+  --shadow-float:0 20px 60px rgba(7,19,31,.09);
+  --r-card:16px;
+  --r-control:8px;
+  --r-pill:999px;
+  --motion:180ms cubic-bezier(.2,0,.2,1);
+}
+button,input{font:inherit}
+button{cursor:pointer}
+a{color:inherit}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* 画板：1440×900 时就是整屏 */
+.artboard{position:relative;width:100vw;height:100vh;min-height:680px;overflow:hidden;background:var(--page)}
+.variant{position:absolute;inset:0;display:none}
+body[data-v="a"] .v-a,
+body[data-v="b"] .v-b,
+body[data-v="c"] .v-c{display:block}
+
+/* ---------- 共享：品牌与卡片 ---------- */
+.brand-tile{
+  display:grid;place-items:center;flex:none;
+  background:var(--ink-deep);color:var(--cyan);
+  box-shadow:0 10px 26px rgba(7,19,31,.18);
+}
+.brand-tile svg{display:block;width:56%;height:56%}
+.brand-tile use{fill:currentColor}
+.auth-card[data-step="password"] .only-totp,
+.auth-card[data-step="totp"] .only-password{display:none!important}
+.wordmark{display:block;color:var(--ink-deep)}
+.wordmark svg{display:block;width:auto;height:100%}
+.wordmark use{fill:currentColor}
+.wordmark.on-dark{color:#fff}
+.kicker{
+  font-size:11px;line-height:14px;font-weight:700;letter-spacing:1.5px;
+  text-transform:uppercase;color:var(--ink-3);
+}
+.kicker.on-dark{color:rgba(255,255,255,.46)}
+
+.card{
+  background:var(--surface);
+  border:1px solid rgba(32,34,36,.055);
+  border-radius:var(--r-card);
+  box-shadow:var(--shadow-card);
+}
+.auth-card{padding:36px 38px 34px}
+.auth-head{text-align:left}
+.auth-head h1{
+  font-size:32px;line-height:40px;font-weight:800;letter-spacing:-.5px;
+  color:var(--ink);
+}
+.auth-head p{
+  margin-top:8px;font-size:14px;line-height:22px;color:var(--ink-2);
+}
+.auth-card[data-step="password"] .t-totp,
+.auth-card[data-step="totp"] .t-pw{display:none}
+
+.auth-form{margin-top:28px;display:flex;flex-direction:column;gap:18px}
+.field{display:flex;flex-direction:column;gap:8px}
+.labelrow{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.field label{
+  font-size:14px;line-height:18px;font-weight:600;color:var(--ink);
+}
+.field .hint{
+  font-size:12px;line-height:18px;color:var(--ink-3);
+}
+.inputwrap{position:relative;display:flex;align-items:center}
+.inputwrap input{
+  width:100%;height:46px;padding:0 14px;
+  border:1px solid var(--control);border-radius:var(--r-control);
+  background:var(--surface);color:var(--ink);
+  font-size:15px;line-height:20px;outline:none;
+  transition:border-color var(--motion),box-shadow var(--motion),background var(--motion);
+}
+.inputwrap input::placeholder{color:#9aa3b1}
+.inputwrap input:hover{border-color:#5f6876}
+.inputwrap input:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--focus)}
+.inputwrap.has-action input{padding-right:52px}
+.input-action{
+  position:absolute;right:6px;top:6px;bottom:6px;min-width:38px;
+  display:grid;place-items:center;
+  border:0;border-radius:6px;background:transparent;color:var(--ink-2);
+  transition:background var(--motion),color var(--motion);
+}
+.input-action:hover{background:var(--ghost);color:var(--ink)}
+.input-action svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8}
+
+.btn{
+  height:46px;border:0;border-radius:var(--r-control);
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  font-size:15px;line-height:20px;font-weight:700;letter-spacing:.1px;
+  transition:background var(--motion),transform 80ms ease,box-shadow var(--motion);
+}
+.btn:active{transform:translateY(1px)}
+.btn-primary{
+  width:100%;background:var(--brand);color:#fff;
+  box-shadow:0 6px 18px rgba(12,128,114,.18);
+}
+.btn-primary:hover{background:var(--brand-hover)}
+.btn-primary:active{background:var(--brand-pressed)}
+.btn-primary:focus-visible{outline:0;box-shadow:0 0 0 3px var(--focus),0 6px 18px rgba(12,128,114,.18)}
+.btn-primary svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8}
+.btn-text{
+  border:0;background:none;color:var(--ink-2);font-size:13px;line-height:18px;font-weight:600;
+  padding:6px 2px;border-radius:6px;align-self:center;
+}
+.btn-text:hover{color:var(--brand)}
+.btn-text:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+
+.auth-note{
+  display:flex;align-items:center;gap:7px;
+  margin-top:14px;font-size:12px;line-height:18px;color:var(--ink-3);
+}
+.auth-note svg{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8}
+.auth-card[data-step="totp"] .auth-note{display:none}
+
+/* 2FA：动态码与找回块 */
+.totp-field input{
+  height:54px;text-align:center;font-size:22px;line-height:26px;font-weight:600;
+  letter-spacing:.28em;padding:0 18px 0 calc(18px + .28em);
+  font-variant-numeric:tabular-nums;
+}
+.accountline{
+  display:flex;align-items:center;gap:8px;margin-top:10px;
+  font-size:12px;line-height:18px;color:var(--ink-3);
+}
+.accountline strong{font-size:12px;color:var(--ink-2);font-weight:600}
+.accountline .sep{width:3px;height:3px;border-radius:50%;background:var(--line-strong)}
+.totp-actions{display:flex;flex-direction:column;gap:8px}
+.lost-entry{
+  margin-top:2px;display:flex;justify-content:flex-start;
+}
+.lost-entry button{
+  border:0;background:none;padding:0;color:var(--ink-3);
+  font-size:12px;line-height:18px;font-weight:600;text-decoration:underline;text-underline-offset:3px;
+}
+.lost-entry button:hover{color:var(--ink-2)}
+.lost{display:none;margin-top:2px;padding:12px 13px;border-radius:10px;background:var(--subtle);border:1px solid var(--line)}
+.auth-card[data-lost="1"] .lost{display:block}
+.lost p{font-size:12px;line-height:18px;color:var(--ink-2)}
+.lost p+p{margin-top:6px}
+.lost code{
+  display:block;margin:7px 0;padding:8px 9px;border-radius:7px;
+  background:var(--surface);border:1px solid var(--line);
+  color:var(--ink);font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+  font-size:11px;line-height:16px;white-space:nowrap;overflow:auto;user-select:all;
+}
+
+/* ---------- A：DashStack 居中卡 ---------- */
+.v-a{
+  background:
+    radial-gradient(620px 420px at 78% 8%,rgba(34,211,197,.12),rgba(34,211,197,0) 70%),
+    radial-gradient(560px 400px at 12% 96%,rgba(7,19,31,.055),rgba(7,19,31,0) 72%),
+    var(--page);
+}
+.a-shell{
+  position:relative;z-index:1;height:100%;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:30px;padding:28px 24px 24px;
+}
+.a-brand{display:flex;align-items:center;gap:15px}
+.a-brand .brand-tile{width:50px;height:50px;border-radius:12px}
+.a-brand .wordmark{height:34px}
+.a-brandtext{display:flex;flex-direction:column;gap:5px;justify-content:center}
+.a-card{width:min(440px,calc(100vw - 40px))}
+.a-meta{
+  display:flex;align-items:center;gap:10px;font-size:11px;line-height:16px;color:var(--ink-3);
+}
+.a-meta .dot{width:3px;height:3px;border-radius:50%;background:var(--line-strong)}
+.a-meta .secure{display:inline-flex;align-items:center;gap:5px;color:var(--ink-2)}
+.a-meta .secure svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.8}
+
+/* ---------- B：品牌左栏 ---------- */
+.v-b{display:none}
+body[data-v="b"] .v-b{display:grid;grid-template-columns:minmax(400px,38%) 1fr}
+.b-brand{
+  position:relative;overflow:hidden;
+  padding:64px 58px 52px;
+  background:linear-gradient(154deg,#07131f 0%,#0a1826 54%,#0d2233 100%);
+  color:#fff;
+  display:flex;flex-direction:column;
+}
+.b-brand:before{
+  content:"";position:absolute;inset:auto auto -160px -120px;width:520px;height:520px;
+  border:1px solid rgba(34,211,197,.17);border-radius:50%;
+}
+.b-brand:after{
+  content:"";position:absolute;inset:-180px -230px auto auto;width:520px;height:520px;
+  border:1px solid rgba(255,255,255,.08);border-radius:50%;
+}
+.b-lock{position:relative;z-index:1;display:flex;align-items:center;gap:18px}
+.b-lock .brand-tile{
+  width:78px;height:78px;border-radius:18px;background:rgba(255,255,255,.045);
+  border:1px solid rgba(34,211,197,.24);box-shadow:none;color:var(--cyan);
+}
+.b-lock .wordmark{height:48px}
+.b-tag{
+  position:relative;z-index:1;margin-top:46px;max-width:360px;
+  font-size:30px;line-height:40px;font-weight:800;letter-spacing:-.4px;
+}
+.b-tag span{color:var(--cyan)}
+.b-desc{
+  position:relative;z-index:1;margin-top:14px;max-width:340px;
+  font-size:14px;line-height:24px;color:rgba(255,255,255,.54);
+}
+.b-brandfoot{
+  position:relative;z-index:1;margin-top:auto;display:flex;flex-direction:column;gap:10px;
+}
+.b-brandfoot .line{width:44px;height:2px;background:var(--cyan);opacity:.7}
+.b-brandfoot .txt{
+  font-size:11px;line-height:16px;font-weight:700;letter-spacing:1.5px;
+  text-transform:uppercase;color:rgba(255,255,255,.42);
+}
+.b-panel{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:24px;padding:32px;position:relative;
+}
+.b-card{width:min(432px,100%);box-shadow:var(--shadow-float)}
+.b-meta{font-size:11px;line-height:16px;color:var(--ink-3);display:flex;gap:9px;align-items:center}
+.b-meta .dot{width:3px;height:3px;border-radius:50%;background:var(--line-strong)}
+
+/* ---------- C：设备控制台式 ---------- */
+.v-c{background:var(--page)}
+.c-top{
+  height:64px;display:flex;align-items:center;justify-content:space-between;gap:20px;
+  padding:0 30px;background:var(--surface);border-bottom:1px solid var(--line);
+}
+.c-brand{display:flex;align-items:center;gap:11px}
+.c-brand .brand-tile{width:30px;height:30px;border-radius:7px;box-shadow:none}
+.c-brand .wordmark{height:21px}
+.c-id{
+  display:flex;align-items:center;gap:9px;
+  font-size:12px;line-height:16px;color:var(--ink-2);font-weight:600;
+}
+.c-id .live{width:6px;height:6px;border-radius:50%;background:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+.c-id .slash{color:var(--line-strong)}
+.c-main{
+  height:calc(100% - 64px);display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:24px;padding:24px;
+}
+.c-card{width:min(430px,100%);border-radius:12px;box-shadow:0 1px 2px rgba(7,19,31,.04),0 18px 50px rgba(7,19,31,.06)}
+.c-card .auth-card{padding:32px 34px 30px}
+.c-card .auth-head h1{font-size:28px;line-height:36px;font-weight:800}
+.c-foot{font-size:11px;line-height:16px;color:var(--ink-3);display:flex;align-items:center;gap:8px}
+.c-foot .sep{width:1px;height:10px;background:var(--line-strong)}
+
+/* ---------- 评审条（?clean=1 隐藏） ---------- */
+.reviewbar{
+  position:fixed;z-index:90;left:50%;bottom:14px;transform:translateX(-50%);
+  display:flex;align-items:center;gap:3px;padding:4px;
+  border-radius:12px;background:rgba(7,19,31,.90);
+  box-shadow:0 10px 30px rgba(7,19,31,.24);
+  backdrop-filter:blur(10px);color:#fff;
+  font-size:12px;line-height:18px;
+}
+.reviewbar .rv{display:flex;align-items:center;gap:6px;padding:0 8px 0 9px;color:rgba(255,255,255,.48);font-size:11px;letter-spacing:.4px}
+.reviewbar button{
+  border:0;background:transparent;color:rgba(255,255,255,.62);
+  height:30px;padding:0 10px;border-radius:8px;font-size:12px;font-weight:600;
+  transition:background var(--motion),color var(--motion);
+}
+.reviewbar button:hover{background:rgba(255,255,255,.08);color:#fff}
+.reviewbar button.on{background:var(--cyan);color:#06201e}
+.reviewbar .sp{width:1px;height:18px;background:rgba(255,255,255,.16);margin:0 3px}
+.reviewbar .state{min-width:82px}
+.reviewbar .state.on{background:rgba(34,211,197,.16);color:var(--cyan)}
+body.clean .reviewbar{display:none}
+
+/* ---------- 窄屏 ---------- */
+@media (max-width:900px){
+  .a-brand .brand-tile{width:44px;height:44px}
+  .a-brand .wordmark{height:29px}
+  .auth-card{padding:30px 30px 28px}
+  .auth-head h1{font-size:29px;line-height:36px}
+  .b-brand{padding:48px 38px 40px}
+  .b-lock .brand-tile{width:64px;height:64px}
+  .b-lock .wordmark{height:39px}
+  .b-tag{font-size:26px;line-height:34px;margin-top:36px}
+  .b-desc{font-size:13px;line-height:22px}
+  .c-top{padding:0 20px}
+}
+@media (max-width:700px){
+  body{overflow:auto}
+  .artboard{height:auto;min-height:100vh;overflow:hidden}
+  body[data-v="b"] .v-b{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  .b-brand{padding:32px 24px 28px}
+  .b-brand:before,.b-brand:after{display:none}
+  .b-lock .brand-tile{width:48px;height:48px;border-radius:11px}
+  .b-lock .wordmark{height:29px}
+  .b-lock{gap:12px}
+  .b-tag{display:none}
+  .b-desc{display:none}
+  .b-brandfoot{margin-top:18px}
+  .b-brandfoot .line{display:none}
+  .b-brandfoot .txt{color:rgba(255,255,255,.55)}
+  .b-panel{padding:24px 18px 30px;justify-content:flex-start}
+  .a-shell{justify-content:flex-start;padding-top:42px}
+  .a-brand{flex-direction:column;gap:10px;text-align:center}
+  .a-brandtext{align-items:center}
+  .a-card{width:100%}
+  .a-meta{flex-wrap:wrap;justify-content:center;text-align:center}
+  .auth-card{padding:26px 22px 24px}
+  .auth-head h1{font-size:27px;line-height:34px}
+  .auth-head p{font-size:13px}
+  .c-top{height:58px;padding:0 16px}
+  .c-main{height:auto;min-height:calc(100vh - 58px);padding:26px 18px 32px;justify-content:flex-start}
+  .c-card .auth-card{padding:26px 22px 24px}
+}
+@media (max-height:720px) and (min-width:701px){
+  .a-shell{gap:20px;padding-top:18px;padding-bottom:16px}
+  .auth-card{padding-top:28px;padding-bottom:26px}
+  .auth-form{margin-top:22px;gap:14px}
+  .inputwrap input,.btn{height:42px}
+  .b-brand{padding-top:44px}
+  .b-tag{font-size:26px;line-height:34px;margin-top:30px}
+}
+</style>
+</head>
+<body data-v="a">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <defs>
+    <path id="omark" d="M24 7.5A16.5 16.5 0 1 1 24 40.5A16.5 16.5 0 1 1 24 7.5Z M24 14.5A9.5 9.5 0 1 0 24 33.5A9.5 9.5 0 1 0 24 14.5Z M20 37H28V43H20Z"/>
+    <path id="oword" d="M7.497907949790795 0.23430962343096234Q4.471408647140865 0.23430962343096234 2.6506276150627617 -1.728033472803347Q0.8298465829846583 -3.6903765690376567 0.8298465829846583 -6.834030683403068Q0.8298465829846583 -10.211994421199442 2.684797768479777 -12.223152022315201Q4.539748953974895 -14.234309623430962 7.722454672245467 -14.234309623430962Q10.670850767085076 -14.234309623430962 12.4721059972106 -12.281729428172941Q14.273361227336123 -10.329149232914922 14.273361227336123 -7.175732217573222Q14.273361227336123 -3.7489539748953975 12.428172942817294 -1.7573221757322175Q10.582984658298464 0.23430962343096234 7.497907949790795 0.23430962343096234ZM7.6052998605299855 -12.193863319386331Q5.682008368200837 -12.193863319386331 4.476290097629009 -10.758716875871688Q3.2705718270571826 -9.323570432357043 3.2705718270571826 -6.980474198047419Q3.2705718270571826 -4.647140864714086 4.442119944211994 -3.221757322175732Q5.6136680613668055 -1.7963737796373778 7.507670850767084 -1.7963737796373778Q9.518828451882845 -1.7963737796373778 10.680613668061365 -3.1534170153417014Q11.842398884239888 -4.510460251046025 11.842398884239888 -6.951185495118549Q11.842398884239888 -9.460251046025103 10.714783821478381 -10.827057182705717Q9.587168758716876 -12.193863319386331 7.6052998605299855 -12.193863319386331Z M18.39665271966527 -0.5564853556485355V-2.9483960948396093Q18.718828451882843 -2.6555090655509064 19.16304044630404 -2.421199442119944Q19.60725244072524 -2.186889818688982 20.105160390516037 -2.025801952580195Q20.603068340306834 -1.8647140864714085 21.100976290097627 -1.7768479776847976Q21.59888423988842 -1.6889818688981868 22.0186889818689 -1.6889818688981868Q23.48312412831241 -1.6889818688981868 24.20069735006973 -2.177126917712692Q24.918270571827055 -2.6652719665271967 24.918270571827055 -3.5927475592747555Q24.918270571827055 -4.0906555090655505 24.67907949790795 -4.456764295676429Q24.43988842398884 -4.822873082287308 24.01032078103208 -5.125523012552301Q23.580753138075313 -5.428172942817294 22.99986052998605 -5.706415620641561Q22.41896792189679 -5.984658298465829 21.755090655509065 -6.287308228730822Q21.042398884239887 -6.668061366806136 20.42733612273361 -7.05857740585774Q19.812273361227334 -7.449093444909344 19.358298465829844 -7.922594142259414Q18.904323570432354 -8.396094839609484 18.64560669456067 -8.99163179916318Q18.38688981868898 -9.587168758716876 18.38688981868898 -10.387726638772664Q18.38688981868898 -11.373779637377963 18.83110181311018 -12.101115760111576Q19.27531380753138 -12.828451882845188 20.002649930264994 -13.301952580195259Q20.729986052998605 -13.775453277545328 21.657461645746164 -14.004881450488146Q22.584937238493723 -14.234309623430962 23.551464435146443 -14.234309623430962Q25.748117154811712 -14.234309623430962 26.753695955369594 -13.736401673640167V-11.442119944211994Q25.5626220362622 -12.301255230125522 23.6881450488145 -12.301255230125522Q23.17071129707113 -12.301255230125522 22.6581589958159 -12.203626220362622Q22.14560669456067 -12.105997210599721 21.74044630404463 -11.881450488145049Q21.33528591352859 -11.656903765690377 21.081450488145045 -11.305439330543933Q20.827615062761502 -10.953974895397488 20.827615062761502 -10.456066945606693Q20.827615062761502 -9.98744769874477 21.022873082287305 -9.645746164574616Q21.218131101813107 -9.304044630404462 21.594002789400278 -9.02092050209205Q21.969874476987446 -8.737796373779636 22.511715481171546 -8.469316596931659Q23.053556485355646 -8.200836820083682 23.766248256624824 -7.888423988842399Q24.49846582984658 -7.507670850767084 25.147698744769873 -7.08786610878661Q25.796931659693165 -6.668061366806136 26.289958158995816 -6.160390516039051Q26.782984658298464 -5.652719665271966 27.07099023709902 -5.032775453277544Q27.35899581589958 -4.412831241283124 27.35899581589958 -3.622036262203626Q27.35899581589958 -2.5578800557880053 26.929428172942814 -1.8256624825662482Q26.49986052998605 -1.093444909344491 25.77252440725244 -0.6345885634588563Q25.045188284518826 -0.17573221757322174 24.098186889818685 0.0292887029288703Q23.151185495118547 0.23430962343096234 22.096792189679217 0.23430962343096234Q21.745327754532774 0.23430962343096234 21.232775453277544 0.1806136680613668Q20.720223152022314 0.12691771269177127 20.183263598326356 0.024407252440725245Q19.6463040446304 -0.07810320781032078 19.167921896792187 -0.22454672245467222Q18.689539748953973 -0.3709902370990237 18.39665271966527 -0.5564853556485355Z M41.10850767085076 -12.027894002789399H37.086192468619245V0.0H34.7626220362622V-12.027894002789399H30.75006973500697V-14.0H41.10850767085076Z M47.74086471408647 0.0H45.348953974895394V-14.0H47.74086471408647Z M64.15564853556485 -5.662482566248256Q64.15564853556485 0.23430962343096234 58.571269177126915 0.23430962343096234Q53.221199442119946 0.23430962343096234 53.221199442119946 -5.437935843793584V-14.0H55.544769874476984V-5.916317991631799Q55.544769874476984 -1.7963737796373778 58.74700139470014 -1.7963737796373778Q61.832078103207806 -1.7963737796373778 61.832078103207806 -5.7698744769874475V-14.0H64.15564853556485Z M84.68061366806137 0.0H82.3765690376569V-9.05997210599721Q82.3765690376569 -10.172942817294281 82.51324965132497 -11.783821478382148H82.4741980474198Q82.25941422594143 -10.866108786610878 82.0934449093445 -10.465829846582984L77.91492329149233 0.0H76.31380753138076L72.1255230125523 -10.387726638772664Q71.94979079497908 -10.846582984658298 71.75453277545328 -11.783821478382148H71.71548117154812Q71.79358437935844 -10.944211994421199 71.79358437935844 -9.04044630404463V0.0H69.64574616457462V-14.0H72.9163179916318L76.59693165969317 -4.676429567642956Q77.01673640167364 -3.602510460251046 77.14365411436542 -3.0753138075313804H77.19246861924687Q77.55369595536959 -4.178521617852161 77.77824267782427 -4.715481171548117L81.52719665271967 -14.0H84.68061366806137Z"/>
+  </defs>
+</svg>
+
+<div class="artboard" id="art">
+  <!-- ================= A：DashStack 居中卡 ================= -->
+  <section class="variant v-a" aria-label="备选 A：居中品牌卡">
+    <div class="a-shell">
+      <div class="a-brand">
+        <div class="brand-tile"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#omark"/></svg></div>
+        <div class="a-brandtext">
+          <div class="wordmark" style="height:34px"><svg viewBox="-2 -16.5 90.4 19" role="img" aria-label="OSTIUM"><use href="#oword"/></svg></div>
+          <div class="kicker">Router Console</div>
+        </div>
+      </div>
+
+      <div class="card a-card auth-card" data-step="password" data-lost="0">
+        <div class="auth-head">
+          <h1 class="t-pw">登录</h1>
+          <h1 class="t-totp">两步验证</h1>
+          <p class="t-pw">使用管理员账号进入 Ostium 控制台</p>
+          <p class="t-totp">输入验证器中的动态码，或使用一张恢复码</p>
+        </div>
+        <div class="accountline only-totp">管理员账号 <strong>admin</strong><span class="sep"></span><span>密码已验证</span></div>
+
+        <form class="auth-form" novalidate>
+          <div class="field only-password">
+            <label for="a-user">管理员账号</label>
+            <div class="inputwrap"><input id="a-user" autocomplete="username" placeholder="请输入账号"></div>
+          </div>
+          <div class="field only-password">
+            <label for="a-pass">密码</label>
+            <div class="inputwrap has-action">
+              <input id="a-pass" type="password" autocomplete="current-password" placeholder="请输入密码">
+              <button class="input-action" type="button" data-eye aria-label="显示密码">
+                <svg viewBox="0 0 24 24"><path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="field only-totp totp-field">
+            <label for="a-code">动态码</label>
+            <div class="inputwrap"><input id="a-code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="000 000"></div>
+            <div class="hint">6 位动态码，或 9 位恢复码</div>
+          </div>
+
+          <button class="btn btn-primary only-password" type="button" data-submit>登录
+            <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </button>
+          <div class="totp-actions only-totp">
+            <button class="btn btn-primary" type="button" data-submit>验证并进入
+              <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </button>
+            <button class="btn-text" type="button" data-back>返回账号密码</button>
+            <div class="lost-entry"><button type="button" data-lostbtn>验证器丢了？</button></div>
+            <div class="lost">
+              <p>在设备 SSH 中删除 TOTP 配置后重新登录，系统会回到首次设置。</p>
+              <code>rm -f /root/.landscape-router/totp.json</code>
+              <p>此操作会关闭当前的两步验证，请确认你仍有设备访问权限。</p>
+            </div>
+          </div>
+        </form>
+        <div class="auth-note only-password">
+          <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          仅限本机管理员，连接经 HTTPS 加密
+        </div>
+      </div>
+
+      <div class="a-meta">
+        <span>© 2026 Ostium</span><span class="dot"></span>
+        <span>分流路由器</span><span class="dot"></span>
+        <span class="secure"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.2 2.8 7.6 7 9 4.2-1.4 7-4.8 7-9V6l-7-3Z"/></svg>10.0.0.220</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= B：品牌左栏 ================= -->
+  <section class="variant v-b" aria-label="备选 B：品牌左栏">
+    <aside class="b-brand">
+      <div class="b-lock">
+        <div class="brand-tile"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#omark"/></svg></div>
+        <div class="wordmark on-dark" style="height:48px"><svg viewBox="-2 -16.5 90.4 19" role="img" aria-label="OSTIUM"><use href="#oword"/></svg></div>
+      </div>
+      <div class="b-tag">让流量走<br><span>该走的路。</span></div>
+      <div class="b-desc">Ostium 把接入、分流与出口编排收在一台设备里。登录后管理链路、规则与运行状态。</div>
+      <div class="b-brandfoot">
+        <span class="line"></span>
+        <span class="txt">Ostium OS · Edge Router</span>
+      </div>
+    </aside>
+
+    <div class="b-panel">
+      <div class="card b-card auth-card" data-step="password" data-lost="0">
+        <div class="auth-head">
+          <h1 class="t-pw">管理员登录</h1>
+          <h1 class="t-totp">两步验证</h1>
+          <p class="t-pw">使用管理员账号继续进入控制台</p>
+          <p class="t-totp">输入验证器中的动态码，或使用一张恢复码</p>
+        </div>
+        <div class="accountline only-totp">管理员账号 <strong>admin</strong><span class="sep"></span><span>密码已验证</span></div>
+
+        <form class="auth-form" novalidate>
+          <div class="field only-password">
+            <label for="b-user">管理员账号</label>
+            <div class="inputwrap"><input id="b-user" autocomplete="username" placeholder="请输入账号"></div>
+          </div>
+          <div class="field only-password">
+            <label for="b-pass">密码</label>
+            <div class="inputwrap has-action">
+              <input id="b-pass" type="password" autocomplete="current-password" placeholder="请输入密码">
+              <button class="input-action" type="button" data-eye aria-label="显示密码">
+                <svg viewBox="0 0 24 24"><path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="field only-totp totp-field">
+            <label for="b-code">动态码</label>
+            <div class="inputwrap"><input id="b-code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="000 000"></div>
+            <div class="hint">6 位动态码，或 9 位恢复码</div>
+          </div>
+
+          <button class="btn btn-primary only-password" type="button" data-submit>登录
+            <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </button>
+          <div class="totp-actions only-totp">
+            <button class="btn btn-primary" type="button" data-submit>验证并进入
+              <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </button>
+            <button class="btn-text" type="button" data-back>返回账号密码</button>
+            <div class="lost-entry"><button type="button" data-lostbtn>验证器丢了？</button></div>
+            <div class="lost">
+              <p>在设备 SSH 中删除 TOTP 配置后重新登录，系统会回到首次设置。</p>
+              <code>rm -f /root/.landscape-router/totp.json</code>
+              <p>此操作会关闭当前的两步验证，请确认你仍有设备访问权限。</p>
+            </div>
+          </div>
+        </form>
+        <div class="auth-note only-password">
+          <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          仅限本机管理员，连接经 HTTPS 加密
+        </div>
+      </div>
+      <div class="b-meta"><span>© 2026 Ostium</span><span class="dot"></span><span>HTTPS · 10.0.0.220</span></div>
+    </div>
+  </section>
+
+  <!-- ================= C：设备控制台式 ================= -->
+  <section class="variant v-c" aria-label="备选 C：设备控制台">
+    <header class="c-top">
+      <div class="c-brand">
+        <div class="brand-tile"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#omark"/></svg></div>
+        <div class="wordmark" style="height:21px"><svg viewBox="-2 -16.5 90.4 19" role="img" aria-label="OSTIUM"><use href="#oword"/></svg></div>
+      </div>
+      <div class="c-id">
+        <span class="live"></span><span class="addr">10.0.0.220</span><span class="slash">/</span><span>HTTPS</span>
+      </div>
+    </header>
+    <main class="c-main">
+      <div class="card c-card auth-card" data-step="password" data-lost="0">
+        <div class="auth-head">
+          <h1 class="t-pw">管理员登录</h1>
+          <h1 class="t-totp">两步验证</h1>
+          <p class="t-pw">进入 Ostium 控制台，管理系统链路与服务</p>
+          <p class="t-totp">输入验证器中的动态码，或使用一张恢复码</p>
+        </div>
+        <div class="accountline only-totp">管理员账号 <strong>admin</strong><span class="sep"></span><span>密码已验证</span></div>
+
+        <form class="auth-form" novalidate>
+          <div class="field only-password">
+            <label for="c-user">管理员账号</label>
+            <div class="inputwrap"><input id="c-user" autocomplete="username" placeholder="请输入账号"></div>
+          </div>
+          <div class="field only-password">
+            <label for="c-pass">密码</label>
+            <div class="inputwrap has-action">
+              <input id="c-pass" type="password" autocomplete="current-password" placeholder="请输入密码">
+              <button class="input-action" type="button" data-eye aria-label="显示密码">
+                <svg viewBox="0 0 24 24"><path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="field only-totp totp-field">
+            <label for="c-code">动态码</label>
+            <div class="inputwrap"><input id="c-code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="000 000"></div>
+            <div class="hint">6 位动态码，或 9 位恢复码</div>
+          </div>
+
+          <button class="btn btn-primary only-password" type="button" data-submit>登录
+            <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </button>
+          <div class="totp-actions only-totp">
+            <button class="btn btn-primary" type="button" data-submit>验证并进入
+              <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </button>
+            <button class="btn-text" type="button" data-back>返回账号密码</button>
+            <div class="lost-entry"><button type="button" data-lostbtn>验证器丢了？</button></div>
+            <div class="lost">
+              <p>在设备 SSH 中删除 TOTP 配置后重新登录，系统会回到首次设置。</p>
+              <code>rm -f /root/.landscape-router/totp.json</code>
+              <p>此操作会关闭当前的两步验证，请确认你仍有设备访问权限。</p>
+            </div>
+          </div>
+        </form>
+        <div class="auth-note only-password">
+          <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          仅限本机管理员，连接经 HTTPS 加密
+        </div>
+      </div>
+      <div class="c-foot"><span>Ostium OS 1.0</span><span class="sep"></span><span>分流路由器</span><span class="sep"></span><span>© 2026 Ostium</span></div>
+    </main>
+  </section>
+</div>
+
+<div class="reviewbar" id="review">
+  <span class="rv">登录页备选</span>
+  <button type="button" data-v="a">A 居中卡</button>
+  <button type="button" data-v="b">B 品牌左栏</button>
+  <button type="button" data-v="c">C 设备控制台</button>
+  <span class="sp"></span>
+  <button type="button" class="state" data-state="password">密码</button>
+  <button type="button" class="state" data-state="totp">两步验证</button>
+</div>
+
+<script>
+(function(){
+  const params = new URLSearchParams(location.search);
+  const valid = new Set(['a','b','c']);
+  let v = valid.has(params.get('v')) ? params.get('v') : 'a';
+  let step = params.get('state') === 'totp' ? 'totp' : 'password';
+  let lost = 0;
+
+  const clean = params.get('clean') === '1';
+  if (clean) document.body.classList.add('clean');
+
+  function syncURL(){
+    const next = new URLSearchParams(location.search);
+    next.set('v', v);
+    if (step === 'totp') next.set('state','totp'); else next.delete('state');
+    if (clean) next.set('clean','1'); else next.delete('clean');
+    history.replaceState(null, '', location.pathname + '?' + next.toString());
+  }
+
+  function apply(updateURL){
+    document.body.dataset.v = v;
+    document.querySelectorAll('.auth-card').forEach(card => {
+      card.dataset.step = step;
+      card.dataset.lost = String(lost);
+    });
+    document.querySelectorAll('#review [data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+    document.querySelectorAll('#review [data-state]').forEach(b => b.classList.toggle('on', b.dataset.state === step));
+    if (updateURL !== false) syncURL();
+    const current = document.querySelector(`.v-${v} .auth-card input`);
+    if (current && !clean) setTimeout(() => { try { current.focus({preventScroll:true}); } catch(e){} }, 40);
+  }
+
+  document.querySelectorAll('#review [data-v]').forEach(b => {
+    b.addEventListener('click', () => { v = b.dataset.v; lost = 0; apply(); });
+  });
+  document.querySelectorAll('#review [data-state]').forEach(b => {
+    b.addEventListener('click', () => { step = b.dataset.state; lost = 0; apply(); });
+  });
+
+  document.querySelectorAll('.auth-card').forEach(card => {
+    const pw = card.querySelector('input[type="password"]');
+    const eye = card.querySelector('[data-eye]');
+    if (eye && pw) {
+      eye.addEventListener('click', () => {
+        const show = pw.type === 'password';
+        pw.type = show ? 'text' : 'password';
+        eye.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+        eye.classList.toggle('on', show);
+      });
+    }
+    const lostBtn = card.querySelector('[data-lostbtn]');
+    if (lostBtn) lostBtn.addEventListener('click', () => { lost = lost ? 0 : 1; apply(); });
+    const back = card.querySelector('[data-back]');
+    if (back) back.addEventListener('click', () => { step = 'password'; lost = 0; apply(); });
+    card.querySelectorAll('[data-submit]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        btn.animate([{transform:'translateY(1px)'},{transform:'translateY(0)'}], {duration:120});
+      });
+    });
+    card.querySelector('form').addEventListener('submit', e => e.preventDefault());
+  });
+
+  window.addEventListener('keydown', e => {
+    if (e.key === '1') { v = 'a'; apply(); }
+    if (e.key === '2') { v = 'b'; apply(); }
+    if (e.key === '3') { v = 'c'; apply(); }
+    if (e.key.toLowerCase() === 't') { step = step === 'password' ? 'totp' : 'password'; lost = 0; apply(); }
+  });
+
+  apply(false);
+})();
+</script>
+</body>
+</html>
