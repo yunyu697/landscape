@@ -1438,8 +1438,8 @@ async function handleDeleteBridge() {
   gap: 12px;
   margin: 10px 0 2px;
   padding: 9px 12px;
-  border-left: 3px solid var(--hig-accent);
-  border-radius: 0 8px 8px 0;
+  border: 1px solid color-mix(in srgb, var(--hig-accent) 26%, transparent);
+  border-radius: 8px;
   background: color-mix(in srgb, var(--hig-accent) 7%, var(--hig-card));
   color: var(--hig-text-2);
   font-size: 12px;

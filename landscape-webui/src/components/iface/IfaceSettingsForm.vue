@@ -689,7 +689,6 @@ async function removeMember(port: NetDev) {
 }
 .member-port.on {
   border-color: color-mix(in srgb, var(--hig-accent) 32%, var(--hig-separator));
-  box-shadow: inset 3px 0 0 var(--hig-accent);
 }
 .member-port__id {
   display: flex;

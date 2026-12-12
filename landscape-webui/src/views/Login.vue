@@ -352,8 +352,8 @@ function back_to_password() {
   box-shadow: 0 10px 26px rgba(7, 19, 31, 0.18);
 }
 .a-brandmark :deep(.landscape-mark) {
-  width: 28px;
-  height: 28px;
+  width: 38px;
+  height: 38px;
 }
 .a-brandtext {
   display: flex;
@@ -700,8 +700,8 @@ html[data-theme="dark"] .ax-card {
     border-radius: 10px;
   }
   .a-brandmark :deep(.landscape-mark) {
-    width: 25px;
-    height: 25px;
+    width: 33px;
+    height: 33px;
   }
   .a-wordmark {
     height: 29px;

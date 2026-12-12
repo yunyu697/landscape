@@ -966,7 +966,6 @@ onMounted(async () => {
 .add-type.on {
   border-color: var(--hig-accent);
   background: color-mix(in srgb, var(--hig-accent) 7%, var(--hig-card));
-  box-shadow: inset 3px 0 0 var(--hig-accent);
 }
 .add-type__t {
   display: flex;
@@ -1060,8 +1059,9 @@ onMounted(async () => {
 .add-warn {
   margin-top: 8px;
   padding: 8px 10px;
-  border-left: 2px solid var(--hig-warning, #c58a1c);
-  border-radius: 4px;
+  border: 1px solid
+    color-mix(in srgb, var(--hig-warning, #c58a1c) 30%, transparent);
+  border-radius: 8px;
   background: color-mix(
     in srgb,
     var(--hig-warning, #c58a1c) 8%,

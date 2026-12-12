@@ -5,7 +5,7 @@
 <template>
   <svg
     class="landscape-mark"
-    viewBox="0 0 48 48"
+    viewBox="6.5 6.5 37 37"
     fill="none"
     role="img"
     aria-label="Ostium"

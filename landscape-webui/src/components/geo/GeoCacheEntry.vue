@@ -59,7 +59,6 @@ const frontend = useFrontEndStore();
 }
 .geo-entry[aria-pressed="true"] {
   background: color-mix(in srgb, v-bind("theme.primaryColor") 10%, transparent);
-  box-shadow: inset 3px 0 v-bind("theme.primaryColor");
 }
 .source,
 strong {

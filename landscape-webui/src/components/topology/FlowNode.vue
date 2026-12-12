@@ -448,11 +448,10 @@ const node_style = computed(() => ({
   height: 12px;
 }
 
-/* 应用托管口用「浅主色底 + 左侧主色条」与普通网口区分，不靠灰底 */
+/* 应用托管口用「浅主色底 + 主色描边」与普通网口区分，不靠灰底，也不加左侧色条 */
 .topology-node__card.is-app-locked {
   border-color: color-mix(in srgb, var(--hig-accent) 30%, var(--hig-border));
   background: color-mix(in srgb, var(--hig-accent) 5%, var(--hig-card));
-  box-shadow: inset 3px 0 0 var(--hig-accent);
 }
 
 .topology-node__st {
