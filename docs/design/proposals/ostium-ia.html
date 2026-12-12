@@ -796,6 +796,42 @@ body{
 .ifset-app .kv .v{margin-top:3px;font-size:12.5px;color:var(--text)}
 .ifset-app .svcs{display:flex;flex-wrap:wrap;gap:6px;margin-top:18px}
 .ifset-app .acts{display:flex;gap:8px;margin-top:18px}
+/* 拓扑页只读详情 */
+.ifro{padding:14px var(--pad) 18px}
+.ifro-top{display:flex;align-items:flex-start;gap:18px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.ifro-id{flex:1;min-width:0}
+.ifro-title{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.ifro-title b{font-size:19px;font-weight:650;color:var(--text);letter-spacing:-.01em}
+.ifro-sub{margin-top:6px;font-size:11.5px;color:var(--text3)}
+.ifro-acts{display:flex;gap:8px;flex:none}
+.ifro-banner{display:flex;align-items:flex-start;gap:9px;margin-top:14px;padding:10px 12px;border-left:3px solid var(--primary);
+  border-radius:0 8px 8px 0;background:var(--primary-soft);font-size:11.5px;line-height:1.6;color:var(--text2)}
+.ifro-banner svg{flex:none;width:14px;height:14px;margin-top:2px;color:var(--primary)}
+.ifro-cols{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:32px;padding-top:16px}
+.ifro-h{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;color:var(--text3);letter-spacing:.03em}
+.ifro-h span{font-weight:400;letter-spacing:0}
+.ifro-kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px 24px;margin-top:11px}
+.ifro-kv .kv.wide{grid-column:1/-1}
+.ifro-kv .k,.ifro-svrow .k{font-size:11px;color:var(--text3)}
+.ifro-kv .v{margin-top:3px;font-size:12.5px;color:var(--text)}
+.ifro-rel{display:flex;flex-direction:column;margin-top:8px}
+.ifro-relrow{display:flex;align-items:baseline;gap:12px;padding:7px 0;border-bottom:1px dashed var(--line);font-size:12px}
+.ifro-relrow:last-child{border-bottom:0}
+.ifro-relrow .k{width:88px;flex:none;color:var(--text3);font-size:11px}
+.ifro-relrow .v{color:var(--text2)}
+.ifro-svc{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.ifro-svgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 24px;margin-top:10px}
+.ifro-svrow{display:flex;align-items:baseline;gap:9px;min-width:0}
+.ifro-svrow .k{width:56px;flex:none}
+.ifro-svrow .v{font-size:11.5px;color:var(--text2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ifro-svchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.ifro-note{margin-top:14px;padding:9px 11px;border-radius:8px;background:var(--field);font-size:11.5px;line-height:1.55;color:var(--text3)}
+@media (max-width:900px){
+  .ifro-top{flex-wrap:wrap}
+  .ifro-acts{width:100%}
+  .ifro-cols{grid-template-columns:1fr;gap:18px}
+  .ifro-svgrid{grid-template-columns:1fr 1fr}
+}
 .ifset-danger{margin-top:14px;border-top:1px solid var(--line);padding-top:14px}
 .ifset-danger .t{font-size:12px;font-weight:600;color:var(--coral)}
 .ifset-danger .d{font-size:11.5px;color:var(--text3);margin-top:4px;line-height:1.55}
@@ -1129,13 +1165,13 @@ P.events = {
 
 /* —— 内外网设置 —— */
 P.netset = {
-  t:'内外网设置', lede:'接口清单。选一个接口进它的设置页；应用托管的接口整行只读，不能在这里改接线。',
+  t:'内外网设置', lede:'接口清单，也是唯一的接口管理入口。选一个接口进它的设置页；拓扑页只读，不再提供编辑。',
   sec:[{ kind:'iflist' }]
 };
 
 /* —— 网络拓扑 —— */
 P.topology = {
-  t:'网络拓扑', lede:'接口、网桥与路由核心的实时链路。这一页只读；要看接口、改配置走「内外网设置」。',
+  t:'网络拓扑', lede:'接口、网桥与路由核心的实时链路。拓扑和下方详情都只读；接口管理统一走「内外网设置」。',
   stats:[
     { k:'接口', v:'6', ic:'network', tone:'prim', f:'以太网 5 · TUN 1' },
     { k:'已连接', v:'3', ic:'link', tone:'mint', f:'ens18 · br-lan · ens19' },
@@ -1143,7 +1179,8 @@ P.topology = {
     { k:'未分区接口', v:'4', ic:'firewall', tone:'amber', f:'mihomo-tun · ens19 · ens20 · ens21' }
   ],
   sec:[
-    { t:'接口拓扑', n:'画布可拖动缩放 · 点节点进它的设置页 · 连线按当前接线推导，保存后重新排布 · 虚线＝桥成员关系', kind:'iftopo' }
+    { t:'接口拓扑', n:'画布可拖动缩放 · 点节点或列表行在下方看只读详情 · 连线按当前接线推导，保存后重新排布 · 虚线＝桥成员关系', kind:'iftopo' },
+    { kind:'ifread' }
   ] };
 
 /* 接口设置页：拓扑上点任意节点进入。左侧分组，一次只改一组，底部一次保存。 */
@@ -1626,13 +1663,13 @@ function ifSeg() {
 const IFNARROW_NOTE = `<div class="ifnrw">小屏已收起画布图例与缩略图，可横向拖动查看；切「列表」能逐条看每个接口的接入点与状态。</div>`;
 function renderIfTopo() {
   if (IFMODE === 'list') {
-    return ifSeg() + `<table class="tbl iftbl"><thead><tr><th>接口</th><th>区域</th><th>类型</th><th>接入点</th><th>链路</th><th>服务入口</th><th>操作</th></tr></thead>
+    return ifSeg() + `<table class="tbl iftbl"><thead><tr><th>接口</th><th>区域</th><th>类型</th><th>接入点</th><th>链路</th><th>服务入口</th><th>详情</th></tr></thead>
       <tbody>${IFROWS.map(([nm, z, ty, at, [st, tone], sv]) => `<tr data-row="${nm}" class="${IFSEL === nm ? 'sel' : ''}">
         <td><span class="nm">${nm}</span></td><td>${z}</td><td>${ty}</td>
         <td><span style="font-size:11.5px;color:${at === '未接入' ? 'var(--text3)' : 'var(--text2)'}">${at}</span></td>
         <td><span class="chip ${tone}"><span class="dot ${tone}"></span>${st}</span></td>
         <td><span style="font-size:11.5px;color:var(--text2)">${sv}</span></td>
-        <td><span class="act" data-ifsel="${nm}">${IFDET[nm].app ? '查看' : '设置'}</span></td></tr>`).join('')}</tbody></table>`;
+        <td><span class="act">详情</span></td></tr>`).join('')}</tbody></table>`;
   }
   const head = ifSeg();
   const nodes = IFNODES.map(n => `
@@ -1655,7 +1692,7 @@ function renderIfTopo() {
       <b title="新建接口">${sv('plus')}</b><b title="适配全图">${sv('fit')}</b>
       <b title="隐藏未启用设备">${sv('eyeoff')}</b><b title="锁定画布">${sv('lock')}</b>
     </div>
-    <div class="ifhint">${sv('link')}点节点进入接口设置页 · 应用接线不可编辑</div>
+    <div class="ifhint">${sv('link')}点节点在下方看只读详情 · 改配置走「内外网设置」· 应用接线不可编辑</div>
     <div class="ifcore" style="left:340px;top:150px">
       <span class="ic">${sv('topo')}</span><span class="t">路由核心</span><span class="s">上联 1 · 下联 3</span>
     </div>
@@ -1670,6 +1707,65 @@ function renderIfTopo() {
     </div>
     <div class="iflegend">${linkLegend('', true, IFEDGES)}</div>
   </div></div>`;
+}
+
+/* 拓扑页下方的接口详情：只读视图，任何修改都回到内外网设置 */
+function renderIfRead() {
+  const d = IFDET[IFSEL];
+  const row = IFROWS.find(r => r[0] === d.nm) || [];
+  const app = !!d.app;
+  const zone = ifsetZone(d);
+  const state = row[4] || ['未知', 'gray'];
+  const own = ifsetRole(d);
+  const ip = app ? d.subnet : ifsetIp(d);
+  const kv = (k, v, mono) => `<div class="kv"><div class="k">${k}</div><div class="v">${mono ? `<span class="mono">${v}</span>` : v}</div></div>`;
+  const rel = (k, v) => `<div class="ifro-relrow"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+  const facts = app
+    ? kv('应用', d.app) + kv('运行状态', `<span class="dot mint"></span>${d.appState}`) +
+      kv('接口索引', d.idx, 1) + kv('类型', d.ty) +
+      kv('子网', d.subnet, 1) + `<div class="kv wide"><div class="k">端口</div><div class="v mono">${d.ports}</div></div>`
+    : kv('类型', d.ty) + kv('接口索引', d.idx, 1) +
+      kv('链路速率', d.spd) + kv('永久 MAC', d.mac, 1) +
+      kv('当前地址', ip, 1) + kv('开机启用', d.boot ? '<span class="dot mint"></span>是' : '<span class="dot gray"></span>否');
+  const relation = app
+    ? rel('接线方式', '应用安装时自动创建') + rel('归属', '应用内部管理') + rel('关联应用', `${d.app} · ${d.appState}`)
+    : rel('归属', own) + rel('上级控制设备', d.saved === 'core' ? '路由核心' : (d.saved === 'bridge' ? '无（网桥成员）' : '未挂载')) +
+      rel('桥接成员', d.bridge ? '2 个 · ens19 / ens21' : (d.saved === 'bridge' ? 'br-lan' : '未加入'));
+  const svcKeys = ['DHCPv4','NAT','FW','WR','LR','IP'];
+  const svc = app
+    ? `<span class="chip gray">DHCPv4 · 由应用管理</span><span class="chip gray">NAT · 由应用管理</span><span class="chip gray">防火墙 · 由应用管理</span>`
+    : svcKeys.map(ab => {
+        const s = ifsetSrv(d, ab);
+        return `<div class="ifro-svrow"><span class="k">${s[1]}</span><span class="v"><span class="dot ${s[4] ? 'gray' : s[3]}"></span>${s[2]}</span></div>`;
+      }).join('');
+  return `<div class="card ifro-card" id="ifdet">
+    <div class="ch"><div class="t">接口详情</div><span class="n">${d.nm} · 只读视图</span><span class="sp"></span>
+      ${app ? '<span class="chip prim">应用托管</span>' : ''}<span class="chip gray">${sv('lock')}只读</span></div>
+    <div class="cb ifro">
+      <div class="ifro-top">
+        <div class="ifro-id">
+          <div class="ifro-title"><b>${d.nm}</b>
+            <span class="chip ${zone[1]}">${zone[0]}</span><span class="chip gray">${d.ty}</span>
+            <span class="chip ${state[1]}"><span class="dot ${state[1]}"></span>${state[0]}</span></div>
+          <div class="ifro-sub">当前选中的接口 · 点画布节点或列表行切换 · 这里只展示状态，不提供编辑</div>
+        </div>
+        <div class="ifro-acts">
+          ${app ? `<a class="btn pri" href="#/apps">打开应用管理</a><a class="btn" href="#/ifset">查看只读页</a>`
+                 : `<a class="btn pri" href="#/ifset">去内外网设置</a>`}
+        </div>
+      </div>
+      ${app ? `<div class="ifro-banner">${sv('lock')}<span>这条接线由 ${d.app} 安装时自动创建并锁定：接口、子网与端口都不可手改。启停应用、改端口请到「应用管理」。</span></div>` : ''}
+      <div class="ifro-cols">
+        <div class="ifro-block"><div class="ifro-h">接口信息</div><div class="ifro-kv">${facts}</div></div>
+        <div class="ifro-block"><div class="ifro-h">拓扑关系</div><div class="ifro-rel">${relation}</div></div>
+      </div>
+      <div class="ifro-block ifro-svc"><div class="ifro-h">服务状态<span>只读摘要，开关不在这里</span></div>
+        <div class="${app ? 'ifro-svchips' : 'ifro-svgrid'}">${svc}</div></div>
+      <div class="ifro-note">${app
+        ? '应用托管的接口整段只读；拓扑只展示它与核心的关系，不绘制可拖拽的连接点。'
+        : '只读视图：归属、地址、服务开关都在「内外网设置」；拓扑页不再提供接线或设置操作。'}</div>
+    </div>
+  </div>`;
 }
 
 /* 接口详情：真实产品的「服务入口」在这里逐个可点，接口的全部配置都从这一页进入 */
@@ -1971,13 +2067,13 @@ function renderIfList() {
     const [st, tone] = row[4];
     const zoneTone = row[1] === 'WAN' ? 'prim' : row[1] === 'LAN' ? 'mint' : 'gray';
     const addr = app ? d.subnet : ifsetIp(d);
-    return `<tr class="${app ? 'approw' : ''}" data-row="${nm}">
+    return `<tr class="${app ? 'approw' : ''}" data-ifopen="${nm}">
       <td><span class="nm">${app ? sv('lock') : ''}${nm}</span><span class="sub">${row[2]}${app ? ' · 应用托管' : ''}</span></td>
       <td><span class="chip ${zoneTone}"><span class="dot ${zoneTone}"></span>${row[1]}</span></td>
       <td><span style="font-size:11.5px;color:var(--text2)">${row[3]}</span></td>
       <td><span class="mono">${addr}</span></td>
       <td><span class="chip ${tone}"><span class="dot ${tone}"></span>${st}</span></td>
-      <td><span class="act" data-ifsel="${nm}">${app ? '查看' : '设置'}</span></td></tr>`;
+      <td><span class="act">${app ? '查看' : '设置'}</span></td></tr>`;
   };
   const group = (label, desc, ids) => `<tr class="grp"><td colspan="6"><b>${label}</b><em>${ids.length} · ${desc}</em></td></tr>${ids.map(rowOf).join('')}`;
   return `<div class="iflist">
@@ -2100,6 +2196,25 @@ function bindIfSettings() {
   });
 }
 function selectNode(id) {
+  if (!IFDET[id]) return;
+  IFSEL = id;
+  /* 拓扑页只切换下方只读详情，不跳设置页 */
+  if (location.hash === '#/topology') {
+    render('topology');
+    requestAnimationFrame(() => {
+      const el = document.getElementById('ifdet');
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY - 76;
+      window.scrollTo({ top, behavior: 'smooth' });
+    });
+    return;
+  }
+  IFSEC = IFDET[id].app ? 'overview' : 'wiring';
+  if (location.hash === '#/ifset') render('ifset');
+  else location.hash = '#/ifset';
+}
+/* 内外网设置：唯一的接口编辑入口 */
+function openIfset(id) {
   if (!IFDET[id]) return;
   IFSEL = id;
   IFSEC = IFDET[id].app ? 'overview' : 'wiring';
@@ -2352,6 +2467,7 @@ function renderSplit(sp) {
 function sectionCard(s) {
   if (s.kind === 'ifset') return renderIfSettings();
   if (s.kind === 'iflist') return renderIfList();
+  if (s.kind === 'ifread') return renderIfRead();
   const dsel = s.kind === 'ifdetail' ? IFDET[IFSEL] : null;
   const head = `<div class="ch"><div class="t"${dsel ? ' id="ifdetT"' : ''}>${dsel ? dsel.nm + ' · 接口详情' : s.t}</div>${(dsel || s.n) ? `<span class="n"${dsel ? ' id="ifdetN"' : ''}>${dsel ? dsel.meta : s.n}</span>` : ''}<span class="sp"></span>${s.chips ? s.chips.map(c => `<span class="chip ${c.tone}">${c.chip}</span>`).join('') : ''}</div>`;
   let body = '';
@@ -2454,9 +2570,12 @@ function render(id) {
   $('#page').querySelectorAll('[data-ifmode]').forEach(b => {
     b.onclick = () => { IFMODE = b.dataset.ifmode; IFMODEMAN = 1; render(id); };
   });
-  /* 点节点 = 进这个口的设置页，不整页重绘（滚动位置不动） */
+  /* 点节点 = 在下方显示只读详情，不整页重绘设置页 */
   $('#page').querySelectorAll('[data-ifsel]').forEach(n => {
     n.onclick = () => selectNode(n.dataset.ifsel);
+  });
+  $('#page').querySelectorAll('[data-ifopen]').forEach(n => {
+    n.onclick = () => openIfset(n.dataset.ifopen);
   });
   $('#page').querySelectorAll('[data-row]').forEach(t => {
     t.onclick = () => selectNode(t.dataset.row);
