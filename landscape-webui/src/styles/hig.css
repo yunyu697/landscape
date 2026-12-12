@@ -257,6 +257,13 @@ html[data-skin="hig"] .m3-rail .rail-group.rail-section:first-child {
   padding-top: 0;
   border-top: 0;
 }
+/* 工具页前的分隔线：系统设置 / 关于不属于任何分组，靠这条线与数据与平台分开。 */
+html[data-skin="hig"] .m3-rail .rail-rule {
+  flex: none;
+  height: 1px;
+  margin: 8px 10px 4px;
+  background: var(--hig-separator);
+}
 html[data-skin="hig"] .m3-rail .rail-head-btn {
   height: 27px;
   min-height: 27px;

@@ -125,7 +125,7 @@ watch(
 
     <div class="rail-scroll">
       <div
-        v-for="group in railGroups"
+        v-for="(group, idx) in railGroups"
         :key="group.name"
         class="rail-group"
         :class="{
@@ -133,6 +133,18 @@ watch(
           'rail-section': !!group.children?.length,
         }"
       >
+        <!-- 工具页（系统设置 / 关于）不是任何分组的子项；画一条分隔线把它
+             和数据与平台分开，避免看起来像最后一个分组的子项。只在第一
+             条游离入口前画，后面两条工具页保持连排。 -->
+        <div
+          v-if="
+            idx > 0 &&
+            !group.children?.length &&
+            railGroups[idx - 1]?.children?.length
+          "
+          class="rail-rule"
+          aria-hidden="true"
+        />
         <button
           v-if="group.children?.length"
           class="rail-item rail-parent rail-head-btn"
