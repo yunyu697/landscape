@@ -519,6 +519,32 @@ mod tests {
     }
 
     #[test]
+    fn pppoe_native_kind_round_trips() {
+        let config: WanLinkConfig = serde_json::from_value(serde_json::json!({
+            "id": "0b6e4e88-0a85-4e1f-8e15-7d1d3d0d0000",
+            "attach_iface_name": "eth0",
+            "kind": {
+                "t": "pppoe_native",
+                "username": "user",
+                "password": "secret",
+                "requested_mru": 1492,
+                "ac_name": "ac-name",
+                "lcp_echo_interval": 30,
+                "redial_backoff_base_secs": 5
+            }
+        }))
+        .unwrap();
+
+        let value = serde_json::to_value(&config).unwrap();
+        assert_eq!(value["kind"]["t"], "pppoe_native");
+        assert_eq!(value["kind"]["requested_mru"], 1492);
+        assert_eq!(value["kind"]["ac_name"], "ac-name");
+
+        let decoded: WanLinkConfig = serde_json::from_value(value).unwrap();
+        assert_eq!(decoded, config);
+    }
+
+    #[test]
     fn allocate_link_chain_id_picks_smallest_free_slot() {
         assert_eq!(allocate_link_chain_id([]), Some(LINK_CHAIN_ID_MIN));
         assert_eq!(allocate_link_chain_id([1, 2]), Some(3));

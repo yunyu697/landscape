@@ -15,6 +15,31 @@ use super::iface_config::from_phy_dev;
 use crate::get_iface_by_name;
 use crate::wan_service::setting_iface_balance;
 
+fn validate_vlan_request(
+    name: &str,
+    parent: &str,
+    vlan_id: u16,
+    name_exists: bool,
+    parent_exists: bool,
+) -> Result<(), ServiceConfigError> {
+    if !(1..=4094).contains(&vlan_id) {
+        return Err(ServiceConfigError::InvalidConfig {
+            reason: format!("VLAN id {vlan_id} is outside 1..=4094"),
+        });
+    }
+    if name_exists {
+        return Err(ServiceConfigError::InvalidConfig {
+            reason: format!("interface '{name}' already exists in config"),
+        });
+    }
+    if !parent_exists {
+        return Err(ServiceConfigError::InvalidConfig {
+            reason: format!("VLAN parent interface '{parent}' does not exist"),
+        });
+    }
+    Ok(())
+}
+
 /// interface manager
 #[derive(Clone)]
 pub struct IfaceManagerService {
@@ -115,16 +140,9 @@ impl IfaceManagerService {
 
     pub async fn create_vlan(&self, vlan_config: VlanCreate) -> Result<(), ServiceConfigError> {
         let VlanCreate { name, parent, vlan_id, zone_type, enable_in_boot } = vlan_config;
-        if !(1..=4094).contains(&vlan_id) {
-            return Err(ServiceConfigError::InvalidConfig {
-                reason: format!("VLAN id {vlan_id} is outside 1..=4094"),
-            });
-        }
-        if self.get_iface_config(name.clone()).await.is_some() {
-            return Err(ServiceConfigError::InvalidConfig {
-                reason: format!("interface '{name}' already exists in config"),
-            });
-        }
+        let name_exists = self.get_iface_config(name.clone()).await.is_some();
+        let parent_exists = get_iface_by_name(&parent).await.is_some();
+        validate_vlan_request(&name, &parent, vlan_id, name_exists, parent_exists)?;
         if crate::create_vlan(name.clone(), parent.clone(), vlan_id).await {
             let mut vlan_info =
                 NetworkIfaceConfig::crate_vlan(name.clone(), parent, vlan_id, Some(zone_type));
@@ -317,5 +335,39 @@ impl ConfigStoreController for IfaceManagerService {
 
     fn get_store(&self) -> &Self::Store {
         &self.store
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_vlan_request;
+    use landscape_common::service::ServiceConfigError;
+
+    fn reason(result: Result<(), ServiceConfigError>) -> String {
+        match result {
+            Err(ServiceConfigError::InvalidConfig { reason }) => reason,
+            other => panic!("expected InvalidConfig, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn vlan_request_rejects_out_of_range_id() {
+        for vlan_id in [0, 4095, u16::MAX] {
+            let reason = reason(validate_vlan_request("vlan10", "eth0", vlan_id, false, true));
+            assert!(reason.contains("outside 1..=4094"), "{reason}");
+        }
+        assert!(validate_vlan_request("vlan10", "eth0", 1, false, true).is_ok());
+        assert!(validate_vlan_request("vlan10", "eth0", 4094, false, true).is_ok());
+    }
+
+    #[test]
+    fn vlan_request_rejects_duplicate_name_or_missing_parent() {
+        let duplicate = reason(validate_vlan_request("vlan10", "eth0", 10, true, true));
+        assert!(duplicate.contains("already exists"), "{duplicate}");
+
+        let missing_parent = reason(validate_vlan_request("vlan10", "eth9", 10, false, false));
+        assert!(missing_parent.contains("does not exist"), "{missing_parent}");
+
+        assert!(validate_vlan_request("vlan10", "eth0", 10, false, true).is_ok());
     }
 }
