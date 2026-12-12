@@ -42,6 +42,10 @@ const topologyMetrics = useTopologyMetricsStore();
 const themeVars = useThemeVars();
 const containerRef = ref<HTMLElement | null>(null);
 const { width, height } = useElementSize(containerRef);
+// 首帧先按适配全图落位，再显示画布：数据回来时 VueFlow 默认 zoom=1，
+// 直接展示会先看到被裁切的画面，随后 fitView 缩放 180ms，就是用户说的「闪一下」。
+const canvas_ready = ref(false);
+let initial_fit_claimed = false;
 const selectedIfaceId = computed({
   get: () => props.selected ?? null,
   set: (value: number | null) => emit("update:selected", value),
@@ -217,7 +221,61 @@ async function ensureContentWithinView(mode: "overview" | "readable") {
   );
 }
 
-async function fitTopology(mode: "overview" | "readable" = "readable") {
+/**
+ * 首帧用手测包围盒直接落位，不依赖 `fitView()` 的 Promise：
+ * 节点尚未被 VueFlow 标记为 initialized 时，fitView 可能一直不 resolve，
+ * 画布就会停在透明态。这里读 DOM 实测矩形，一次性算好 zoom 与位移。
+ */
+async function fitInitialView() {
+  const shell = containerRef.value?.querySelector<HTMLElement>(".vue-flow");
+  if (!shell) {
+    return;
+  }
+
+  await nextTick();
+  const nodes = [...shell.querySelectorAll<HTMLElement>(".vue-flow__node")];
+  if (nodes.length === 0) {
+    return;
+  }
+
+  const rects = nodes.map((node) => node.getBoundingClientRect());
+  const left = Math.min(...rects.map((rect) => rect.left));
+  const right = Math.max(...rects.map((rect) => rect.right));
+  const top = Math.min(...rects.map((rect) => rect.top));
+  const bottom = Math.max(...rects.map((rect) => rect.bottom));
+  const shell_rect = shell.getBoundingClientRect();
+  const viewport = getViewport();
+  const margin = 8;
+
+  const content_w = (right - left) / viewport.zoom;
+  const content_h = (bottom - top) / viewport.zoom;
+  const avail_w = shell_rect.width - margin * 2;
+  const avail_h = shell_rect.height - margin * 2;
+  const zoom = Math.max(
+    0.3,
+    Math.min(1, avail_w / content_w, avail_h / content_h),
+  );
+
+  const flow_left = (left - shell_rect.left - viewport.x) / viewport.zoom;
+  const flow_top = (top - shell_rect.top - viewport.y) / viewport.zoom;
+  const screen_left =
+    shell_rect.left + margin + (avail_w - content_w * zoom) / 2;
+  const screen_top = shell_rect.top + margin + (avail_h - content_h * zoom) / 2;
+
+  await setViewport(
+    {
+      x: screen_left - shell_rect.left - flow_left * zoom,
+      y: screen_top - shell_rect.top - flow_top * zoom,
+      zoom,
+    },
+    { duration: 0 },
+  );
+}
+
+async function fitTopology(
+  mode: "overview" | "readable" = "readable",
+  instant = false,
+) {
   // 面板打开时可用宽度只剩约 600px，整图 fit 会把内容缩到 0.4 以下、字全糊；
   // 改为保持当前缩放，只把被选中的接口推到面板左边（LS-27）
   if (panelOpen.value && mode === "readable") {
@@ -233,7 +291,7 @@ async function fitTopology(mode: "overview" | "readable" = "readable") {
     minZoom?: number;
     padding: Padding;
   } = {
-    duration: 180,
+    duration: instant ? 0 : 180,
     // 面板开着时仍然允许主动「适应视图」：给右侧面板留出宽度，整图缩在左边
     padding: panelOpen.value
       ? { top: pad_pct, right: pad_px, bottom: pad_pct, left: pad_pct }
@@ -331,12 +389,33 @@ async function ensureSelectionVisible() {
   );
 }
 
-function scheduleFitTopology(mode: "overview" | "readable" = "readable") {
+function scheduleFitTopology(
+  mode: "overview" | "readable" = "readable",
+  instant = false,
+) {
   void nextTick(() => {
     requestAnimationFrame(() => {
-      void fitTopology(mode);
+      void fitTopology(mode, instant);
     });
   });
+}
+
+/**
+ * 首次进入只做一次「适配全图」，且 duration=0：
+ * - `nodes-initialized` 表示节点已完成测量，此时 fit 才是真实包围盒；
+ * - 先 fit 再解除画布透明，避免先露出 zoom=1 的裁切画面再缩放。
+ */
+async function fitOnInitialRender() {
+  if (initial_fit_claimed || ifaceNodeStore.nodes.length === 0) {
+    return;
+  }
+  initial_fit_claimed = true;
+  try {
+    await fitInitialView();
+  } finally {
+    // 即使 fit 内部因为尺寸还没稳定提前返回，也要解除透明，避免画布一直藏着。
+    canvas_ready.value = true;
+  }
 }
 
 function handleFitOverview() {
@@ -348,6 +427,10 @@ defineExpose({
 });
 
 ifaceNodeStore.SETTING_CALL_BACK(() => {
+  if (!initial_fit_claimed) {
+    scheduleFitTopology("overview", true);
+    return;
+  }
   scheduleFitTopology(isDrawerMode.value ? "overview" : "readable");
 });
 
@@ -408,7 +491,23 @@ onMounted(() => {
   ifaceNodeStore.UPDATE_INFO();
   topologyMetrics.active = true;
   topologyMetrics.UPDATE_INFO();
+  // 从其它页进入时接口数据通常已在 store 里：watch 不会为初值触发，
+  // nodes-initialized 也可能不再发，所以在挂载后主动做一次首帧适配。
+  void fitOnInitialRender();
 });
+
+// 数据比 VueFlow 的 nodes-initialized 晚到时，节点数组变化要再触发一次首帧适配；
+// 接口加载失败且没有节点时不能一直透明，直接露出空画布。
+watch(
+  () => ifaceNodeStore.nodes.length,
+  (count) => {
+    if (count > 0) {
+      void fitOnInitialRender();
+    } else if (ifaceNodeStore.loadState === "failed") {
+      canvas_ready.value = true;
+    }
+  },
+);
 
 onUnmounted(() => {
   ifaceNodeStore.SETTING_CALL_BACK();
@@ -432,7 +531,12 @@ onPaneClick(() => {
 </script>
 
 <template>
-  <div ref="containerRef" class="topology-shell" data-testid="topology-page">
+  <div
+    ref="containerRef"
+    class="topology-shell"
+    :class="{ 'is-measuring': !isDrawerMode && !canvas_ready }"
+    data-testid="topology-page"
+  >
     <MobileTopology v-if="isDrawerMode" />
     <VueFlow
       v-else
@@ -446,7 +550,7 @@ onPaneClick(() => {
       :connect-on-click="false"
       :zoom-on-scroll="false"
       :fit-view-on-init="false"
-      @nodes-initialized="isDrawerMode && scheduleFitTopology('overview')"
+      @nodes-initialized="fitOnInitialRender"
       :min-zoom="isDrawerMode ? 0.15 : 0.5"
       :pane-click-distance="4"
     >
@@ -494,6 +598,15 @@ onPaneClick(() => {
   width: 100%;
   min-height: 550px;
   height: 100%;
+}
+
+/* 首帧节点还没测量时先不露画布：fitView 完成后再淡入，避免 zoom=1 被裁切的一帧。 */
+.topology-shell.is-measuring .topology-flow {
+  opacity: 0;
+}
+
+.topology-flow {
+  transition: opacity 0.12s linear;
 }
 
 /* 画布只留卡片底色，不叠对角渐变：原型 `.ifcanvas` 是干净的卡面，

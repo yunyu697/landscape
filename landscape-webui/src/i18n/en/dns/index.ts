@@ -183,7 +183,9 @@ export default {
     "No redirect rules yet. Use Create in the top-left to add one: matching domains get rewritten to a chosen flow or upstream, and it doubles as ad blocking.",
   upstream_empty:
     "No upstream DNS servers yet. Add one (e.g. 223.5.5.5, tls://1.1.1.1 or a DoH URL) so the router has somewhere to forward queries.",
-  upstream_page_title: "Upstream DNS",
+  upstream_page_title: "DNS & Blocking",
+  view_upstream: "Upstream",
+  view_redirect: "Redirect & block",
   upstream_page_lede:
     "Upstreams decide where queries are forwarded. List several addresses for concurrency or fallback.",
   upstream_section: "Upstreams",
@@ -196,7 +198,7 @@ export default {
   upstream_stat_check_note: "Verify response addresses",
   upstream_stat_bind: "Source binding",
   upstream_stat_bind_note: "Pinned outbound source",
-  redirect_page_title: "Redirect / Ad blocking",
+  redirect_page_title: "DNS & Blocking",
   redirect_page_lede:
     "Rewrite a domain to a flow or upstream, or answer empty to block ad domains.",
   redirect_section: "Rules",

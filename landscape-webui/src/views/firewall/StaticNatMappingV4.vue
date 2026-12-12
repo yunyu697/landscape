@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import PageFresh from "@/components/layout/PageFresh.vue";
+import PageSubnav from "@/components/layout/PageSubnav.vue";
 import {
   delete_static_nat_mapping_v4,
   get_static_nat_mappings_v4,
@@ -217,6 +218,13 @@ onMounted(refresh_rules);
         }}</n-button>
       </div>
     </div>
+
+    <PageSubnav
+      :items="[
+        { label: t('firewall.nat_view_v4'), name: 'routes.nat-v4' },
+        { label: t('firewall.nat_view_v6'), name: 'routes.nat-v6' },
+      ]"
+    />
 
     <div class="pg-stats">
       <div class="pg-stat">

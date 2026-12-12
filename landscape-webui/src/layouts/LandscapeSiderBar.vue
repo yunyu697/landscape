@@ -78,6 +78,11 @@ function isOpen(name: string) {
   return !collapsed.value[name];
 }
 function toggleGroup(group: NavigationItem) {
+  // 折叠成图标栏时，点组图标先把 rail 展开，否则这一下只会改一个看不见的折叠态。
+  if (!show_full.value) {
+    expanded.value = true;
+    return;
+  }
   collapsed.value = {
     ...collapsed.value,
     [group.name]: !collapsed.value[group.name],
@@ -137,6 +142,15 @@ watch(
         />
       </button>
       <button
+        v-if="expanded && !mobile"
+        class="rail-toggle"
+        :aria-label="t('common.close_nav')"
+        :title="t('common.close_nav')"
+        @click="expanded = false"
+      >
+        <AppIcon role="chevron-left" :size="14" />
+      </button>
+      <button
         v-if="mobile"
         class="rail-toggle"
         :aria-label="t('common.close_nav')"
@@ -164,9 +178,14 @@ watch(
           :aria-expanded="isOpen(group.name)"
           @click="toggleGroup(group)"
         >
-          <span class="rail-caret">
+          <span v-if="show_full" class="rail-caret">
             <AppIcon role="chevron-right" :size="11" />
           </span>
+          <AppIcon
+            v-else-if="group.iconRole"
+            :role="group.iconRole"
+            :size="20"
+          />
           <span class="rail-label">{{ t(group.name) }}</span>
         </button>
         <button

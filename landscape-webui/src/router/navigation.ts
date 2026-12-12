@@ -68,16 +68,17 @@ export const navigation: NavigationItem[] = [
     iconRole: "firewall",
     children: [
       { name: "routes.firewall", iconRole: "firewall" },
+      // NAT 的 IPv4 / IPv6 是同一页的两个视图，侧栏只留一个「NAT 与映射」，
+      // 页内用 PageSubnav 切 IPv4 / IPv6；v6 路由 meta.activeMenu 指回这里。
       { name: "routes.nat-v4", iconRole: "nat" },
-      { name: "routes.nat-v6", iconRole: "nat" },
     ],
   },
   {
     name: "routes.group_resolve",
     iconRole: "dns",
     children: [
+      // 上游与拦截同理：侧栏一个「DNS 与拦截」，页内切上游 / 重定向。
       { name: "routes.dns-upstream", iconRole: "dns" },
-      { name: "routes.dns-redirect", iconRole: "block" },
     ],
   },
   {

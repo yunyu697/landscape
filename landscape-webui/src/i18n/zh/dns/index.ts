@@ -177,7 +177,9 @@ export default {
     "还没有重定向规则。点左上角「创建」可以新增一条：匹配的域名会被改写到指定流或上游，也能用来拦截广告域名。",
   upstream_empty:
     "还没有上游 DNS。新建一个上游（如 223.5.5.5、tls://1.1.1.1 或 DoH 地址）后，路由器才有地方转发解析请求。",
-  upstream_page_title: "上游 DNS 配置",
+  upstream_page_title: "DNS 与拦截",
+  view_upstream: "上游解析",
+  view_redirect: "重定向与拦截",
   upstream_page_lede:
     "上游决定解析请求转发给谁，可同时填多个地址做并发或回退。",
   upstream_section: "上游",
@@ -190,7 +192,7 @@ export default {
   upstream_stat_check_note: "开启响应地址校验",
   upstream_stat_bind: "源地址绑定",
   upstream_stat_bind_note: "指定出站源地址",
-  redirect_page_title: "重定向 / 广告拦截",
+  redirect_page_title: "DNS 与拦截",
   redirect_page_lede:
     "按域名把解析改写到指定流或上游，也可以直接返回空结果来拦广告域名。",
   redirect_section: "规则",

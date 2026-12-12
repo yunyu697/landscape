@@ -6,7 +6,7 @@ import { useRouter } from "vue-router";
 import { useMessage } from "naive-ui";
 import CopyRight from "@/components/CopyRight.vue";
 import LandscapeMark from "@/components/brand/LandscapeMark.vue";
-import wordmarkUrl from "@/assets/brand/ostium-wordmark.svg";
+import wordmarkRaw from "@/assets/brand/ostium-wordmark.svg?raw";
 import { LANDSCAPE_TOKEN_KEY } from "@/lib/common";
 import { useFrontEndStore } from "@/stores/front_end_config";
 import { useI18n } from "vue-i18n";
@@ -14,6 +14,14 @@ import { api_error_text } from "@/lib/error_text";
 
 const { t } = useI18n();
 const login_info = ref<LoginInfo>({ username: "", password: "" });
+
+// 内联字标：原先是 <img src="*.svg">，生产环境按需请求时偶发破图（alt 变成
+// 一个小方块 + 「Ostium」）。字体字标直接随组件进来，不依赖运行时资源路径，
+// 也让深色主题能跟着 currentColor 走，不再用 filter 反色。
+const wordmarkSvg = wordmarkRaw.replace(
+  /fill="#[0-9A-Fa-f]{6}"/g,
+  'fill="currentColor"',
+);
 
 // 两步验证：密码通过后如果开了 2FA，后端只给一个 5 分钟有效的 challenge，不带 token。
 const step = ref<"password" | "totp">("password");
@@ -126,7 +134,7 @@ function back_to_password() {
       <div class="a-brand" aria-label="Ostium">
         <div class="a-brandmark"><LandscapeMark /></div>
         <div class="a-brandtext">
-          <img class="a-wordmark" :src="wordmarkUrl" alt="Ostium" />
+          <div class="a-wordmark" aria-hidden="true" v-html="wordmarkSvg" />
           <span class="a-kicker">ROUTER CONSOLE</span>
         </div>
       </div>
@@ -357,9 +365,12 @@ function back_to_password() {
   display: block;
   width: auto;
   height: 34px;
+  color: var(--hig-text);
 }
-html[data-theme="dark"] .a-wordmark {
-  filter: invert(1) brightness(1.12);
+.a-wordmark :deep(svg) {
+  display: block;
+  width: auto;
+  height: 34px;
 }
 .a-kicker {
   font-size: 10px;
@@ -693,6 +704,9 @@ html[data-theme="dark"] .ax-card {
     height: 25px;
   }
   .a-wordmark {
+    height: 29px;
+  }
+  .a-wordmark :deep(svg) {
     height: 29px;
   }
   .a-kicker {

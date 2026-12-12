@@ -6,8 +6,7 @@
 <style>
 /* 数值来源：design-system tokens.json（size 11–24 / radius 4·6·8·10·14·999 / space 2–48 /
    elevation 1–3 / duration 80·120·160·200 / easing cubic-bezier(.2,0,0,1)）。
-   四套皮肤（三套设计语言 + 产品暗色模式）只是同一套数值与同一套品牌色的不同组合，
-   切换不改布局、不改交互、不改品牌气质。 */
+   四套皮肤（三套设计语言 + 产品暗色模式）只是同一套数值与同一套品牌色的不同组合，   切换不改布局、不改交互、不改品牌气质。 */
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
 body{
@@ -17,16 +16,16 @@ body{
 }
 /* 配色源头：src/theme/hig.ts 的 HIG_PALETTES（2026-12-11 方案 A，与产品逐项一致）。
    分工：中性阶是无彩色（画布 -> 卡片 -> 次级面 -> 描线，全实色、不掺青）；
-   主色青只出现在强调位（主按钮/选中/焦点/图表主序列），hover 提亮 8%、pressed 压暗 12%（相近色）；
-   暖红（青的补色）只给危险/删除，琥珀给提醒，面积压在 5% 以内。
+   主色蓝只出现在强调位（主按钮/选中/焦点/图表主序列），hover 提亮 8%、pressed 压暗 12%（相近色）；
+   暖红（蓝的互补强调）只给危险/删除，琥珀给提醒，面积压在 5% 以内。
    四套皮肤只差圆角/密度/毛玻璃，颜色同源，切皮肤不改品牌气质。 */
 :root[data-skin="d"]{
   --canvas:#f5f6f8; --surface:#fff; --rail:#fff; --top:#fff;
   --line:#e1e4e9; --line2:#d6dae1; --edge:#c3c8d0;
   --down:#6f747b;
   --text:#14171a; --text2:#4a4f57; --text3:#6e747c;
-  --primary:#0c8072; --primary-hover:#0d9081; --primary-pressed:#096559;
-  --primary-soft:rgba(12,128,114,.10); --primary-line:rgba(12,128,114,.28);
+  --primary:#4880ff; --primary-hover:#5088ff; --primary-pressed:#4c61cc;
+  --primary-soft:rgba(72,128,255,.10); --primary-line:rgba(72,128,255,.28);
   --on-primary:#fff;
   --mint:#147a44; --mint-soft:rgba(20,122,68,.10); --mint-line:rgba(20,122,68,.26);
   --amber:#a16000; --amber-soft:rgba(161,96,0,.10); --amber-line:rgba(161,96,0,.26);
@@ -44,8 +43,8 @@ body{
   --line:#dde1e8; --line2:#cfd4db; --edge:#bcc2cb;
   --down:#6f747b;
   --text:#14171a; --text2:#4a4f57; --text3:#6e747c;
-  --primary:#0c8072; --primary-hover:#0d9081; --primary-pressed:#096559;
-  --primary-soft:rgba(12,128,114,.08); --primary-line:rgba(12,128,114,.26);
+  --primary:#4880ff; --primary-hover:#5088ff; --primary-pressed:#4c61cc;
+  --primary-soft:rgba(72,128,255,.08); --primary-line:rgba(72,128,255,.26);
   --on-primary:#fff;
   --mint:#147a44; --mint-soft:rgba(20,122,68,.08); --mint-line:rgba(20,122,68,.22);
   --amber:#a16000; --amber-soft:rgba(161,96,0,.09); --amber-line:rgba(161,96,0,.22);
@@ -59,14 +58,14 @@ body{
   --pad:16px; --gap:12px; --blur:none; --headbar:1; --railw:240px; --rowh:32px; --childh:28px;
 }
 :root[data-skin="a"]{
-  /* 通透皮肤的身份是毛玻璃，不是「青色氛围」：底光改成中性冷蓝，主色仍只在强调位 */
+  /* 通透皮肤的身份是毛玻璃，不是「蓝色氛围」：底光改成中性冷蓝，主色仍只在强调位 */
   --canvas:radial-gradient(900px 520px at 78% -6%,rgba(46,111,167,.10) 0%,rgba(46,111,167,0) 60%),linear-gradient(180deg,#f5f6f8,#eaecf1);
   --surface:rgba(255,255,255,.74); --rail:rgba(255,255,255,.82); --top:rgba(255,255,255,.74);
   --line:#e1e4e9; --line2:#d6dae1; --edge:#c3c8d0;
   --down:#6f747b;
   --text:#14171a; --text2:#4a4f57; --text3:#6e747c;
-  --primary:#0c8072; --primary-hover:#0d9081; --primary-pressed:#096559;
-  --primary-soft:rgba(12,128,114,.12); --primary-line:rgba(12,128,114,.30);
+  --primary:#4880ff; --primary-hover:#5088ff; --primary-pressed:#4c61cc;
+  --primary-soft:rgba(72,128,255,.12); --primary-line:rgba(72,128,255,.30);
   --on-primary:#fff;
   --mint:#147a44; --mint-soft:rgba(20,122,68,.10); --mint-line:rgba(20,122,68,.26);
   --amber:#a16000; --amber-soft:rgba(161,96,0,.10); --amber-line:rgba(161,96,0,.26);
@@ -87,9 +86,9 @@ body{
   --line:#34393f; --line2:#454b52; --edge:#545b63;
   --down:#8a9098;
   --text:#f4f5f7; --text2:#b4b9c0; --text3:#8e949c;
-  --primary:#22d3c5; --primary-hover:#3fdfd2; --primary-pressed:#17b2a7;
-  --primary-soft:rgba(34,211,197,.14); --primary-line:rgba(34,211,197,.32);
-  --on-primary:#07131f;
+  --primary:#7ba0ff; --primary-hover:#8fb0ff; --primary-pressed:#6890e6;
+  --primary-soft:rgba(123,160,255,.14); --primary-line:rgba(123,160,255,.32);
+  --on-primary:#1b2431;
   --mint:#34d07a; --mint-soft:rgba(52,208,122,.16); --mint-line:rgba(52,208,122,.30);
   --amber:#ffb340; --amber-soft:rgba(255,179,64,.16); --amber-line:rgba(255,179,64,.32);
   --coral:#ff6961; --coral-soft:rgba(255,105,97,.16); --coral-line:rgba(255,105,97,.32);
@@ -107,8 +106,8 @@ body{
 .rail{width:var(--railw);flex:none;display:flex;flex-direction:column;background:var(--rail);
   border-right:1px solid var(--line);backdrop-filter:var(--blur)}
 .brand{display:flex;align-items:center;gap:10px;padding:14px 16px 10px}
-.brand .mark{width:34px;height:34px;border-radius:var(--r-ctl);background:#07131f;display:grid;place-items:center;flex:none;
-  box-shadow:0 2px 8px rgba(7,19,31,.18)}
+.brand .mark{width:34px;height:34px;border-radius:var(--r-ctl);background:transparent;color:var(--text);display:grid;place-items:center;flex:none;
+  box-shadow:none}
 .brand .mark svg{width:20px;height:20px}
 .brand .nm{font-size:16px;font-weight:700;line-height:1.2}
 .brand .sb{font-size:10px;color:var(--text3);letter-spacing:.8px}
@@ -964,7 +963,7 @@ body{
 <div class="app">
   <aside class="rail">
     <div class="brand">
-      <div class="mark"><svg viewBox="0 0 48 48"><path fill="#22d3c5" fill-rule="evenodd" d="M24 7.5A16.5 16.5 0 1 1 24 40.5A16.5 16.5 0 1 1 24 7.5Z M24 14.5A9.5 9.5 0 1 0 24 33.5A9.5 9.5 0 1 0 24 14.5Z M20 37H28V43H20Z"/></svg></div>
+      <div class="mark"><svg viewBox="0 0 48 48"><path fill="currentColor" fill-rule="evenodd" d="M24 7.5A16.5 16.5 0 1 1 24 40.5A16.5 16.5 0 1 1 24 7.5Z M24 14.5A9.5 9.5 0 1 0 24 33.5A9.5 9.5 0 1 0 24 14.5Z M20 37H28V43H20Z"/></svg></div>
       <div><div class="nm">Ostium</div><div class="sb">ROUTER CONSOLE</div></div>
     </div>
     <nav class="nav" id="nav"></nav>

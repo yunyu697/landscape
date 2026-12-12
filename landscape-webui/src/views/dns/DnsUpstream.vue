@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { get_dns_upstreams } from "@/api/dns_rule/upstream";
+import PageSubnav from "@/components/layout/PageSubnav.vue";
 import type { DnsUpstreamConfig } from "@landscape-router/types/api/schemas";
 import { computed, ref, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
@@ -51,6 +52,13 @@ const show_edit_modal = ref(false);
         }}</n-button>
       </div>
     </div>
+
+    <PageSubnav
+      :items="[
+        { label: t('dns.view_upstream'), name: 'routes.dns-upstream' },
+        { label: t('dns.view_redirect'), name: 'routes.dns-redirect' },
+      ]"
+    />
 
     <div class="pg-stats">
       <div class="pg-stat">

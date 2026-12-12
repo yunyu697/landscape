@@ -34,10 +34,12 @@ export default {
     "还没有 IPv4 静态映射。添加一条后，从外部访问某个端口会被转发到内网指定设备的端口。",
   static_mapping_v6_empty:
     "还没有 IPv6 静态映射。添加一条后，从外部访问某个端口会被转发到内网指定设备的端口。",
-  nat_v4_page_title: "IPv4 静态映射",
+  nat_v4_page_title: "NAT 与映射",
+  nat_view_v4: "IPv4 映射",
+  nat_view_v6: "IPv6 映射",
   nat_v4_page_lede:
     "把外部访问的某个端口固定转发到内网设备，可选绑定哪个 WAN 入口。",
-  nat_v6_page_title: "IPv6 静态映射",
+  nat_v6_page_title: "NAT 与映射",
   nat_v6_page_lede:
     "把外部访问的某个端口固定转发到内网 IPv6 设备，用于没有 NAT 的直连场景。",
   nat_section: "映射",

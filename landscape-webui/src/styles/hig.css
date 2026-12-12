@@ -64,12 +64,12 @@ html[data-skin="hig"] .m3-rail .rail-logo {
   box-shadow: none;
 }
 html[data-skin="hig"] .m3-rail .rail-logo .landscape-mark {
-  width: 28px;
-  height: 28px;
+  width: 20px;
+  height: 20px;
 }
 html[data-skin="hig"] .m3-rail .rail-logo .landscape-mark svg {
-  width: 28px;
-  height: 28px;
+  width: 20px;
+  height: 20px;
 }
 html[data-skin="hig"] .m3-rail .rail-brand strong {
   font-size: 16px;

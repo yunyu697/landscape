@@ -53,6 +53,7 @@ const inner_zone: Array<RouteRecordRaw> = [
     path: "/dns/redirect",
     name: "routes.dns-redirect",
     component: DnsRedirect,
+    meta: { activeMenu: "routes.dns-upstream" },
   },
   ...service_status_route,
   {
@@ -69,6 +70,7 @@ const inner_zone: Array<RouteRecordRaw> = [
     path: "/firewall-nat/nat/v6",
     name: "routes.nat-v6",
     component: StaticNatMappingV6,
+    meta: { activeMenu: "routes.nat-v4" },
   },
   {
     path: "/flow",
