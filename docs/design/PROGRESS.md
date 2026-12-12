@@ -3,7 +3,8 @@
 > **唯一进度入口。** 阶段状态、做完的条目、剩余项、最近流水都只写这里；各设计文档只留契约与结论，不再追加实施过程。
 > 契约与验收标准仍在 [README.md](README.md) 的“当前状态”表与各专题文档。
 
-最后更新：2026-12-12（原型把接口创建与网桥成员管理收回「内外网设置」：添加接口面板支持网桥 / VLAN / PPPoE 三型入口；网桥设置页用网口卡列全口、点卡加入/移出，跨桥占用锁定；只读详情补网桥成员可视化；应用接线恢复静态端点、只留静态点并隐藏拖拽手柄；详情服务折一行、首次点击滚动、选中写 localStorage）
+最后更新：2026-12-12 10:25（原型完成 B 全局功能页：DHCP 与地址 / 路由与转发 / IPv6 / NAT 与映射 / 防火墙 / DNS 与拦截 六页统一为「统计卡 + 接口聚合表 + 明细表」；合并 IPv4/IPv6 静态映射、上游 PD、DNS 上游与拦截三组重复入口；接口页 IPv6 前缀/RA/地址池改为只读摘要 + 跳转；接口聚合表 7 列收到 6 列，900 宽不再竖排断字）
+历史 2026-12-12 10:10（原型把接口创建与网桥成员管理收回「内外网设置」：添加接口面板支持网桥 / VLAN / PPPoE 三型入口；网桥设置页用网口卡列全口、点卡加入/移出，跨桥占用锁定；只读详情补网桥成员可视化；应用接线恢复静态端点、只留静态点并隐藏拖拽手柄；详情服务折一行、首次点击滚动、选中写 localStorage）
 
 历史 2026-12-09 22:35（把上一轮的守卫往"能长期跑"推进五步：① `--check-only` 增加静态页体检——先算引用闭包（`index.html → *.css → url(字体)`、`*.webmanifest → icon`），再列不在闭包里的孤儿；首版只追一层，把 3 个字体 + `icon-512.png` 全报成孤儿（12 项里 11 项是假的），修完 220 稳定报 8 个真孤儿（历史 css bundle）。② 找到并修掉一个自锁：`release_220.sh` 无条件给 deploy 传 `--git HEAD`，而 deploy 侧 `--git` 已收成"断言二进制出自该提交"，于是 `--skip-build` 部署别人给的二进制必然回滚——改成只在自建分支传。③ 摸清 `--web` 的语义边界：它保的是**传输一致**（同名资产换旧内容照样通过，实测 `rc=0`），版本正确性靠门禁章 + 构建与部署同提交号。另新增 `rscript()`（本地脚本直接喂远端 `bash -s`），不再拼三层引号；⑤ 静态页从"只报孤儿"收到"部署时自动清"：先具名删 220 的 8 个历史 css（13→5 文件、5,292K→4,004K、`--check-only` 报 0/0），再给 `--web` 加 `--prune-static`（按同一闭包删孤儿、`index.html`/`sw.js` 永不删、删后复查引用仍齐、不齐整目录回滚 `static.prev`），正反两例都实测过。台账这轮踩了一件事：并行会话整文件写回把 19:18 追加的条目抹掉，已按 622–629 重编补回并记 DT-625
 
@@ -47,14 +48,12 @@
 | 5 | 分流策略 | `routes.flow` | 待改 |
 | 6 | 出口与双活 | `routes.egress-scopes` | 待改 |
 | 7 | 设备管理 | `routes.mac-binding` | 待改 |
-| 8 | IP 分配情况 | `routes.lan-devices` | 待改 |
-| 9 | 路由表（实验性） | `routes.routes` | 待改 |
-| 10 | 上游 PD 前缀 | `routes.ipv6-pd` | 待改 |
-| 11 | 防火墙 | `routes.firewall` | 待改 |
-| 12 | IPv4 静态映射 | `routes.nat-v4` | 待改 |
-| 13 | IPv6 静态映射 | `routes.nat-v6` | 待改 |
-| 14 | 上游 DNS 配置 | `routes.dns-upstream` | 待改 |
-| 15 | 重定向 / 广告拦截 | `routes.dns-redirect` | 待改 |
+| 8 | DHCP 与地址 | `routes.ipalloc` | 待改（原型已出接口地址聚合表 + 静态绑定表） |
+| 9 | 路由与转发 | `routes.routes` | 待改（原型已出接口路由表 + 内核路由表，去掉「实验性」） |
+| 10 | IPv6 | `routes.ipv6` | 待改（原「上游 PD 前缀」入口并入，前缀/RA/PD 同页） |
+| 11 | 防火墙 | `routes.firewall` | 待改（原型已出接口防护范围聚合表） |
+| 12 | NAT 与映射 | `routes.nat` | 待改（原 IPv4 / IPv6 静态映射两入口合并，共用一张表） |
+| 13 | DNS 与拦截 | `routes.dns-upstream` | 待改（原「上游 DNS 配置」+「重定向 / 广告拦截」合并） |
 | 16 | DNS 服务商 | `routes.dns-provider-profiles` | 待改 |
 | 17 | DDNS | `routes.ddns` | 待改 |
 | 18 | ACME 账户 | `routes.cert-accounts` | 待改 |
@@ -75,6 +74,7 @@
 
 | 日期 | 结论 | 证据指向 |
 |---|---|---|
+| 2026-12-12 | **原型：B 全局功能页 + 合并重复入口**：DHCP 与地址 / 路由与转发 / IPv6 / NAT 与映射 / 防火墙 / DNS 与拦截 六页统一为「统计卡 + 接口聚合表 + 明细表」，每页先按接口列状态再展开明细。合并三组重复入口：IPv4 / IPv6 静态映射 → NAT 与映射一张表；上游 PD → IPv6 页；上游 DNS + 重定向 / 广告拦截 → DNS 与拦截。接口页删除 IPv6 前缀 / RA / 地址池三组可编辑项，只留只读摘要 + 跳转；NAT / 防火墙 / 路由 / DHCP 服务项也只留跳转，不再放第二个开关。接口聚合表 7 列收到 6 列，类型 / 方向收进接口副行，900 宽不再把「接口设置」竖排断字。`node --check` 通过，六页 1440 / 900 均无横向溢出；接口页「去 IPv6 页」与 NAT 页导航实点通过 | `docs/design/proposals/ostium-ia.html`；截图 `global-ipalloc.png`、`global-routes.png`、`global-ipv6.png`、`global-nat.png`、`global-firewall.png`、`global-dnsup.png`、`global-ipalloc-900.png`、`ifset-ipv6-link.png`；提交 `44d2c6fd`；在线 release `7718237513194441733` |
 | 2026-12-12 | **原型：接口创建回到内外网设置 + 网桥成员可视化 + 应用静态端点恢复**：内外网设置清单头新增「添加接口」，创建面板给网桥 / VLAN / PPPoE 三型入口（后端现有 `create_bridge`，VLAN/PPPoE 标「规划」待补 API）；拓扑工具栏不再留新建入口。网桥设置页用网口卡列全口（含自身/应用口锁定态），点卡加入或移出、跨桥占用先移出；只读详情补「网桥成员」可视区。应用接线恢复静态端点、只隐藏拖拽手柄（`noCapTo` 去掉）；详情正常服务折一行、只展开受限项；首次点节点才滚到详情、之后保持位置；选中接口写 `localStorage`。900 / 1440 两档截图与 `node --check` 通过 | `docs/design/proposals/ostium-ia.html`；`target` 截图 `netset-addbtn.png`、`ifadd-bridge.png`、`ifset-bridge-members.png`、`topology-app-read.png`；本轮提交；台账 DT-791 / DP-121 |
 | 2026-12-10 | **门禁补三处真空 + 接线状态说明白**：① `frontend` 门禁此前只等于 `pnpm install` + `prettier --check`——类型错、单测红、打包失败都能推进 main（`vue-tsc`/vitest 一直只在手工隔离副本里跑）→ 拆成 `frontend` / `frontend-types`（`vue-tsc --noEmit`）/ `frontend-tests`（`vitest run`）。② 25 个 `scripts/*.sh` 此前没有任何静态检查（`web_hotswap.sh` 的 `${orph}` 是合法语法、跑起来才 `unbound variable`）→ 新增 `scripts/check_scripts.sh`（`bash -n` + `shellcheck -S warning`）与 `scripts` 门禁，并把既有 11 处 warning 逐条修掉，其中两个是真问题：`build_env.sh` 的 `IMAGE_NAME` 没 export，`build_docker.sh` 里的 `$IMAGE_NAME` 一直是空串（镜像会打成 `:x86_64`）；`install.sh --purge` 解析了参数却没有任何分支使用，改成明确指向 `uninstall.sh --purge`。③ 出口页把「没在用」和「用了但坏了」分开：既不是任何作用域的当前出口、也不是备用的接线标「未启用」+ 一行说明，逐项健康事实照旧列出——sing-box 演练占位不再天天挂「部分异常」。**反向用例三条都实测会红**：塞类型错 → `frontend-types` FAIL；塞必败用例 → `frontend-tests` FAIL；写一个引用未赋值变量的脚本 → `scripts` FAIL（`SC2154 orph is referenced but not assigned`），复原后三项全 PASS。门禁 **11 → 14 项**，章多写 `full=1`；部署侧只按「≥ 11」挡明显少跑的章，不再跟着复制一份常数。静态页热替换上 220（`index.html` `12768a1c…`，8 个引用全 200、孤儿 2 份具名删净、`started_at=1796857086` 未变）；真机截图核对 mihomo=`正常`、sing-box=`未启用`+说明 | `scripts/ci_local.sh`、`scripts/check_scripts.sh`、`EgressScopes.vue`；`shots/real-wiring-labels.png`；`target/ci-local-stamp`；台账 DT-684～DT-686 / DP-116 |
 | 2026-12-10 | **静态页热替换收成一条命令 + 两件悬案拍板**：新增 `scripts/web_hotswap.sh`（`--web <dist>`、`--check-only`、`--keep-orphans`、`--dry-run`），把上一轮手工敲的 `scp`+`tar` 固化下来——依据是 `main.rs` 的 `ServeDir::new(web_root)` 每请求现读磁盘，换文件即生效、**进程不用动**（`deploy_220.sh` 的重启只为加载新二进制）。四条判据缺一条就 `rc=1`：线上 `/ui/index.html` 字节 sha == 本地、引用逐个 200（含 manifest `src` 与 css `url()` 的字体，两跳闭包）、引用缺失 0 且孤儿按闭包具名删净、`/api/version.started_at` 前后相同（变了就说明中途重启过）。实跑两例：`--check-only` → `missing:0 orphan:0`；植入一个空 `assets/index-deadbeef.js` 后整跑 → `PRUNED` 1 条、`started_at=1796857086` 不变、8 个引用全 200、记录写 `target/web-hotswap.log`。同时拍板两件长期悬案（[v6-lan-decision.md](v6-lan-decision.md)）：① **v6 只给 220（路径 A）**，理由是前缀租期约 3 天、换前缀要手工同步、两块 TUN 无 v6 业务面、路径 B 还得先关 Sluice 的 v6，收益与风险不对称；② 矩阵 #3/#4/#5 定性为"当前形态下不可验"而非未完成，写清三条解锁前置（TUN 有 v6 业务地址 / 有真实 v6 客户端 / 能稳定触发 10s 硬健康失败）与解锁后照 v4 口径复跑的验收动作；另附每轮四条防退化复核（`ping6`+`curl -4`、`rt6` 四张表基线、静态页 sha、混建 scope 短流程） | `scripts/web_hotswap.sh`；`docs/design/v6-lan-decision.md`；`target/web-hotswap.log`；台账 DT-681～DT-683 / DP-115 / WT-523 |
@@ -169,6 +169,7 @@
 - 现役（2026-12-10 07:00 核对）：`086d229af`（63,455,872 B，`sha256=dcb2a2096b11…`，`/api/version git=086d229af version=0.29.3`，进程 `started_at` = 2026-12-10T06:58:06+0800）；本轮中间两版依次替换（`c240f3568` 63,454,528 B `e1331294…` ← `322f2e9c8` 63,449,408 B `e06ba843…`）；前端静态页本轮**热替换**到 `12768a1cab1ba1b8…`（`index.html` 850 B、引用 `assets/index-Cb8OuqBG.js` 3,641,758 B + `assets/index-D92NQLY3.css` 165,270 B + 3 份 woff2），8 个引用逐个 200、上一版 `index-6gA8_Gj8.js` / `index-BkBgrgo7.css` 两份孤儿已具名删除；`ServeDir` 每请求读盘，所以换静态页**不需要重启**——进程 `started_at` 仍 1796857086（06:58 那次启动），LAN 全程没断。回滚点 `bak-deploy-unknown-20261210-005737`（同版）+ `bak-deploy-286c1346f-20261210-002948` + `bak-deploy-302d6e508-20261209-212011`（异版 `4a53ef5b6`），轮转留 3 份。v6 现役口径：`2408:8256:1475:5ee4::220/64` + `default via fe80::be24:11ff:fef3:e5b0`（面板 `v4` 配置驱动，start 时自动重装）；v6 四张表基线 `rt6_slot_map` 16 条 / `rt6_lan_map` 1 条 / `rt6_lan_scope_map` 0 条 / `rt4_lan_scope_map` 0 条（无测试 scope 时），`rt6_lan_scope_map` map id 16016 且 `tc_route6_lan_ingress` 的 `map_ids` 含 16016；`systemctl is-active landscape` = active。
 
 ## 5. 最近流水（按时间从新到旧；更早的看 §2 与台账）
+- 2026-12-12 10:25 原型做 B 全局功能页并合并重复入口：导航从 11 条收到 9 条（`pd` / `nat4` / `nat6` / `dnsblock` 四个旧 id 删除），新增六页「统计卡 + 接口聚合表 + 明细表」——`#/ipalloc`（6 行接口地址与 DHCP + 3 行静态绑定）、`#/routes`（6 行接口路由 + 5 行内核路由）、`#/ipv6`（6 行接口 IPv6 + 前缀下发表单）、`#/nat`（6 行接口 NAT + 6 行静态映射，v4/v6 共用）、`#/firewall`（6 行接口防护 + 规则表加「作用接口」列）、`#/dnsup`（上游表单 + 3 行拦截规则）。接口页删掉 IPv6 前缀 / RA / 地址池三组可编辑项，改成「只读摘要 + 去 IPv6 页」；DHCP / NAT / 防火墙 / 路由只留跳转。接口聚合表 7 列收到 6 列，类型 / 方向收进接口副行；900 宽实测六页 `scrollWidth == clientWidth`，截图里「接口设置」不再竖排断字。`node --check` 通过、六页无 pageerror；接口页「去 IPv6 页」与 `#/nat` 导航实点通过，跳转后落点正确。提交 `44d2c6fd`，在线 release `7718237513194441733` 已 `finished`。未做：`IFROWS` / `IFDET` 运行时绑定仍是静态示例行；ACME 账户并入证书管理、GeoIP/GeoSite 合并为 Geo 数据两处留作下一轮。
 - 2026-12-12 10:10 Ostium 网络拓扑画布收边界：工具栏（画布标识/适配全图/提示）移到视口上方，图例与缩略图移到下方；`.ifWrap` 加 1px 描边、点阵底与 8px 横向滚动条；空白处可拖动，节点不触发。修掉「900 宽整图放得下却能拖进 264px 空白」——`transform` 不改变布局尺寸，新增 `.ifpan` 把布局收成缩放后真实宽度，只有真溢出才出滚动条；1440/900 `sw=cw`、600 溢出 78px 且拖动夹到 78。提交 `f78fc8db`，在线 release `7718233260521802755`。
 - 2026-12-10 10:55 门禁补三处真空 + 接线状态说明白：门禁 `11 → 14 项`（`frontend` 拆出 `frontend-types`（`vue-tsc --noEmit`）与 `frontend-tests`（`vitest run`），新增 `scripts`：`bash -n` + `shellcheck -S warning`；`scripts/check_scripts.sh` 顺带修掉 25 个脚本里既有的 11 处 warning，其中 `build_env.sh` 的 `IMAGE_NAME` 没 export、`build_docker.sh` 一直在读空串，`install.sh --purge` 是解析后没人用的死参数）。三条反向用例逐条实测会红（类型错 / 必败单测 / `SC2154 orph is referenced but not assigned`），复原后全 PASS。出口页：既不是任何作用域当前出口也不是备用的接线标「未启用」+ 一行说明，健康事实照旧逐项列出，sing-box 演练占位不再挂「部分异常」。静态页热替换上 220（`index.html` `12768a1c…`、8 引用 200、孤儿 2 份删净、`started_at=1796857086` 未变），真机截图核对两行标注。
 - 2026-12-10 09:40 静态页热替换固化成脚本 + 两件悬案定案：`scripts/web_hotswap.sh` 实跑两例（`--check-only` 0/0；植入孤儿后整跑 `PRUNED 1`、`started_at` 不变、8 引用 200）；`docs/design/v6-lan-decision.md` 落定"v6 只给 220（路径 A）"与"矩阵 #3/#4/#5 = 当前形态不可验"，附三条解锁前置与每轮防退化复核。
