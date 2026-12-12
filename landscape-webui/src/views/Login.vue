@@ -124,7 +124,7 @@ function back_to_password() {
   <div class="login-page">
     <div class="login-shell">
       <div class="a-brand" aria-label="Ostium">
-        <LandscapeMark class="a-mark" />
+        <div class="a-brandmark"><LandscapeMark /></div>
         <div class="a-brandtext">
           <img class="a-wordmark" :src="wordmarkUrl" alt="Ostium" />
           <span class="a-kicker">ROUTER CONSOLE</span>
@@ -332,10 +332,20 @@ function back_to_password() {
   gap: 15px;
   color: var(--hig-text);
 }
-.a-brand :deep(.landscape-mark) {
-  width: 46px;
-  height: 46px;
+.a-brandmark {
+  width: 50px;
+  height: 50px;
   flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: #07131f;
+  color: #22d3c5;
+  box-shadow: 0 10px 26px rgba(7, 19, 31, 0.18);
+}
+.a-brandmark :deep(.landscape-mark) {
+  width: 28px;
+  height: 28px;
 }
 .a-brandtext {
   display: flex;
@@ -673,12 +683,17 @@ html[data-theme="dark"] .ax-card {
   .a-brand {
     gap: 12px;
   }
-  .a-brand :deep(.landscape-mark) {
-    width: 38px;
-    height: 38px;
+  .a-brandmark {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+  }
+  .a-brandmark :deep(.landscape-mark) {
+    width: 25px;
+    height: 25px;
   }
   .a-wordmark {
-    height: 28px;
+    height: 29px;
   }
   .a-kicker {
     font-size: 9px;

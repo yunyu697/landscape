@@ -10,7 +10,8 @@
    - 版式 / 卡片 / 控件 / 字阶：DashStack Design Language v0.8.0
      （spec/tokens.css，卡片 16、控件 8、body 14、title 32、
        elevation 6px 6px 54px rgba(0,0,0,.05)）
-   - 品牌：Ostium Brand Assets v1.1；2026-12-12 按用户定稿改为黑白透明图形
+   - 品牌：登录页保留 Ostium Brand Assets v1.1 的深墨底 + 电光青图形；
+     黑白透明图形只用于登录后的侧栏铭牌，不外溢到登录界面。
    - 主色：DashStack 品牌蓝 #4880ff / #5088ff / #4c61cc；
      只用于按钮、焦点、状态点，面积压在 10% 内。
    ============================================================ */
@@ -40,7 +41,7 @@ body{
   --brand-pressed:#4c61cc;
   --brand-soft:rgba(72,128,255,.10);
   --brand-line:rgba(72,128,255,.32);
-  --cyan:#4880ff;
+  --cyan:#22d3c5;
   --focus:rgba(72,128,255,.36);
   --danger:#c02b2b;
   --ghost:rgba(32,34,36,.04);
@@ -66,8 +67,8 @@ body[data-v="c"] .v-c{display:block}
 /* ---------- 共享：品牌与卡片 ---------- */
 .brand-tile{
   display:grid;place-items:center;flex:none;
-  background:transparent;color:var(--ink);
-  box-shadow:none;
+  background:var(--ink-deep);color:var(--cyan);
+  box-shadow:0 10px 26px rgba(7,19,31,.18);
 }
 .brand-tile svg{display:block;width:56%;height:56%}
 .brand-tile use{fill:currentColor}
@@ -205,8 +206,7 @@ body[data-v="c"] .v-c{display:block}
   gap:30px;padding:28px 24px 24px;
 }
 .a-brand{display:flex;align-items:center;gap:15px}
-.a-brand .brand-tile{width:46px;height:46px;border-radius:0}
-.a-brand .brand-tile svg{width:46px;height:46px}
+.a-brand .brand-tile{width:50px;height:50px;border-radius:12px}
 .a-brand .wordmark{height:34px}
 .a-brandtext{display:flex;flex-direction:column;gap:5px;justify-content:center}
 .a-card{width:min(440px,calc(100vw - 40px))}
@@ -237,8 +237,8 @@ body[data-v="b"] .v-b{display:grid;grid-template-columns:minmax(400px,38%) 1fr}
 }
 .b-lock{position:relative;z-index:1;display:flex;align-items:center;gap:18px}
 .b-lock .brand-tile{
-  width:78px;height:78px;border-radius:18px;background:transparent;
-  border:0;box-shadow:none;color:#fff;
+  width:78px;height:78px;border-radius:18px;background:rgba(255,255,255,.045);
+  border:1px solid rgba(34,211,197,.24);box-shadow:none;color:var(--cyan);
 }
 .b-lock .wordmark{height:48px}
 .b-tag{
