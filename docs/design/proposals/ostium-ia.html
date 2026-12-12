@@ -1066,14 +1066,12 @@ const NAV = [
   { g:'网络', items:[ {id:'netset', ic:'gateway', label:'内外网设置'},
                       {id:'topology', ic:'network', label:'网络拓扑'},
                       {id:'devices', ic:'devices', label:'设备管理', demo:1},
-                      {id:'ipalloc', ic:'ip', label:'IP 分配情况', demo:1},
-                      {id:'routes', ic:'flow', label:'路由表（实验性）', demo:1},
-                      {id:'pd', ic:'prefix', label:'上游 PD 前缀', demo:1} ] },
+                      {id:'ipalloc', ic:'ip', label:'DHCP 与地址', demo:1},
+                      {id:'routes', ic:'flow', label:'路由与转发', demo:1},
+                      {id:'ipv6', ic:'prefix', label:'IPv6', demo:1} ] },
   { g:'防火墙与 NAT', items:[ {id:'firewall', ic:'firewall', label:'防火墙', demo:1},
-                              {id:'nat4', ic:'nat', label:'IPv4 静态映射', demo:1},
-                              {id:'nat6', ic:'nat', label:'IPv6 静态映射', demo:1} ] },
-  { g:'解析', items:[ {id:'dnsup', ic:'dns', label:'上游 DNS 配置'},
-                      {id:'dnsblock', ic:'block', label:'重定向 / 广告拦截', demo:1} ] },
+                              {id:'nat', ic:'nat', label:'NAT 与映射', demo:1} ] },
+  { g:'解析', items:[ {id:'dnsup', ic:'dns', label:'DNS 与拦截'} ] },
   { g:'域名与证书', items:[ {id:'dnsp', ic:'server', label:'DNS 服务商', demo:1},
                             {id:'ddns', ic:'refresh', label:'DDNS', demo:1},
                             {id:'acme', ic:'acme', label:'ACME 账户', demo:1},
@@ -1302,111 +1300,177 @@ P.devices = {
     ] }]
 };
 
-/* —— IP 分配 —— */
+/* —— DHCP 与地址（全局功能页：所有接口的地址 / DHCP 角色收在一张表） —— */
 P.ipalloc = {
-  t:'IP 分配情况', demo:1, lede:'LAN 网段、DHCP 池与静态绑定。',
+  t:'DHCP 与地址', demo:1, lede:'所有接口的地址与 DHCP 角色汇总。单个口的地址池仍在接口设置里改，这一页只做总览与跳转。',
   stats:[
-    { k:'LAN 前缀', v:'192.168.5.0/24', ic:'ip', tone:'prim', f:'br-lan' },
-    { k:'地址池', v:'24 / 64', ic:'ip', tone:'mint', f:'租期 12 小时' },
+    { k:'地址池', v:'2', ic:'ip', tone:'prim', f:'WAN 客户端 1 · LAN 服务端 1' },
+    { k:'已分配租约', v:'23 / 64', ic:'ip', tone:'mint', f:'br-lan · 租期 12h' },
     { k:'静态绑定', v:'5', ic:'nat', tone:'gray', f:'按 MAC 固定' },
-    { k:'保留地址', v:'3', ic:'firewall', tone:'gray', f:'网关 / DNS / 保留' }
+    { k:'地址冲突', v:'0', ic:'firewall', tone:'mint', f:'最近 7 天' }
   ],
-  sec:[{ t:'地址池', kind:'table', cols:['网段','已用','可用','网关','租期'],
-    rows:[['<span class="mono">192.168.5.0/24</span>','24','37','<span class="mono">192.168.5.1</span>','12h'],
-          ['<span class="mono">fd00::/56</span>','9','—','<span class="mono">fd00:0:0:1::1</span>','RA 120s']] }]
+  sec:[
+    { t:'接口地址与 DHCP', kind:'table', cols:['接口','IPv4 地址','DHCP 角色','租约 / 池','状态','操作'],
+      rows:[
+        ['<span class="mono">ens18</span><span class="sub">WAN 以太网</span>','<span class="mono">192.168.5.20/24</span>','客户端 · 上游','—',{chip:'已连接',tone:'mint'},'<a class="lnk" href="#/ifset" data-ifopen="ens18">接口设置</a>'],
+        ['<span class="mono">br-lan</span><span class="sub">LAN 网桥</span>','<span class="mono">192.168.5.1/24</span>','服务端','23 / 64 · 12h',{chip:'运行中',tone:'mint'},'<a class="lnk" href="#/ifset" data-ifopen="br-lan">接口设置</a>'],
+        ['<span class="mono">ens19</span><span class="sub">br-lan 成员</span>','继承 192.168.5.0/24','跟随 br-lan','—',{chip:'已连接',tone:'mint'},'<a class="lnk" href="#/ifset" data-ifopen="ens19">接口设置</a>'],
+        ['<span class="mono">ens21</span><span class="sub">br-lan 成员</span>','继承 192.168.5.0/24','跟随 br-lan','—',{chip:'已接线·不通',tone:'gray'},'<a class="lnk" href="#/ifset" data-ifopen="ens21">接口设置</a>'],
+        ['<span class="mono">mihomo-tun</span><span class="sub">TUN</span>','<span class="mono">198.18.0.1/30</span>','应用托管','—',{chip:'运行中',tone:'mint'},'<a class="lnk" href="#/apps">应用管理</a>'],
+        ['<span class="mono">ens20</span><span class="sub">以太网</span>','未配置','—','—',{chip:'未接线',tone:'gray'},'<a class="lnk" href="#/ifset" data-ifopen="ens20">接口设置</a>']
+      ],
+      cap:'地址池只在 br-lan 一处维护；成员口与 TUN 只显示继承关系，不在这里重复填地址。' },
+    { t:'静态绑定', kind:'table', cols:['MAC','地址','归属接口','备注','状态'],
+      rows:[
+        ['<span class="mono">52:54:00:8f:1a:2c</span>','<span class="mono">192.168.5.31</span>','<span class="mono">br-lan</span>','7B18 · 固定','<span class="chip mint"><span class="dot mint"></span>生效</span>'],
+        ['<span class="mono">a4:83:e7:11:02:9c</span>','<span class="mono">192.168.5.24</span>','<span class="mono">br-lan</span>','Tyler-MacBook · 固定','<span class="chip mint"><span class="dot mint"></span>生效</span>'],
+        ['<span class="mono">—</span>','<span class="mono">192.168.5.1</span>','<span class="mono">br-lan</span>','网关 · 保留','<span class="chip gray"><span class="dot gray"></span>保留</span>']
+      ] }
+  ]
 };
 
-/* —— 路由表 —— */
+/* —— 路由与转发 —— */
 P.routes = {
-  t:'路由表（实验性）', demo:1, lede:'内核路由表只读视图，用于排查默认路由与策略路由。',
+  t:'路由与转发', demo:1, lede:'所有接口的路由能力汇总，以及内核路由表只读视图。策略分流在「分流策略」，这里不改转发规则。',
   stats:[
     { k:'路由条目', v:'14', ic:'flow', tone:'prim', f:'IPv4 11 · IPv6 3' },
-    { k:'默认路由', v:'br-lan', ic:'flow', tone:'mint', f:'优先级 10' },
+    { k:'默认出口', v:'ens18', ic:'flow', tone:'mint', f:'优先级 10' },
     { k:'策略路由', v:'2 条', ic:'split', tone:'gray', f:'按源 CIDR' },
     { k:'表版本', v:'12', ic:'layers', tone:'gray', f:'每次发布递增' }
   ],
-  sec:[{ t:'路由条目', kind:'table', cols:['目的','掩码','网关','接口','类型'],
-    rows:[['<span class="mono">198.18.0.0</span>','/30','—','<span class="mono">mihomo-tun</span>','unicast'],
-          ['<span class="mono">192.168.5.0</span>','/24','—','<span class="mono">br-lan</span>','unicast'],
-          ['<span class="mono">0.0.0.0</span>','/0','<span class="mono">192.168.5.1</span>','<span class="mono">br-lan</span>','default']] }]
+  sec:[
+    { t:'接口路由状态', kind:'table', cols:['接口','默认路由','条目','策略归属','状态','操作'],
+      rows:[
+        ['<span class="mono">ens18</span><span class="sub">WAN · 上联</span>','<span class="mono">192.168.5.1</span>','3','默认出口',{chip:'已连接',tone:'mint'},'<a class="lnk" href="#/ifset" data-ifopen="ens18">接口设置</a>'],
+        ['<span class="mono">br-lan</span><span class="sub">LAN · 下接</span>','—','4','LAN 转发',{chip:'运行中',tone:'mint'},'<a class="lnk" href="#/ifset" data-ifopen="br-lan">接口设置</a>'],
+        ['<span class="mono">mihomo-tun</span><span class="sub">TUN</span>','<span class="mono">198.18.0.0/30</span>','1','应用托管',{chip:'运行中',tone:'mint'},'<a class="lnk" href="#/apps">应用管理</a>'],
+        ['<span class="mono">ens19</span><span class="sub">br-lan 成员</span>','跟随 br-lan','0','二层转发',{chip:'已连接',tone:'mint'},'<a class="lnk" href="#/ifset" data-ifopen="ens19">接口设置</a>'],
+        ['<span class="mono">ens21</span><span class="sub">br-lan 成员</span>','跟随 br-lan','0','二层转发',{chip:'已接线·不通',tone:'gray'},'<a class="lnk" href="#/ifset" data-ifopen="ens21">接口设置</a>'],
+        ['<span class="mono">ens20</span><span class="sub">未接入</span>','—','0','—',{chip:'未接线',tone:'gray'},'<a class="lnk" href="#/ifset" data-ifopen="ens20">接口设置</a>']
+      ],
+      cap:'成员口不单独跑三层路由；它们的三层能力由 br-lan 统一承载。' },
+    { t:'内核路由表', kind:'table', cols:['目的','掩码','网关','接口','来源','类型'],
+      rows:[
+        ['<span class="mono">198.18.0.0</span>','/30','—','<span class="mono">mihomo-tun</span>','应用接线','unicast'],
+        ['<span class="mono">192.168.5.0</span>','/24','—','<span class="mono">br-lan</span>','LAN','unicast'],
+        ['<span class="mono">0.0.0.0</span>','/0','<span class="mono">192.168.5.1</span>','<span class="mono">ens18</span>','默认出口','default'],
+        ['<span class="mono">fd00:0:0:1::</span>','/64','—','<span class="mono">br-lan</span>','LAN v6','unicast'],
+        ['<span class="mono">::</span>','/0','<span class="mono">fe80::1</span>','<span class="mono">ens18</span>','上游','default']
+      ] }
+  ]
 };
 
-/* —— 上游 PD 前缀 —— */
-P.pd = {
-  t:'上游 PD 前缀', demo:1, lede:'从上游拿到的 IPv6 前缀，以及下发给 LAN 的 RA/NA 参数。',
-  kindPage:'form',
-  sec:[{ t:'前缀与下发', kind:'form', fields:[
-    ['接口','br-lan','w'],['上游前缀','不申请（本次未启用）','w'],
-    ['RA 间隔','120 s',''],['NA 模式','开启',''],
-    ['池大小','/64',''],['前缀长度','/56',''],
-    ['说明','上游 PD 只在光猫透传时可用；未启用不消耗地址池。','w']
-  ], acts:['保存','应用并重启网络'] }]
+/* —— IPv6（合并原「上游 PD 前缀」，接口 v6 状态与 PD 下发在同一页） —— */
+P.ipv6 = {
+  t:'IPv6', demo:1, lede:'所有接口的 IPv6 状态、上游 PD 与 LAN 下发参数。静态映射统一在「NAT 与映射」，这里只管前缀和地址。',
+  stats:[
+    { k:'上游 PD', v:'未申请', ic:'prefix', tone:'gray', f:'上游未下发前缀' },
+    { k:'LAN 地址', v:'fd00:0:0:1::1/64', ic:'ip', tone:'prim', f:'br-lan' },
+    { k:'RA / NA', v:'120s · 开', ic:'flow', tone:'mint', f:'LAN 侧下发' },
+    { k:'IPv6 映射', v:'2', ic:'nat', tone:'gray', f:'已在 NAT 与映射' }
+  ],
+  sec:[
+    { t:'接口 IPv6 状态', kind:'table', cols:['接口','IPv6 地址','来源','RA / NA','状态','操作'],
+      rows:[
+        ['<span class="mono">ens18</span>','<span class="mono">fe80::8f1a:2cff:fe8f:1a2c</span>','链路本地','—',{chip:'已连接',tone:'mint'},'<a class="lnk" href="#/ifset" data-ifopen="ens18">接口设置</a>'],
+        ['<span class="mono">br-lan</span>','<span class="mono">fd00:0:0:1::1/64</span>','静态 / RA','RA 120s · NA 开',{chip:'运行中',tone:'mint'},'<a class="lnk" href="#/ifset" data-ifopen="br-lan">接口设置</a>'],
+        ['<span class="mono">ens19</span>','继承 br-lan','跟随 br-lan','跟随',{chip:'已连接',tone:'mint'},'<a class="lnk" href="#/ifset" data-ifopen="ens19">接口设置</a>'],
+        ['<span class="mono">ens21</span>','继承 br-lan','跟随 br-lan','跟随',{chip:'已接线·不通',tone:'gray'},'<a class="lnk" href="#/ifset" data-ifopen="ens21">接口设置</a>'],
+        ['<span class="mono">mihomo-tun</span>','—','应用托管','由应用',{chip:'运行中',tone:'mint'},'<a class="lnk" href="#/apps">应用管理</a>'],
+        ['<span class="mono">ens20</span>','未配置','—','—',{chip:'未接线',tone:'gray'},'<a class="lnk" href="#/ifset" data-ifopen="ens20">接口设置</a>']
+      ],
+      cap:'成员口不单独持有 v6 前缀，RA / NA 由 br-lan 统一发；映射规则已合并到「NAT 与映射」，本页不再重复。' },
+    { t:'前缀与下发', kind:'form', fields:[
+      ['接口','br-lan','w'],['上游前缀','不申请（本次未启用）','w'],
+      ['RA 间隔','120 s',''],['NA 模式','开启',''],
+      ['池大小','/64',''],['前缀长度','/56',''],
+      ['说明','上游 PD 只在光猫透传时可用；未启用不消耗地址池。','w']
+    ], acts:['保存','申请 PD'] }
+  ]
 };
 
 /* —— 防火墙 —— */
 P.firewall = {
-  t:'防火墙', demo:1, lede:'入站 / 出站 / 转发规则，按顺序匹配。布防窗口期由系统接管，界面上要标出来。',
+  t:'防火墙', demo:1, lede:'所有接口的防护范围汇总，规则仍是一张全局表、按顺序匹配。布防窗口期由系统接管，界面上要标出来。',
   stats:[
     { k:'规则条数', v:'18', ic:'firewall', tone:'prim', f:'入站 7 · 转发 11' },
     { k:'拒绝（近 1 小时）', v:'246', ic:'block', tone:'amber', f:'主要来自 445 探测' },
     { k:'当前布防', v:'未布防', ic:'firewall', tone:'gray', f:'fallback_action=direct' },
     { k:'上次变更', v:'12-09 21:40', ic:'clock', tone:'gray', f:'root' }
   ],
-  sec:[{ t:'规则列表', kind:'table', cols:['方向','动作','协议','端口','来源','命中'],
-    rows:[['入站','拒绝','TCP','445','<span class="mono">any</span>','186'],
-          ['入站','放行','TCP','6443','<span class="mono">192.168.5.0/24</span>','12'],
-          ['转发','放行','any','any','<span class="mono">br-lan</span>','1,024']] }]
+  sec:[
+    { t:'接口防护范围', kind:'table', cols:['接口','生效规则','默认动作','布防接管','状态','操作'],
+      rows:[
+        ['<span class="mono">ens18</span><span class="sub">WAN</span>','入站 7 · 转发 3','拒绝','可接管',{chip:'运行中',tone:'mint'},'<a class="lnk" href="#/ifset" data-ifopen="ens18">接口设置</a>'],
+        ['<span class="mono">br-lan</span><span class="sub">LAN</span>','转发 11','允许','不接管',{chip:'运行中',tone:'mint'},'<a class="lnk" href="#/ifset" data-ifopen="br-lan">接口设置</a>'],
+        ['<span class="mono">ens19</span><span class="sub">br-lan 成员</span>','随 br-lan · 8','允许','不接管',{chip:'已连接',tone:'mint'},'<a class="lnk" href="#/ifset" data-ifopen="ens19">接口设置</a>'],
+        ['<span class="mono">ens21</span><span class="sub">br-lan 成员</span>','随 br-lan · 8','允许','不接管',{chip:'已接线·不通',tone:'gray'},'<a class="lnk" href="#/ifset" data-ifopen="ens21">接口设置</a>'],
+        ['<span class="mono">mihomo-tun</span><span class="sub">TUN</span>','由应用','应用内','不接管',{chip:'运行中',tone:'mint'},'<a class="lnk" href="#/apps">应用管理</a>'],
+        ['<span class="mono">ens20</span><span class="sub">未接入</span>','0','—','不接管',{chip:'未接线',tone:'gray'},'<a class="lnk" href="#/ifset" data-ifopen="ens20">接口设置</a>']
+      ],
+      cap:'这里只说明规则作用在哪些口；具体规则在下方全局表，接口页不再放第二个防火墙开关。' },
+    { t:'规则列表', kind:'table', cols:['方向','动作','协议','端口','来源','作用接口','命中'],
+      rows:[
+        ['入站','拒绝','TCP','445','<span class="mono">any</span>','<span class="mono">ens18</span>','186'],
+        ['入站','放行','TCP','6443','<span class="mono">192.168.5.0/24</span>','<span class="mono">ens18</span>','12'],
+        ['转发','放行','any','any','<span class="mono">br-lan</span>','<span class="mono">br-lan</span>','1,024']
+      ] }
+  ]
 };
 
-/* —— 静态映射 —— */
-P.nat4 = { t:'IPv4 静态映射', demo:1, lede:'把外部端口固定映射到内网地址与端口。',
+/* —— NAT 与映射（原 IPv4 / IPv6 两个入口合并成一张表） —— */
+P.nat = { t:'NAT 与映射', demo:1, lede:'所有接口的 NAT 状态，以及 IPv4 / IPv6 静态映射。地址族是同一张表的筛选维度，不再拆两个入口。',
   stats:[
-    { k:'映射条数', v:'4', ic:'nat', tone:'prim', f:'启用 3 · 停用 1' },
-    { k:'端口占用', v:'4 / 32', ic:'ip', tone:'gray', f:'冲突检测通过' },
-    { k:'最近变更', v:'12-08 18:02', ic:'clock', tone:'gray', f:'root' },
-    { k:'冲突', v:'0', ic:'firewall', tone:'mint', f:'无重复端口' }
+    { k:'映射条数', v:'6', ic:'nat', tone:'prim', f:'IPv4 4 · IPv6 2' },
+    { k:'启用', v:'5', ic:'nat', tone:'mint', f:'停用 1 · 可随时恢复' },
+    { k:'端口冲突', v:'0', ic:'firewall', tone:'mint', f:'同地址族唯一校验' },
+    { k:'NAT 接口', v:'2', ic:'ip', tone:'gray', f:'ens18 · br-lan' }
   ],
-  sec:[{ t:'映射表', kind:'table', cols:['外部端口','内网地址','内网端口','协议','状态'],
-    rows:[['<span class="mono">7890</span>','<span class="mono">192.168.5.31</span>','<span class="mono">7890</span>','TCP',{chip:'启用',tone:'mint'}],
-          ['<span class="mono">9090</span>','<span class="mono">192.168.5.31</span>','<span class="mono">9090</span>','TCP',{chip:'启用',tone:'mint'}],
-          ['<span class="mono">22022</span>','<span class="mono">192.168.5.12</span>','<span class="mono">22</span>','TCP',{chip:'停用',tone:'gray'}]] }] };
+  sec:[
+    { t:'接口 NAT 状态', kind:'table', cols:['接口','NAT 模式','来源','NAT 范围','状态','操作'],
+      rows:[
+        ['<span class="mono">ens18</span>','NAT4','自动 · 上游','出站 + 入站映射',{chip:'运行中',tone:'mint'},'<a class="lnk" href="#/ifset" data-ifopen="ens18">接口设置</a>'],
+        ['<span class="mono">br-lan</span>','NAT4','自动 · LAN','LAN 出站',{chip:'运行中',tone:'mint'},'<a class="lnk" href="#/ifset" data-ifopen="br-lan">接口设置</a>'],
+        ['<span class="mono">ens19</span>','跟随 br-lan','二层成员','继承',{chip:'已连接',tone:'mint'},'<a class="lnk" href="#/ifset" data-ifopen="ens19">接口设置</a>'],
+        ['<span class="mono">ens21</span>','跟随 br-lan','二层成员','继承',{chip:'已接线·不通',tone:'gray'},'<a class="lnk" href="#/ifset" data-ifopen="ens21">接口设置</a>'],
+        ['<span class="mono">mihomo-tun</span>','由应用','应用托管','应用内部',{chip:'运行中',tone:'mint'},'<a class="lnk" href="#/apps">应用管理</a>'],
+        ['<span class="mono">ens20</span>','—','—','—',{chip:'未接线',tone:'gray'},'<a class="lnk" href="#/ifset" data-ifopen="ens20">接口设置</a>']
+      ],
+      cap:'成员口不单独跑 NAT；它们共享 br-lan 的地址与映射，避免同一个映射在两处出现。' },
+    { t:'静态映射', kind:'table', cols:['地址族','外部','内网地址','内网端口','协议','状态','操作'],
+      rows:[
+        ['<span class="chip gray">IPv4</span>','<span class="mono">:7890</span>','<span class="mono">192.168.5.31</span>','<span class="mono">7890</span>','TCP',{chip:'启用',tone:'mint'},'<span class="act">编辑</span>'],
+        ['<span class="chip gray">IPv4</span>','<span class="mono">:9090</span>','<span class="mono">192.168.5.31</span>','<span class="mono">9090</span>','TCP',{chip:'启用',tone:'mint'},'<span class="act">编辑</span>'],
+        ['<span class="chip gray">IPv4</span>','<span class="mono">:8443</span>','<span class="mono">192.168.5.1</span>','<span class="mono">6443</span>','TCP',{chip:'启用',tone:'mint'},'<span class="act">编辑</span>'],
+        ['<span class="chip gray">IPv4</span>','<span class="mono">:22022</span>','<span class="mono">192.168.5.12</span>','<span class="mono">22</span>','TCP',{chip:'停用',tone:'gray'},'<span class="act">编辑</span>'],
+        ['<span class="chip gray">IPv6</span>','<span class="mono">fd00:0:0:1::1:22</span>','<span class="mono">fd00:0:0:1::24</span>','<span class="mono">22</span>','TCP',{chip:'启用',tone:'mint'},'<span class="act">编辑</span>'],
+        ['<span class="chip gray">IPv6</span>','<span class="mono">fd00:0:0:1::1:9090</span>','<span class="mono">fd00:0:0:1::31</span>','<span class="mono">9090</span>','TCP',{chip:'启用',tone:'mint'},'<span class="act">编辑</span>']
+      ],
+      cap:'IPv4 与 IPv6 共用一张表，端口冲突按同一地址族校验；改完在下一次发布时整表生效。' }
+  ] };
 
-P.nat6 = { t:'IPv6 静态映射', demo:1, lede:'IPv6 端口映射与地址固定。',
-  stats:[
-    { k:'映射条数', v:'2', ic:'nat', tone:'prim', f:'全部启用' },
-    { k:'地址固定', v:'3', ic:'ip', tone:'gray', f:'按 MAC' },
-    { k:'最近变更', v:'12-07 10:20', ic:'clock', tone:'gray', f:'root' },
-    { k:'冲突', v:'0', ic:'firewall', tone:'mint', f:'无重复端口' }
-  ],
-  sec:[{ t:'映射表', kind:'table', cols:['外部地址','内网地址','端口','协议','状态'],
-    rows:[['<span class="mono">fd00:0:0:1::1</span>','<span class="mono">fd00:0:0:1::24</span>','<span class="mono">22</span>','TCP',{chip:'启用',tone:'mint'}],
-          ['<span class="mono">fd00:0:0:1::1</span>','<span class="mono">fd00:0:0:1::31</span>','<span class="mono">9090</span>','TCP',{chip:'启用',tone:'mint'}]] }] };
-
-/* —— 上游 DNS / 拦截 —— */
-P.dnsup = { t:'上游 DNS 配置', lede:'解析上游、协议与超时。改这里之前先看解析链路是否在用。',
+/* —— DNS 与拦截（原「上游 DNS」+「重定向 / 广告拦截」合并） —— */
+P.dnsup = { t:'DNS 与拦截', lede:'解析上游、fake-ip 与拦截规则在同一页。改上游前先看拦截规则是否依赖重定向。',
   stats:[
     { k:'主上游', v:'223.5.5.5', ic:'dns', tone:'prim', f:'UDP · 2s 超时' },
-    { k:'备上游', v:'1.1.1.1', ic:'dns', tone:'gray', f:'DoH · 3s 超时' },
     { k:'解析模式', v:'fake-ip', ic:'dns', tone:'mint', f:'198.18.0.0/16' },
-    { k:'缓存', v:'1,204', ic:'layers', tone:'gray', f:'TTL 上限 300s' }
+    { k:'拦截规则', v:'128', ic:'block', tone:'amber', f:'域名 96 · 正则 22 · 分类 10' },
+    { k:'拦截（近 1 小时）', v:'3,412', ic:'metrics', tone:'amber', f:'占查询 18%' }
   ],
-  sec:[{ t:'上游与策略', kind:'form', fields:[
-    ['主上游','223.5.5.5',''],['备上游','https://dns.alidns.com/dns-query','w'],
-    ['解析模式','fake-ip',''],['fake-ip 网段','198.18.0.0/16',''],
-    ['超时','2 s',''],['并发查询','开启','']
-  ], acts:['保存'] }] };
-
-P.dnsblock = { t:'重定向 / 广告拦截', demo:1, lede:'改写解析结果或直接黑洞，规则可按域名、正则或 Geo 分类。',
-  stats:[
-    { k:'拦截规则', v:'128', ic:'block', tone:'prim', f:'域名 96 · 正则 22 · 分类 10' },
-    { k:'拦截（近 1 小时）', v:'3,412', ic:'metrics', tone:'amber', f:'占查询 18%' },
-    { k:'重定向', v:'6', ic:'flow', tone:'gray', f:'指向内部服务' },
-    { k:'最近变更', v:'12-09 09:12', ic:'clock', tone:'gray', f:'root' }
-  ],
-  sec:[{ t:'规则', kind:'table', cols:['类型','规则','动作','命中','开关'],
-    rows:[['DOMAIN','<span class="mono">ads.example.com</span>','黑洞','1,204',{chip:'开',tone:'mint'}],
-          ['REGEX','<span class="mono">^/?track.*</span>','黑洞','812',{chip:'开',tone:'mint'}],
-          ['DOMAIN','<span class="mono">docs.local</span>','重定向 · 192.168.5.12','96',{chip:'开',tone:'mint'}]] }] };
+  sec:[
+    { t:'上游与策略', kind:'form', fields:[
+      ['主上游','223.5.5.5',''],['备上游','https://dns.alidns.com/dns-query','w'],
+      ['解析模式','fake-ip',''],['fake-ip 网段','198.18.0.0/16',''],
+      ['超时','2 s',''],['并发查询','开启','']
+    ], acts:['保存'] },
+    { t:'拦截与重定向规则', kind:'table', cols:['类型','规则','动作','命中','状态'],
+      rows:[
+        ['DOMAIN','<span class="mono">ads.example.com</span>','黑洞','1,204',{chip:'开',tone:'mint'}],
+        ['REGEX','<span class="mono">^/?track.*</span>','黑洞','812',{chip:'开',tone:'mint'}],
+        ['DOMAIN','<span class="mono">docs.local</span>','重定向 · 192.168.5.12','96',{chip:'开',tone:'mint'}]
+      ],
+      cap:'拦截规则与上游同页，避免「改了上游才发现重定向指向的内网服务已经不在了」。' }
+  ] };
 
 /* —— 域名与证书 —— */
 P.dnsp = { t:'DNS 服务商', demo:1, lede:'签发与更新证书所用的 DNS API 凭据。',
@@ -2147,10 +2211,10 @@ function renderIfServices(d) {
   };
   const linkRow = ab => {
     const s = ifsetSrv(d, ab);
-    const target = ab === 'NAT' ? '#/nat4' : ab === 'FW' ? '#/firewall' : ab === 'WR' || ab === 'LR' ? '#/routes' : '#/ipalloc';
+    const target = ab === 'NAT' ? '#/nat' : ab === 'FW' ? '#/firewall' : ab === 'WR' || ab === 'LR' ? '#/routes' : '#/ipalloc';
     return `<div class="r"><div class="nm">${s[1]}<em>${ab}</em></div>
       <div>${ifsetChip(s[4] ? '不可用' : (s[3] === 'mint' ? '运行中' : '未启用'), s[4] ? 'gray' : s[3])}</div>
-      <div class="sum">${s[2]}</div><div class="act"><a class="lnk" href="${target}">${ab === 'NAT' ? 'NAT 设置' : ab === 'FW' ? '防火墙' : ab === 'WR' || ab === 'LR' ? '路由设置' : 'DHCP 设置'}</a></div></div>`;
+      <div class="sum">${s[2]}</div><div class="act"><a class="lnk" href="${target}">${ab === 'NAT' ? 'NAT 与映射' : ab === 'FW' ? '防火墙' : ab === 'WR' || ab === 'LR' ? '路由与转发' : 'DHCP 与地址'}</a></div></div>`;
   };
   const managed = ['NAT', 'WR', 'LR', 'FW', 'DHCPv4'].map(linkRow).join('');
   return `<div class="ifset-card"><div class="h"><b>服务</b><span>接口自身服务就地改；全局能力回到各自功能页</span></div>
@@ -2186,7 +2250,7 @@ function renderIfAccess(d) {
   const dhcp = ifsetSrv(d, 'DHCPv4');
   const row = (lb, val, cls = '', hint = '') => `<div class="ifset-row"><div class="lb">${lb}</div><div class="ctl">
     <div class="ifset-in ${cls}">${val}</div>${hint ? `<span class="hint" style="margin:0">${hint}</span>` : ''}</div></div>`;
-  return `<div class="ifset-card"><div class="h"><b>接入设置</b><span>IPv4 与 IPv6 在同一页；地址池和 PD 在功能页统一管理</span></div>
+  return `<div class="ifset-card"><div class="h"><b>接入设置</b><span>IPv4 地址在本页；IPv6 前缀、RA 与 PD 已收进 IPv6 页</span></div>
     <div class="ifset-row"><div class="lb">获取方式</div><div class="ctl">
       <div class="ifset-seg"><button class="on">静态</button><button>DHCP 客户端</button><button>不配置</button></div>
       <span style="font-size:11.5px;color:var(--text3)">${dhcpOn ? 'LAN 侧固定地址' : '由本页固定地址'}</span></div></div>
@@ -2194,14 +2258,15 @@ function renderIfAccess(d) {
     ${row('子网掩码', ip === '未配置' ? '—' : '255.255.255.0', 'mono w120')}
     ${row('网关', d.nm === 'ens18' ? '192.168.5.1' : '—', 'mono w180')}
     ${row('DNS', d.nm === 'ens18' ? '223.5.5.5 · 119.29.29.29' : '继承 LAN', '')}
-    <div class="ifset-subhead">IPv6<span>PD 与 RA/NA</span></div>
+    <div class="ifset-subhead">IPv6<span>前缀与下发已收进 IPv6 页</span></div>
     <div class="ifset-row"><div class="lb">IPv6</div><div class="ctl"><div class="ifset-seg"><button class="${v6On ? 'on' : ''}">启用</button><button class="${v6On ? '' : 'on'}">关闭</button></div>
-      <span style="font-size:11.5px;color:var(--text3)">${v6On ? 'LAN 侧下发 RA' : '该口未启用 IPv6'}</span></div></div>
-    ${v6On ? `${row('前缀', 'fd00:0:0:1::/64', 'mono')}${row('RA / NA', 'RA 120s · NA 开启', '')}${row('地址池', 'fd00:0:0:1::100 – ::1ff', 'mono')}` : ''}
+      <span style="font-size:11.5px;color:var(--text3)">${v6On ? 'LAN 侧下发 RA · 前缀 fd00:0:0:1::/64' : '该口未启用 IPv6'}</span></div></div>
+    ${v6On ? `<div class="ifset-linkrow"><div class="lb">前缀 / RA / 地址池</div>${ifsetChip('IPv6 页统一管理', 'gray')}
+      <span class="sp"></span><a class="lnk" href="#/ipv6">去 IPv6 页</a></div>` : ''}
     <div class="ifset-linkrow"><div class="lb">DHCP 服务</div>${ifsetChip(dhcp[2], dhcp[4] ? 'gray' : dhcp[3])}
-      <span class="sp"></span><a class="lnk" href="#/ipalloc">去 DHCP 设置</a></div>
+      <span class="sp"></span><a class="lnk" href="#/ipalloc">去 DHCP 与地址</a></div>
     <div class="ifset-linkrow"><div class="lb">上游 PD</div>${ifsetChip(pd[2], pd[4] ? 'gray' : pd[3])}
-      <span class="sp"></span><a class="lnk" href="#/pd">去 IPv6 设置</a></div>
+      <span class="sp"></span><a class="lnk" href="#/ipv6">去 IPv6 页</a></div>
     </div>`;
 }
 function renderIfAdvanced(d) {
