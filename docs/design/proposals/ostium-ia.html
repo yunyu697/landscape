@@ -166,7 +166,7 @@ body{
   padding:9px 11px;box-shadow:var(--sh);transition:border-color var(--t2) var(--ease),box-shadow var(--t2) var(--ease)}
 .ifnode.sel{border-color:var(--primary-line);box-shadow:0 0 0 3px var(--primary-soft),var(--sh)}
 .ifnode .r1{display:flex;align-items:center;gap:6px;height:18px}
-.ifnode .nm{font-size:13.5px;font-weight:600;color:var(--text);letter-spacing:.01em}
+.ifnode .nm{font-size:13.5px;font-weight:600;color:var(--text);letter-spacing:.01em;white-space:nowrap}
 .ifnode .lk{width:13px;height:13px;color:var(--text3);flex:none}
 .ifnode .lk svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.7}
 .ifnode .st{margin-left:auto;font-size:10px;line-height:1;padding:3px 6px;border-radius:var(--r-tag);
@@ -174,6 +174,10 @@ body{
 .ifnode .st.off{color:var(--text3);background:var(--gray-soft)}
 .ifnode .st.warn{color:var(--amber);background:var(--amber-soft)}
 .ifnode{cursor:pointer}
+/* 应用接线节点整卡只读：浅主色底 + 左侧色条，与可编辑接口一眼区分 */
+.ifnode.appwired{background:var(--primary-soft);border-color:var(--primary-line);border-left:3px solid var(--primary);cursor:pointer}
+.ifnode.appwired .lk{color:var(--primary)}
+.ifnode.appwired .tg{border-color:var(--primary-line);color:var(--primary)}
 .ifnode:hover{border-color:var(--primary-line)}
 .ifnode .st.cold{color:var(--text2);background:var(--gray-soft)}
 .ifnode .st.broke{color:var(--text);background:var(--gray-soft);box-shadow:inset 0 0 0 1px var(--down)}
@@ -654,6 +658,173 @@ body{
   .hmaxis{padding-left:74px}
   .rt{height:9px}
 }
+
+/* ---------- 接口设置页（独立路由 /interfaces/{name}） ---------- */
+.ifset{display:flex;flex-direction:column}
+/* 一块整板：身份条 / 左分组 / 右表单都在同一张卡里，避免卡套卡 */
+.ifset-sheet{border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface);
+  box-shadow:var(--sh);overflow:hidden}
+.ifset-hero{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line);
+  background:var(--surface)}
+.ifset-hero .back{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 6px;border:0;background:none;
+  color:var(--text3);font:inherit;font-size:12px;cursor:pointer;border-radius:6px;white-space:nowrap}
+.ifset-hero .back:hover{color:var(--primary);background:var(--hover)}
+.ifset-hero .id{min-width:0}
+.ifset-hero .nm{display:flex;align-items:center;gap:8px;font-size:20px;font-weight:600;line-height:26px;letter-spacing:-.01em}
+.ifset-hero .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.ifset-hero .sp{flex:1 1 auto}
+.ifset-hero .sav{display:flex;align-items:center;gap:8px}
+.ifset-hero .dirty{font-size:11.5px;color:var(--text3);display:flex;align-items:center;gap:5px}
+.ifset-hero .dirty i{width:6px;height:6px;border-radius:50%;background:var(--primary);display:inline-block}
+.ifset-hero .dirty b{color:var(--primary);font-weight:600}
+.ifset-grid{display:grid;grid-template-columns:188px minmax(0,1fr);align-items:stretch}
+.ifset-nav{padding:10px 8px;border-right:1px solid var(--line);background:var(--field)}
+.ifset-nav .hd{padding:6px 10px 8px;font-size:11px;color:var(--text3);letter-spacing:.02em}
+.ifset-nav button{display:flex;align-items:center;width:100%;height:34px;padding:0 10px;border:0;border-radius:8px;
+  background:none;color:var(--text2);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.ifset-nav button:hover{background:var(--hover);color:var(--text)}
+.ifset-nav button.on{background:var(--surface);color:var(--primary);font-weight:600;box-shadow:var(--sh)}
+.ifset-nav button .n{margin-left:auto;font-size:11px;color:var(--text3);font-variant-numeric:tabular-nums}
+.ifset-nav button.on .n{color:var(--primary)}
+.ifset-main{min-width:0;display:flex;flex-direction:column;padding:20px 24px 8px;min-height:0}
+.ifset-card{display:flex;flex-direction:column;flex:0 0 auto;padding:0;border:0;background:none;
+  box-shadow:none;border-radius:0}
+.ifset-main .ifset-card + .ifset-card{margin-top:24px;padding-top:24px;border-top:1px solid var(--line)}
+.ifset-savebar{position:static;flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:10px;
+  padding:12px 24px;border-top:1px solid var(--line);background:var(--surface)}
+.ifset-savebar .sp{flex:1 1 auto}
+.ifset-savebar .dirty{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text3)}
+.ifset-savebar .dirty i{width:6px;height:6px;border-radius:50%;background:var(--primary);display:inline-block}
+.ifset-savebar .dirty b{color:var(--primary);font-weight:600}
+.ifset-savebar .saved{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--mint)}
+.ifset-savebar .impact{font-size:11.5px;color:var(--text3);line-height:1.5}
+.ifset-facts{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px;
+  padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--field)}
+.ifset-facts .k{font-size:11px;color:var(--text3)}
+.ifset-facts .v{margin-top:3px;font-size:12.5px;color:var(--text)}
+.ifset-facts .v.mono{font-family:"JetBrains Mono",Consolas,monospace;font-size:12px;color:var(--text2)}
+.ifset-linkrow{display:flex;align-items:center;gap:8px;min-height:38px;padding:8px 0;border-top:1px solid var(--line)}
+.ifset-linkrow .lb{font-size:12.5px;color:var(--text2);flex:0 0 132px}
+.ifset-linkrow .sp{flex:1}
+.ifset-linkrow .lnk,.ifset-srv .r .lnk{color:var(--primary);font-size:12px;font-weight:500;text-decoration:none;white-space:nowrap}
+.ifset-linkrow .lnk:hover,.ifset-srv .r .lnk:hover{text-decoration:underline}
+.ifset-subhead{display:flex;align-items:center;gap:8px;margin:18px 0 4px;padding-top:14px;border-top:1px solid var(--line);
+  font-size:12px;font-weight:600;color:var(--text2)}
+.ifset-subhead span{font-size:11px;font-weight:400;color:var(--text3)}
+
+/* ---------- 内外网设置：接口清单 ---------- */
+.iflist{border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface);box-shadow:var(--sh);overflow:hidden}
+.iflist-top{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.iflist-top b{font-size:14px;font-weight:600;color:var(--text)}
+.iflist-top .n{font-size:11.5px;color:var(--text3)}
+.iflist-top .sp{flex:1}
+.iflist-top .btn{height:28px;padding:0 10px;font-size:11.5px;text-decoration:none}
+.ifltbl{margin:0}
+.ifltbl th{padding:8px 14px;background:var(--field);border-bottom:1px solid var(--line)}
+.ifltbl tr.grp td{padding:7px 14px;background:var(--field);border-bottom:1px solid var(--line);
+  font-size:11px;color:var(--text3);letter-spacing:.02em;text-align:left}
+.ifltbl tr.grp td b{font-size:11px;font-weight:600;color:var(--text2);letter-spacing:0}
+.ifltbl tr.grp td em{margin-left:8px;font-style:normal;font-weight:400;color:var(--text3)}
+.ifltbl td{padding:11px 14px;border-bottom:1px solid var(--line)}
+.ifltbl tr.approw td{background:var(--primary-soft)}
+.ifltbl tr.approw:hover td{background:var(--primary-soft)}
+.ifltbl .nm{display:inline-flex;align-items:center;gap:6px}
+.ifltbl .nm svg{width:12px;height:12px;stroke:var(--text3);fill:none;stroke-width:1.7}
+.ifltbl .sub{margin-top:2px}
+.ifltbl .act{white-space:nowrap}
+.iflist-foot{display:flex;align-items:flex-start;gap:8px;padding:10px 14px;font-size:11.5px;line-height:1.55;color:var(--text3)}
+.ifset-card .h{display:flex;align-items:baseline;gap:8px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.ifset-card .h b{font-size:15px;font-weight:600;color:var(--text)}
+.ifset-card .h span{font-size:11.5px;color:var(--text3)}
+.ifset-card .h .sp{flex:1}
+.ifset-row{display:grid;grid-template-columns:132px minmax(0,1fr);gap:12px;align-items:center;
+  min-height:42px;padding:8px 0;border-top:1px solid var(--line)}
+.ifset-row:first-of-type{border-top:0;padding-top:0}
+.ifset-row .lb{font-size:12.5px;color:var(--text2)}
+.ifset-row .ctl{display:flex;align-items:center;gap:8px;min-width:0}
+.ifset-row .hint{font-size:11.5px;color:var(--text3);margin-top:4px;line-height:1.5}
+.ifset-in{height:32px;min-width:0;flex:1 1 auto;border:1px solid var(--line);border-radius:var(--r-ctl);
+  background:var(--field);display:flex;align-items:center;padding:0 10px;font-size:12.5px;color:var(--text)}
+.ifset-in.mono{font-family:"JetBrains Mono",Consolas,monospace;font-size:12px;color:var(--text2)}
+.ifset-in.w180{flex:0 0 180px}.ifset-in.w120{flex:0 0 120px}.ifset-in.w90{flex:0 0 90px}
+.ifset-sel{height:32px;width:220px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--field);
+  display:flex;align-items:center;padding:0 10px;font-size:12.5px;color:var(--text)}
+.ifset-sel .ar{margin-left:auto;color:var(--text3);font-size:10px}
+.ifset-seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--field)}
+.ifset-seg button{height:26px;padding:0 12px;border:0;border-radius:7px;background:none;font:inherit;font-size:12px;
+  color:var(--text2);cursor:pointer}
+.ifset-seg button.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:0 1px 2px rgb(7 19 31 / 8%)}
+.ifset-own{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.ifset-own .o{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer}
+.ifset-own .o.on{border-color:var(--primary-line);background:var(--primary-soft);box-shadow:0 0 0 2px var(--primary-soft)}
+.ifset-own .o.off{opacity:.5;cursor:not-allowed}
+.ifset-own .t{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--text)}
+.ifset-own .t i{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--edge);background:var(--surface);flex:none}
+.ifset-own .o.on .t i{border-color:var(--primary);background:var(--primary)}
+.ifset-own .s{margin-top:4px;font-size:11.5px;line-height:1.5;color:var(--text3)}
+.ifset-note{display:flex;gap:8px;padding:10px 12px;border:1px solid var(--amber-line);border-radius:10px;
+  background:var(--amber-soft);font-size:11.5px;line-height:1.6;color:var(--amber)}
+.ifset-note .sp{flex:1}
+.ifset-note button{height:26px;padding:0 10px;border:1px solid var(--amber-line);border-radius:7px;background:var(--surface);
+  color:var(--text);font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
+.ifset-foot{margin-top:16px;padding-top:10px;border-top:1px dashed var(--line);font-size:11.5px;color:var(--text3)}
+.ifset-srv{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.ifset-srv .grp{padding:8px 12px;background:var(--field);font-size:11px;color:var(--text3);letter-spacing:.02em;
+  border-bottom:1px solid var(--line)}
+.ifset-srv .r{display:grid;grid-template-columns:180px 100px minmax(0,1fr) 88px;gap:10px;align-items:center;
+  min-height:42px;padding:0 12px;border-bottom:1px solid var(--line);font-size:12.5px}
+.ifset-srv .r:last-child{border-bottom:0}
+.ifset-srv .r .nm{font-weight:600;color:var(--text)}
+.ifset-srv .r .nm em{display:block;margin-top:1px;font-style:normal;font-size:10.5px;color:var(--text3);font-weight:400}
+.ifset-srv .r .sum{color:var(--text2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ifset-srv .r .act{font-size:12px;color:var(--primary);text-align:right;cursor:pointer}
+.ifset-srvbox{margin-top:10px;padding:14px;border:1px solid var(--primary-line);border-radius:10px;background:var(--primary-soft)}
+.ifset-srvbox .h{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.ifset-srvbox .h b{font-size:13px}
+.ifset-srvbox .h .sp{flex:1}
+.ifset-srvbox .acts{display:flex;gap:8px;margin-top:12px}
+.ifset-kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.ifset-kpi .k{padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--field)}
+.ifset-kpi .k .lb{font-size:11px;color:var(--text3)}
+.ifset-kpi .k .v{margin-top:4px;font-size:15px;font-weight:600;color:var(--text)}
+.ifset-kpi .k .f{margin-top:3px;font-size:10.5px;color:var(--text3)}
+.ifset-app{padding:24px;background:var(--surface)}
+.ifset-app .appnote{padding:12px 14px;border-left:3px solid var(--primary);border-radius:0 8px 8px 0;
+  background:var(--primary-soft);font-size:12px;line-height:1.65;color:var(--text2)}
+.ifset-app .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px 32px;margin-top:18px}
+.ifset-app .kv .k{font-size:11px;color:var(--text3)}
+.ifset-app .kv .v{margin-top:3px;font-size:12.5px;color:var(--text)}
+.ifset-app .svcs{display:flex;flex-wrap:wrap;gap:6px;margin-top:18px}
+.ifset-app .acts{display:flex;gap:8px;margin-top:18px}
+.ifset-danger{margin-top:14px;border-top:1px solid var(--line);padding-top:14px}
+.ifset-danger .t{font-size:12px;font-weight:600;color:var(--coral)}
+.ifset-danger .d{font-size:11.5px;color:var(--text3);margin-top:4px;line-height:1.55}
+@media (min-width:901px){
+  /* 桌面端把设置板锁在视口内：身份条和保存条始终可见，长表单在中间自己滚 */
+  .ifset-sheet.fixed{display:flex;flex-direction:column;height:calc(100vh - 96px)}
+  .ifset-sheet.fixed .ifset-main{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain}
+}
+@media (max-width:900px){
+  .ifset-hero{flex-wrap:wrap}
+  .ifset-grid{grid-template-columns:1fr;gap:0}
+  .ifset-nav{position:static;display:flex;flex-wrap:wrap;gap:4px;border-right:0;border-bottom:1px solid var(--line)}
+  .ifset-nav .hd,.ifset-nav .sep{display:none}
+  .ifset-nav button{width:auto;height:30px;padding:0 10px;font-size:12px}
+  .ifset-nav button .n{display:none}
+  .ifset-main{padding:16px;min-height:0}
+  .ifset-savebar{padding:10px 16px}
+  .ifset-savebar .impact{display:none}
+  .ifset-facts{grid-template-columns:1fr 1fr}
+  .ifset-own,.ifset-kpi,.ifset-app .grid{grid-template-columns:1fr}
+  .ifset-row{grid-template-columns:1fr;gap:6px}
+  .ifset-row .hint{grid-column:1!important}
+  .ifset-srv .r{grid-template-columns:1fr 80px 64px}
+  .ifset-srv .r .sum{display:none}
+  .ifset-linkrow{flex-wrap:wrap;gap:6px 10px}
+  .ifset-linkrow .lb{flex:1 1 100%}
+  .ifltbl{min-width:680px}
+  .iflist{overflow-x:auto}
+}
 </style>
 </head>
 <body>
@@ -731,6 +902,7 @@ const I = {
   dns:'<circle cx="12" cy="12" r="10" /> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /> <path d="M2 12h20" />',
   block:'<circle cx="12" cy="12" r="10" /> <path d="M4.929 4.929 19.07 19.071" />',
   server:'<rect width="20" height="8" x="2" y="2" rx="2" ry="2" /> <rect width="20" height="8" x="2" y="14" rx="2" ry="2" /> <line x1="6" x2="6.01" y1="6" y2="6" /> <line x1="6" x2="6.01" y1="18" y2="18" />',
+  lock:'<rect width="18" height="11" x="3" y="11" rx="2" ry="2" /> <path d="M7 11V7a5 5 0 0 1 10 0v4" />',
   refresh:'<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /> <path d="M8 16H3v5" />',
   acme:'<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /> <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />',
   domains:'<path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76" /> <path d="m16 9-5.5 5.5L8 12" />',
@@ -758,7 +930,8 @@ const NAV = [
                             {id:'egress', ic:'exit', label:'出口与双活'},
                             {id:'wiring', ic:'plug', label:'应用接线', soon:1},
                             {id:'events', ic:'clock', label:'切换记录', demo:1, soon:1} ] },
-  { g:'网络', items:[ {id:'topology', ic:'network', label:'网络拓扑'},
+  { g:'网络', items:[ {id:'netset', ic:'gateway', label:'内外网设置'},
+                      {id:'topology', ic:'network', label:'网络拓扑'},
                       {id:'devices', ic:'devices', label:'设备管理', demo:1},
                       {id:'ipalloc', ic:'ip', label:'IP 分配情况', demo:1},
                       {id:'routes', ic:'flow', label:'路由表（实验性）', demo:1},
@@ -954,9 +1127,15 @@ P.events = {
     ] }]
 };
 
-/* —— 设备管理 —— */
+/* —— 内外网设置 —— */
+P.netset = {
+  t:'内外网设置', lede:'接口清单。选一个接口进它的设置页；应用托管的接口整行只读，不能在这里改接线。',
+  sec:[{ kind:'iflist' }]
+};
+
+/* —— 网络拓扑 —— */
 P.topology = {
-  t:'网络拓扑', lede:'接口、网桥与路由核心的实时链路。点节点选中接口，接口的全部服务入口都在这一页配置。',
+  t:'网络拓扑', lede:'接口、网桥与路由核心的实时链路。这一页只读；要看接口、改配置走「内外网设置」。',
   stats:[
     { k:'接口', v:'6', ic:'network', tone:'prim', f:'以太网 5 · TUN 1' },
     { k:'已连接', v:'3', ic:'link', tone:'mint', f:'ens18 · br-lan · ens19' },
@@ -964,9 +1143,14 @@ P.topology = {
     { k:'未分区接口', v:'4', ic:'firewall', tone:'amber', f:'mihomo-tun · ens19 · ens20 · ens21' }
   ],
   sec:[
-    { t:'接口拓扑', n:'画布可拖动缩放 · 点节点进它的设置页 · 连线按当前接线推导，保存后重新排布 · 虚线＝桥成员关系', kind:'iftopo' },
-    { t:'ens18 · 接口详情', n:'WAN · 以太网 · 已连接', kind:'ifdetail' }
+    { t:'接口拓扑', n:'画布可拖动缩放 · 点节点进它的设置页 · 连线按当前接线推导，保存后重新排布 · 虚线＝桥成员关系', kind:'iftopo' }
   ] };
+
+/* 接口设置页：拓扑上点任意节点进入。左侧分组，一次只改一组，底部一次保存。 */
+P.ifset = {
+  t:'接口设置', lede:'这个口的归属、地址与服务。常用项在当前页直接改，弹窗只留给真正破坏性的操作。',
+  sec:[{ kind:'ifset' }]
+};
 
 P.devices = {
   t:'设备管理', demo:1, lede:'当前 LAN 上的设备、地址归属与在线时长。归属决定它走哪个作用域。',
@@ -1278,10 +1462,10 @@ function linkEdges(edges, pfx) {
     let caps = '';
     if (s.cap === 'solid') {
       caps = `<circle cx="${e.from[0]}" cy="${e.from[1]}" r="3.2" fill="${s.c}" fill-opacity="${s.op}"/>` +
-             `<circle cx="${e.to[0]}" cy="${e.to[1]}" r="3.2" fill="${s.c}" fill-opacity="${s.op}"/>`;
+             (e.noCapTo ? '' : `<circle cx="${e.to[0]}" cy="${e.to[1]}" r="3.2" fill="${s.c}" fill-opacity="${s.op}"/>`);
     } else if (s.cap === 'ring') {
       caps = `<circle cx="${e.from[0]}" cy="${e.from[1]}" r="3.2" fill="none" stroke="${s.c}" stroke-width="1.3"/>` +
-             `<circle cx="${e.to[0]}" cy="${e.to[1]}" r="3.2" fill="none" stroke="${s.c}" stroke-width="1.3"/>`;
+             (e.noCapTo ? '' : `<circle cx="${e.to[0]}" cy="${e.to[1]}" r="3.2" fill="none" stroke="${s.c}" stroke-width="1.3"/>`);
     }
     body += `<g><title>${LINKLAB[e.st] || ''} · ${LINKWHY[e.st] || ''}</title>${path}${caps}</g>`;
   });
@@ -1352,7 +1536,7 @@ const IFNODES = [
     chips:[['MSS',1],['HC',1],['IP',1],['NAT',1],['FW',1],['PD',1],['WR',1]], sel:1 },
   { id:'br-lan', x:520, y:40,  w:248, h:112, nm:'br-lan', st:'已连接', stc:'ok', tags:['LAN','网桥','以太网'],
     chips:[['DHCPv4',1],['LANv6',1],['LR',1]] },
-  { id:'mihomo-tun', x:520, y:172, w:248, h:104, nm:'mihomo-tun', st:'未启用', stc:'warn', off:1, tags:['未分区','不支持'],
+  { id:'mihomo-tun', x:520, y:172, w:248, h:104, nm:'mihomo-tun', st:'运行中', stc:'ok', app:1, tags:['未分区','TUN','只读'],
     chips:[] },
   { id:'ens19', x:812, y:80,  w:248, h:104, nm:'ens19', st:'已连接', stc:'ok', tags:['未分区','以太网'],
     chips:[] },
@@ -1364,7 +1548,7 @@ const IFNODES = [
 const IFEDGES = [
   { from:[268,132], c1:[302,132], c2:[306,164], to:[374,167], kind:'uplink',   st:'live' },
   { from:[418,162], c1:[452,162], c2:[470,100], to:[516,92],  kind:'downlink', st:'live' },
-  { from:[418,182], c1:[452,182], c2:[480,218], to:[516,222], kind:'downlink', st:'disabled' },
+  { from:[418,182], c1:[452,182], c2:[480,218], to:[516,222], kind:'downlink', st:'disabled', noCapTo:1 },
   { from:[772,96],  c1:[794,96],  c2:[796,128], to:[806,132], kind:'bridge',   st:'idle', dash:1 },
   { from:[772,136], c1:[796,136], c2:[796,238], to:[806,238], kind:'bridge',   st:'broken', dash:1 }
 ];
@@ -1374,7 +1558,7 @@ let IFMODEMAN = 0; /* 用户手动点过「拓扑图/列表」后就不再按屏
 const IFROWS = [
   ['ens18','WAN','以太网','路由核心 · 上联',['已连接','mint'],'MSS · HC · IP · NAT · FW · PD · WR'],
   ['br-lan','LAN','网桥','路由核心 · 下接',['已连接','mint'],'DHCPv4 · LANv6 · LR'],
-  ['mihomo-tun','未分区','TUN','路由核心 · 下接',['未启用','amber'],'—'],
+  ['mihomo-tun','未分区','TUN','应用接线 · 自动锁定',['运行中','mint'],'由应用内部管理'],
   ['ens19','未分区','以太网','br-lan · 成员',['已连接','mint'],'—'],
   ['ens20','未分区','以太网','未接入',['未接线','gray'],'—'],
   ['ens21','未分区','以太网','br-lan · 成员',['已接线·不通','gray'],'—']
@@ -1448,13 +1632,13 @@ function renderIfTopo() {
         <td><span style="font-size:11.5px;color:${at === '未接入' ? 'var(--text3)' : 'var(--text2)'}">${at}</span></td>
         <td><span class="chip ${tone}"><span class="dot ${tone}"></span>${st}</span></td>
         <td><span style="font-size:11.5px;color:var(--text2)">${sv}</span></td>
-        <td><span class="act" data-ifsel="${nm}">接线</span> <span style="color:var(--text3)">·</span> <span class="act">配置</span></td></tr>`).join('')}</tbody></table>`;
+        <td><span class="act" data-ifsel="${nm}">${IFDET[nm].app ? '查看' : '设置'}</span></td></tr>`).join('')}</tbody></table>`;
   }
   const head = ifSeg();
   const nodes = IFNODES.map(n => `
-    <div class="ifnode ${IFSEL === n.id ? 'sel' : ''}" data-ifsel="${n.id}" style="left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px">
+    <div class="ifnode ${n.app ? 'appwired' : ''} ${IFSEL === n.id ? 'sel' : ''}" data-ifsel="${n.id}" style="left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px">
       <div class="r1"><span class="nm">${n.nm}</span>
-        <span class="lk">${sv('link')}</span>
+        <span class="lk">${sv(n.app ? 'lock' : 'link')}</span>
         <span class="st ${n.stc || 'ok'}">${n.st}</span></div>
       <div class="tags">${n.tags.map(t => `<span class="tg">${t}</span>`).join('')}</div>
       ${n.noPort ? `<i class="noport" title="未接线 · 对端未知，不画连接线"></i>` : ''}
@@ -1471,7 +1655,7 @@ function renderIfTopo() {
       <b title="新建接口">${sv('plus')}</b><b title="适配全图">${sv('fit')}</b>
       <b title="隐藏未启用设备">${sv('eyeoff')}</b><b title="锁定画布">${sv('lock')}</b>
     </div>
-    <div class="ifhint">${sv('link')}接线在下方接口详情里改</div>
+    <div class="ifhint">${sv('link')}点节点进入接口设置页 · 应用接线不可编辑</div>
     <div class="ifcore" style="left:340px;top:150px">
       <span class="ic">${sv('topo')}</span><span class="t">路由核心</span><span class="s">上联 1 · 下联 3</span>
     </div>
@@ -1602,6 +1786,248 @@ function renderIfDetail() {
     <div class="ifsect"><div class="ifsect-t">服务入口<span class="ifsect-n">${d.app ? '由应用内部管理，拓扑只展示状态与计数' : `点任意一项打开对应配置${dirty ? ' · 下面是按待保存归属预演，保存后才生效' : ''}`}</span></div>${srv}</div>
     <div class="ifsect"><div class="ifsect-t">拓扑关系（只读）<span class="ifsect-n">按已保存的接线推导，改了上面要保存后才动这里</span></div>${rel}</div>`;
 }
+let IFSEC = 'wiring';
+let IFSRVOPEN = 'IP';
+let IFSAVED = {};
+function ifsetZone(d) {
+  if (d.meta.startsWith('WAN')) return ['WAN', 'wan'];
+  if (d.meta.startsWith('LAN')) return ['LAN', 'lan'];
+  return ['未分区', 'gray'];
+}
+function ifsetRole(d) {
+  if (d.saved === 'bridge') return '网桥成员';
+  if (d.saved === 'core') return d.dir === 'down' ? '下接核心' : '上联出口';
+  return '未接入';
+}
+function ifsetIp(d) {
+  if (d.nm === 'ens18') return '192.168.5.20/24';
+  if (d.nm === 'br-lan') return '192.168.5.1/24';
+  return '未配置';
+}
+function ifsetSrv(d, ab) {
+  const kind = d.app ? 'off' : (d.srv === 'bad' ? 'bad' : d.srv === 'mem' ? 'mem' : d.srv === 'none' ? 'none' : d.srv);
+  const list = SRVKIND[kind] || SRVKIND.off;
+  return list.find(x => x[0] === ab) || ['—', ab, '—', 'gray', 1];
+}
+function ifsetChip(text, tone) {
+  return `<span class="chip ${tone}"><span class="dot ${tone}"></span>${text}</span>`;
+}
+function renderIfOverview(d) {
+  const zone = ifsetZone(d);
+  const app = !!d.app;
+  const srvCount = d.app ? 0 : (SRVKIND[d.srv] || SRVKIND.off).filter(x => !x[4] && x[3] === 'mint').length;
+  const kpi = `<div class="ifset-kpi">
+    <div class="k"><div class="lb">链路状态</div><div class="v">${app ? d.appState : (d.srv === 'none' ? '未接线' : '已连接')}</div><div class="f">${d.spd}</div></div>
+    <div class="k"><div class="lb">区域</div><div class="v">${zone[0]}</div><div class="f">${zone[1] === 'wan' ? '承接 WAN 出口' : zone[1] === 'lan' ? 'LAN 侧' : '未参与转发'}</div></div>
+    <div class="k"><div class="lb">${app ? '应用服务' : '服务实例'}</div><div class="v">${app ? '应用内部管理' : srvCount + ' 项运行中'}</div><div class="f">${app ? '不在拓扑里逐项展开' : 'MSS / NAT / FW 等'}</div></div>
+    <div class="k"><div class="lb">开机启用</div><div class="v">${d.boot ? '是' : '否'}</div><div class="f">${d.boot ? '随路由器启动' : '需要手动启用'}</div></div>
+  </div>`;
+  const kv = `<div class="kvlist" style="grid-template-columns:repeat(4,1fr);margin-top:16px">
+    <div class="kv"><div class="k">类型</div><div class="v">${d.ty}</div></div>
+    <div class="kv"><div class="k">接口索引</div><div class="v"><span class="mono">${d.idx}</span></div></div>
+    <div class="kv"><div class="k">永久 MAC</div><div class="v"><span class="mono">${d.mac}</span></div></div>
+    <div class="kv"><div class="k">上级控制设备</div><div class="v">${d.app ? '应用接线（自动锁定）' : d.saved === 'core' ? '路由核心' : d.saved === 'bridge' ? 'br-lan' : '未挂载'}</div></div>
+    <div class="kv"><div class="k">当前归属</div><div class="v">${ifsetRole(d)}</div></div>
+    <div class="kv"><div class="k">桥接成员</div><div class="v">${d.bridge ? 'ens19 / ens21' : d.saved === 'bridge' ? 'br-lan' : '未加入网桥'}</div></div>
+    <div class="kv"><div class="k">链路速率</div><div class="v">${d.spd}</div></div>
+    <div class="kv"><div class="k">MTU</div><div class="v">1500</div></div>
+  </div>
+  <div class="cap" style="margin-top:12px"><span class="dot gray"></span>概览只读；要改归属、地址或服务，走左侧分组。所有修改先存草稿，底部一次保存。</div>`;
+  return `<div class="ifset-card"><div class="h"><b>概览</b><span>状态与身份，不可编辑</span></div>${kpi}${kv}</div>`;
+}
+function renderIfWiring(d) {
+  const f = draftOf(d.nm);
+  const off = d.bridge ? ' off' : '';
+  const facts = `<div class="ifset-facts">
+    <div><div class="k">接口类型</div><div class="v">${d.ty}</div></div>
+    <div><div class="k">接口索引</div><div class="v mono">${d.idx}</div></div>
+    <div><div class="k">链路速率</div><div class="v">${d.spd}</div></div>
+  </div>`;
+  const own = `<div class="ifset-own">
+    <div class="o ${f.own === 'none' ? 'on' : ''}" data-ifown="none"><div class="t"><i></i>未接入</div><div class="s">不参与转发，服务入口全部不可用</div></div>
+    <div class="o ${f.own === 'core' ? 'on' : ''}" data-ifown="core"><div class="t"><i></i>接入路由核心</div><div class="s">核心统一做路由与 NAT，可作上联或下接</div></div>
+    <div class="o ${f.own === 'bridge' ? 'on' : ''}${off}" data-ifown="bridge"><div class="t"><i></i>加入网桥</div><div class="s">${d.bridge ? '本节点就是网桥，不能加入自己' : '成为 br-lan 成员，二层透传，不再挂核心'}</div></div>
+  </div>`;
+  const dir = f.own === 'core' ? `<div class="ifset-row"><div class="lb">方向</div><div class="ctl">
+    <div class="ifset-seg"><button data-ifdir="up" class="${f.dir === 'up' ? 'on' : ''}">上联出口</button><button data-ifdir="down" class="${f.dir === 'down' ? 'on' : ''}">下接入</button></div>
+    <span style="margin-left:auto;font-size:11.5px;color:var(--text3)">当前：${ifsetRole(d)}</span></div>
+    <div class="hint" style="grid-column:2">上联口承接 WAN 出口，一个核心只认一个上联；改成下接入等于把这块网口划到 LAN 侧。</div></div>` : '';
+  const parent = `<div class="ifset-row"><div class="lb">上级 / 网桥</div><div class="ctl">
+    <div class="ifset-sel">${f.own === 'core' ? '路由核心' : f.own === 'bridge' ? 'br-lan' : '无（不参与转发）'}<span class="ar">▾</span></div>
+    <span style="font-size:11.5px;color:var(--text3)">${f.own === 'core' ? '一个核心只认一个上联' : f.own === 'bridge' ? '网桥成员在服务页管理' : '保存时一并释放上级关系与成员身份'}</span></div></div>`;
+  const note = f.own === 'bridge' && d.saved === 'core' && !f.brk
+    ? `<div class="ifset-note"><span>此口现在挂在路由核心（下接核心）。加入网桥前必须先断开上级，否则核心侧还占着这条链路。</span><span class="sp"></span><button data-ifbrk="1">先断开上级关系</button></div>`
+    : f.own === 'bridge' && f.brk
+      ? `<div class="ifset-note"><span>上级关系已断开（待保存）。保存后此口不再承接转发，链路中断约 1 秒。</span></div>`
+      : '';
+  return `<div class="ifset-card"><div class="h"><b>基本设置</b><span>接口身份与归属，改完随整页保存</span></div>
+    ${facts}${own}${dir}${parent}${note}</div>`;
+}
+function renderIfIpv4(d) {
+  const ip = ifsetIp(d);
+  const dhcpOn = d.nm === 'br-lan';
+  const row = (lb, val, cls = '', hint = '') => `<div class="ifset-row"><div class="lb">${lb}</div><div class="ctl">
+    <div class="ifset-in ${cls}">${val}</div>${hint ? `<span style="font-size:11.5px;color:var(--text3)">${hint}</span>` : ''}</div></div>`;
+  return `<div class="ifset-card"><div class="h"><b>IPv4 与 DHCP</b><span>地址与地址池直接改，不再弹窗</span></div>
+    <div class="ifset-row"><div class="lb">地址模式</div><div class="ctl">
+      <div class="ifset-seg"><button class="on">静态</button><button>DHCP 客户端</button><button>不配置</button></div>
+      <span style="font-size:11.5px;color:var(--text3)">${dhcpOn ? 'LAN 侧固定地址' : '由本页固定地址'}</span></div></div>
+    ${row('IPv4 地址', ip, 'mono w180')}
+    ${row('子网掩码', ip === '未配置' ? '—' : '255.255.255.0', 'mono w120')}
+    ${row('网关', d.nm === 'ens18' ? '192.168.5.1' : '—', 'mono w180')}
+    ${row('DNS', d.nm === 'ens18' ? '223.5.5.5 · 119.29.29.29' : '继承 LAN', '')}
+    <div class="ifset-card" style="margin-top:14px;padding:14px;background:var(--field);box-shadow:none">
+      <div class="h" style="margin-bottom:10px"><b style="font-size:13px">DHCP 服务</b><span>${dhcpOn ? '运行中 · 23 个租约' : '未启用'}</span><span class="sp"></span>
+        <span class="chip ${dhcpOn ? 'mint' : 'gray'}"><span class="dot ${dhcpOn ? 'mint' : 'gray'}"></span>${dhcpOn ? '运行中' : '未启用'}</span></div>
+      ${dhcpOn ? `${row('地址池', '192.168.5.100 – 192.168.5.199', 'mono')}${row('租期', '12 小时', 'mono w120')}` : `<div style="font-size:11.5px;color:var(--text3);line-height:1.6">LAN 侧启用 DHCP 后，地址池与租期在本区内联展开；WAN 口不提供 DHCP 服务。</div>`}
+    </div></div>`;
+}
+function renderIfServices(d) {
+  if (d.app) {
+    return `<div class="ifset-card"><div class="h"><b>服务</b><span>应用托管接口不在拓扑里展开服务</span></div>
+      <div class="cap"><span class="dot gray"></span>mihomo / sing-box / tailscale 的服务入口由应用内部管理，启停与端口请到「应用管理」。</div></div>`;
+  }
+  const mss = ifsetSrv(d, 'MSS');
+  const hc = ifsetSrv(d, 'HC');
+  const local = (ab, s, ctl, hint) => {
+    const on = !s[4];
+    return `<div class="ifset-row"><div class="lb">${s[1]}<div style="margin-top:2px;font-size:10.5px;color:var(--text3)">${ab}</div></div>
+      <div class="ctl">${on ? ctl : ifsetChip('本口不可用', 'gray')}
+      <span class="hint" style="margin:0">${on ? hint : s[2]}</span></div></div>`;
+  };
+  const linkRow = ab => {
+    const s = ifsetSrv(d, ab);
+    const target = ab === 'NAT' ? '#/nat4' : ab === 'FW' ? '#/firewall' : ab === 'WR' || ab === 'LR' ? '#/routes' : '#/ipalloc';
+    return `<div class="r"><div class="nm">${s[1]}<em>${ab}</em></div>
+      <div>${ifsetChip(s[4] ? '不可用' : (s[3] === 'mint' ? '运行中' : '未启用'), s[4] ? 'gray' : s[3])}</div>
+      <div class="sum">${s[2]}</div><div class="act"><a class="lnk" href="${target}">${ab === 'NAT' ? 'NAT 设置' : ab === 'FW' ? '防火墙' : ab === 'WR' || ab === 'LR' ? '路由设置' : 'DHCP 设置'}</a></div></div>`;
+  };
+  const managed = ['NAT', 'WR', 'LR', 'FW', 'DHCPv4'].map(linkRow).join('');
+  return `<div class="ifset-card"><div class="h"><b>服务</b><span>接口自身服务就地改；全局能力回到各自功能页</span></div>
+    ${local('MSS', mss, `<div class="ifset-seg"><button class="on">启用</button><button>停用</button></div><div class="ifset-in mono w90">1400</div>`, '仅 WAN 侧生效')}
+    ${local('HC', hc, `<div class="ifset-seg"><button class="on">启用</button><button>停用</button></div><div class="ifset-in mono w90">12 ms</div>`, '探测间隔 10s · 连续 3 次失败才切换')}
+    <div class="ifset-subhead">由功能页管理<span>同一开关只保留一个入口</span></div>
+    <div class="ifset-srv">${managed}</div>
+    <div class="cap" style="margin-top:10px"><span class="dot gray"></span>接口页只保留本口自己的服务；NAT、路由、防火墙、DHCP 在各自功能页统一管理，避免同一开关两处出现。</div>
+    </div>`;
+}
+function renderIfRouting(d) {
+  const sw = (on, tone = 'mint') => `<span class="chip ${on ? 'mint' : 'gray'}"><span class="dot ${on ? 'mint' : 'gray'}"></span>${on ? '运行中' : '未启用'}</span>`;
+  return `<div class="ifset-card"><div class="h"><b>路由、NAT 与防火墙</b><span>同一张表单，开关与数值都在当前页</span></div>
+    <div class="ifset-row"><div class="lb">WAN 路由</div><div class="ctl">${sw(d.srv === 'wan')}<span style="font-size:11.5px;color:var(--text3)">3 条 · 默认出口</span></div></div>
+    <div class="ifset-row"><div class="lb">LAN 路由</div><div class="ctl">${sw(d.srv === 'lan' || d.bridge)}<span style="font-size:11.5px;color:var(--text3)">br-lan 二层转发</span></div></div>
+    <div class="ifset-row"><div class="lb">NAT</div><div class="ctl">${sw(d.srv === 'wan' || d.srv === 'lan')}<span style="font-size:11.5px;color:var(--text3)">NAT4 · 自动</span></div></div>
+    <div class="ifset-row"><div class="lb">MSS 钳制</div><div class="ctl"><div class="ifset-in mono w120">1400</div><span style="font-size:11.5px;color:var(--text3)">仅 WAN 侧生效</span></div></div>
+    <div class="ifset-row"><div class="lb">防火墙</div><div class="ctl">${sw(true)}<span style="font-size:11.5px;color:var(--text3)">8 条规则 · 由系统设置统一管理</span></div></div></div>`;
+}
+function renderIfIpv6(d) {
+  const on = d.nm === 'br-lan';
+  const row = (lb, val, cls = '') => `<div class="ifset-row"><div class="lb">${lb}</div><div class="ctl"><div class="ifset-in ${cls}">${val}</div></div></div>`;
+  return `<div class="ifset-card"><div class="h"><b>IPv6</b><span>PD 与 RA/NA 在本区内联配置</span></div>
+    <div class="ifset-row"><div class="lb">IPv6</div><div class="ctl"><div class="ifset-seg"><button class="${on ? 'on' : ''}">启用</button><button class="${on ? '' : 'on'}">关闭</button></div></div></div>
+    ${on ? `${row('前缀', 'fd00:0:0:1::/64', 'mono')}${row('RA / NA', 'RA 120s · NA 开启', '')}${row('地址池', 'fd00:0:0:1::100 – ::1ff', 'mono')}` : `<div style="font-size:11.5px;color:var(--text3);line-height:1.6">该口未启用 IPv6；启用后可配置静态前缀或从上级获取 PD。</div>`}
+    </div>`;
+}
+function renderIfAccess(d) {
+  const ip = ifsetIp(d);
+  const dhcpOn = d.nm === 'br-lan';
+  const v6On = d.nm === 'br-lan';
+  const pd = ifsetSrv(d, 'PD');
+  const dhcp = ifsetSrv(d, 'DHCPv4');
+  const row = (lb, val, cls = '', hint = '') => `<div class="ifset-row"><div class="lb">${lb}</div><div class="ctl">
+    <div class="ifset-in ${cls}">${val}</div>${hint ? `<span class="hint" style="margin:0">${hint}</span>` : ''}</div></div>`;
+  return `<div class="ifset-card"><div class="h"><b>接入设置</b><span>IPv4 与 IPv6 在同一页；地址池和 PD 在功能页统一管理</span></div>
+    <div class="ifset-row"><div class="lb">获取方式</div><div class="ctl">
+      <div class="ifset-seg"><button class="on">静态</button><button>DHCP 客户端</button><button>不配置</button></div>
+      <span style="font-size:11.5px;color:var(--text3)">${dhcpOn ? 'LAN 侧固定地址' : '由本页固定地址'}</span></div></div>
+    ${row('IPv4 地址', ip, 'mono w180')}
+    ${row('子网掩码', ip === '未配置' ? '—' : '255.255.255.0', 'mono w120')}
+    ${row('网关', d.nm === 'ens18' ? '192.168.5.1' : '—', 'mono w180')}
+    ${row('DNS', d.nm === 'ens18' ? '223.5.5.5 · 119.29.29.29' : '继承 LAN', '')}
+    <div class="ifset-subhead">IPv6<span>PD 与 RA/NA</span></div>
+    <div class="ifset-row"><div class="lb">IPv6</div><div class="ctl"><div class="ifset-seg"><button class="${v6On ? 'on' : ''}">启用</button><button class="${v6On ? '' : 'on'}">关闭</button></div>
+      <span style="font-size:11.5px;color:var(--text3)">${v6On ? 'LAN 侧下发 RA' : '该口未启用 IPv6'}</span></div></div>
+    ${v6On ? `${row('前缀', 'fd00:0:0:1::/64', 'mono')}${row('RA / NA', 'RA 120s · NA 开启', '')}${row('地址池', 'fd00:0:0:1::100 – ::1ff', 'mono')}` : ''}
+    <div class="ifset-linkrow"><div class="lb">DHCP 服务</div>${ifsetChip(dhcp[2], dhcp[4] ? 'gray' : dhcp[3])}
+      <span class="sp"></span><a class="lnk" href="#/ipalloc">去 DHCP 设置</a></div>
+    <div class="ifset-linkrow"><div class="lb">上游 PD</div>${ifsetChip(pd[2], pd[4] ? 'gray' : pd[3])}
+      <span class="sp"></span><a class="lnk" href="#/pd">去 IPv6 设置</a></div>
+    </div>`;
+}
+function renderIfAdvanced(d) {
+  return `<div class="ifset-card"><div class="h"><b>高级设置</b><span>低频参数与破坏性操作，全部就地确认</span></div>
+    <div class="ifset-row"><div class="lb">开机启用</div><div class="ctl"><div class="ifset-seg"><button class="${d.boot ? 'on' : ''}">是</button><button class="${d.boot ? '' : 'on'}">否</button></div></div></div>
+    <div class="ifset-row"><div class="lb">MTU</div><div class="ctl"><div class="ifset-in mono w120">1500</div><span style="font-size:11.5px;color:var(--text3)">小于 1280 会影响 IPv6</span></div></div>
+    <div class="ifset-row"><div class="lb">XPS / RPS</div><div class="ctl"><div class="ifset-seg"><button>关闭</button><button>自动</button><button>手动</button></div></div></div>
+    <div class="ifset-row"><div class="lb">永久 MAC</div><div class="ctl"><div class="ifset-in mono w180">${d.mac}</div><span style="font-size:11.5px;color:var(--text3)">只读</span></div></div>
+    <div class="ifset-danger"><div class="t">停用这个接口</div><div class="d">停用后该口立即退出转发，正在使用它的设备会断网；LAN 口停用还可能切断面板访问。确认条就在这里展开，不再弹窗二次确认。</div>
+      <div class="acts" style="margin-top:8px"><button class="btn">停用接口</button>${d.bridge ? '<button class="btn">删除网桥</button>' : ''}</div></div></div>`;
+}
+function renderIfList() {
+  const rowOf = nm => {
+    const d = IFDET[nm];
+    const row = IFROWS.find(r => r[0] === nm) || [nm, '未分区', d.ty, '未接入', ['未知', 'gray'], '—'];
+    const app = !!d.app;
+    const [st, tone] = row[4];
+    const zoneTone = row[1] === 'WAN' ? 'prim' : row[1] === 'LAN' ? 'mint' : 'gray';
+    const addr = app ? d.subnet : ifsetIp(d);
+    return `<tr class="${app ? 'approw' : ''}" data-row="${nm}">
+      <td><span class="nm">${app ? sv('lock') : ''}${nm}</span><span class="sub">${row[2]}${app ? ' · 应用托管' : ''}</span></td>
+      <td><span class="chip ${zoneTone}"><span class="dot ${zoneTone}"></span>${row[1]}</span></td>
+      <td><span style="font-size:11.5px;color:var(--text2)">${row[3]}</span></td>
+      <td><span class="mono">${addr}</span></td>
+      <td><span class="chip ${tone}"><span class="dot ${tone}"></span>${st}</span></td>
+      <td><span class="act" data-ifsel="${nm}">${app ? '查看' : '设置'}</span></td></tr>`;
+  };
+  const group = (label, desc, ids) => `<tr class="grp"><td colspan="6"><b>${label}</b><em>${ids.length} · ${desc}</em></td></tr>${ids.map(rowOf).join('')}`;
+  return `<div class="iflist">
+    <div class="iflist-top"><b>接口清单</b><span class="n">6 个接口 · 2 已配置 · 3 未分配 · 1 应用托管</span><span class="sp"></span><a class="btn" href="#/topology">网络拓扑</a></div>
+    <table class="tbl ifltbl"><thead><tr><th>接口</th><th>归属</th><th>接入点</th><th>地址</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody>
+        ${group('外网接口', '承接 WAN 出口', ['ens18'])}
+        ${group('内网接口', 'LAN 侧与网桥', ['br-lan'])}
+        ${group('未分配接口', '未参与转发', ['ens19', 'ens20', 'ens21'])}
+        ${group('应用托管', '应用安装时自动创建并锁定', ['mihomo-tun'])}
+      </tbody></table>
+    <div class="iflist-foot"><span class="dot gray"></span>应用托管的接口不可编辑：接线、子网、端口都由应用管理。要启停或改端口，请到「应用管理」。</div>
+  </div>`;
+}
+function renderIfSettings() {
+  const d = IFDET[IFSEL];
+  const app = !!d.app;
+  if (app) IFSEC = 'overview';
+  const zone = ifsetZone(d);
+  const body = app ? `<div class="ifset-app">
+      <div class="appnote">这条接线由 ${d.app} 在安装时自动创建并锁定：接口、子网与端口都不可手改。启停应用、改端口请到「应用管理」。</div>
+      <div class="grid">
+        <div class="kv"><div class="k">应用</div><div class="v">${d.app}</div></div>
+        <div class="kv"><div class="k">运行状态</div><div class="v">${d.appState}</div></div>
+        <div class="kv"><div class="k">接口</div><div class="v"><span class="mono">${d.nm}</span></div></div>
+        <div class="kv"><div class="k">子网</div><div class="v"><span class="mono">${d.subnet}</span></div></div>
+        <div class="kv"><div class="k">端口</div><div class="v"><span class="mono">${d.ports}</span></div></div>
+        <div class="kv"><div class="k">接口索引</div><div class="v"><span class="mono">${d.idx}</span></div></div>
+      </div>
+      <div class="svcs"><span class="chip gray">DHCPv4 · 由应用管理</span><span class="chip gray">NAT · 由应用管理</span><span class="chip gray">防火墙 · 由应用管理</span></div>
+      <div class="acts"><button class="btn pri">打开应用管理</button><button class="btn">查看接线路由</button></div>
+    </div>` : `<div class="ifset-main">${renderIfWiring(d)}${renderIfAccess(d)}${renderIfServices(d)}${renderIfAdvanced(d)}</div>
+    <div class="ifset-savebar">
+      ${IFSAVED[IFSEL] === 0 ? '<div class="dirty"><i></i><b>2</b> 项未保存</div>' : '<div class="saved"><span class="dot mint"></span>已保存到接口配置</div>'}
+      <span class="sp"></span>
+      <span class="impact">保存将重编译 SystemFlow · 该口链路中断约 1 秒</span>
+      <button class="btn" data-ifdiscard="1">取消</button>
+      <button class="btn pri" data-ifsave="1" ${IFSAVED[IFSEL] === 0 ? '' : 'disabled'}>${IFSAVED[IFSEL] === 0 ? '保存并应用' : '已保存'}</button>
+    </div>`;
+  return `<div class="ifset"><div class="ifset-sheet${app ? '' : ' fixed'}">
+    <div class="ifset-hero">
+      <a class="back" href="#/netset">← 内外网设置</a>
+      <div class="id"><div class="nm">${d.nm}${app ? '<span class="chip mint" style="margin-left:4px"><span class="dot mint"></span>应用托管</span>' : ''}</div>
+        <div class="meta"><span class="chip ${zone[1] === 'wan' ? 'prim' : zone[1] === 'lan' ? 'mint' : 'gray'}"><span class="dot ${zone[1] === 'wan' ? 'prim' : zone[1] === 'lan' ? 'mint' : 'gray'}"></span>${zone[0]}</span><span class="chip gray">${d.ty}</span><span class="chip mint"><span class="dot mint"></span>${app ? d.appState : '已连接'}</span></div></div>
+      <span class="sp"></span>
+      ${app ? '<span class="chip gray">只读</span>' : ''}
+    </div>
+    ${body}
+  </div></div>`;
+}
 function repaintIfDetail() {
   const cb = $('#ifdet') && $('#ifdet').querySelector('.cb');
   if (!cb) return;
@@ -1641,15 +2067,44 @@ function bindIfDetail() {
     if (tip) tip.textContent = '已保存 · 详情与拓扑关系已更新（画布连线为静态示意，不重画）';
   };
 }
+function bindIfSettings() {
+  const root = $('#page');
+  root.querySelectorAll('[data-ifown]').forEach(b => {
+    b.onclick = () => {
+      if (b.classList.contains('off')) return;
+      const f = draftOf(IFSEL);
+      f.own = b.dataset.ifown;
+      if (f.own !== 'bridge') f.brk = 0;
+      IFSAVED[IFSEL] = 0;
+      render('ifset');
+    };
+  });
+  root.querySelectorAll('[data-ifdir]').forEach(b => {
+    b.onclick = () => { draftOf(IFSEL).dir = b.dataset.ifdir; IFSAVED[IFSEL] = 0; render('ifset'); };
+  });
+  root.querySelectorAll('[data-ifbrk]').forEach(b => {
+    b.onclick = () => { draftOf(IFSEL).brk = 1; IFSAVED[IFSEL] = 0; render('ifset'); };
+  });
+  root.querySelectorAll('[data-ifsave]').forEach(b => {
+    b.onclick = () => {
+      const f = draftOf(IFSEL), d = IFDET[IFSEL];
+      d.saved = f.own; d.dir = f.dir; d.br = f.br;
+      if (f.brk) d.brkSaved = 1;
+      f.det = [];
+      IFSAVED[IFSEL] = 1;
+      render('ifset');
+    };
+  });
+  root.querySelectorAll('[data-ifdiscard]').forEach(b => {
+    b.onclick = () => { delete IFDRAFT[IFSEL]; delete IFSAVED[IFSEL]; render('ifset'); };
+  });
+}
 function selectNode(id) {
   if (!IFDET[id]) return;
   IFSEL = id;
-  $('#page').querySelectorAll('.ifnode').forEach(n => n.classList.toggle('sel', n.dataset.ifsel === id));
-  $('#page').querySelectorAll('[data-row]').forEach(t => t.classList.toggle('sel', t.dataset.row === id));
-  const d = IFDET[id], t = $('#ifdetT'), nn = $('#ifdetN');
-  if (t) t.textContent = d.nm + ' · 接口详情';
-  if (nn) nn.textContent = d.meta;
-  repaintIfDetail();
+  IFSEC = IFDET[id].app ? 'overview' : 'wiring';
+  if (location.hash === '#/ifset') render('ifset');
+  else location.hash = '#/ifset';
 }
 
 /* 指标卡迷你走势 */
@@ -1895,6 +2350,8 @@ function renderSplit(sp) {
 }
 
 function sectionCard(s) {
+  if (s.kind === 'ifset') return renderIfSettings();
+  if (s.kind === 'iflist') return renderIfList();
   const dsel = s.kind === 'ifdetail' ? IFDET[IFSEL] : null;
   const head = `<div class="ch"><div class="t"${dsel ? ' id="ifdetT"' : ''}>${dsel ? dsel.nm + ' · 接口详情' : s.t}</div>${(dsel || s.n) ? `<span class="n"${dsel ? ' id="ifdetN"' : ''}>${dsel ? dsel.meta : s.n}</span>` : ''}<span class="sp"></span>${s.chips ? s.chips.map(c => `<span class="chip ${c.tone}">${c.chip}</span>`).join('') : ''}</div>`;
   let body = '';
@@ -1961,12 +2418,17 @@ function sectionCard(s) {
 
 function render(id) {
   const p = P[id] || P.overview;
+  const ifd = id === 'ifset' ? IFDET[IFSEL] : null;
+  const title = ifd ? '接口设置' : p.t;
+  const lede = ifd ? `这个口的归属、地址与服务。${ifd.app ? '由应用托管，整页只读。' : '常用项直接在页内改，弹窗只留给真正破坏性的操作。'}` : p.lede;
   /* 竖屏进拓扑页先给列表：1080 宽的桌面画布缩到 390 只能缩到 55%，节点字读不出来 */
   if (id === 'topology' && !IFMODEMAN && window.matchMedia('(max-width:560px)').matches) IFMODE = 'list';
   const it = ALL.find(x => x.id === id) || ALL[0];
   /* 面包屑的页名取导航条目：demo 页没有 P. 定义时会兜底到概览正文，
      但面包屑仍应显示该入口自己的名字，不能显示成「系统概览」。 */
-  const crumb = `<span>${it.group}</span><span>›</span><b>${it.label || p.t}</b>`;
+  const crumb = ifd
+    ? `<span>网络</span><span>›</span><a href="#/netset" style="color:inherit;text-decoration:none">内外网设置</a><span>›</span><b>${ifd.nm} · 接口设置</b>`
+    : `<span>${it.group}</span><span>›</span><b>${it.label || p.t}</b>`;
   $('#crumb').innerHTML = crumb;
 
   const stats = p.stats ? `<div class="stats">${p.stats.map(s => `
@@ -1977,10 +2439,10 @@ function render(id) {
       <div class="f">${s.f}</div>
     </div>`).join('')}</div>` : '';
 
-  const head = `<div class="phead">
+  const head = ifd ? '' : `<div class="phead">
     <div>
-      <div class="h1">${p.t}${p.demo ? '<span class="demo">示例数据</span>' : ''}</div>
-      <div class="lede">${p.lede}</div>
+      <div class="h1">${title}${p.demo ? '<span class="demo">示例数据</span>' : ''}</div>
+      <div class="lede">${lede}</div>
     </div>
     <span class="sp"></span>
     ${p.metrics
@@ -1996,6 +2458,10 @@ function render(id) {
   $('#page').querySelectorAll('[data-ifsel]').forEach(n => {
     n.onclick = () => selectNode(n.dataset.ifsel);
   });
+  $('#page').querySelectorAll('[data-row]').forEach(t => {
+    t.onclick = () => selectNode(t.dataset.row);
+  });
+  bindIfSettings();
   bindIfDetail();
   bindCharts();
   markScroll();
@@ -2087,7 +2553,8 @@ function itHtml(i, cur) {
 /* 导航渲染：分组可折叠，当前页所在分组默认展开（展开态不跨页保留，与实机一致）。
  * leaf 组（系统设置 / 关于）不画组头，只把条目直接排进 rail，形态与实机底部两条一致。 */
 function renderNav() {
-  const cur = location.hash.replace('#/', '') || 'overview';
+  const raw = location.hash.replace('#/', '') || 'overview';
+  const cur = raw === 'ifset' ? 'netset' : raw;
   const curGrp = (ALL.find(x => x.id === cur) || ALL[0]).group;
   $('#nav').innerHTML = NAV.map(g => {
     if (g.leaf) {
